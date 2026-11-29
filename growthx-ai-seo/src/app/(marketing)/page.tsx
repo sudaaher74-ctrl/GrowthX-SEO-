@@ -1,14 +1,10 @@
 import type { Metadata } from "next";
 import { LandingHeader } from "@/components/marketing/landing-header";
 import { HeroSection } from "@/components/marketing/hero-section";
-import { ProofStrip } from "@/components/marketing/proof-strip";
-import { TrustSection } from "@/components/marketing/trust-section";
-import { WorkflowSteps } from "@/components/marketing/workflow-steps";
-import { InteractiveShowcase } from "@/components/marketing/interactive-showcase";
-import { FeatureCards } from "@/components/marketing/feature-cards";
-import { ProofLedger } from "@/components/marketing/proof-ledger";
-import { ValueSection } from "@/components/marketing/value-section";
-import { CostComparison } from "@/components/marketing/cost-comparison";
+import { LandingCapabilities } from "@/components/marketing/landing-capabilities";
+import { LandingShowcase } from "@/components/marketing/landing-showcase";
+import { LandingWorkflow } from "@/components/marketing/landing-workflow";
+import { LandingComparison } from "@/components/marketing/landing-comparison";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { FinalCTA } from "@/components/marketing/final-cta";
 import { LandingFooter } from "@/components/marketing/landing-footer";
@@ -48,7 +44,7 @@ const STRUCTURED_DATA = {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       description:
-        "Audits your website, tracks rivals, lost backlinks, and AI-assistant answers, drafts fact-grounded content, ships single or batch fixes directly to GitHub, WordPress, Shopify & Webflow with 1-click rollback, and delivers white-label client portals and PDF reports.",
+        "Audits your website for deep crawl, speed, and AI-citation blockers in plain English, lets you preview fixes visually before publishing, ships safely to WordPress, Shopify, Webflow & GitHub with 1-click rollback, and verifies every fix live.",
       publisher: { "@id": `${SITE_URL}/#org` },
       offers: PLANS.map((plan) => ({
         "@type": "Offer",
@@ -79,19 +75,11 @@ export default function LandingPage() {
       <LandingHeader />
       <main>
         <HeroSection />
-        <ProofStrip />
-        <TrustSection />
-        <WorkflowSteps />
-        <InteractiveShowcase />
-        {/* The one claim no rival can make: every fix is checked after it ships. */}
-        <ProofLedger />
-        <FeatureCards />
-        {/* Who it is for, and the rules that keep a fix safe. */}
-        <ValueSection />
-        <CostComparison />
+        <LandingCapabilities />
+        <LandingShowcase />
+        <LandingWorkflow />
+        <LandingComparison />
         <FaqSection />
-
-        {/* Final CTA */}
         <FinalCTA />
       </main>
       <LandingFooter />

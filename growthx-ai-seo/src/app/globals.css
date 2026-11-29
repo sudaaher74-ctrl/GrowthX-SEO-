@@ -1402,5 +1402,55 @@ dialog::backdrop {
   color: #fafafa;
 }
 
+/* ── Modern Responsive Landing Primitives (WCAG 1.4.4, 1.4.10, 2.4.11, 2.5.5) ── */
+html {
+  scroll-padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+}
+
+.landing-h1 {
+  font-size: clamp(2rem, 1.35rem + 2.5vw, 3.35rem);
+  text-wrap: balance;
+}
+
+.landing-h2 {
+  font-size: clamp(1.5rem, 1.15rem + 1.6vw, 2.5rem);
+  text-wrap: balance;
+}
+
+.landing-prose {
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.landing-cq {
+  container-type: inline-size;
+}
+
+.landing-tablist {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+}
+
+.landing-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.landing-tab {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.landing-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--color-signal-400);
+}
+
+
 
 

@@ -108,12 +108,12 @@ export function DomainAuditForm({
           placeholder="yourwebsite.com"
           aria-invalid={showError ? "true" : "false"}
           aria-describedby={showError ? errorId : undefined}
-          className="flex-1 bg-transparent px-3.5 sm:px-4 py-2.5 text-sm font-medium text-brand-950 placeholder-brand-400 outline-none focus:outline-none focus:ring-0"
+          className="min-h-11 min-w-0 flex-1 bg-transparent px-3.5 sm:px-4 py-2.5 text-base sm:text-sm font-medium text-brand-950 placeholder-brand-400 outline-none focus:outline-none focus:ring-0"
           style={{ outline: "none", boxShadow: "none" }}
         />
         <button
           type="submit"
-          className="inline-flex items-center justify-center gap-2 bg-signal-400 hover:bg-signal-500 active:scale-[0.98] text-signal-ink font-extrabold text-sm px-5 sm:px-6 py-2.5 rounded-xl transition-all shadow-xs shrink-0 cursor-pointer"
+          className="inline-flex min-h-11 items-center justify-center gap-2 bg-signal-400 hover:bg-signal-500 active:scale-[0.98] text-signal-ink font-extrabold text-sm px-5 sm:px-6 py-2.5 rounded-xl transition-all shadow-xs shrink-0 cursor-pointer"
         >
           <span>{buttonLabel}</span>
           <ArrowRight size={14} />

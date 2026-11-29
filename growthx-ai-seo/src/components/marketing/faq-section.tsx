@@ -25,17 +25,17 @@ export function FaqSection() {
     <section
       id="faq"
       aria-labelledby="faq-heading"
-      className="py-24 lg:py-32 border-b border-brand-200 relative scroll-mt-16"
+      className="py-16 sm:py-24 border-b border-brand-200 relative"
     >
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-2.5 text-left">
-            <p className="text-xs font-bold uppercase tracking-widest text-brand-500">
+          <div className="space-y-2 text-left">
+            <p className="font-mono text-xs font-semibold uppercase tracking-widest text-brand-500">
               Frequently Asked Questions
             </p>
             <h2
               id="faq-heading"
-              className="text-3xl sm:text-4xl font-extrabold text-brand-950 leading-tight tracking-tight"
+              className="landing-h2 font-extrabold text-brand-950 leading-tight tracking-tight"
             >
               Everything you need to know.
             </h2>
@@ -45,7 +45,7 @@ export function FaqSection() {
             type="button"
             onClick={toggleAll}
             aria-expanded={allExpanded}
-            className="self-start sm:self-auto rounded-full border border-brand-200 bg-surface-1 hover:bg-surface-2 px-3.5 py-1.5 text-xs font-bold text-brand-800 transition-colors cursor-pointer shrink-0"
+            className="self-start sm:self-auto min-h-10 rounded-full border border-brand-200 bg-surface-1 hover:bg-surface-2 px-4 py-2 text-xs font-bold text-brand-800 transition-colors cursor-pointer shrink-0"
           >
             {allExpanded ? "Collapse all" : "Expand all"}
           </button>
