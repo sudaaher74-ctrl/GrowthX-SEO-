@@ -11,29 +11,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Development Dependencies stage (used for building).
-# Install npm packages BEFORE copying prisma/ so schema/migration edits reuse
-# the cached node_modules layer instead of re-downloading ~800MB on every deploy.
 FROM base AS deps
 COPY package*.json ./
-RUN npm ci
 COPY prisma ./prisma/
-RUN npx prisma generate
+RUN npm ci && npx prisma generate
 
-# Production Dependencies stage (raw npm packages before prisma generate so the
-# Playwright browser stage stays cached across schema and source edits).
-FROM base AS prod-deps-raw
+# Production Dependencies stage (used for runtime).
+FROM base AS prod-deps
 COPY package*.json ./
-ENV NODE_ENV=production
-RUN npm ci --omit=dev
-
-FROM prod-deps-raw AS prod-deps
 COPY prisma ./prisma/
-RUN npx prisma generate
+ENV NODE_ENV=production
+RUN npm ci --omit=dev && npx prisma generate
 
 # Cached Chromium browser layer — only rebuilds when package*.json changes.
-FROM prod-deps-raw AS browser
+FROM base AS browser
+COPY package*.json ./
+ENV NODE_ENV=production
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN npx playwright install chromium && chown -R node:node /ms-playwright
+RUN npm ci --omit=dev --ignore-scripts && npx playwright install chromium && chown -R node:node /ms-playwright
 
 # Builder stage
 FROM base AS builder
