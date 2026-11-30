@@ -30,6 +30,8 @@ export class AnalyticsService {
    * provides the freshest completed daily figures matching AnalyticsReportService.
    */
   private static readonly PROCESSING_LAG_DAYS = 1;
+  /** GA4 finalises attribution/engagement over ~48–72 hours; re-read 3 days on incremental syncs. */
+  private static readonly RESTATEMENT_WINDOW_DAYS = 3;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -225,7 +227,7 @@ export class AnalyticsService {
       if (newest) {
         const start = new Date(newest.date);
         // GA4 revises recent days as processing completes, same as GSC.
-        start.setUTCDate(start.getUTCDate() - AnalyticsService.PROCESSING_LAG_DAYS);
+        start.setUTCDate(start.getUTCDate() - AnalyticsService.RESTATEMENT_WINDOW_DAYS);
         if (start < end) return { start, end };
       }
     }

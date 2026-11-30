@@ -152,7 +152,7 @@ export function VisualFixPreview({
               aria-label="Desktop preview"
               className={cn(
                 "rounded-md p-1.5 transition-colors cursor-pointer",
-                viewport === "desktop" ? "bg-brand-950 text-white" : "text-brand-500 hover:text-brand-950",
+                viewport === "desktop" ? "bg-signal-400 text-signal-ink" : "text-brand-500 hover:text-brand-950",
               )}
             >
               <Monitor size={12} />
@@ -163,7 +163,7 @@ export function VisualFixPreview({
               aria-label="Mobile preview"
               className={cn(
                 "rounded-md p-1.5 transition-colors cursor-pointer",
-                viewport === "mobile" ? "bg-brand-950 text-white" : "text-brand-500 hover:text-brand-950",
+                viewport === "mobile" ? "bg-signal-400 text-signal-ink" : "text-brand-500 hover:text-brand-950",
               )}
             >
               <Smartphone size={12} />

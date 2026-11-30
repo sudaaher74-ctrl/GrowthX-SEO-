@@ -216,7 +216,7 @@ export function PlanModal({
                         className={cn(
                           "rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
                           platform === p.id
-                            ? "bg-brand-950 text-white font-bold"
+                            ? "bg-signal-400 text-signal-ink font-bold"
                             : "border border-brand-200 bg-surface-1 text-brand-600 hover:text-brand-950",
                         )}
                       >

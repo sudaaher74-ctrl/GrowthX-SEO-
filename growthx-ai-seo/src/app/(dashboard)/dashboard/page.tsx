@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -21,6 +21,7 @@ import {
 import { StatusNote, relativeTime } from "@/components/ui/console";
 import {
   useWorkspace,
+  usePeriodDays,
   usePortfolio,
   useExecutiveSummary,
   useIssueCounts,
@@ -68,6 +69,27 @@ interface SetupStep {
 }
 
 const SEVERITY = SEVERITY_PLAIN;
+const GOOGLE_STALE_MS = 12 * 60 * 60 * 1000;
+const autoGscRefreshStarted = new Set<string>();
+
+function isGoogleSyncStale(lastSyncedAt: string | null | undefined): boolean {
+  if (!lastSyncedAt) return true;
+  const ts = Date.parse(lastSyncedAt);
+  if (!Number.isFinite(ts)) return true;
+  const now = Date.now();
+  if (now - ts >= GOOGLE_STALE_MS) return true;
+  const syncedDay = new Date(ts).toISOString().slice(0, 10);
+  const todayUtc = new Date(now).toISOString().slice(0, 10);
+  return syncedDay < todayUtc && now - ts >= 4 * 60 * 60 * 1000;
+}
+
+function formatShortIsoDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
 
 /**
  * Executive Dashboard — balanced visual density with inline sparklines,
@@ -76,6 +98,8 @@ const SEVERITY = SEVERITY_PLAIN;
  */
 export default function UnifiedDashboardPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const periodDays = usePeriodDays();
   const { orgId, projectId, projects, isLoading: workspaceLoading } = useWorkspace();
   const [selectedMetricKey, setSelectedMetricKey] = useState<MetricKey | null>(null);
   const [severityTab, setSeverityTab] = useState<"ALL" | IssueSeverity>("ALL");
@@ -156,19 +180,62 @@ export default function UnifiedDashboardPage() {
   const hasGsc = Boolean(executive.data?.connections?.searchConsole);
   const hasGa = Boolean(executive.data?.connections?.analytics || ga4.report.data?.state === "READY");
 
+  const googleConnections = useQuery({
+    queryKey: ["google-connections", projectId],
+    queryFn: () => api.googleConnections(projectId!),
+    enabled: !!projectId && (hasGsc || hasGa),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const gscSyncMutation = useMutation({
+    mutationFn: () => api.gscSync(projectId!),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["gsc-dash-series", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["executive-summary", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["google-connections", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["google-overview", projectId] });
+    },
+  });
+
+  const gscProvider = googleConnections.data?.providers.find((p) => p.id === "search_console");
+  const gaProvider = googleConnections.data?.providers.find((p) => p.id === "analytics");
+  const gscLastSyncedAt = gscProvider?.lastSyncedAt ?? null;
+  const gaLastSyncedAt = gaProvider?.lastSyncedAt ?? ga4.report.data?.lastSyncedAt ?? null;
+
+  // Automatically trigger a daily background GSC sync once per session when
+  // Search Console hasn't refreshed today (>12h stale or prior UTC day) so the
+  // dashboard chart updates daily instead of sitting on an old snapshot.
+  const { mutate: triggerGscSync } = gscSyncMutation;
+  useEffect(() => {
+    if (!projectId || !hasGsc) return;
+    if (gscProvider?.status !== "CONNECTED") return;
+    if (!isGoogleSyncStale(gscProvider.lastSyncedAt)) return;
+    if (autoGscRefreshStarted.has(projectId)) return;
+    autoGscRefreshStarted.add(projectId);
+    triggerGscSync();
+  }, [projectId, hasGsc, gscProvider?.status, gscProvider?.lastSyncedAt, triggerGscSync]);
+
   const gscSeries = useQuery({
-    queryKey: ["gsc-dash-series", projectId],
-    queryFn: () => api.gscTimeseries(projectId!, 28),
+    queryKey: ["gsc-dash-series", projectId, periodDays],
+    queryFn: () => api.gscTimeseries(projectId!, periodDays),
     enabled: !!projectId && hasGsc,
     retry: false,
   });
 
   const gaSeries = useQuery({
-    queryKey: ["ga4-dash-series", projectId],
-    queryFn: () => api.ga4Timeseries(projectId!, 28),
+    queryKey: ["ga4-dash-series", projectId, periodDays],
+    queryFn: () => api.ga4Timeseries(projectId!, periodDays),
     enabled: !!projectId && hasGa,
     retry: false,
   });
+
+  const isGoogleSyncing = gscSyncMutation.isPending || ga4.sync.isPending;
+  const syncDailyGoogleData = () => {
+    if (!projectId || isGoogleSyncing) return;
+    if (hasGsc) gscSyncMutation.mutate();
+    if (hasGa) ga4.sync.mutate();
+  };
 
   const shownCrawl = crawl.data?.status === "COMPLETED" ? crawl.data : (crawl.data?.lastCompleted ?? null);
   const crawlCompleted = Boolean(shownCrawl);
@@ -305,6 +372,12 @@ export default function UnifiedDashboardPage() {
       : metricKey === "sessions"
         ? visitsDisplay
         : null;
+  const isGscMetric = metricKey === "searchClicks" || metricKey === "impressions";
+  const activeLastSyncedAt = isGscMetric ? gscLastSyncedAt : gaLastSyncedAt;
+  const latestChartDateLabel = useMemo(() => {
+    const last = activeSeriesPoints?.[activeSeriesPoints.length - 1]?.date ?? null;
+    return formatShortIsoDate(last);
+  }, [activeSeriesPoints]);
 
   const trendStats = useMemo(() => {
     if (!activeSeriesPoints || activeSeriesPoints.length === 0) return null;
@@ -601,33 +674,68 @@ export default function UnifiedDashboardPage() {
               <h2 className="text-[15px] font-bold tracking-tight text-brand-950">
                 Search &amp; Traffic Velocity
               </h2>
-              <p className="mt-0.5 text-[12px] text-brand-400">
-                {metric.label} · last {rangeDays} days
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-brand-400">
+                <span>
+                  {metric.label} · last {rangeDays} days
+                </span>
+                {latestChartDateLabel && (
+                  <>
+                    <span>·</span>
+                    <span>through {latestChartDateLabel}</span>
+                  </>
+                )}
+                {isGoogleSyncing ? (
+                  <>
+                    <span>·</span>
+                    <span className="text-brand-700 font-medium">Syncing daily data…</span>
+                  </>
+                ) : activeLastSyncedAt ? (
+                  <>
+                    <span>·</span>
+                    <span>synced {relativeTime(activeLastSyncedAt)}</span>
+                  </>
+                ) : null}
               </p>
             </div>
 
-            <div
-              className="inline-flex items-center gap-1 rounded-xl border border-brand-200/70 bg-brand-100/60 p-1 text-[11.5px]"
-              role="tablist"
-              aria-label="Choose trend metric"
-            >
-              {metrics.map((m) => (
+            <div className="flex items-center gap-2">
+              {(hasGsc || hasGa) && (
                 <button
-                  key={m.key}
                   type="button"
-                  role="tab"
-                  aria-selected={m.key === metricKey}
-                  onClick={() => setSelectedMetricKey(m.key)}
-                  className={cn(
-                    "rounded-lg px-2.5 py-1 font-semibold transition cursor-pointer",
-                    m.key === metricKey
-                      ? "bg-signal-400 text-signal-ink font-bold shadow-2xs"
-                      : "text-brand-500 hover:text-brand-950",
-                  )}
+                  onClick={syncDailyGoogleData}
+                  disabled={isGoogleSyncing}
+                  title="Sync latest Google Search Console & Analytics data"
+                  aria-label="Sync latest Google data"
+                  className="inline-flex items-center gap-1 rounded-xl border border-brand-200/80 bg-surface-1 px-2.5 py-1.5 text-[11px] font-semibold text-brand-600 transition hover:bg-brand-50 hover:text-brand-950 disabled:opacity-50 cursor-pointer"
                 >
-                  {m.short}
+                  <RefreshCw size={12} className={isGoogleSyncing ? "animate-spin" : undefined} />
+                  <span className="hidden sm:inline">{isGoogleSyncing ? "Syncing" : "Sync"}</span>
                 </button>
-              ))}
+              )}
+
+              <div
+                className="inline-flex items-center gap-1 rounded-xl border border-brand-200/70 bg-brand-100/60 p-1 text-[11.5px]"
+                role="tablist"
+                aria-label="Choose trend metric"
+              >
+                {metrics.map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={m.key === metricKey}
+                    onClick={() => setSelectedMetricKey(m.key)}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 font-semibold transition cursor-pointer",
+                      m.key === metricKey
+                        ? "bg-signal-400 text-signal-ink font-bold shadow-2xs"
+                        : "text-brand-500 hover:text-brand-950",
+                    )}
+                  >
+                    {m.short}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

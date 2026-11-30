@@ -101,6 +101,8 @@ purgeLegacyTokens();
 
 let csrfCache: { token: string; expiresAt: number } | null = null;
 let csrfFetchInFlight: Promise<string | null> | null = null;
+let sameOriginBridgeToken: { token: string; expiresAt: number } | null = null;
+let bridgeTokenInFlight: Promise<string | null> | null = null;
 
 /**
  * The CSRF token is readable from the cookie only when the dashboard and API
@@ -183,6 +185,7 @@ export const auth = {
     clearLegacyCmsBrowserRecords();
     window.localStorage.setItem(SESSION_FLAG_KEY, "1");
     csrfCache = null;
+    sameOriginBridgeToken = null;
     notifyAuthChange();
   },
   getOrgId(): string | null {
@@ -201,6 +204,7 @@ export const auth = {
   },
   clear() {
     csrfCache = null;
+    sameOriginBridgeToken = null;
     clearLegacyCmsBrowserRecords();
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(TOKEN_KEY);
@@ -338,6 +342,90 @@ const refreshSession = createSessionRefresh({
 export async function renewSession(): Promise<RefreshResult> {
   if (!auth.isAuthenticated()) return 'expired';
   return refreshWithRetry(refreshVersion());
+}
+
+/**
+ * Acquires a short-lived in-memory access token from `/auth/refresh` so
+ * same-origin Next.js API routes (e.g. `/api/github/oauth`) can verify the
+ * signed-in Reigel user even when the dashboard (`reigel.in`) and backend API
+ * (`api.reigel.in`) do not share host-only auth cookies.
+ *
+ * Security invariants:
+ * - Never writes any token to `localStorage`, `sessionStorage`, or cookies.
+ * - Coordinates on the `reigel-session-refresh` Web Lock so it never races
+ *   with automatic token rotation in `refreshSession`.
+ * - Sends `X-CSRF-Token` from `/auth/csrf` so CsrfGuard verifies the origin
+ *   and double-submit token.
+ * - Cleared automatically on `auth.clear()` / `auth.markSignedIn()`.
+ */
+export async function acquireSameOriginBridgeToken(forceRefresh = false): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  if (!forceRefresh && sameOriginBridgeToken && sameOriginBridgeToken.expiresAt > Date.now()) {
+    return sameOriginBridgeToken.token;
+  }
+  if (!forceRefresh && bridgeTokenInFlight) {
+    return bridgeTokenInFlight;
+  }
+
+  const runInsideLock = async (): Promise<string | null> => {
+    if (!forceRefresh && sameOriginBridgeToken && sameOriginBridgeToken.expiresAt > Date.now()) {
+      return sameOriginBridgeToken.token;
+    }
+    try {
+      const csrfToken = await ensureCsrfToken(true);
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (csrfToken) headers["x-csrf-token"] = csrfToken;
+
+      const response = await fetch(`${getApiBase()}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: "{}",
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) {
+        sameOriginBridgeToken = null;
+        return null;
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        access_token?: string;
+        expires_in?: number;
+      };
+      const token = typeof data.access_token === "string" ? data.access_token.trim() : "";
+      if (!token) {
+        sameOriginBridgeToken = null;
+        return null;
+      }
+      const expiresInSec = typeof data.expires_in === "number" ? data.expires_in : 900;
+      const ttlMs = Math.max(
+        60_000,
+        Math.min((expiresInSec * 1000) - 120_000, 12 * 60 * 1000),
+      );
+      sameOriginBridgeToken = { token, expiresAt: Date.now() + ttlMs };
+      csrfCache = null;
+      try {
+        window.localStorage.setItem(REFRESH_VERSION_KEY, crypto.randomUUID());
+      } catch {
+        // Storage may be unavailable.
+      }
+      return token;
+    } catch {
+      return null;
+    }
+  };
+
+  const pending: Promise<string | null> = (async () =>
+    typeof navigator !== "undefined" && navigator.locks
+      ? await navigator.locks.request("reigel-session-refresh", runInsideLock)
+      : await runInsideLock())();
+
+  bridgeTokenInFlight = pending;
+  try {
+    return await pending;
+  } finally {
+    if (bridgeTokenInFlight === pending) bridgeTokenInFlight = null;
+  }
 }
 
 async function refreshWithRetry(observedVersion: string): Promise<RefreshResult> {

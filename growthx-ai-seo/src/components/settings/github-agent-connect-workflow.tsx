@@ -19,7 +19,11 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { GitHubLogo } from "@/components/settings/integration-logos";
-import { clearLegacyCmsBrowserRecords, getApiBase } from "@/lib/api-client";
+import {
+  acquireSameOriginBridgeToken,
+  clearLegacyCmsBrowserRecords,
+  getApiBase,
+} from "@/lib/api-client";
 import { errorMessage } from "@/lib/error-message";
 
 export interface GitHubAgentConnectWorkflowProps {
@@ -76,6 +80,15 @@ function inferFramework(repo: GitHubLiveRepo): string {
   return "nextjs";
 }
 
+function isCrossHostApi(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return new URL(getApiBase()).hostname !== window.location.hostname;
+  } catch {
+    return false;
+  }
+}
+
 export function GitHubAgentConnectWorkflow({
   projectId,
   projectDomain,
@@ -121,6 +134,7 @@ export function GitHubAgentConnectWorkflow({
 
   const [errorText, setErrorText] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [initialSessionChecked, setInitialSessionChecked] = useState<boolean>(false);
 
   const popupRef = useRef<Window | null>(null);
   const manifestFormRef = useRef<HTMLFormElement | null>(null);
@@ -128,52 +142,64 @@ export function GitHubAgentConnectWorkflow({
   const [manifestJson, setManifestJson] = useState<string>("");
 
   /**
-   * Calls `/api/github/oauth` and, if the short-lived `access_token` cookie has
-   * expired, silently refreshes the HttpOnly session via `/auth/refresh` once
-   * before retrying.
+   * Calls `/api/github/oauth` (`GET` or `POST`). When the dashboard (`reigel.in`)
+   * and API (`api.reigel.in`) live on different hostnames, attaches an ephemeral
+   * in-memory Bearer token obtained via `/auth/refresh` (with CSRF verification)
+   * so same-origin Next.js routes can verify the signed-in user even when auth
+   * cookies are host-only on the API subdomain. Retries once on 401 with a fresh
+   * token.
    */
-  const postGitHubOAuth = useCallback(async (payload: Record<string, unknown>): Promise<Response> => {
-    const send = () =>
-      fetch("/api/github/oauth", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        cache: "no-store",
-        signal: AbortSignal.timeout(12000),
-      });
-
-    let res = await send();
-    if (res.status === 401) {
-      try {
-        const refreshRes = await fetch(`${getApiBase()}/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Auth-Mode": "cookie",
-          },
-          body: "{}",
-          signal: AbortSignal.timeout(8000),
+  const fetchGitHubOAuth = useCallback(
+    async (
+      method: "GET" | "POST",
+      payload?: Record<string, unknown>,
+    ): Promise<Response> => {
+      const send = (bearerToken: string | null) => {
+        const headers: Record<string, string> = {};
+        if (method === "POST") headers["Content-Type"] = "application/json";
+        if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+        return fetch("/api/github/oauth", {
+          method,
+          credentials: "same-origin",
+          headers,
+          body: method === "POST" ? JSON.stringify(payload ?? {}) : undefined,
+          cache: "no-store",
+          signal: AbortSignal.timeout(12000),
         });
-        if (refreshRes.ok) {
-          res = await send();
-        }
-      } catch {
-        // Return the original 401 so the UI displays a clear error instead of spinning.
+      };
+
+      let token: string | null = null;
+      if (isCrossHostApi()) {
+        token = await acquireSameOriginBridgeToken(false);
       }
-    }
-    return res;
-  }, []);
+
+      let res = await send(token);
+      if (res.status === 401) {
+        const freshToken = await acquireSameOriginBridgeToken(true);
+        if (freshToken) {
+          res = await send(freshToken);
+        }
+      }
+      return res;
+    },
+    [],
+  );
+
+  const postGitHubOAuth = useCallback(
+    (payload: Record<string, unknown>): Promise<Response> =>
+      fetchGitHubOAuth("POST", payload),
+    [fetchGitHubOAuth],
+  );
   const [manifestActionUrl, setManifestActionUrl] = useState<string>(
     "https://github.com/settings/apps/new",
   );
 
   // Purge any legacy browser-stored GitHub secrets and check server-side user-bound GitHub session
   useEffect(() => {
+    let cancelled = false;
     clearLegacyCmsBrowserRecords();
 
-    fetch("/api/github/oauth", { credentials: "same-origin", cache: "no-store" })
+    fetchGitHubOAuth("GET")
       .then((r) => r.json())
       .then(
         (cfg: {
@@ -182,6 +208,7 @@ export function GitHubAgentConnectWorkflow({
           authenticated?: boolean;
           user?: GitHubAuthenticatedUser | null;
         }) => {
+          if (cancelled) return;
           if (cfg?.appSlug) setServerAppSlug(cfg.appSlug);
           if (cfg?.customAppSlug) setCustomAppSlug(cfg.customAppSlug);
           if (cfg?.authenticated && cfg?.user?.login) {
@@ -193,8 +220,15 @@ export function GitHubAgentConnectWorkflow({
       )
       .catch(() => {
         // ignore
+      })
+      .finally(() => {
+        if (!cancelled) setInitialSessionChecked(true);
       });
-  }, []);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchGitHubOAuth]);
 
   // Fetch real repositories via server-side user-bound GitHub session (never exposing token to browser JS)
   const fetchLiveRepositories = useCallback(async () => {
@@ -285,10 +319,17 @@ export function GitHubAgentConnectWorkflow({
   }, [postGitHubOAuth]);
 
   useEffect(() => {
-    if (!ghUser && !oauthCode && !deviceCode && !isStartingDevice && !deviceStartAttemptedRef.current) {
+    if (
+      initialSessionChecked &&
+      !ghUser &&
+      !oauthCode &&
+      !deviceCode &&
+      !isStartingDevice &&
+      !deviceStartAttemptedRef.current
+    ) {
       startDeviceSession();
     }
-  }, [ghUser, oauthCode, deviceCode, isStartingDevice, startDeviceSession]);
+  }, [initialSessionChecked, ghUser, oauthCode, deviceCode, isStartingDevice, startDeviceSession]);
 
   // Handle callback code from `https://github.com` (`/api/github/callback`) using single-use browser-bound state
   useEffect(() => {
@@ -304,16 +345,11 @@ export function GitHubAgentConnectWorkflow({
       try {
         // First try standard web OAuth exchange; if state purpose was manifest registration, try manifest_convert
         setStatusBanner("Completing verified GitHub OAuth handshake…");
-        const webRes = await fetch("/api/github/oauth", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "exchange_code",
-            code: oauthCode,
-            state: oauthState,
-            projectId,
-          }),
+        const webRes = await postGitHubOAuth({
+          action: "exchange_code",
+          code: oauthCode,
+          state: oauthState,
+          projectId,
         });
         const webData = (await webRes.json()) as {
           status?: string;
@@ -341,16 +377,11 @@ export function GitHubAgentConnectWorkflow({
         // If web exchange failed with purpose mismatch, complete manifest registration
         if (webData.error && /purpose mismatch/i.test(webData.error)) {
           setStatusBanner("Finalizing your GitHub App registration with github.com…");
-          const mfRes = await fetch("/api/github/oauth", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "manifest_convert",
-              code: oauthCode,
-              state: oauthState,
-              projectId,
-            }),
+          const mfRes = await postGitHubOAuth({
+            action: "manifest_convert",
+            code: oauthCode,
+            state: oauthState,
+            projectId,
           });
           const mfData = (await mfRes.json()) as {
             slug?: string;
@@ -379,7 +410,7 @@ export function GitHubAgentConnectWorkflow({
     return () => {
       cancelled = true;
     };
-  }, [oauthCode, oauthState, projectId]);
+  }, [oauthCode, oauthState, projectId, postGitHubOAuth]);
 
   // Poll `/api/github/oauth` (`action: "device_poll"`) while the user authorizes on `https://github.com/login/device`
   useEffect(() => {
@@ -468,12 +499,7 @@ export function GitHubAgentConnectWorkflow({
     if (!activeAppSlug || !projectId) return;
     setErrorText(null);
     try {
-      const res = await fetch("/api/github/oauth", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "init_web_oauth", projectId }),
-      });
+      const res = await postGitHubOAuth({ action: "init_web_oauth", projectId });
       const data = (await res.json()) as { authorizeUrl?: string; error?: string };
       if (!res.ok || !data.authorizeUrl) {
         throw new Error(data.error || "Could not start verified GitHub OAuth transaction.");
@@ -489,12 +515,7 @@ export function GitHubAgentConnectWorkflow({
     if (typeof window === "undefined" || !projectId) return;
     setErrorText(null);
     try {
-      const res = await fetch("/api/github/oauth", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "init_manifest", projectId }),
-      });
+      const res = await postGitHubOAuth({ action: "init_manifest", projectId });
       const data = (await res.json()) as { authorizeUrl?: string; error?: string };
       if (!res.ok || !data.authorizeUrl) {
         throw new Error(data.error || "Could not initialize GitHub App registration.");
@@ -706,7 +727,7 @@ export function GitHubAgentConnectWorkflow({
             <div className="rounded-2xl border border-brand-200 bg-surface-2/60 p-5 space-y-4">
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div className="space-y-1 min-w-0 flex-1">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-950 px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-1 px-2.5 py-0.5 text-[10.5px] font-semibold text-brand-900">
                     Step 1 of 2 · GitHub.com Authentication
                   </span>
                   <h3 className="text-sm font-bold text-brand-950 pt-1">
@@ -740,7 +761,7 @@ export function GitHubAgentConnectWorkflow({
                     <button
                       type="button"
                       onClick={handleInstallGitHubAppRedirect}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-brand-950 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-brand-800"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-4 py-2.5 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 cursor-pointer"
                     >
                       <span>Install &amp; Authorize on GitHub.com</span>
                       <ExternalLink size={13} />
@@ -823,7 +844,7 @@ export function GitHubAgentConnectWorkflow({
                     type="button"
                     disabled={!userCode || isStartingDevice}
                     onClick={handleCopyAndOpenGitHub}
-                    className="inline-flex items-center gap-2 rounded-xl bg-brand-950 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-brand-800 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-xl bg-signal-400 px-4 py-2.5 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <span>
                       {isWaitingForGitHub ? "Re-open GitHub.com" : "Copy Code & Continue on GitHub.com"}
@@ -911,7 +932,7 @@ export function GitHubAgentConnectWorkflow({
                   <button
                     type="submit"
                     disabled={isVerifyingPat || !patValue.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-brand-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-800 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-4 py-2 text-xs font-bold text-signal-ink transition hover:bg-signal-500 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     {isVerifyingPat ? "Verifying…" : "Verify Token"}
                   </button>
@@ -933,7 +954,7 @@ export function GitHubAgentConnectWorkflow({
                     className="h-9 w-9 rounded-full border border-success-300 bg-surface-1 object-cover"
                   />
                 ) : (
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-950 text-xs font-bold text-white">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-signal-400 text-xs font-bold text-signal-ink">
                     {ghUser.login.slice(0, 2).toUpperCase()}
                   </div>
                 )}
@@ -1076,7 +1097,7 @@ export function GitHubAgentConnectWorkflow({
                         <span
                           className={`inline-flex h-5 w-5 items-center justify-center rounded-full border ${
                             isSelected
-                              ? "border-brand-950 bg-brand-950 text-white"
+                              ? "border-signal-400 bg-signal-400 text-signal-ink"
                               : "border-brand-300 bg-surface-1"
                           }`}
                         >
@@ -1179,7 +1200,7 @@ export function GitHubAgentConnectWorkflow({
               type="button"
               disabled={!selectedFullName || isConnectingRepo}
               onClick={handleConnectSelectedRepo}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-950 px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-brand-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-5 py-2 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <span>
                 {isConnectingRepo ? "Verifying & Connecting…" : "Connect Repository"}

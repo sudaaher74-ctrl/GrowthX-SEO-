@@ -107,4 +107,40 @@ describe('GoogleSyncScheduler', () => {
     expect(searchConsole.sync).toHaveBeenCalledWith('a');
     expect(analytics.sync).toHaveBeenCalledWith('b');
   });
+
+  it('catches up stale connections missed when the daily cron did not run', async () => {
+    const now = new Date('2026-11-30T07:20:00.000Z');
+    const { prisma, searchConsole, analytics, scheduler } = build([
+      { projectId: 'a', provider: 'search_console' },
+      { projectId: 'b', provider: 'analytics' },
+    ]);
+
+    await scheduler.syncStaleSources(now);
+
+    const where = prisma.integration.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({
+      status: 'CONNECTED',
+      selectedResourceId: { not: null },
+    });
+    expect(Array.isArray(where.OR)).toBe(true);
+    expect(searchConsole.sync).toHaveBeenCalledWith('a');
+    expect(analytics.sync).toHaveBeenCalledWith('b');
+  });
+
+  it('applies a failure cooldown on catch-up runs so broken connections are not retried every hour', async () => {
+    const sync = jest.fn().mockRejectedValue(new Error('temporary upstream error'));
+    const { scheduler } = build([{ projectId: 'a', provider: 'search_console' }], sync);
+
+    const t0 = new Date('2026-11-30T07:20:00.000Z');
+    await scheduler.syncStaleSources(t0);
+    expect(sync).toHaveBeenCalledTimes(1);
+
+    // 1 hour later — still inside 2-hour cooldown
+    await scheduler.syncStaleSources(new Date(t0.getTime() + 60 * 60 * 1000));
+    expect(sync).toHaveBeenCalledTimes(1);
+
+    // 2 hours + 1 minute later — eligible again
+    await scheduler.syncStaleSources(new Date(t0.getTime() + 121 * 60 * 1000));
+    expect(sync).toHaveBeenCalledTimes(2);
+  });
 });

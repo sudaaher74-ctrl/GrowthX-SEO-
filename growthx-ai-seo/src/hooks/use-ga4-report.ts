@@ -10,6 +10,19 @@ import { usePeriodDays } from "@/hooks/use-growthx";
  * header and a tab beneath it cannot both start one.
  */
 const firstFetchStarted = new Set<string>();
+const staleRefreshStarted = new Set<string>();
+const GA4_STALE_MS = 12 * 60 * 60 * 1000;
+
+function isStaleIso(lastSyncedAt: string | null | undefined): boolean {
+  if (!lastSyncedAt) return true;
+  const ts = Date.parse(lastSyncedAt);
+  if (!Number.isFinite(ts)) return true;
+  const now = Date.now();
+  if (now - ts >= GA4_STALE_MS) return true;
+  const syncedDay = new Date(ts).toISOString().slice(0, 10);
+  const todayUtc = new Date(now).toISOString().slice(0, 10);
+  return syncedDay < todayUtc && now - ts >= 4 * 60 * 60 * 1000;
+}
 
 /**
  * The GA4 report for the active workspace and the 7d / 28d / 90d window chosen
@@ -35,20 +48,38 @@ export function useGa4Report(projectId: string | null | undefined) {
 
   const sync = useMutation({
     mutationFn: () => api.ga4Sync(projectId!),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["ga4-report", projectId] }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["ga4-report", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["ga4-dash-series", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["executive-summary", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["google-connections", projectId] });
+    },
   });
 
   // A workspace that connected GA4 before this report existed has nothing
   // cached. Fetch once for it rather than leaving a screen that says "not
-  // fetched" beside a Connected badge. A failure is not retried automatically:
-  // it is shown, with a Retry button.
+  // fetched" beside a Connected badge. Also silently refresh once per session
+  // when the cached snapshot is from a previous day (>12h stale) so charts
+  // never get stuck on old dates.
   const { mutate } = sync;
   const state = report.data?.state;
+  const lastSyncedAt = report.data?.lastSyncedAt;
   useEffect(() => {
-    if (!projectId || state !== "NEVER_SYNCED" || firstFetchStarted.has(projectId)) return;
-    firstFetchStarted.add(projectId);
-    mutate();
-  }, [projectId, state, mutate]);
+    if (!projectId) return;
+    if (state === "NEVER_SYNCED" && !firstFetchStarted.has(projectId)) {
+      firstFetchStarted.add(projectId);
+      mutate();
+      return;
+    }
+    if (
+      (state === "READY" || state === "EMPTY") &&
+      isStaleIso(lastSyncedAt) &&
+      !staleRefreshStarted.has(projectId)
+    ) {
+      staleRefreshStarted.add(projectId);
+      mutate();
+    }
+  }, [projectId, state, lastSyncedAt, mutate]);
 
   return { report, sync, range, days };
 }

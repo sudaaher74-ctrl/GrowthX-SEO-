@@ -285,7 +285,7 @@ export function CompetitorLinkGap({
                 onClick={() => setCompetitorFilter("ALL")}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                   competitorFilter === "ALL"
-                    ? "bg-brand-900 text-white"
+                    ? "bg-signal-400 text-signal-ink font-bold"
                     : "bg-brand-100 text-brand-700 hover:bg-brand-200"
                 }`}
               >
@@ -298,7 +298,7 @@ export function CompetitorLinkGap({
                   onClick={() => setCompetitorFilter(comp.domain)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                     competitorFilter === comp.domain
-                      ? "bg-brand-900 text-white"
+                      ? "bg-signal-400 text-signal-ink font-bold"
                       : "bg-brand-100 text-brand-700 hover:bg-brand-200"
                   }`}
                 >
