@@ -252,7 +252,7 @@ export function PlanView({
               icon={<Globe size={12} />}
               onClick={() => setCmsFinding(null)}
             >
-              Auto-Apply (CMS)
+              Publish to Website
             </ActionButton>
           )}
           <ActionButton
@@ -382,6 +382,8 @@ export function PlanView({
                 guideDifficulty={guide.difficulty}
                 guideDifficultyLabel={guide.difficultyLabel}
                 guideTime={guide.estimatedTime}
+                guideWhatIsWrong={guide.whatIsWrong}
+                guideWhyItMatters={guide.whyItMatters}
                 domain={domain}
                 selected={selectedIds.includes(f.id)}
                 onToggleSelect={() => toggleSelectFinding(f.id)}
@@ -469,11 +471,15 @@ export function PlanView({
   );
 }
 
+const TECH_JARGON_RE = /\b(json-?ld|canonical|hreflang|dom|http\s*\d|cls|lcp|inp|ttfb|h1|h2|meta\s+tag|schema\.org|og:|noindex|robots\.txt|crawl\s+depth|serp)\b/i;
+
 function FindingRow({
   finding: f,
   guideDifficulty,
   guideDifficultyLabel,
   guideTime,
+  guideWhatIsWrong,
+  guideWhyItMatters,
   domain,
   selected,
   onToggleSelect,
@@ -489,6 +495,8 @@ function FindingRow({
   guideDifficulty: "no_code" | "cms_or_dev" | "developer";
   guideDifficultyLabel: string;
   guideTime: string;
+  guideWhatIsWrong: string;
+  guideWhyItMatters: string;
   domain: string | null;
   selected: boolean;
   onToggleSelect: () => void;
@@ -504,6 +512,10 @@ function FindingRow({
   const group = groupOf(f.source);
   const lifecycle = f.lifecycle ?? "DETECTED";
   const pageCount = f.affectedCount ?? f.affectedPages?.length ?? 0;
+  const plainHeadline =
+    !f.summary || TECH_JARGON_RE.test(f.summary)
+      ? guideWhatIsWrong || f.summary
+      : f.summary;
 
   return (
     <li className="px-5 py-3.5 transition hover:bg-surface-2/40">
@@ -538,7 +550,12 @@ function FindingRow({
                   </Pill>
                 )}
               </div>
-              <p className="mt-0.5 line-clamp-1 text-xs text-brand-500">{f.summary}</p>
+              <p className="mt-0.5 line-clamp-1 text-xs text-brand-600">{plainHeadline}</p>
+              {!open && guideWhyItMatters && (
+                <p className="mt-0.5 line-clamp-1 text-[11px] text-brand-400">
+                  Why it matters: {guideWhyItMatters}
+                </p>
+              )}
             </div>
           </div>
 
@@ -552,7 +569,7 @@ function FindingRow({
               )}
             >
               {guideDifficulty === "no_code" ? <UserCheck size={11} /> : <Wrench size={11} />}
-              <span>{guideDifficulty === "no_code" ? "No coding" : guideDifficultyLabel === "Best sent to developer" ? "Developer" : "CMS / Dev"}</span>
+              <span>{guideDifficulty === "no_code" ? "Easy fix" : guideDifficultyLabel === "Best sent to developer" ? "Developer" : "Quick fix"}</span>
             </span>
 
             <span className="hidden md:inline-flex items-center gap-1 font-mono text-[11px] text-brand-400 tabular-nums">
@@ -567,7 +584,7 @@ function FindingRow({
             )}
 
             <span className="inline-flex items-center gap-1 font-semibold text-brand-700">
-              <span className="hidden sm:inline">{open ? "Hide" : "Solution"}</span>
+              <span className="hidden sm:inline">{open ? "Hide" : "How to fix"}</span>
               {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </span>
           </div>

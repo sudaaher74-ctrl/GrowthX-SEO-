@@ -9,6 +9,7 @@ import {
   RecommendationImpact,
   } from '@prisma/client';
 import { USABLE_CRAWL } from '../crawler/crawl-selection';
+import { isLegalOrUtilityPage } from '../crawler/audit-xray.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AgentRunService } from '../agents/agent-run.service';
 import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
@@ -100,16 +101,19 @@ export class StrategyService {
         }),
         this.prisma.page.findMany({
           where: { crawlJobId: latestCrawl.id },
-          select: { url: true, title: true, wordCount: true },
+          select: { url: true, title: true, wordCount: true, pageType: true },
           orderBy: { wordCount: 'desc' },
-          take: SAMPLE_PAGE_LIMIT,
+          take: SAMPLE_PAGE_LIMIT * 2,
         }),
       ]);
 
       criticalIssues = critical;
       highIssues = high;
       topIssueTypes = grouped.map((g: any) => ({ issueType: g.issueType, count: g._count.issueType }));
-      samplePages = pages;
+      const nonUtilityPages = pages.filter((p) => !isLegalOrUtilityPage(p.url, p.pageType));
+      samplePages = (nonUtilityPages.length > 0 ? nonUtilityPages : pages)
+        .slice(0, SAMPLE_PAGE_LIMIT)
+        .map(({ url, title, wordCount }) => ({ url, title, wordCount }));
     }
 
     const trackedPromptCount = await this.prisma.trackedPrompt.count({
@@ -298,8 +302,47 @@ export class StrategyService {
       }
     }
 
+    // Business Brain profile (confirmed offerings & service areas)
+    const profile = this.prisma.projectBusinessProfile?.findUnique
+      ? await this.prisma.projectBusinessProfile
+          .findUnique({
+            where: { projectId },
+            select: {
+              businessName: true,
+              industry: true,
+              businessModel: true,
+              summary: true,
+              offerings: true,
+              city: true,
+              signals: true,
+            },
+          })
+          .catch(() => null)
+      : null;
+
+    const serviceAreas: string[] = [];
+    if (profile?.city) serviceAreas.push(profile.city);
+    for (const sig of profile?.signals ?? []) {
+      const m = /^targetCities\s*:\s*(.+)$/i.exec(sig || '');
+      if (!m) continue;
+      for (const part of m[1].split(',')) {
+        const clean = part.trim();
+        if (clean && !serviceAreas.some((a) => a.toLowerCase() === clean.toLowerCase())) {
+          serviceAreas.push(clean);
+        }
+      }
+    }
+
     return {
-      business: { projectName: project.name, domains: project.websites.map((w) => w.domain) },
+      business: {
+        projectName: profile?.businessName || project.name,
+        domains: project.websites.map((w) => w.domain),
+        industry: profile?.industry ?? null,
+        businessModel: profile?.businessModel ?? null,
+        summary: profile?.summary ?? null,
+        offerings: (profile?.offerings ?? []).filter(Boolean),
+        serviceAreas,
+      },
       site: {
         crawlJobId: latestCrawl?.id ?? null,
         pagesCrawled: latestCrawl?.pagesCrawled ?? 0,

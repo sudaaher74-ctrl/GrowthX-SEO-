@@ -13,6 +13,11 @@ export interface StrategyEvidence {
   business: {
     projectName: string;
     domains: string[];
+    industry?: string | null;
+    businessModel?: string | null;
+    summary?: string | null;
+    offerings?: string[];
+    serviceAreas?: string[];
   };
   site: {
     /** The crawl these figures came from, so evidence can point back at it. */
@@ -341,8 +346,24 @@ export function buildStrategyPrompt(evidence: StrategyEvidence, records: KeyedEv
       ? `# Backlinks & Authority\nVerified backlinks: ${backlinks.verifiedCount} across ${backlinks.referringDomains} referring domains · Lost backlinks: ${backlinks.lostCount}`
       : '# Backlinks & Authority\nNo verified backlink scan recorded yet. Treat off-page authority as unmeasured.';
 
+  const businessLines = [
+    `Name: ${business.projectName}`,
+    `Domains: ${business.domains.join(', ') || '(none)'}`,
+  ];
+  if (business.industry) businessLines.push(`Industry: ${business.industry}${business.businessModel ? ` (${business.businessModel})` : ''}`);
+  if (business.summary) businessLines.push(`What this business does: ${business.summary}`);
+  if (business.offerings && business.offerings.length > 0) {
+    businessLines.push(`Confirmed products/services sold: ${business.offerings.join(', ')}`);
+    businessLines.push(
+      'SCOPE LOCK: Every roadmap action, content plan idea, and social theme MUST focus strictly on these confirmed products/services — never recommend content for unrelated products sold by larger competitors.',
+    );
+  }
+  if (business.serviceAreas && business.serviceAreas.length > 0) {
+    businessLines.push(`Confirmed service areas / target cities: ${business.serviceAreas.join(', ')}`);
+  }
+
   const sections = [
-    `# Business\nName: ${business.projectName}\nDomains: ${business.domains.join(', ') || '(none)'}`,
+    `# Business\n${businessLines.join('\n')}`,
 
     `# Site audit\nPages crawled: ${site.pagesCrawled}\nLast crawled: ${site.lastCrawledAt ?? 'never'}\n` +
       `Critical issues: ${site.criticalIssues}\nHigh issues: ${site.highIssues}\n` +

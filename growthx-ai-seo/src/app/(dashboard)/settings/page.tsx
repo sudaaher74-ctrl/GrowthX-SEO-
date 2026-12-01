@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState, useMemo, useEffect } from "react";
+import { Suspense, useState, useMemo, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -194,10 +195,10 @@ function SettingsClient() {
   const cmsLabel = wpQuery.data?.connected
     ? "WordPress"
     : shopifyQuery.data?.connected
-    ? "Shopify"
-    : webflowQuery.data?.connected
-    ? "Webflow"
-    : "Manual";
+      ? "Shopify"
+      : webflowQuery.data?.connected
+        ? "Webflow"
+        : "Manual";
 
   const totalConnectedServices =
     (isGscConnected ? 1 : 0) +
@@ -390,11 +391,10 @@ function SidebarItem({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] transition-colors ${
-        active
+      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] transition-colors ${active
           ? "bg-brand-100 font-semibold text-brand-950 shadow-2xs"
           : "font-medium text-brand-600 hover:bg-brand-50 hover:text-brand-950"
-      }`}
+        }`}
     >
       <span className={active ? "text-brand-950" : "text-brand-400"}>{icon}</span>
       <span>{label}</span>
@@ -457,6 +457,8 @@ function IntegrationsView() {
     retry: false,
   });
 
+  const [actionNotice, setActionNotice] = useState<{ type: "success" | "warn" | "error"; text: string } | null>(null);
+
   const disconnectWp = useMutation({
     mutationFn: () => api.disconnectWordPress(projectId!),
     onSuccess: () => {
@@ -503,8 +505,64 @@ function IntegrationsView() {
     }
   }, [githubOauthCode, githubInstallationId]);
 
-  const [showGscPicker, setShowGscPicker] = useState(false);
-  const [showGa4Picker, setShowGa4Picker] = useState(false);
+  // Handle 1-click WordPress native authorization callback (?wp_auth=1&site_url=...&user_login=...&password=...)
+  const wpCallbackHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!projectId || typeof window === "undefined") return;
+    const wpAuth = searchParams?.get("wp_auth");
+    if (!wpAuth) return;
+    if (wpAuth === "cancelled") {
+      setActionNotice({ type: "warn", text: "WordPress authorization was cancelled." });
+      const clean = new URL(window.location.href);
+      clean.searchParams.delete("wp_auth");
+      window.history.replaceState(null, "", clean.toString());
+      return;
+    }
+    const wpSiteUrl = searchParams?.get("site_url") || "";
+    const wpUser = searchParams?.get("user_login") || "";
+    const wpPass = searchParams?.get("password") || "";
+    if (!wpSiteUrl || !wpUser || !wpPass) return;
+
+    const sig = `${projectId}:${wpSiteUrl}:${wpUser}`;
+    if (wpCallbackHandledRef.current === sig) return;
+    wpCallbackHandledRef.current = sig;
+
+    // Immediately scrub credentials from the browser URL bar before verifying
+    const clean = new URL(window.location.href);
+    clean.searchParams.delete("wp_auth");
+    clean.searchParams.delete("site_url");
+    clean.searchParams.delete("user_login");
+    clean.searchParams.delete("password");
+    window.history.replaceState(null, "", clean.toString());
+
+    void api
+      .connectWordPress(projectId, {
+        siteUrl: wpSiteUrl,
+        username: wpUser,
+        appPassword: wpPass,
+      })
+      .then((res) => {
+        qc.invalidateQueries({ queryKey: ["wordpress-connection", projectId] });
+        setActionNotice({
+          type: "success",
+          text: `Connected WordPress (${res.siteUrl}) automatically!`,
+        });
+      })
+      .catch((err) => {
+        setActionNotice({ type: "error", text: errorMessage(err) });
+      });
+  }, [projectId, searchParams, qc]);
+
+  const [showGscPicker, setShowGscPicker] = useState(
+    () =>
+      searchParams?.get("google") === "select" &&
+      (searchParams?.get("provider") === "search_console" || searchParams?.get("provider") === "google_suite"),
+  );
+  const [showGa4Picker, setShowGa4Picker] = useState(
+    () =>
+      searchParams?.get("google") === "select" &&
+      (searchParams?.get("provider") === "analytics" || searchParams?.get("provider") === "google_suite"),
+  );
   const [expandedConnector, setExpandedConnector] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<{ type: "success" | "warn" | "error"; text: string } | null>(null);
 
@@ -512,7 +570,14 @@ function IntegrationsView() {
   const urlNotice = useMemo(() => {
     const googleStatus = searchParams?.get("google");
     const githubStatus = searchParams?.get("github");
+    const wpAuth = searchParams?.get("wp_auth");
     const provider = searchParams?.get("provider");
+    if (wpAuth === "cancelled") {
+      return {
+        type: "warn" as const,
+        text: "WordPress authorization was cancelled.",
+      };
+    }
     if (githubStatus === "cancelled") {
       return {
         type: "warn" as const,
@@ -522,7 +587,10 @@ function IntegrationsView() {
     if (googleStatus === "select") {
       return {
         type: "warn" as const,
-        text: `Google authorization succeeded! Please choose which ${provider === "search_console" ? "Search Console" : "Analytics"} property to read below.`,
+        text:
+          provider === "google_suite"
+            ? "Google connected! Pick your Search Console site and Google Analytics property below to start syncing."
+            : `Google authorization succeeded! Please choose which ${provider === "search_console" ? "Search Console" : "Analytics"} property to read below.`,
       };
     }
     if (googleStatus === "scopes") {
@@ -620,13 +688,12 @@ function IntegrationsView() {
     <div className="space-y-6">
       {notice && (
         <div
-          className={`flex items-start justify-between rounded-xl border p-4 text-xs ${
-            notice.type === "success"
+          className={`flex items-start justify-between rounded-xl border p-4 text-xs ${notice.type === "success"
               ? "border-success-200 bg-success-50 text-success-800"
               : notice.type === "error"
                 ? "border-error-200 bg-error-50 text-error-800"
                 : "border-warning-200 bg-warning-50 text-warning-800"
-          }`}
+            }`}
         >
           <span>{notice.text}</span>
           <button
@@ -640,15 +707,33 @@ function IntegrationsView() {
       )}
 
       {/* Integrations Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-brand-950">Integrations</h2>
           <p className="text-xs text-brand-500">Connect search telemetry, GitHub, and CMS platforms</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-2 px-3 py-1 text-xs font-semibold text-brand-800">
-          <span className={cn("h-1.5 w-1.5 rounded-full", totalConnected > 0 ? "bg-success-500" : "bg-brand-400")} />
-          <span>{totalConnected} {totalConnected === 1 ? "Service" : "Services"} Connected</span>
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {(!isGscConnected || !isGa4Connected) && !isGscNeedsSelection && !isGa4NeedsSelection && (
+            <button
+              type="button"
+              disabled={authorizeGoogle.isPending || !projectId || googleQuery.isLoading || googleQuery.isError}
+              onClick={() => authorizeGoogle.mutate("google_suite")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-3.5 py-1.5 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 disabled:opacity-50 cursor-pointer"
+            >
+              <span>
+                {authorizeGoogle.isPending
+                  ? "Opening Google…"
+                  : !isGscConnected && !isGa4Connected
+                    ? "Connect Google (Search + Analytics)"
+                    : "Connect Remaining Google Service"}
+              </span>
+            </button>
+          )}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-2 px-3 py-1 text-xs font-semibold text-brand-800">
+            <span className={cn("h-1.5 w-1.5 rounded-full", totalConnected > 0 ? "bg-success-500" : "bg-brand-400")} />
+            <span>{totalConnected} {totalConnected === 1 ? "Service" : "Services"} Connected</span>
+          </span>
+        </div>
       </div>
 
       <div>
@@ -1126,12 +1211,12 @@ function AutomationWebhooksView() {
   const serverSettings = automationSettingsQuery.data;
   const serverCadence: CadenceConfig = serverSettings
     ? {
-        frequency: serverSettings.crawlFrequency.toLowerCase() as CadenceConfig["frequency"],
-        pipelineMode: serverSettings.pipelineMode,
-        maxDepth: serverSettings.maxDepth,
-        maxConcurrency: serverSettings.maxConcurrency,
-        useSitemap: serverSettings.useSitemap,
-      }
+      frequency: serverSettings.crawlFrequency.toLowerCase() as CadenceConfig["frequency"],
+      pipelineMode: serverSettings.pipelineMode,
+      maxDepth: serverSettings.maxDepth,
+      maxConcurrency: serverSettings.maxConcurrency,
+      useSitemap: serverSettings.useSitemap,
+    }
     : DEFAULT_CADENCE_CONFIG;
 
   const [cadenceDraft, setCadenceDraft] = useState<{ projectId: string; value: CadenceConfig } | null>(null);
@@ -1165,18 +1250,18 @@ function AutomationWebhooksView() {
       ? webhooksDraft.value
       : serverWebhooks
         ? {
-            slackUrl: serverWebhooks.slackUrl,
-            discordUrl: serverWebhooks.discordUrl,
-            restUrl: serverWebhooks.restUrl,
-            secretToken: "",
-            events: {
-              healthDrop: serverWebhooks.events.healthDrop,
-              regressionDetected: serverWebhooks.events.regressionDetected,
-              crawlCompleted: serverWebhooks.events.crawlCompleted,
-              fixRolledBack: serverWebhooks.events.fixRolledBack,
-              monthlyReportLocked: serverWebhooks.events.monthlyReportLocked,
-            },
-          }
+          slackUrl: serverWebhooks.slackUrl,
+          discordUrl: serverWebhooks.discordUrl,
+          restUrl: serverWebhooks.restUrl,
+          secretToken: "",
+          events: {
+            healthDrop: serverWebhooks.events.healthDrop,
+            regressionDetected: serverWebhooks.events.regressionDetected,
+            crawlCompleted: serverWebhooks.events.crawlCompleted,
+            fixRolledBack: serverWebhooks.events.fixRolledBack,
+            monthlyReportLocked: serverWebhooks.events.monthlyReportLocked,
+          },
+        }
         : DEFAULT_WEBHOOK_CONFIG;
 
   const setWebhooks = (next: WebhookEndpointsConfig) =>
@@ -1680,9 +1765,9 @@ function AutomationWebhooksView() {
               <span className="font-mono font-semibold text-brand-800">
                 {serverSettings?.nextScheduledRunAt
                   ? new Date(serverSettings.nextScheduledRunAt).toLocaleString(undefined, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })
                   : cadence.frequency === "off"
                     ? "Paused (manual runs only)"
                     : "Save to compute schedule"}
@@ -2196,9 +2281,8 @@ function WebsitesView() {
         {clients.map((c) => (
           <div
             key={c.projectId}
-            className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs ${
-              c.projectId === projectId ? "ring-1 ring-signal-400" : ""
-            }`}
+            className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs ${c.projectId === projectId ? "ring-1 ring-signal-400" : ""
+              }`}
           >
             <div>
               <div className="flex items-center gap-2">
@@ -2406,9 +2490,9 @@ function AgentsView() {
     configDraft && configDraft.projectId === (projectId ?? "")
       ? configDraft.value
       : {
-          ...DEFAULT_AGENT_CONFIG,
-          ...((agentSettingsQuery.data?.agentAutonomy ?? {}) as Partial<AgentConfig>),
-        };
+        ...DEFAULT_AGENT_CONFIG,
+        ...((agentSettingsQuery.data?.agentAutonomy ?? {}) as Partial<AgentConfig>),
+      };
 
   const updateConfig = async (key: keyof AgentConfig, value: unknown) => {
     const next = { ...config, [key]: value };
@@ -2655,8 +2739,8 @@ function AgentsView() {
                             run.status === "MERGED" || run.status === "AWAITING_REVIEW"
                               ? "bg-success-50 text-success-700"
                               : run.status === "FAILED"
-                              ? "bg-error-50 text-error-700"
-                              : "bg-surface-3 text-brand-600",
+                                ? "bg-error-50 text-error-700"
+                                : "bg-surface-3 text-brand-600",
                           )}
                         >
                           {run.status}

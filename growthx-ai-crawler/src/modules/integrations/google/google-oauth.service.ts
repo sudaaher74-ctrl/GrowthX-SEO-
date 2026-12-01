@@ -22,6 +22,9 @@ import { GOOGLE_PROVIDERS, GoogleProviderId } from './google-provider';
 
 export const GOOGLE_INTEGRATION_TX_PROVIDER = 'google_integration';
 export const GOOGLE_INTEGRATION_NONCE_COOKIE = 'oauth_google_int_nonce';
+export const GOOGLE_SUITE_PROVIDER = 'google_suite' as const;
+export type GoogleAuthTarget = GoogleProviderId | typeof GOOGLE_SUITE_PROVIDER;
+const GOOGLE_SUITE_MEMBERS: GoogleProviderId[] = ['search_console', 'analytics'];
 
 /**
  * The one place a Google connection is created, refreshed, read and removed.
@@ -124,14 +127,17 @@ export class GoogleOAuthService {
    * cookie scoped to the callback path.
    */
   async startAuthorization(input: {
-    provider: GoogleProviderId;
+    provider: GoogleAuthTarget;
     projectId: string;
     organizationId: string;
     userId: string;
     returnTo?: string;
   }): Promise<{ authorizationUrl: string; browserNonce: string }> {
-    const provider = GOOGLE_PROVIDERS[input.provider];
-    if (!provider) throw new BadRequestException(`Unknown Google provider "${input.provider}".`);
+    const requestedScopes =
+      input.provider === GOOGLE_SUITE_PROVIDER
+        ? Array.from(new Set(GOOGLE_SUITE_MEMBERS.flatMap((id) => GOOGLE_PROVIDERS[id].scopes)))
+        : GOOGLE_PROVIDERS[input.provider]?.scopes;
+    if (!requestedScopes) throw new BadRequestException(`Unknown Google provider "${input.provider}".`);
     if (!this.oauthTransactions) {
       throw new ServiceUnavailableException('OAuth transaction store is unavailable.');
     }
@@ -150,7 +156,7 @@ export class GoogleOAuthService {
       access_type: 'offline',
       prompt: 'consent',
       include_granted_scopes: true,
-      scope: [...provider.scopes, 'openid', 'email'],
+      scope: [...requestedScopes, 'openid', 'email'],
       state: tx.state,
       ...(tx.codeChallenge
         ? {
@@ -173,7 +179,7 @@ export class GoogleOAuthService {
   async completeAuthorization(input: { code: string; state: string; browserNonce?: string }) {
     let projectId: string;
     let organizationId: string;
-    let providerId: GoogleProviderId;
+    let authTarget: GoogleAuthTarget;
     let returnTo: string | undefined;
     let pkceVerifier: string | null = null;
     let actorUserId: string | null = null;
@@ -189,7 +195,7 @@ export class GoogleOAuthService {
       }
       projectId = tx.projectId;
       organizationId = tx.organizationId;
-      providerId = tx.purpose as GoogleProviderId;
+      authTarget = tx.purpose as GoogleAuthTarget;
       returnTo = tx.returnTo ?? undefined;
       pkceVerifier = tx.pkceVerifier;
       actorUserId = tx.userId;
@@ -197,12 +203,19 @@ export class GoogleOAuthService {
       const state = decodeState(input.state);
       projectId = state.projectId;
       organizationId = state.organizationId;
-      providerId = state.provider as GoogleProviderId;
+      authTarget = state.provider as GoogleAuthTarget;
       returnTo = state.returnTo;
     }
 
-    const provider = GOOGLE_PROVIDERS[providerId];
-    if (!provider) throw new BadRequestException('OAuth state names a provider that does not exist.');
+    const targetProviders: GoogleProviderId[] =
+      authTarget === GOOGLE_SUITE_PROVIDER
+        ? GOOGLE_SUITE_MEMBERS
+        : GOOGLE_PROVIDERS[authTarget]
+          ? [authTarget]
+          : [];
+    if (targetProviders.length === 0) {
+      throw new BadRequestException('OAuth state names a provider that does not exist.');
+    }
 
     // Confirms the project still exists and still belongs to the organization
     // the transaction bound. A stale link from a deleted project must not write.
@@ -231,55 +244,72 @@ export class GoogleOAuthService {
       throw new BadRequestException('Google did not return an access token.');
     }
     const accountEmail = await this.accountEmail(oauthClient, tokens.access_token);
-
-    // Google returns a refresh token only when it feels like it. Reusing the
-    // stored one keeps a reconnect from silently downgrading a durable
-    // connection to a one-hour one.
-    const existing = await this.prisma.integration.findUnique({
-      where: { projectId_provider: { projectId, provider: providerId } },
-    });
-    const refreshToken = tokens.refresh_token
-      ? encryptToken(tokens.refresh_token)
-      : (existing?.refreshToken ?? null);
-
     const granted = (tokens.scope ?? '').split(' ').filter(Boolean);
-    // A customer can untick a scope on the consent screen. Better to find out
-    // here than when the first sync returns 403.
-    const missingScopes = provider.scopes.filter((scope) => granted.length > 0 && !granted.includes(scope));
 
-    const integration = await this.prisma.integration.upsert({
-      where: { projectId_provider: { projectId, provider: providerId } },
-      update: {
-        accessToken: encryptToken(tokens.access_token),
-        refreshToken,
-        expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
-        grantedScopes: granted,
-        googleAccountEmail: accountEmail ?? existing?.googleAccountEmail ?? null,
-        status: missingScopes.length > 0 ? 'ERROR' : 'NEEDS_SELECTION',
-        statusMessage:
-          missingScopes.length > 0
-            ? `Google did not grant the access needed to read your ${provider.label} data. Reconnect and accept all requested permissions.`
-            : null,
-      },
-      create: {
-        projectId,
-        provider: providerId,
-        accessToken: encryptToken(tokens.access_token),
-        refreshToken,
-        expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
-        grantedScopes: granted,
-        googleAccountEmail: accountEmail,
-        status: missingScopes.length > 0 ? 'ERROR' : 'NEEDS_SELECTION',
-        statusMessage:
-          missingScopes.length > 0
-            ? `Google did not grant the access needed to read your ${provider.label} data. Reconnect and accept all requested permissions.`
-            : null,
-      },
-    });
+    let primaryIntegration: any = null;
+    const allMissingScopes: string[] = [];
 
-    await this.record(integration.id, projectId, 'CONNECTED', `${provider.label} authorized.`);
+    for (const pid of targetProviders) {
+      const prov = GOOGLE_PROVIDERS[pid];
+      const existing = await this.prisma.integration.findUnique({
+        where: { projectId_provider: { projectId, provider: pid } },
+      });
+      const refreshToken = tokens.refresh_token
+        ? encryptToken(tokens.refresh_token)
+        : (existing?.refreshToken ?? null);
 
-    return { integration, provider, returnTo, missingScopes };
+      const missing = prov.scopes.filter((scope) => granted.length > 0 && !granted.includes(scope));
+      allMissingScopes.push(...missing);
+
+      const nextStatus =
+        missing.length > 0
+          ? 'ERROR'
+          : existing?.status === 'CONNECTED' && existing.selectedResourceId
+            ? 'CONNECTED'
+            : 'NEEDS_SELECTION';
+
+      const integration = await this.prisma.integration.upsert({
+        where: { projectId_provider: { projectId, provider: pid } },
+        update: {
+          accessToken: encryptToken(tokens.access_token),
+          refreshToken,
+          expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
+          grantedScopes: granted,
+          googleAccountEmail: accountEmail ?? existing?.googleAccountEmail ?? null,
+          status: nextStatus,
+          statusMessage:
+            missing.length > 0
+              ? `Google did not grant the access needed to read your ${prov.label} data. Reconnect and accept all requested permissions.`
+              : null,
+        },
+        create: {
+          projectId,
+          provider: pid,
+          accessToken: encryptToken(tokens.access_token),
+          refreshToken,
+          expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
+          grantedScopes: granted,
+          googleAccountEmail: accountEmail,
+          status: missing.length > 0 ? 'ERROR' : 'NEEDS_SELECTION',
+          statusMessage:
+            missing.length > 0
+              ? `Google did not grant the access needed to read your ${prov.label} data. Reconnect and accept all requested permissions.`
+              : null,
+        },
+      });
+
+      await this.record(integration.id, projectId, 'CONNECTED', `${prov.label} authorized.`);
+      if (!primaryIntegration) primaryIntegration = integration;
+    }
+
+    const provider = GOOGLE_PROVIDERS[targetProviders[0]];
+    return {
+      integration: primaryIntegration,
+      provider,
+      providerParam: authTarget,
+      returnTo,
+      missingScopes: allMissingScopes,
+    };
   }
 
   /**

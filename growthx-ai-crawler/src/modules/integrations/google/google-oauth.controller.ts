@@ -5,7 +5,12 @@ import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { Roles } from '../../auth/roles.decorator';
 import { getCookieBaseOptions } from '../../auth/auth-cookie.util';
 import { Role } from '@prisma/client';
-import { GOOGLE_INTEGRATION_NONCE_COOKIE, GoogleOAuthService } from './google-oauth.service';
+import {
+  GOOGLE_INTEGRATION_NONCE_COOKIE,
+  GOOGLE_SUITE_PROVIDER,
+  GoogleOAuthService,
+  type GoogleAuthTarget,
+} from './google-oauth.service';
 import { isGoogleProvider } from './google-provider';
 
 const GOOGLE_INT_COOKIE_PATH = '/api/integrations/google/callback';
@@ -63,7 +68,8 @@ export class GoogleOAuthCallbackController {
       // customer is sent straight to choosing one rather than to a card that
       // says "Connected" and returns nothing.
       const next = result.missingScopes.length > 0 ? 'scopes' : 'select';
-      return back(`${destination}?google=${next}&provider=${result.integration.provider}`);
+      const sep = destination.includes('?') ? '&' : '?';
+      return back(`${destination}${sep}google=${next}&provider=${result.providerParam || result.integration.provider}`);
     } catch (_err: any) {
       // The reason is not put in the URL: it can contain detail about why a
       // state failed to verify, which is a hint to whoever forged it.
@@ -101,13 +107,15 @@ export class GoogleOAuthController {
     @Query('returnTo') returnTo?: string,
     @Res({ passthrough: true }) res?: Response,
   ) {
-    if (!isGoogleProvider(provider)) throw new BadRequestException(`Unknown Google service "${provider}".`);
+    if (provider !== GOOGLE_SUITE_PROVIDER && !isGoogleProvider(provider)) {
+      throw new BadRequestException(`Unknown Google service "${provider}".`);
+    }
 
     const safeReturnTo =
       returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : undefined;
 
     const { authorizationUrl, browserNonce } = await this.oauth.startAuthorization({
-      provider,
+      provider: provider as GoogleAuthTarget,
       projectId,
       organizationId: req.organizationId,
       userId: req.user?.userId,

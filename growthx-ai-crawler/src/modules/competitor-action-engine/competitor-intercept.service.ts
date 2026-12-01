@@ -64,6 +64,21 @@ export interface InterceptAnalysisResponse {
   opportunities: InterceptOpportunity[];
 }
 
+const INTERCEPT_SCOPE_STOP = new Set([
+  'the', 'and', 'for', 'with', 'from', 'best', 'top', 'buy', 'online', 'price', 'shop', 'store',
+  'order', 'fresh', 'pure', 'natural', 'organic', 'free', 'new', 'near', 'india', 'home', 'delivery',
+  'service', 'services', 'product', 'products', 'company', 'agency', 'platform', 'solution', 'solutions',
+]);
+
+function interceptScopeTokens(text: string): string[] {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .map((t) => (t.length > 4 && t.endsWith('s') && !t.endsWith('ss') ? t.slice(0, -1) : t))
+    .filter((t) => t.length >= 3 && !INTERCEPT_SCOPE_STOP.has(t) && !/^\d+$/.test(t));
+}
+
 @Injectable()
 export class CompetitorInterceptService {
   constructor(private readonly prisma: PrismaService) {}
@@ -114,7 +129,23 @@ export class CompetitorInterceptService {
       };
     }
 
-    // 2. Fetch customer page titles to check our coverage
+    // 2. Fetch customer page titles & confirmed Business Brain offerings to keep intercepts scoped
+    const profile = this.prisma.projectBusinessProfile?.findUnique
+      ? await this.prisma.projectBusinessProfile
+          .findUnique({
+            where: { projectId },
+            select: { offerings: true, seedKeywords: true },
+          })
+          .catch(() => null)
+      : null;
+
+    const offeringVocab = new Set<string>();
+    const confirmedOfferings = (profile?.offerings ?? []).map((o) => o.trim()).filter(Boolean);
+    for (const item of [...confirmedOfferings, ...(profile?.seedKeywords ?? [])]) {
+      for (const tok of interceptScopeTokens(item)) offeringVocab.add(tok);
+    }
+    const enforceOfferingScope = confirmedOfferings.length > 0 && offeringVocab.size > 0;
+
     let ourPageTitles: string[] = [];
     if (website?.id) {
       const ourPages = await this.prisma.page.findMany({
@@ -206,6 +237,14 @@ export class CompetitorInterceptService {
 
         const keyword = this.extractKeyword(page);
         if (!keyword || keyword.length < 3) continue;
+
+        // Scope competitor intercepts to the customer's real offerings so a smaller
+        // catalog brand never gets briefs for a giant rival's unrelated product lines.
+        if (enforceOfferingScope) {
+          const candidateCorpus = [keyword, page.title || '', page.url || ''].join(' ');
+          const candidateTokens = interceptScopeTokens(candidateCorpus);
+          if (!candidateTokens.some((tok) => offeringVocab.has(tok))) continue;
+        }
 
         // Check if customer already covers this topic
         const isCoveredByUs = ourPageTitles.some((t) => t.includes(keyword.toLowerCase()));

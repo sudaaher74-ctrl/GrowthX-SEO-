@@ -980,9 +980,20 @@ export function GitHubAgentConnectWorkflow({
                   <span>Loading your repositories from api.github.com…</span>
                 </div>
               ) : filteredRepos.length === 0 ? (
-                <div className="py-10 text-center text-xs text-brand-500 space-y-1">
+                <div className="py-10 text-center text-xs text-brand-500 space-y-2">
                   <p className="font-semibold text-brand-700">No matching repositories found</p>
-                  <p>Try clearing the search filter or check your GitHub repository permissions.</p>
+                  <p>Try clearing the search filter or grant Reigel access to your repository on GitHub.</p>
+                  {activeAppSlug && (
+                    <a
+                      href={`https://github.com/apps/${encodeURIComponent(activeAppSlug)}/installations/new`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline"
+                    >
+                      <span>Configure repository access on GitHub</span>
+                      <ExternalLink size={11} />
+                    </a>
+                  )}
                 </div>
               ) : (
                 filteredRepos.map((r) => {

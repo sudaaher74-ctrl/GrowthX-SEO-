@@ -2,12 +2,33 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CheckCircle2, Globe, KeyRound, Lock, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, ExternalLink, Globe, KeyRound, Lock, ShieldCheck, X } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { errorMessage } from "@/lib/error-message";
 import { cn } from "@/lib/utils";
 
 export type CmsConnectPlatform = "wordpress" | "shopify" | "webflow";
+
+const REIGEL_WP_APP_UUID = "7a2e4c91-5d1b-4c6e-9f3a-2b1c8e7d6a54";
+
+function normalizeHttpsOrigin(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (!parsed.hostname || !parsed.hostname.includes(".")) return null;
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeShopifyAdminDomain(raw: string): string | null {
+  const cleaned = raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!cleaned || !cleaned.includes(".")) return null;
+  return cleaned;
+}
 
 export function WordPressConnectModal({
   projectId,
@@ -29,15 +50,37 @@ export function WordPressConnectModal({
   const queryClient = useQueryClient();
   const [platform, setPlatform] = useState<CmsConnectPlatform>(initialPlatform);
 
-  // WordPress state
+  // WordPress state (defaults to 1-click native WordPress Admin authorize flow)
   const [siteUrl, setSiteUrl] = useState(existingSiteUrl || defaultSiteUrl || "");
   const [username, setUsername] = useState(existingUsername || "");
   const [appPassword, setAppPassword] = useState("");
   const [seoPlugin, setSeoPlugin] = useState<"" | "yoast" | "rankmath" | "aioseo" | "core">("");
+  const [showManualWp, setShowManualWp] = useState(Boolean(existingUsername));
+  const [wpRedirectError, setWpRedirectError] = useState<string | null>(null);
+
+  const handleOneClickWordPressAuthorize = () => {
+    const origin = normalizeHttpsOrigin(siteUrl);
+    if (!origin) {
+      setWpRedirectError("Enter a valid website address (for example https://yoursite.com).");
+      return;
+    }
+    setWpRedirectError(null);
+    const appOrigin = window.location.origin;
+    const successUrl = `${appOrigin}/settings?tab=integrations&wp_auth=1`;
+    const rejectUrl = `${appOrigin}/settings?tab=integrations&wp_auth=cancelled`;
+    const params = new URLSearchParams({
+      app_name: "Reigel AI SEO",
+      app_id: REIGEL_WP_APP_UUID,
+      success_url: successUrl,
+      reject_url: rejectUrl,
+    });
+    window.location.href = `${origin}/wp-admin/authorize-application.php?${params.toString()}`;
+  };
 
   // Shopify state
   const [shopDomain, setShopDomain] = useState(defaultSiteUrl || "");
   const [shopifyToken, setShopifyToken] = useState("");
+  const shopifyAdminDomain = normalizeShopifyAdminDomain(shopDomain);
 
   // Webflow state
   const [webflowSiteId, setWebflowSiteId] = useState("");
@@ -174,11 +217,6 @@ export function WordPressConnectModal({
         {/* WORDPRESS TAB */}
         {platform === "wordpress" && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-[11px] text-brand-500 flex items-center gap-2">
-              <KeyRound size={13} className="text-signal-400 shrink-0" />
-              <span>In WP Admin, open <strong>Users → Profile → Application Passwords</strong>.</span>
-            </div>
-
             <div>
               <label className="block text-[11px] font-bold text-brand-950 mb-1">
                 WordPress Site URL
@@ -186,58 +224,98 @@ export function WordPressConnectModal({
               <input
                 type="url"
                 value={siteUrl}
-                onChange={(e) => setSiteUrl(e.target.value)}
+                onChange={(e) => {
+                  setSiteUrl(e.target.value);
+                  setWpRedirectError(null);
+                }}
                 placeholder="https://example.com"
                 className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-3 py-1.5 text-xs text-brand-950 focus:outline-none focus:border-signal-400"
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div>
-                <label className="block text-[11px] font-bold text-brand-950 mb-1">
-                  Username
-                </label>
-                <input
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin"
-                  className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-3 py-1.5 text-xs text-brand-950 focus:outline-none focus:border-signal-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-brand-950 mb-1">
-                  SEO Plugin
-                </label>
-                <select
-                  value={seoPlugin}
-                  onChange={(e) => setSeoPlugin(e.target.value as "" | "yoast" | "rankmath" | "aioseo" | "core")}
-                  className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-2.5 py-1.5 text-xs text-brand-950 focus:outline-none focus:border-signal-400"
+            {!showManualWp ? (
+              <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3.5 space-y-2.5">
+                <p className="text-xs font-semibold text-brand-950">
+                  1-Click WordPress Authorization
+                </p>
+                <p className="text-[11px] leading-relaxed text-brand-600">
+                  Opens your WordPress Admin approval screen. Click <strong>Yes, I approve</strong> and you&apos;ll return here connected automatically — no password copying needed.
+                </p>
+                <button
+                  type="button"
+                  disabled={!siteUrl.trim()}
+                  onClick={handleOneClickWordPressAuthorize}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-signal-400 px-4 py-2 text-xs font-bold text-signal-ink hover:bg-signal-500 transition shadow-2xs disabled:opacity-50 cursor-pointer"
                 >
-                  <option value="">Auto-detect</option>
-                  <option value="rankmath">Rank Math</option>
-                  <option value="yoast">Yoast SEO</option>
-                  <option value="aioseo">AIOSEO</option>
-                  <option value="core">Core WP</option>
-                </select>
+                  <span>Continue in WordPress Admin</span>
+                  <ExternalLink size={12} />
+                </button>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-[11px] text-brand-500 flex items-center gap-2">
+                  <KeyRound size={13} className="text-signal-400 shrink-0" />
+                  <span>In WP Admin, open <strong>Users → Profile → Application Passwords</strong>.</span>
+                </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-brand-950 mb-1">
-                Application Password
-              </label>
-              <div className="relative">
-                <input
-                  type="password"
-                  value={appPassword}
-                  onChange={(e) => setAppPassword(e.target.value)}
-                  placeholder="xxxx xxxx xxxx xxxx"
-                  className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-3 py-1.5 pr-8 font-mono text-xs text-brand-950 focus:outline-none focus:border-signal-400"
-                />
-                <Lock size={12} className="pointer-events-none absolute right-3 top-2.5 text-brand-400" />
-              </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-brand-950 mb-1">
+                      Username
+                    </label>
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="admin"
+                      className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-3 py-1.5 text-xs text-brand-950 focus:outline-none focus:border-signal-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-brand-950 mb-1">
+                      SEO Plugin
+                    </label>
+                    <select
+                      value={seoPlugin}
+                      onChange={(e) => setSeoPlugin(e.target.value as "" | "yoast" | "rankmath" | "aioseo" | "core")}
+                      className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-2.5 py-1.5 text-xs text-brand-950 focus:outline-none focus:border-signal-400"
+                    >
+                      <option value="">Auto-detect</option>
+                      <option value="rankmath">Rank Math</option>
+                      <option value="yoast">Yoast SEO</option>
+                      <option value="aioseo">AIOSEO</option>
+                      <option value="core">Core WP</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-brand-950 mb-1">
+                    Application Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="password"
+                      value={appPassword}
+                      onChange={(e) => setAppPassword(e.target.value)}
+                      placeholder="xxxx xxxx xxxx xxxx"
+                      className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-3 py-1.5 pr-8 font-mono text-xs text-brand-950 focus:outline-none focus:border-signal-400"
+                    />
+                    <Lock size={12} className="pointer-events-none absolute right-3 top-2.5 text-brand-400" />
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowManualWp((v) => !v)}
+                className="text-[11px] font-medium text-brand-500 hover:text-brand-900 transition cursor-pointer"
+              >
+                {showManualWp ? "Use 1-click WordPress Admin instead" : "Or enter Application Password manually"}
+              </button>
             </div>
           </div>
         )}
@@ -245,9 +323,22 @@ export function WordPressConnectModal({
         {/* SHOPIFY TAB */}
         {platform === "shopify" && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-[11px] text-brand-500 flex items-center gap-2">
-              <KeyRound size={13} className="text-signal-400 shrink-0" />
-              <span>In Shopify, open <strong>Settings → Apps → Develop apps</strong>.</span>
+            <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-[11px] text-brand-600 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <KeyRound size={13} className="text-signal-400 shrink-0" />
+                <span>In Shopify Admin, open <strong>Settings → Apps → Develop apps</strong> and copy the Admin API token.</span>
+              </span>
+              {shopifyAdminDomain && (
+                <a
+                  href={`https://${shopifyAdminDomain}/admin/settings/apps/development`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary-700 hover:underline"
+                >
+                  <span>Open Admin</span>
+                  <ExternalLink size={11} />
+                </a>
+              )}
             </div>
 
             <div>
@@ -284,9 +375,20 @@ export function WordPressConnectModal({
         {/* WEBFLOW TAB */}
         {platform === "webflow" && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-[11px] text-brand-500 flex items-center gap-2">
-              <KeyRound size={13} className="text-signal-400 shrink-0" />
-              <span>In Webflow, open <strong>Site Settings → Apps → API Access</strong>.</span>
+            <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-[11px] text-brand-600 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <KeyRound size={13} className="text-signal-400 shrink-0" />
+                <span>In Webflow, open <strong>Site Settings → Apps → API Access</strong>.</span>
+              </span>
+              <a
+                href="https://webflow.com/dashboard"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary-700 hover:underline"
+              >
+                <span>Open Webflow</span>
+                <ExternalLink size={11} />
+              </a>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -341,9 +443,9 @@ export function WordPressConnectModal({
           <span>Encrypted with AES-256-GCM. Stored securely.</span>
         </p>
 
-        {activeError && (
+        {(activeError || wpRedirectError) && (
           <div className="p-3 rounded-xl bg-error-50 border border-error-200 text-error-700 text-xs font-medium">
-            {errorMessage(activeError)}
+            {wpRedirectError || errorMessage(activeError)}
           </div>
         )}
 
@@ -359,16 +461,16 @@ export function WordPressConnectModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-brand-200/60 bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-brand-500 hover:bg-brand-100 hover:text-brand-950 transition"
+            className="rounded-xl border border-brand-200/60 bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-brand-500 hover:bg-brand-100 hover:text-brand-950 transition cursor-pointer"
           >
             Cancel
           </button>
-          {platform === "wordpress" && (
+          {platform === "wordpress" && showManualWp && (
             <button
               type="button"
               disabled={!siteUrl.trim() || !username.trim() || !appPassword.trim() || isPending}
               onClick={() => connectWpMutation.mutate()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-4 py-1.5 text-xs font-bold text-signal-ink hover:bg-signal-500 transition shadow-2xs disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-4 py-1.5 text-xs font-bold text-signal-ink hover:bg-signal-500 transition shadow-2xs disabled:opacity-50 cursor-pointer"
             >
               <span>{connectWpMutation.isPending ? "Verifying…" : "Connect WordPress"}</span>
               <ArrowRight size={12} />

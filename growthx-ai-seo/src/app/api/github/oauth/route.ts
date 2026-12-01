@@ -213,18 +213,23 @@ export async function POST(req: NextRequest) {
       let authorizeUrl: string | null = null;
       if (purpose === "github_manifest") {
         authorizeUrl = `https://github.com/settings/apps/new?state=${encodeURIComponent(tx.state)}`;
-      } else if (activeAppSlug) {
-        authorizeUrl = `https://github.com/apps/${encodeURIComponent(activeAppSlug)}/installations/new?state=${encodeURIComponent(tx.state)}`;
       } else if (webClientId && hasWebSecret) {
+        // Always route through GitHub's standard OAuth authorize endpoint (with PKCE) so both
+        // first-time users and returning users who already installed the GitHub App redirect
+        // straight back to /api/github/callback instead of landing on github.com/settings/installations.
         const params = new URLSearchParams({
           client_id: webClientId,
           redirect_uri: `${reqOrigin}/api/github/callback`,
-          scope: "repo read:user user:email",
           state: tx.state,
           code_challenge: tx.codeChallenge,
           code_challenge_method: tx.codeChallengeMethod,
         });
+        if (!activeAppSlug) {
+          params.set("scope", "repo read:user user:email");
+        }
         authorizeUrl = `https://github.com/login/oauth/authorize?${params.toString()}`;
+      } else if (activeAppSlug) {
+        authorizeUrl = `https://github.com/apps/${encodeURIComponent(activeAppSlug)}/installations/new?state=${encodeURIComponent(tx.state)}`;
       }
 
       const res = NextResponse.json(
@@ -392,21 +397,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const activeAppSlug =
-        customApp?.slug ||
-        process.env.GITHUB_APP_SLUG?.trim() ||
-        process.env.NEXT_PUBLIC_GITHUB_APP_SLUG?.trim() ||
-        null;
       const tokenPayload: Record<string, string> = {
         client_id: clientId,
         client_secret: clientSecret,
         code: body.code,
+        code_verifier: tx.codeVerifier,
       };
-      // PKCE code_verifier is only sent when /login/oauth/authorize carried code_challenge
-      // (GitHub App /apps/<slug>/installations/new redirects do not carry code_challenge).
-      if (!activeAppSlug) {
-        tokenPayload.code_verifier = tx.codeVerifier;
-      }
 
       const ghRes = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST",
