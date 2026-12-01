@@ -1,6 +1,5 @@
 "use client";
 
-import { Suspense, useState, useMemo, useEffect } from "react";
 import { Suspense, useState, useMemo, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -564,7 +563,6 @@ function IntegrationsView() {
       (searchParams?.get("provider") === "analytics" || searchParams?.get("provider") === "google_suite"),
   );
   const [expandedConnector, setExpandedConnector] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<{ type: "success" | "warn" | "error"; text: string } | null>(null);
 
   // Handle OAuth callback parameters in URL
   const urlNotice = useMemo(() => {
