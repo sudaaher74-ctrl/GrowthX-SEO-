@@ -726,7 +726,18 @@ export class LocalOffpageService {
     ]);
 
     const organizationId = options?.organizationId || projectMeta?.organizationId;
-    const cacheKey = `${projectId}::${profileAudit.placeId ?? 'none'}::${profileAudit.fetchedAt ?? 'none'}`;
+    const ctx = profileAudit.businessContext;
+    const confirmedOfferings = (ctx?.offerings ?? []).slice(0, 10);
+    const confirmedAreas = Array.from(
+      new Map(
+        [...(ctx?.serviceAreas ?? []), ...(ctx?.primaryCity ? [ctx.primaryCity] : []), ...(ctx?.coveredAreas ?? [])]
+          .map((a) => a.trim())
+          .filter(Boolean)
+          .map((a) => [a.toLowerCase(), a]),
+      ).values(),
+    ).slice(0, 10);
+    const scopeFingerprint = `${confirmedOfferings.join('|').toLowerCase()}::${confirmedAreas.join('|').toLowerCase()}`;
+    const cacheKey = `${projectId}::${profileAudit.placeId ?? 'none'}::${profileAudit.fetchedAt ?? 'none'}::${scopeFingerprint}`;
 
     if (!options?.forceRefresh) {
       const hit = this.copilotCache.get(cacheKey);
@@ -734,13 +745,17 @@ export class LocalOffpageService {
     }
 
     const listing = profileAudit.listing;
-    const ctx = profileAudit.businessContext;
     const utmUrl = profileAudit.links.utmWebsiteUrl || (ctx?.domain ? `https://${ctx.domain}` : '');
     const reviewUrl = profileAudit.links.reviewUrl;
     const reviewsList = (listing?.reviews ?? []).slice(0, 5);
+    const desiredPostCount = confirmedOfferings.length >= 3 ? 3 : 2;
 
     const prompt = `You are a Local Off-Page SEO & Google Business Profile specialist helping a business owner optimize their Google Maps presence without needing API write access.
 ${formatBusinessContextForPrompt(ctx)}
+CONFIRMED PRODUCTS & SERVICE AREAS TO COVER
+  offerings (${confirmedOfferings.length}): ${confirmedOfferings.length > 0 ? confirmedOfferings.join(', ') : 'infer only from business context above'}
+  service areas (${confirmedAreas.length}): ${confirmedAreas.length > 0 ? confirmedAreas.join(', ') : 'use address city only'}
+
 CONNECTED GOOGLE MAPS LISTING FACTS
   name: ${listing?.name || ctx?.businessName || 'Unknown'}
   address: ${listing?.address || ctx?.localPresence?.address || 'not set'}
@@ -764,19 +779,19 @@ ${
 
 Return valid JSON in this exact shape:
 {
-  "businessDescription": "Ready-to-paste Google Business Profile description (500-730 chars) naturally weaving in real products, primary city, served neighborhoods, and verifiable proof signals — no keyword stuffing or fake claims.",
+  "businessDescription": "Ready-to-paste Google Business Profile description (500-730 chars) naturally weaving in ALL confirmed products/services and ALL served cities/areas from above — no keyword stuffing or fake claims.",
   "categorySuggestions": ["Exact Google Business Profile primary/secondary category 1", "Category 2", "Category 3"],
   "weeklyPosts": [
     {
-      "title": "Short post headline",
+      "title": "Short post headline highlighting a specific confirmed offering and service area",
       "postType": "UPDATE",
-      "body": "Engaging 80-140 word Google Business Profile update post tailored to this business, its real offerings, and its city/neighborhoods.",
+      "body": "Engaging 80-140 word Google Business Profile update post tailored to this specific offering and one or more confirmed service areas.",
       "ctaLabel": "Order Online | Learn More | Call Now | Book",
       "ctaUrl": "${utmUrl || 'https://your-domain.com'}",
       "photoTip": "Specific authentic photo the owner should snap on their phone and upload with this post"
     },
     {
-      "title": "Second weekly post (Offer / Trust / Neighborhood highlight)",
+      "title": "Second weekly post focusing on a DIFFERENT confirmed offering and/or service area",
       "postType": "OFFER",
       "body": "...",
       "ctaLabel": "...",
@@ -794,8 +809,9 @@ Return valid JSON in this exact shape:
 }
 
 Rules:
-- Provide exactly 2 weeklyPosts, 5 qnaPairs, 3-5 categorySuggestions, and 1 reviewReply for every public review listed above (empty array if no reviews were listed).
-- Use ONLY real business facts given above. Never invent discounts, certifications, awards, or locations not supported by the business context.`;
+- Provide exactly ${desiredPostCount} weeklyPosts, 5 qnaPairs, 3-5 categorySuggestions, and 1 reviewReply for every public review listed above (empty array if no reviews were listed).
+- Spread weeklyPosts and qnaPairs across DIFFERENT confirmed offerings and service areas listed above (do not repeat only the first product or a single city when multiple are listed). Include at least one Q&A explicitly listing the confirmed service areas.
+- Use ONLY real business facts given above. Never invent products, discounts, certifications, awards, or locations not supported by the business context.`;
 
     try {
       const completion = await this.router.generate({

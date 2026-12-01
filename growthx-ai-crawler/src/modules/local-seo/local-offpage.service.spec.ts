@@ -177,4 +177,77 @@ describe('LocalOffpageService', () => {
     expect(errRes.status).toBe('ERROR');
     expect(errRes.error).toContain('quota');
   });
+
+  it('includes all confirmed offerings and service areas in Co-Pilot prompt and invalidates cache when scope changes', async () => {
+    const prisma: any = {
+      project: { findUnique: jest.fn().mockResolvedValue({ organizationId: 'org1' }) },
+    };
+    const places: any = {
+      snapshot: jest.fn().mockResolvedValue({
+        state: 'READY',
+        placeId: sampleListing.placeId,
+        listing: sampleListing,
+        fetchedAt: new Date('2026-11-25T07:00:00Z'),
+        error: null,
+        suggestedQuery: null,
+      }),
+    };
+    const currentCtx = {
+      businessName: 'Sunrise Fresh Dairy',
+      domain: 'sunrisedairy.in',
+      industry: 'Fresh Dairy',
+      offerings: ['A2 Cow Milk', 'Fresh Paneer', 'Bilona Ghee'],
+      primaryCity: 'Pune',
+      state: 'Maharashtra',
+      country: 'India',
+      serviceAreas: ['Pune', 'Baner', 'Wakad'],
+      coveredAreas: ['Aundh'],
+      missingAreas: [],
+      keyPages: [],
+      catalogHighlights: [],
+      trustSignals: [],
+      localPresence: null,
+      crossModuleSnapshot: { auditHealthScore: 90, pagesAudited: 12, openHighIssues: 0, aiCitationSharePct: 40, rivalCount: 2 },
+    };
+    const reportContext: any = {
+      buildForProject: jest.fn().mockImplementation(async () => ({
+        ...currentCtx,
+        offerings: [...currentCtx.offerings],
+        serviceAreas: [...currentCtx.serviceAreas],
+      })),
+    };
+    const router: any = {
+      generate: jest.fn().mockResolvedValue({
+        model: 'gemini-3.1-flash-lite',
+        refused: false,
+        text: JSON.stringify({
+          businessDescription: 'Multi-product dairy serving Pune, Baner, and Wakad.',
+          categorySuggestions: ['Dairy Store'],
+          weeklyPosts: [
+            { title: 'A2 Milk in Baner', postType: 'UPDATE', body: 'Fresh A2 milk.', ctaLabel: 'Order Online', ctaUrl: 'https://sunrisedairy.in', photoTip: 'Bottles' },
+            { title: 'Fresh Paneer in Wakad', postType: 'OFFER', body: 'Soft paneer.', ctaLabel: 'Order Online', ctaUrl: 'https://sunrisedairy.in', photoTip: 'Paneer' },
+            { title: 'Bilona Ghee in Pune', postType: 'UPDATE', body: 'Pure ghee.', ctaLabel: 'Order Online', ctaUrl: 'https://sunrisedairy.in', photoTip: 'Ghee' },
+          ],
+          qnaPairs: [{ question: 'Which areas do you deliver to?', answer: 'Pune, Baner, Wakad, and Aundh.' }],
+          reviewReplies: [],
+          whatsappReviewRequest: 'Leave us a review!',
+        }),
+      }),
+    };
+
+    const svc = new LocalOffpageService(prisma, places, router, reportContext);
+    const pack1 = await svc.generateCopilotPack('p-multi');
+    expect(pack1.status).toBe('READY');
+    expect(pack1.weeklyPosts).toHaveLength(3);
+    const firstPrompt = router.generate.mock.calls[0][0].prompt as string;
+    expect(firstPrompt).toContain('A2 Cow Milk, Fresh Paneer, Bilona Ghee');
+    expect(firstPrompt).toContain('Pune, Baner, Wakad, Aundh');
+    expect(firstPrompt).toContain('Provide exactly 3 weeklyPosts');
+
+    // Changing confirmed offerings/areas busts the cache automatically
+    currentCtx.offerings.push('Fresh Curd');
+    await svc.generateCopilotPack('p-multi');
+    expect(router.generate).toHaveBeenCalledTimes(2);
+    expect(router.generate.mock.calls[1][0].prompt).toContain('Fresh Curd');
+  });
 });

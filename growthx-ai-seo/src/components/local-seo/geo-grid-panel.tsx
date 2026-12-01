@@ -39,6 +39,8 @@ const GeoGridMap = dynamic(
 export function GeoGridPanel({
   projectId,
   defaultKeyword,
+  offerings = [],
+  serviceAreas = [],
   businessName,
   hasListing,
   centerLat,
@@ -49,6 +51,8 @@ export function GeoGridPanel({
 }: {
   projectId: string;
   defaultKeyword: string;
+  offerings?: string[];
+  serviceAreas?: string[];
   businessName: string;
   hasListing: boolean;
   centerLat: number | null;
@@ -58,13 +62,31 @@ export function GeoGridPanel({
   onConnectClick?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [keyword, setKeyword] = useState(defaultKeyword);
+  const [customKeyword, setCustomKeyword] = useState<string | null>(null);
+  const [selectedArea, setSelectedArea] = useState<string | null>(null);
   const [gridSize, setGridSize] = useState<3 | 5 | 7>(3);
   const [radiusKm, setRadiusKm] = useState(5);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [freshRun, setFreshRun] = useState<GeoGridScanResult | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [rivalsResult, setRivalsResult] = useState<PlacesCompetitorSearch | null>(null);
+
+  const keyword = customKeyword ?? defaultKeyword;
+
+  const pickOffering = (offering: string) => {
+    setCustomKeyword(selectedArea ? `${offering} ${selectedArea}` : offering);
+  };
+
+  const pickArea = (area: string | null) => {
+    setSelectedArea(area);
+    const rawBase = keyword.trim() || offerings[0] || defaultKeyword;
+    let base = rawBase;
+    if (selectedArea) {
+      const escaped = selectedArea.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      base = base.replace(new RegExp(`\\s+${escaped}$`, "i"), "").trim() || offerings[0] || defaultKeyword;
+    }
+    setCustomKeyword(area && base ? `${base} ${area}` : base);
+  };
 
   const historyQuery = useQuery({
     queryKey: ["local-geo-grid-history", projectId],
@@ -198,66 +220,140 @@ export function GeoGridPanel({
 
   return (
     <div className="space-y-4">
-      {/* Slim Single-Row Scan Bar */}
+      {/* Slim Scan Bar + 1-Click Product & Area Picks */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (keyword.trim() && !geoScan.isPending) geoScan.mutate();
         }}
-        className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand-200 bg-surface-1 p-2.5 shadow-2xs"
+        className="rounded-2xl border border-brand-200 bg-surface-1 p-2.5 shadow-2xs space-y-2.5"
       >
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-brand-400" />
-          <input
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="What customers search (e.g. bakery, dentist, cafe)"
-            aria-label="Search term to check on Google Maps"
-            className="w-full rounded-xl border border-brand-200 bg-surface-2 py-2 pr-3 pl-8 text-[13px] text-brand-950 placeholder:text-brand-400 focus:border-primary-600 focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-brand-400" />
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setCustomKeyword(e.target.value)}
+              placeholder="What customers search (e.g. bakery, dentist, cafe)"
+              aria-label="Search term to check on Google Maps"
+              className="w-full rounded-xl border border-brand-200 bg-surface-2 py-2 pr-3 pl-8 text-[13px] text-brand-950 placeholder:text-brand-400 focus:border-primary-600 focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={radiusKm}
+            onChange={(e) => setRadiusKm(Number(e.target.value))}
+            aria-label="Search radius"
+            className="rounded-xl border border-brand-200 bg-surface-2 px-3 py-2 text-[12.5px] font-medium text-brand-900 focus:border-primary-600 focus:outline-none"
+          >
+            <option value={2}>2 km radius</option>
+            <option value={5}>5 km radius</option>
+            <option value={10}>10 km radius</option>
+            <option value={15}>15 km radius</option>
+          </select>
+
+          <select
+            value={gridSize}
+            onChange={(e) => setGridSize(Number(e.target.value) as 3 | 5 | 7)}
+            aria-label="Map pin density"
+            className="rounded-xl border border-brand-200 bg-surface-2 px-3 py-2 text-[12.5px] font-medium text-brand-900 focus:border-primary-600 focus:outline-none"
+          >
+            <option value={3}>3×3 (9 pins)</option>
+            <option value={5}>5×5 (25 pins)</option>
+            <option value={7}>7×7 (49 pins)</option>
+          </select>
+
+          <ActionButton
+            variant="primary"
+            disabled={!keyword.trim() || geoScan.isPending}
+            onClick={() => geoScan.mutate()}
+            icon={geoScan.isPending ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
+          >
+            {geoScan.isPending ? "Scanning..." : "Scan Rank Map"}
+          </ActionButton>
+
+          <ActionButton
+            variant="secondary"
+            disabled={!keyword.trim() || rivalSearch.isPending}
+            onClick={() => rivalSearch.mutate()}
+            icon={rivalSearch.isPending ? <Loader2 size={13} className="animate-spin" /> : <Crosshair size={13} />}
+          >
+            {rivalSearch.isPending ? "Checking..." : "Compare Competitors"}
+          </ActionButton>
         </div>
 
-        <select
-          value={radiusKm}
-          onChange={(e) => setRadiusKm(Number(e.target.value))}
-          aria-label="Search radius"
-          className="rounded-xl border border-brand-200 bg-surface-2 px-3 py-2 text-[12.5px] font-medium text-brand-900 focus:border-primary-600 focus:outline-none"
-        >
-          <option value={2}>2 km radius</option>
-          <option value={5}>5 km radius</option>
-          <option value={10}>10 km radius</option>
-          <option value={15}>15 km radius</option>
-        </select>
+        {(offerings.length > 0 || serviceAreas.length > 0) && (
+          <div className="space-y-1.5 border-t border-brand-100 pt-2 px-0.5">
+            {offerings.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
+                  Products
+                </span>
+                {offerings.slice(0, 8).map((item) => {
+                  const normalizedKw = keyword.trim().toLowerCase();
+                  const normalizedItem = item.toLowerCase();
+                  const isActive =
+                    normalizedKw === normalizedItem ||
+                    normalizedKw.startsWith(`${normalizedItem} `);
+                  return (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => pickOffering(item)}
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition cursor-pointer",
+                        isActive
+                          ? "border-signal-400 bg-signal-400/15 text-brand-950 font-semibold"
+                          : "border-brand-200 bg-surface-2 text-brand-600 hover:border-brand-300 hover:text-brand-950",
+                      )}
+                    >
+                      {item}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-        <select
-          value={gridSize}
-          onChange={(e) => setGridSize(Number(e.target.value) as 3 | 5 | 7)}
-          aria-label="Map pin density"
-          className="rounded-xl border border-brand-200 bg-surface-2 px-3 py-2 text-[12.5px] font-medium text-brand-900 focus:border-primary-600 focus:outline-none"
-        >
-          <option value={3}>3×3 (9 pins)</option>
-          <option value={5}>5×5 (25 pins)</option>
-          <option value={7}>7×7 (49 pins)</option>
-        </select>
-
-        <ActionButton
-          variant="primary"
-          disabled={!keyword.trim() || geoScan.isPending}
-          onClick={() => geoScan.mutate()}
-          icon={geoScan.isPending ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
-        >
-          {geoScan.isPending ? "Scanning..." : "Scan Rank Map"}
-        </ActionButton>
-
-        <ActionButton
-          variant="secondary"
-          disabled={!keyword.trim() || rivalSearch.isPending}
-          onClick={() => rivalSearch.mutate()}
-          icon={rivalSearch.isPending ? <Loader2 size={13} className="animate-spin" /> : <Crosshair size={13} />}
-        >
-          {rivalSearch.isPending ? "Checking..." : "Compare Competitors"}
-        </ActionButton>
+            {serviceAreas.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
+                  Areas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => pickArea(null)}
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition cursor-pointer",
+                    selectedArea === null
+                      ? "border-brand-400 bg-brand-100 text-brand-950 font-semibold"
+                      : "border-brand-200 bg-surface-2 text-brand-600 hover:border-brand-300 hover:text-brand-950",
+                  )}
+                >
+                  Near listing
+                </button>
+                {serviceAreas.slice(0, 8).map((area) => {
+                  const isActive = selectedArea === area;
+                  return (
+                    <button
+                      key={area}
+                      type="button"
+                      onClick={() => pickArea(isActive ? null : area)}
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition cursor-pointer",
+                        isActive
+                          ? "border-signal-400 bg-signal-400/15 text-brand-950 font-semibold"
+                          : "border-brand-200 bg-surface-2 text-brand-600 hover:border-brand-300 hover:text-brand-950",
+                      )}
+                    >
+                      {area}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </form>
 
       {geoScan.isError && (
@@ -297,7 +393,8 @@ export function GeoGridPanel({
                 onClick={() => {
                   setSelectedRunId(run.id);
                   setSelectedNodeId(null);
-                  setKeyword(run.keyword);
+                  setCustomKeyword(run.keyword);
+                  setSelectedArea(null);
                 }}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium transition cursor-pointer",

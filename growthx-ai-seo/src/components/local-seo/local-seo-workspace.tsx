@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -66,6 +67,14 @@ export function LocalSeoWorkspace() {
     queryKey: ["local-profile-audit", projectId],
     queryFn: () => api.getLocalProfileAudit(projectId!),
     enabled: Boolean(projectId),
+    retry: false,
+  });
+
+  const businessProfileQuery = useQuery({
+    queryKey: ["business-profile", projectId],
+    queryFn: () => api.getBusinessProfile(projectId!),
+    enabled: Boolean(projectId),
+    staleTime: 60_000,
     retry: false,
   });
 
@@ -170,8 +179,41 @@ export function LocalSeoWorkspace() {
   const loadingListing =
     profileQuery.isPending || (profileQuery.isError && savedListingQuery.isPending);
   const effectiveSearchInput = searchQuery || profile?.suggestedQuery || activeProject?.name || "";
+
+  const confirmedOfferings = useMemo(() => {
+    const map = new Map<string, string>();
+    const sources = [
+      ...(businessProfileQuery.data?.offerings ?? []),
+      ...(ctx?.offerings ?? []),
+    ];
+    for (const item of sources) {
+      const clean = item?.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    }
+    return [...map.values()].slice(0, 12);
+  }, [businessProfileQuery.data?.offerings, ctx?.offerings]);
+
+  const confirmedAreas = useMemo(() => {
+    const map = new Map<string, string>();
+    const sources = [
+      ...(businessProfileQuery.data?.serviceAreas ?? []),
+      ...(businessProfileQuery.data?.city ? [businessProfileQuery.data.city] : []),
+      ...(ctx?.serviceAreas ?? []),
+      ...(ctx?.primaryCity ? [ctx.primaryCity] : []),
+    ];
+    for (const item of sources) {
+      const clean = item?.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    }
+    return [...map.values()].slice(0, 12);
+  }, [businessProfileQuery.data, ctx]);
+
   const defaultGeoKeyword =
-    ctx?.offerings?.[0] || listing?.primaryTypeDisplayName || ctx?.industry || "";
+    confirmedOfferings[0] || listing?.primaryTypeDisplayName || ctx?.industry || "";
 
   const centerLat = listing?.latitude ?? savedListing?.latitude ?? null;
   const centerLng = listing?.longitude ?? savedListing?.longitude ?? null;
@@ -248,6 +290,34 @@ export function LocalSeoWorkspace() {
           <p className="mt-0.5 text-[13px] text-brand-500">
             Track your Google Maps rankings, fix profile gaps, and grow customer reviews.
           </p>
+          {(confirmedOfferings.length > 0 || confirmedAreas.length > 0) && (
+            <p className="mt-1.5 text-xs text-brand-500">
+              {confirmedOfferings.length > 0 && (
+                <>
+                  <span className="font-medium text-brand-700">Products:</span>{" "}
+                  {confirmedOfferings.slice(0, 3).join(", ")}
+                  {confirmedOfferings.length > 3 ? ` +${confirmedOfferings.length - 3} more` : ""}
+                </>
+              )}
+              {confirmedOfferings.length > 0 && confirmedAreas.length > 0 && (
+                <span className="mx-1.5 text-brand-300">·</span>
+              )}
+              {confirmedAreas.length > 0 && (
+                <>
+                  <span className="font-medium text-brand-700">Areas:</span>{" "}
+                  {confirmedAreas.slice(0, 3).join(", ")}
+                  {confirmedAreas.length > 3 ? ` +${confirmedAreas.length - 3} more` : ""}
+                </>
+              )}
+              <span className="mx-1.5 text-brand-300">·</span>
+              <Link
+                href="/settings"
+                className="font-medium text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-950"
+              >
+                Edit
+              </Link>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -720,6 +790,8 @@ export function LocalSeoWorkspace() {
         <GeoGridPanel
           projectId={projectId}
           defaultKeyword={defaultGeoKeyword}
+          offerings={confirmedOfferings}
+          serviceAreas={confirmedAreas}
           businessName={
             listing?.name || savedListing?.businessName || ctx?.businessName || activeProject?.name || ""
           }

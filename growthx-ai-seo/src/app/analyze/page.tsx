@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
@@ -19,10 +19,13 @@ import {
   Loader2,
   Lock,
   Moon,
+  Plus,
   Radar,
   Search,
   ShieldCheck,
+  Sparkles,
   Sun,
+  X,
   Zap,
 } from "lucide-react";
 import { api, auth, subscribeToAuthChange, type AutopilotRun } from "@/lib/api-client";
@@ -220,6 +223,12 @@ function AnalyzeOnboardingInner() {
    */
   const [revealStep, setRevealStep] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [profileWaitTimedOut, setProfileWaitTimedOut] = useState(false);
+  const [editingBusiness, setEditingBusiness] = useState(false);
+  const [editOfferings, setEditOfferings] = useState<string[]>([]);
+  const [newOfferingInput, setNewOfferingInput] = useState("");
+  const [editAreasText, setEditAreasText] = useState("");
+  const [editSummaryText, setEditSummaryText] = useState("");
 
   useEffect(() => {
     if (urlParam) {
@@ -330,13 +339,155 @@ function AnalyzeOnboardingInner() {
     queryClient.invalidateQueries({ queryKey: ["latest-crawl"] });
     queryClient.invalidateQueries({ queryKey: ["issue-counts"] });
     queryClient.invalidateQueries({ queryKey: ["issue-groups"] });
+    if (activeProjectId) {
+      queryClient.invalidateQueries({ queryKey: ["business-profile", activeProjectId] });
+    }
     router.replace(target);
   };
 
-  // Automatically redirect to Website Audit (/website) after crawl finishes AND all nodes have revealed
+  // Poll Business Brain extraction once crawl completes so founders can confirm
+  // their products & service areas on Day 1 before diving into reports.
+  const businessProfileQuery = useQuery({
+    queryKey: ["business-profile", activeProjectId],
+    queryFn: () => api.getBusinessProfile(activeProjectId!),
+    enabled: phase === "crawling" && isCompleted && Boolean(activeProjectId),
+    retry: false,
+    refetchInterval: (query) => {
+      if (profileWaitTimedOut) return false;
+      const data = query.state.data;
+      const hasContent = Boolean(
+        data &&
+          ((data.offerings?.length ?? 0) > 0 ||
+            (data.serviceAreas?.length ?? 0) > 0 ||
+            Boolean(data.city)),
+      );
+      if (hasContent || data?.confirmedByUser) return false;
+      return 2000;
+    },
+  });
+
+  useEffect(() => {
+    if (phase !== "crawling" || !isCompleted || revealStep < maxAvailableStep) return;
+    const timer = setTimeout(() => setProfileWaitTimedOut(true), 6000);
+    return () => clearTimeout(timer);
+  }, [phase, isCompleted, revealStep, maxAvailableStep]);
+
+  const businessProfile = businessProfileQuery.data ?? null;
+
+  const detectedOfferings = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of businessProfile?.offerings ?? []) {
+      const clean = item?.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    }
+    return [...map.values()].slice(0, 12);
+  }, [businessProfile?.offerings]);
+
+  const detectedAreas = useMemo(() => {
+    const map = new Map<string, string>();
+    const sources = [
+      ...(businessProfile?.serviceAreas ?? []),
+      ...(businessProfile?.city ? [businessProfile.city] : []),
+    ];
+    for (const item of sources) {
+      const clean = item?.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    }
+    return [...map.values()].slice(0, 12);
+  }, [businessProfile]);
+
+  const hasDetectedBusiness = detectedOfferings.length > 0 || detectedAreas.length > 0;
+  const needsBusinessConfirm = Boolean(
+    isCompleted &&
+      revealStep >= maxAvailableStep &&
+      activeProjectId &&
+      businessProfile &&
+      !businessProfile.confirmedByUser &&
+      hasDetectedBusiness,
+  );
+  const waitingForBusinessProfile = Boolean(
+    isCompleted &&
+      revealStep >= maxAvailableStep &&
+      activeProjectId &&
+      !profileWaitTimedOut &&
+      !businessProfile?.confirmedByUser &&
+      !hasDetectedBusiness,
+  );
+
+  const confirmBusinessMutation = useMutation({
+    mutationFn: (payload: {
+      offerings: string[];
+      serviceAreas: string[];
+      city?: string;
+      summary?: string;
+    }) => api.updateBusinessProfile(activeProjectId!, payload),
+    onSuccess: () => {
+      finishAndOpen("/website");
+    },
+  });
+
+  const openBusinessEditor = () => {
+    setEditOfferings(detectedOfferings);
+    setEditAreasText(detectedAreas.join(", "));
+    setEditSummaryText(businessProfile?.summary ?? "");
+    setNewOfferingInput("");
+    setEditingBusiness(true);
+  };
+
+  const addEditOffering = () => {
+    const clean = newOfferingInput.trim();
+    if (!clean) return;
+    if (!editOfferings.some((o) => o.toLowerCase() === clean.toLowerCase())) {
+      setEditOfferings((prev) => [...prev, clean]);
+    }
+    setNewOfferingInput("");
+  };
+
+  const handleConfirmBusinessAsIs = () => {
+    if (!activeProjectId) {
+      finishAndOpen("/website");
+      return;
+    }
+    confirmBusinessMutation.mutate({
+      offerings: detectedOfferings,
+      serviceAreas: detectedAreas,
+      city: detectedAreas[0] || undefined,
+      summary: businessProfile?.summary || undefined,
+    });
+  };
+
+  const handleSaveBusinessEdits = () => {
+    if (!activeProjectId) {
+      finishAndOpen("/website");
+      return;
+    }
+    const areas = Array.from(
+      new Map(
+        editAreasText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => [s.toLowerCase(), s]),
+      ).values(),
+    );
+    confirmBusinessMutation.mutate({
+      offerings: editOfferings,
+      serviceAreas: areas,
+      city: areas[0] || undefined,
+      summary: editSummaryText.trim() || undefined,
+    });
+  };
+
+  // Automatically redirect to Website Audit (/website) after crawl finishes AND all nodes have revealed,
+  // pausing cleanly if we are confirming the founder's Day-1 products & service areas.
   useEffect(() => {
     if (phase !== "crawling" || !isCompleted) return;
     if (revealStep < maxAvailableStep) return;
+    if (needsBusinessConfirm || waitingForBusinessProfile) return;
     const timer = setTimeout(() => {
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
@@ -346,7 +497,16 @@ function AnalyzeOnboardingInner() {
       router.replace("/website");
     }, 1800);
     return () => clearTimeout(timer);
-  }, [phase, isCompleted, revealStep, maxAvailableStep, queryClient, router]);
+  }, [
+    phase,
+    isCompleted,
+    revealStep,
+    maxAvailableStep,
+    needsBusinessConfirm,
+    waitingForBusinessProfile,
+    queryClient,
+    router,
+  ]);
 
   async function handleStartAudit(e: React.FormEvent) {
     e.preventDefault();
@@ -394,6 +554,8 @@ function AnalyzeOnboardingInner() {
 
       setRevealStep(0);
       setElapsedSec(0);
+      setProfileWaitTimedOut(false);
+      setEditingBusiness(false);
       setActiveDomain(run.domain || cleaned);
       setPhase("crawling");
     } catch (err) {
@@ -1002,6 +1164,227 @@ function AnalyzeOnboardingInner() {
             </div>
           </div>
         )}
+
+        {needsBusinessConfirm && (
+          <div className="mb-5 rounded-2xl border border-signal-400/50 bg-surface-1/95 p-5 shadow-card backdrop-blur-md">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-brand-700">
+                  <Sparkles size={11} className="text-signal-400" />
+                  Quick Check · Confirm Your Business
+                </span>
+                <h2 className="text-base font-extrabold tracking-tight text-brand-950">
+                  Make sure every report matches what you actually sell
+                </h2>
+                <p className="text-xs leading-relaxed text-brand-600">
+                  <span>From </span>
+                  <strong className="font-semibold text-brand-950">{displayDomain}</strong>
+                  <span>, we see you </span>
+                  {detectedOfferings.length > 0 ? (
+                    <>
+                      <span>sell </span>
+                      <strong className="font-semibold text-brand-950">
+                        {detectedOfferings.slice(0, 4).join(", ")}
+                        {detectedOfferings.length > 4 ? ` +${detectedOfferings.length - 4} more` : ""}
+                      </strong>
+                    </>
+                  ) : (
+                    <span>serve customers</span>
+                  )}
+                  {detectedAreas.length > 0 ? (
+                    <>
+                      <span> in </span>
+                      <strong className="font-semibold text-brand-950">
+                        {detectedAreas.slice(0, 4).join(", ")}
+                        {detectedAreas.length > 4 ? ` +${detectedAreas.length - 4} more` : ""}
+                      </strong>
+                    </>
+                  ) : null}
+                  <span>
+                    . Confirm this once so your audit, keyword gaps, Google Maps scans, and AI visibility stay focused on your real business.
+                  </span>
+                </p>
+              </div>
+
+              {!editingBusiness && (
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleConfirmBusinessAsIs}
+                    disabled={confirmBusinessMutation.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-signal-400 px-4 py-2 text-xs font-extrabold text-signal-ink transition hover:bg-signal-500 disabled:opacity-50 cursor-pointer"
+                  >
+                    {confirmBusinessMutation.isPending ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Check size={13} strokeWidth={3} />
+                    )}
+                    <span>Looks right — Open Audit</span>
+                    <ArrowRight size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openBusinessEditor}
+                    disabled={confirmBusinessMutation.isPending}
+                    className="rounded-full border border-brand-200 bg-surface-2 px-3.5 py-2 text-xs font-bold text-brand-800 transition hover:bg-brand-100 hover:text-brand-950 cursor-pointer"
+                  >
+                    Edit products &amp; areas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => finishAndOpen("/website")}
+                    disabled={confirmBusinessMutation.isPending}
+                    className="px-2 py-2 text-xs font-semibold text-brand-500 transition hover:text-brand-900 cursor-pointer"
+                  >
+                    Skip for now →
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!editingBusiness ? (
+              <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-brand-200/70 pt-3">
+                {detectedOfferings.slice(0, 8).map((item) => (
+                  <span
+                    key={item}
+                    className="rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800"
+                  >
+                    {item}
+                  </span>
+                ))}
+                {detectedAreas.slice(0, 6).map((area) => (
+                  <span
+                    key={area}
+                    className="rounded-full border border-brand-200/80 bg-surface-1 px-2.5 py-0.5 text-[11px] font-medium text-brand-600"
+                  >
+                    {area}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3 border-t border-brand-200/70 pt-4">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-brand-500">
+                      Products &amp; services you sell
+                    </label>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {editOfferings.map((item) => (
+                        <span
+                          key={item}
+                          className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11.5px] font-semibold text-brand-900"
+                        >
+                          {item}
+                          <button
+                            type="button"
+                            onClick={() => setEditOfferings((prev) => prev.filter((x) => x !== item))}
+                            aria-label={`Remove ${item}`}
+                            className="text-brand-400 hover:text-brand-900 cursor-pointer"
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newOfferingInput}
+                        onChange={(e) => setNewOfferingInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addEditOffering();
+                          }
+                        }}
+                        placeholder="Add a product or service (e.g. Organic Coffee Beans)"
+                        className="flex-1 rounded-xl border border-brand-200 bg-surface-2 px-3 py-1.5 text-xs text-brand-950 placeholder:text-brand-400 focus:border-signal-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={addEditOffering}
+                        className="inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-surface-2 px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-brand-100 cursor-pointer"
+                      >
+                        <Plus size={12} />
+                        Add
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-brand-500">
+                        Cities or areas you serve (comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        value={editAreasText}
+                        onChange={(e) => setEditAreasText(e.target.value)}
+                        placeholder="e.g. Austin, Round Rock, Cedar Park"
+                        className="mt-1.5 w-full rounded-xl border border-brand-200 bg-surface-2 px-3 py-1.5 text-xs text-brand-950 placeholder:text-brand-400 focus:border-signal-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-brand-500">
+                        One-line business summary (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={editSummaryText}
+                        onChange={(e) => setEditSummaryText(e.target.value)}
+                        placeholder="Short plain-English summary of your business"
+                        className="mt-1.5 w-full rounded-xl border border-brand-200 bg-surface-2 px-3 py-1.5 text-xs text-brand-950 placeholder:text-brand-400 focus:border-signal-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => finishAndOpen("/website")}
+                    className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer"
+                  >
+                    Skip for now →
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingBusiness(false)}
+                      disabled={confirmBusinessMutation.isPending}
+                      className="rounded-full border border-brand-200 bg-surface-2 px-3.5 py-1.5 text-xs font-bold text-brand-700 hover:text-brand-950 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveBusinessEdits}
+                      disabled={confirmBusinessMutation.isPending}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-signal-400 px-4 py-1.5 text-xs font-extrabold text-signal-ink hover:bg-signal-500 disabled:opacity-50 cursor-pointer"
+                    >
+                      {confirmBusinessMutation.isPending ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Check size={12} strokeWidth={3} />
+                      )}
+                      <span>Save &amp; Open Audit</span>
+                      <ArrowRight size={12} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {confirmBusinessMutation.isError && (
+              <p className="mt-2 text-xs font-medium text-error-600">
+                {confirmBusinessMutation.error instanceof Error
+                  ? confirmBusinessMutation.error.message
+                  : "Could not save right now — you can still open your audit and update it anytime in Settings."}
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12">
           {/* =================================================================
               LEFT COLUMN (3 COLS): ACTIVE FILE INSPECTOR & RUNTIME TASKS
@@ -1528,11 +1911,15 @@ function AnalyzeOnboardingInner() {
                 <p className="text-sm font-extrabold tracking-tight text-brand-950 sm:text-base">
                   {isFailed
                     ? "Crawl could not complete — retry or continue to Dashboard"
-                    : isCompleted
-                      ? "Audit Complete — Opening Website Audit..."
-                      : showHome
-                        ? `Crawling Website... (${currentScanningNode.path === "/" ? "/ Home" : currentScanningNode.path})`
-                        : `Connecting to ${displayDomain}...`}
+                    : needsBusinessConfirm
+                      ? "Audit Complete — Confirm your products & areas above"
+                      : waitingForBusinessProfile
+                        ? "Audit Complete — Reading your products & service areas..."
+                        : isCompleted
+                          ? "Audit Complete — Opening Website Audit..."
+                          : showHome
+                            ? `Crawling Website... (${currentScanningNode.path === "/" ? "/ Home" : currentScanningNode.path})`
+                            : `Connecting to ${displayDomain}...`}
                 </p>
               </div>
 

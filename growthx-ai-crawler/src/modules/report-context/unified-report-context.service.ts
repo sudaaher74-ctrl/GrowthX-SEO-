@@ -358,19 +358,23 @@ export class UnifiedReportContextService {
         .filter((p) => !UTILITY_PATH_RE.test(p.path));
 
       // Resolve primary city & service areas strictly from stored project profile, settings, and crawled pages
-      const serviceAreasSet = new Set<string>();
+      const serviceAreasMap = new Map<string, string>();
+      const addArea = (raw: string | null | undefined) => {
+        const clean = raw?.trim();
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (!serviceAreasMap.has(key)) serviceAreasMap.set(key, clean);
+      };
       const primaryCity = profile?.city?.trim() || visibilitySettings?.targetCity?.trim() || null;
-      if (primaryCity) serviceAreasSet.add(primaryCity);
-      if (visibilitySettings?.targetCity?.trim()) serviceAreasSet.add(visibilitySettings.targetCity.trim());
+      addArea(primaryCity);
+      addArea(visibilitySettings?.targetCity);
       if (Array.isArray(profile?.signals)) {
         for (const sig of profile.signals as string[]) {
           if (typeof sig === 'string' && sig.startsWith('targetCities:')) {
             sig
               .slice('targetCities:'.length)
               .split(',')
-              .map((c) => c.trim())
-              .filter(Boolean)
-              .forEach((c) => serviceAreasSet.add(c));
+              .forEach((c) => addArea(c));
           }
         }
       }
@@ -385,7 +389,7 @@ export class UnifiedReportContextService {
       const rivalDetectedAreas = extractLocationsFromPages(rivalCommercialPages, excludeFromSubAreas);
 
       for (const area of ownDetectedAreas) {
-        if (!primaryCity) serviceAreasSet.add(area);
+        if (!primaryCity) addArea(area);
       }
 
       const coveredLower = new Set(ownDetectedAreas.map((a) => a.toLowerCase()));
@@ -400,29 +404,33 @@ export class UnifiedReportContextService {
         }
       }
 
-      const serviceAreas = [...serviceAreasSet].slice(0, 8);
+      const serviceAreas = [...serviceAreasMap.values()].slice(0, 12);
       const resolvedPrimaryCity = primaryCity || ownDetectedAreas[0] || null;
 
-      // Build clean commercial offerings list (respect operator-confirmed catalog first)
+      // Build clean commercial offerings list (respect operator-confirmed catalog first, case-insensitive dedup)
       const isOperatorConfirmed = Boolean(
         profile && (profile.source === 'operator' || (Array.isArray(profile.signals) && profile.signals.includes('Confirmed by operator'))),
       );
-      const offeringSet = new Set<string>();
+      const offeringMap = new Map<string, string>();
+      const addOffering = (raw: string | null | undefined) => {
+        const clean = raw?.trim();
+        if (!clean || GENERIC_TITLE_RE.test(clean)) return;
+        const key = clean.toLowerCase();
+        if (!offeringMap.has(key)) offeringMap.set(key, clean);
+      };
       for (const o of profile?.offerings ?? []) {
-        const clean = o.trim();
-        if (clean && !GENERIC_TITLE_RE.test(clean)) offeringSet.add(clean);
+        addOffering(o);
       }
-      if (!isOperatorConfirmed || offeringSet.size === 0) {
+      if (!isOperatorConfirmed || offeringMap.size === 0) {
         for (const c of catalogRows) {
-          const clean = c.name?.trim();
-          if (clean && !GENERIC_TITLE_RE.test(clean)) offeringSet.add(clean);
+          addOffering(c.name);
         }
-        if (offeringSet.size < 4) {
+        if (offeringMap.size < 4) {
           for (const p of commercialPages) {
             if (p.pageType === 'PRODUCT' || p.pageType === 'SERVICE') {
               const clean = p.title.split(/[|–—-]/)[0]?.trim();
-              if (clean && clean.length >= 3 && clean.length <= 60 && !GENERIC_TITLE_RE.test(clean)) {
-                offeringSet.add(clean);
+              if (clean && clean.length >= 3 && clean.length <= 60) {
+                addOffering(clean);
               }
             }
           }
@@ -464,7 +472,7 @@ export class UnifiedReportContextService {
         summary: profile?.summary?.trim() || null,
         targetAudience: profile?.targetAudience?.trim() || null,
         businessGoal: profile?.businessGoal?.trim() || null,
-        offerings: [...offeringSet].slice(0, 10),
+        offerings: [...offeringMap.values()].slice(0, 12),
         primaryCity: resolvedPrimaryCity,
         state: profile?.state?.trim() || null,
         country: profile?.country?.trim() || visibilitySettings?.targetCountry?.trim() || null,
