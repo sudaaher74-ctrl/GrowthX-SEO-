@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileSpreadsheet,
   FileText,
   Globe,
@@ -100,6 +101,7 @@ export function ImprovementReportView() {
   const [forwardedCount, setForwardedCount] = useState<number | null>(null);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [stagedKeys, setStagedKeys] = useState<Set<string>>(() => new Set());
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const saved = useQuery({
     queryKey: ["google-improvement-report-latest", projectId],
@@ -186,7 +188,35 @@ export function ImprovementReportView() {
     w.document.write(googleReportPrintableHtml(r, themeColours(), whiteLabel));
     w.document.close();
     w.focus();
-    w.print();
+    window.setTimeout(() => w.print(), 250);
+  };
+
+  const downloadExecutivePdf = async (r: GoogleReport) => {
+    if (!projectId) {
+      printReport(r);
+      return;
+    }
+    setDownloadingPdf(true);
+    try {
+      const { blob, filename } = await api.downloadGoogleReportPdf(
+        projectId,
+        days,
+        activeTargetCities.length > 0 ? activeTargetCities : undefined,
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || googleReportFilename(r, "pdf");
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch {
+      // Seamless fallback to our Executive Visual Print Blueprint when server PDF endpoint is unavailable
+      printReport(r);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const exportCsv = (r: GoogleReport) => {
@@ -313,8 +343,9 @@ export function ImprovementReportView() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-brand-500">
               Generated {relativeTime(data.generatedAt)} · last {data.facts.days} days
-              {data.model ? ` · Analyzed by ${data.model}` : ""}
-              {whiteLabel?.whiteLabelEnabled && whiteLabel.agencyName ? ` · White-label: ${whiteLabel.agencyName}` : ""}
+              {whiteLabel?.whiteLabelEnabled && whiteLabel.agencyName
+                ? ` · White-label: ${whiteLabel.agencyName}`
+                : " · Reigel Growth Intelligence"}
             </span>
             <span className="ml-auto flex flex-wrap gap-2">
               <ActionButton icon={<FileSpreadsheet size={13} />} onClick={() => exportCsv(data)}>
@@ -329,7 +360,19 @@ export function ImprovementReportView() {
                 Report (.md)
               </ActionButton>
               <ActionButton icon={<Printer size={13} />} onClick={() => printReport(data)}>
-                {whiteLabel?.whiteLabelEnabled ? "White-Label PDF" : "Print / PDF"}
+                Print View
+              </ActionButton>
+              <ActionButton
+                variant="primary"
+                icon={downloadingPdf ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                onClick={() => downloadExecutivePdf(data)}
+                disabled={downloadingPdf}
+              >
+                {downloadingPdf
+                  ? "Building PDF…"
+                  : whiteLabel?.whiteLabelEnabled
+                    ? "Download White-Label PDF"
+                    : "Download Growth Blueprint PDF"}
               </ActionButton>
             </span>
           </div>
@@ -713,6 +756,204 @@ export function ImprovementReportView() {
 
       {data?.facts.businessContext && (
         <BusinessContextStrip ctx={data.facts.businessContext} />
+      )}
+
+      {/* 4B. BUSINESS-TAILORED GROWTH STRATEGY */}
+      {a?.businessStrategy && (
+        <Panel
+          title="Business-Tailored Growth Strategy"
+          subtitle={`Custom strategy architected for your business model: ${a.businessStrategy.businessType}`}
+          padded
+        >
+          <div className="space-y-4">
+            {a.businessStrategy.cleanOfferings.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-400 mr-1">
+                  Core Offerings:
+                </span>
+                {a.businessStrategy.cleanOfferings.map((o) => (
+                  <span
+                    key={o}
+                    className="rounded-md border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-brand-900"
+                  >
+                    {o}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-xl border border-brand-200 bg-surface-1 p-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
+                  Ideal Customer Profile
+                </p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-brand-800">
+                  {a.businessStrategy.idealCustomerProfile}
+                </p>
+              </div>
+              <div className="rounded-xl border border-brand-200 bg-surface-1 p-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
+                  North Star Metric &amp; Unfair Advantage
+                </p>
+                <p className="mt-1 text-[12px] font-semibold text-brand-950">
+                  {a.businessStrategy.northStarMetric}
+                </p>
+                <p className="mt-1 text-[12px] leading-relaxed text-brand-700">
+                  {a.businessStrategy.unfairAdvantage}
+                </p>
+              </div>
+            </div>
+
+            {a.businessStrategy.revenueLevers.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {a.businessStrategy.revenueLevers.map((lever) => (
+                  <div key={lever.lever} className="rounded-xl border border-brand-200/80 bg-brand-50/40 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[12.5px] font-bold text-brand-950">{lever.lever}</p>
+                      <Pill tone="info">{lever.timeframe}</Pill>
+                    </div>
+                    <p className="mt-1.5 text-[12px] leading-relaxed text-brand-600">{lever.mechanism}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Panel>
+      )}
+
+      {/* 4C. AREA & GEOGRAPHY GROWTH BLUEPRINTS */}
+      {a?.areaGrowthBlueprints && a.areaGrowthBlueprints.length > 0 && (
+        <Panel
+          title={`Area & Geography Growth Blueprints (${a.areaGrowthBlueprints.length})`}
+          subtitle="City-by-city & micro-locality expansion plan with high-buyer-intent local keywords, ready-to-publish page specs, and channel mix"
+          padded
+        >
+          <div className="space-y-3.5">
+            {a.areaGrowthBlueprints.map((bp) => {
+              const bpStageId = `area-bp-${bp.area}`;
+              const isStaged = stagedKeys.has(bpStageId);
+              const specCopy = `URL: ${bp.landingPageBlueprint.urlSlug}\nTitle: ${bp.landingPageBlueprint.titleTag}\nMeta: ${bp.landingPageBlueprint.metaDescription}\nH1: ${bp.landingPageBlueprint.h1}`;
+              return (
+                <div key={bp.area} className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <MapPin size={14} className="text-accent-600" />
+                    <p className="text-[14px] font-bold text-brand-950">{bp.area}</p>
+                    <Pill tone={bp.tier === "DEFEND" ? "good" : bp.tier === "EXPAND" ? "info" : "warn"}>
+                      {bp.tier}
+                    </Pill>
+                    <span className="ml-auto font-mono text-[11px] text-brand-500">{bp.currentSignal}</span>
+                  </div>
+
+                  {bp.businessFit && (
+                    <p className="text-[12.5px] leading-relaxed text-brand-700">{bp.businessFit}</p>
+                  )}
+
+                  {bp.microLocalities.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-brand-500 mr-1">Target Micro-Localities:</span>
+                      {bp.microLocalities.map((loc) => (
+                        <span
+                          key={loc}
+                          className="rounded-md border border-success-500/30 bg-success-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-900"
+                        >
+                          {loc}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {bp.targetKeywords.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-brand-500 mr-1">High-Intent Local Keywords:</span>
+                      {bp.targetKeywords.map((kw) => (
+                        <span
+                          key={kw}
+                          className="rounded-md border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800"
+                        >
+                          {kw}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-brand-200/80 bg-brand-50/50 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
+                        Ready-to-Publish Landing Page Spec
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyUtm(specCopy, `spec-${bp.area}`)}
+                        className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-surface-1 px-2 py-0.5 text-[11px] font-semibold text-brand-800 hover:bg-brand-100 transition"
+                      >
+                        {copiedUrl === `spec-${bp.area}` ? <Check size={11} /> : <Copy size={11} />}
+                        <span>{copiedUrl === `spec-${bp.area}` ? "Copied" : "Copy Spec"}</span>
+                      </button>
+                    </div>
+                    <p className="text-[11.5px] text-brand-700">
+                      <strong className="text-brand-950">Slug:</strong>{" "}
+                      <code className="rounded bg-brand-100 px-1.5 py-0.5 font-mono text-[11px]">
+                        {bp.landingPageBlueprint.urlSlug}
+                      </code>
+                    </p>
+                    {bp.landingPageBlueprint.titleTag && (
+                      <p className="text-[11.5px] text-brand-700">
+                        <strong className="text-brand-950">SEO Title:</strong> {bp.landingPageBlueprint.titleTag}
+                      </p>
+                    )}
+                    {bp.landingPageBlueprint.metaDescription && (
+                      <p className="text-[11.5px] text-brand-700">
+                        <strong className="text-brand-950">Meta:</strong> {bp.landingPageBlueprint.metaDescription}
+                      </p>
+                    )}
+                    {bp.landingPageBlueprint.mustIncludeProof.length > 0 && (
+                      <ul className="list-disc pl-4 text-[11.5px] text-brand-600 space-y-0.5 pt-1">
+                        {bp.landingPageBlueprint.mustIncludeProof.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px]">
+                    <div className="text-brand-600">
+                      <strong className="text-brand-950">Ship this week:</strong> {bp.firstActionThisWeek}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Link
+                        href={contentStudioHref(
+                          bp.targetKeywords[0] || `${primaryOffering} in ${bp.area}`,
+                          `${bp.landingPageBlueprint.h1 || bp.area} landing page`,
+                        )}
+                        className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-surface-1 px-2.5 py-1 text-[11.5px] font-semibold text-brand-900 hover:bg-brand-100 transition"
+                      >
+                        <PenLine size={11} />
+                        <span>Draft Page</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          stageAction(bpStageId, {
+                            title: `Launch ${bp.area} area growth page (${bp.landingPageBlueprint.urlSlug})`,
+                            category: "Local SEO & Area Growth",
+                            impact: bp.businessFit || `Capture local demand in ${bp.area}`,
+                            deliverable: specCopy,
+                            evidence: bp.currentSignal,
+                            priority: bp.tier === "CAPTURE" ? "HIGH" : "MEDIUM",
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11.5px] font-semibold text-brand-900 hover:bg-brand-100 transition"
+                      >
+                        {isStaged ? <Check size={11} /> : <Wrench size={11} />}
+                        <span>{isStaged ? "Staged in Fix Engine" : "Stage to Fix Engine"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Panel>
       )}
 
       {/* 5. TARGET CITY & MARKET TRAFFIC PLAN (WITH 1-CLICK EXECUTION) */}

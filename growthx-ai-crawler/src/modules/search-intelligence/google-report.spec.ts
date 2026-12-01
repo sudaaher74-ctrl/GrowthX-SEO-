@@ -11,6 +11,7 @@ import {
   queryMatchesLocation,
   stripLocationFromOffering,
 } from './google-report';
+import { renderTrafficExecutivePdfHtml } from './google-report-pdf';
 
 const facts = (over: Partial<GoogleReportFacts> = {}): GoogleReportFacts => ({
   days: 28,
@@ -328,5 +329,83 @@ describe('computeTrafficDiagnostics & enriched fallback strategy', () => {
     // Every channel gets a genuinely distinct strategy (never copy-pasted!)
     const strategies = enriched.marketingStrategy!.channels.map((c) => c.strategy);
     expect(new Set(strategies).size).toBe(strategies.length);
+  });
+
+  it('filters hero marketing slogans and legal pages from offerings, detects Flint Hill bot hub, pads 4-week plans, and renders executive PDF HTML with intact UTMs', () => {
+    expect(isUtilityOrGenericOffering("Find what's costing you customers. Fix it before your competitors do.")).toBe(true);
+    expect(isUtilityOrGenericOffering("SEO got harder. Your tools didn't get smarter.")).toBe(true);
+    expect(isUtilityOrGenericOffering('Security Architecture & Controls')).toBe(true);
+    expect(isUtilityOrGenericOffering('AI SEO Audit Platform')).toBe(false);
+    expect(isUtilityPath('/legal/security')).toBe(true);
+
+    const f = facts({
+      site: 'reigel.in',
+      traffic: {
+        sessions: 3000,
+        users: 2800,
+        engagementRate: 0.08,
+        keyEvents: 0,
+        channels: [
+          { channel: 'Direct', sessions: 2900, share: 0.967, engagementRate: 0.05, keyEvents: 0 },
+          { channel: 'Organic Search', sessions: 100, share: 0.033, engagementRate: 0.84, keyEvents: 0 },
+        ],
+        landingPages: [{ page: '/', sessions: 2000, engagementRate: 0.1, keyEvents: 0 }],
+        sources: [],
+        countries: [{ country: 'United States', sessions: 2300 }, { country: 'India', sessions: 500 }],
+        cities: [
+          { city: 'Des Moines', country: 'United States', sessions: 838 },
+          { city: 'Flint Hill', country: 'United States', sessions: 751 },
+          { city: 'Boardman', country: 'United States', sessions: 738 },
+          { city: 'Mumbai', country: 'India', sessions: 120 },
+        ],
+      },
+      business: {
+        businessName: 'Reigel',
+        industry: 'AI SEO Platform',
+        summary: 'Automated SEO audits, competitor intelligence, and AI visibility.',
+        businessModel: 'B2B SaaS',
+        targetAudience: 'Agencies & business owners in India',
+        businessGoal: 'Paid subscriptions',
+        offerings: ["Find what's costing you customers. Fix it before your competitors do.", 'AI SEO Audits'],
+        targetCities: ['Mumbai'],
+        primaryCity: 'Mumbai',
+        state: 'Maharashtra',
+        country: 'India',
+        seedKeywords: ['ai seo platform'],
+        pagesAudited: 10,
+        crawledAt: '2026-11-30T00:00:00Z',
+        healthScore: 93,
+        auditedPages: [{ path: '/pricing', title: 'Pricing' }],
+      },
+    });
+
+    const diag = computeTrafficDiagnostics(f);
+    expect(diag.botAndNoise.suspectedBotCities.map((c) => c.city)).toEqual(['Des Moines', 'Flint Hill', 'Boardman']);
+    expect(diag.botAndNoise.suspectedBotSessions).toBe(838 + 751 + 738);
+
+    // Even if LLM only returned Week 1, enrichment pads Weeks 2-4 and guarantees thesis + blueprints + playbook
+    const partial = normaliseAnalysis({
+      executiveSummary: 'Early-stage growth with heavy bot noise.',
+      plan: [{ week: 'Week 1', actions: ['Enable GA4 Key Events'] }],
+      priorities: [],
+    });
+    const enriched = enrichAnalysisWithBusinessGaps(partial, { ...f, diagnostics: diag });
+    expect(enriched.plan.length).toBe(4);
+    expect(enriched.businessStrategy?.cleanOfferings).toEqual(['AI SEO Audits']);
+    expect(enriched.playbook?.roadmap90Day.length).toBe(3);
+
+    const html = renderTrafficExecutivePdfHtml({
+      generatedAt: '2026-12-01T00:00:00Z',
+      facts: { ...f, diagnostics: diag },
+      analysis: enriched,
+      model: 'gemini-3.1-flash-lite',
+      analysisError: null,
+    });
+    // Preserves UTM underscores intact & never leaks raw internal model names
+    expect(html).toContain('utm_source=google&amp;utm_medium=organic&amp;utm_campaign=gbp_profile');
+    expect(html).not.toContain('utmsource');
+    expect(html).not.toContain('gemini-3.1-flash-lite');
+    expect(html).toContain('<svg viewBox=');
+    expect(html).toContain('BOT HUB');
   });
 });

@@ -167,13 +167,15 @@ export interface PrintColours {
  * The print view is a separate document and cannot read the app's CSS, so
  * the theme tokens are resolved here and passed in.
  */
+/**
+ * Always returns high-contrast print-safe ink colours for white paper, even when
+ * the live dashboard UI is in Dark Mode (where `--color-brand-950` becomes pale grey).
+ */
 export function themeColours(): PrintColours {
-  const css = getComputedStyle(document.documentElement);
-  const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   return {
-    text: token("--color-brand-950", "black"),
-    rule: token("--color-brand-200", "silver"),
-    faint: token("--color-brand-100", "whitesmoke"),
+    text: "rgb(15, 23, 42)",
+    rule: "rgb(203, 213, 225)",
+    faint: "rgb(241, 245, 249)",
   };
 }
 
@@ -235,7 +237,12 @@ export function markdownToPrintableHtml(
     if (list) body.push(`</${list}>`);
     list = null;
   };
-  const inline = (s: string) => s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/_(.+?)_/g, "<em>$1</em>");
+  const inline = (s: string) =>
+    s
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      // Only italicize standalone _word_ tokens — never strip underscores inside URLs or snake_case params (e.g. utm_source)
+      .replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,;!?]|$)/g, "$1<em>$2</em>");
   for (const line of lines) {
     const h = /^(#{1,3}) (.*)$/.exec(line);
     const ul = /^\s*- (.*)$/.exec(line);
@@ -254,8 +261,9 @@ export function markdownToPrintableHtml(
       body.push(`<li>${inline((ul ?? ol)![1])}</li>`);
     } else if (/^\|/.test(line)) {
       close();
-      if (/^\| ---/.test(line)) continue;
-      body.push(`<div class="row">${line.split("|").slice(1, -1).map((c) => `<span>${inline(c.trim())}</span>`).join("")}</div>`);
+      if (/^\|[\s-:|]+\|$/.test(line.trim())) continue;
+      const cells = line.split("|").slice(1, -1).map((c) => `<span>${inline(c.trim())}</span>`);
+      body.push(`<div class="row" style="grid-template-columns:2fr repeat(${Math.max(1, cells.length - 1)}, minmax(70px, 1fr))">${cells.join("")}</div>`);
     } else if (line.trim()) {
       close();
       body.push(`<p>${inline(line)}</p>`);
@@ -272,10 +280,18 @@ export function markdownToPrintableHtml(
   }
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<style>body{font:13px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;color:${colours.text};max-width:820px;margin:32px auto;padding:0 20px}
-h1{font-size:22px}h2{font-size:16px;margin-top:28px;border-bottom:1px solid ${isWl ? brandColor : colours.rule};padding-bottom:4px}h3{font-size:14px;margin-top:18px}
-.row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:8px;border-bottom:1px solid ${colours.faint};padding:3px 0}
-@media print{body{margin:0}h2{break-after:avoid}}</style></head><body>${body.join("\n")}</body></html>`;
+<style>
+@page{size:A4;margin:14mm 12mm 16mm 12mm}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
+body{font:13px/1.58 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:${colours.text};background:white;max-width:820px;margin:28px auto;padding:0 20px}
+h1{font-size:22px;color:rgb(15,23,42);margin-bottom:6px}
+h2{font-size:15px;margin-top:26px;color:rgb(15,23,42);border-bottom:1.5px solid ${isWl ? brandColor : colours.rule};padding-bottom:4px}
+h3{font-size:13.5px;margin-top:16px;color:rgb(30,41,59)}
+p,li{color:rgb(30,41,59)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:rgb(241,245,249);color:rgb(15,23,42);padding:1px 5px;border-radius:4px;word-break:break-all}
+.row{display:grid;gap:8px;border-bottom:1px solid ${colours.faint};padding:5px 0;font-size:12px}
+@media print{body{margin:0;max-width:none;padding:0}h2,h3{break-after:avoid}li,p,.row{break-inside:avoid}}
+</style></head><body>${body.join("\n")}</body></html>`;
 }
 
 export function download(filename: string, content: string, type: string) {

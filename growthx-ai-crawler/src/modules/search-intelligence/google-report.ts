@@ -210,8 +210,56 @@ export interface MarketingStrategy {
   audience: string[];
 }
 
+export interface BusinessGrowthThesis {
+  /** Exact commercial archetype, e.g. "B2B SEO SaaS Platform", "Hyper-Local D2C Dairy Subscription", "Local Digital Growth Agency". */
+  businessType: string;
+  /** Sanitized real products/services (never hero marketing taglines). */
+  cleanOfferings: string[];
+  /** Who buys, what triggers their search, and how they convert. */
+  idealCustomerProfile: string;
+  /** Single primary commercial metric to optimize. */
+  northStarMetric: string;
+  /** Specific competitive moat this business can build in its target market. */
+  unfairAdvantage: string;
+  /** Top 3 compounding growth levers tied to this business model. */
+  revenueLevers: Array<{ lever: string; mechanism: string; timeframe: string }>;
+}
+
+export type AreaBlueprintTier = 'DEFEND' | 'CAPTURE' | 'EXPAND';
+
+export interface AreaGrowthBlueprint {
+  /** City, metro, or target territory (e.g. "Mumbai", "Navi Mumbai", "Pune"). */
+  area: string;
+  /** DEFEND = already getting traffic, CAPTURE = target market with 0/low clicks, EXPAND = adjacent high-demand territory/hub. */
+  tier: AreaBlueprintTier;
+  /** Why this exact geography fits the business model & buyer demand. */
+  businessFit: string;
+  /** Grounded strictly in measured GA4/GSC/crawl data (never invented numbers). */
+  currentSignal: string;
+  /** 3-6 real commercial hubs or residential micro-localities in this area relevant to this business. */
+  microLocalities: string[];
+  /** 3-5 clean, high-buyer-intent local search queries (never marketing slogans). */
+  targetKeywords: string[];
+  /** Ready-to-publish local landing page specification. */
+  landingPageBlueprint: {
+    urlSlug: string;
+    titleTag: string;
+    metaDescription: string;
+    h1: string;
+    mustIncludeProof: string[];
+  };
+  /** Best acquisition channels for winning this specific area (e.g. GBP/Maps, Local Organic SEO, WhatsApp/Offline QR, LinkedIn). */
+  acquisitionChannels: string[];
+  /** Exact first step to execute this week for this area. */
+  firstActionThisWeek: string;
+}
+
 export interface GoogleReportAnalysis {
   executiveSummary: string;
+  /** Business-model-specific growth thesis, sanitized offerings, ICP, and revenue levers. */
+  businessStrategy?: BusinessGrowthThesis;
+  /** Deep geography & micro-area growth blueprints leveraging LLM area knowledge + real telemetry. */
+  areaGrowthBlueprints?: AreaGrowthBlueprint[];
   whereWeAre: {
     searchConsole: { verdict: string; points: string[] };
     analytics: { verdict: string; points: string[] };
@@ -241,10 +289,13 @@ export interface GoogleReport {
 /* ─────────────────────────── Business & Geo Cleaning Helpers ─────────────────────────── */
 
 const UTILITY_PATH_RE =
-  /^\/(app(\/|$)|account(\/|$)|my-account(\/|$)|cart(\/|$)|checkout(\/|$)|login(\/|$)|signin(\/|$)|sign-in(\/|$)|signup(\/|$)|sign-up(\/|$)|register(\/|$)|auth(\/|$)|about(-us)?(\/|$)|contact(-us)?(\/|$)|privacy(-policy)?(\/|$)|terms(-of-service|-and-conditions)?(\/|$)|refund(-policy)?(\/|$)|shipping(-policy)?(\/|$)|return(-policy)?(\/|$)|policy(\/|$)|policies(\/|$)|faq(\/|$)|search(\/|$)|404(\/|$)|admin(\/|$)|api(\/|$)|wp-admin(\/|$)|wp-login(\/|$)|dashboard(\/|$)|orders(\/|$)|profile(\/|$)|wishlist(\/|$)|wallet(\/|$))/i;
+  /^\/(app(\/|$)|account(\/|$)|my-account(\/|$)|cart(\/|$)|checkout(\/|$)|login(\/|$)|signin(\/|$)|sign-in(\/|$)|signup(\/|$)|sign-up(\/|$)|register(\/|$)|auth(\/|$)|about(-us)?(\/|$)|contact(-us)?(\/|$)|legal(\/|$)|security(\/|$)|privacy(-policy)?(\/|$)|terms(-of-service|-and-conditions)?(\/|$)|refund(-policy)?(\/|$)|shipping(-policy)?(\/|$)|return(-policy)?(\/|$)|policy(\/|$)|policies(\/|$)|faq(\/|$)|search(\/|$)|404(\/|$)|admin(\/|$)|api(\/|$)|wp-admin(\/|$)|wp-login(\/|$)|dashboard(\/|$)|orders(\/|$)|profile(\/|$)|wishlist(\/|$)|wallet(\/|$))/i;
 
 const GENERIC_HEADING_RE =
-  /^(your|my|our)\s+(account|cart|bag|orders?|profile|wishlist|dashboard|wallet|story|team|mission|vision|values|subscriptions?)|^(about|contact|welcome|home|homepage|sign\s*in|log\s*in|register|cart|checkout|menu|search|privacy|terms|refund|shipping|cancellation|cookie|faq|help|support|error|page not found|404)\b/i;
+  /^(your|my|our)\s+(account|cart|bag|orders?|profile|wishlist|dashboard|wallet|story|team|mission|vision|values|subscriptions?)|^(about|contact|welcome|home|homepage|sign\s*in|log\s*in|register|cart|checkout|menu|search|privacy|terms|refund|shipping|cancellation|cookie|faq|help|support|error|page not found|404|security\s+architecture|data\s+security|compliance|legal|disclaimer)\b/i;
+
+const MARKETING_SLOGAN_RE =
+  /^(find\s+what|stop\s+\w+|get\s+started|see\s+how|from\s+url\s+to|most\s+tools|why\s+choose|how\s+it\s+works|ready\s+to|trusted\s+by|built\s+for|everything\s+you\s+need|we\s+show\s+you|approve\s+it|fix\s+it|grow\s+faster|scale\s+your|unlock\s+your|transform\s+your)\b/i;
 
 const CITY_SYNONYM_GROUPS: readonly (readonly string[])[] = [
   ['bengaluru', 'bangalore'],
@@ -264,6 +315,7 @@ const KNOWN_DATACENTER_CITIES: Record<string, string> = {
   boardman: 'AWS US-West cloud datacenter traffic hub',
   'the dalles': 'Google cloud datacenter traffic hub',
   'des moines': 'Cloud datacenter / automated monitoring hub',
+  'flint hill': 'Cloud datacenter / automated infrastructure hub',
   lenoir: 'Google US datacenter traffic hub',
   boydton: 'Microsoft Azure datacenter traffic hub',
   quincy: 'Cloud datacenter / crawler traffic hub',
@@ -271,6 +323,13 @@ const KNOWN_DATACENTER_CITIES: Record<string, string> = {
   pryor: 'Google US datacenter traffic hub',
   coffeyville: 'Automated crawler / datacenter hub',
   'santa clara': 'Cloud infrastructure / monitoring traffic hub',
+  'moncks corner': 'Google US cloud datacenter hub',
+  'north charleston': 'Cloud datacenter / automated crawler hub',
+  papillion: 'Cloud datacenter traffic hub',
+  altoona: 'Hyperscale cloud datacenter traffic hub',
+  'new albany': 'Cloud datacenter traffic hub',
+  hillsboro: 'Cloud infrastructure / datacenter hub',
+  prineville: 'Cloud datacenter traffic hub',
 };
 
 function escapeRegex(value: string): string {
@@ -308,11 +367,15 @@ export function cleanHeadingText(raw: string, brand?: string | null): string {
 
 export function isUtilityOrGenericOffering(raw: string, brand?: string | null): boolean {
   const cleaned = cleanHeadingText(raw, brand);
-  if (!cleaned || cleaned.length < 3 || cleaned.length > 72) return true;
+  if (!cleaned || cleaned.length < 3 || cleaned.length > 64) return true;
   if (GENERIC_HEADING_RE.test(cleaned)) return true;
+  if (MARKETING_SLOGAN_RE.test(cleaned)) return true;
   if (brand && cleaned.toLowerCase() === brand.trim().toLowerCase()) return true;
-  // Filter pure two-sentence marketing taglines (e.g. "Pure Milk. A Healthier You.")
-  if (/[.!]\s+[A-Z]/.test(cleaned) && cleaned.split(' ').length <= 7) return true;
+  // Filter sentences, multi-sentence hero copy, questions, and taglines (real offerings are noun phrases, never full sentences)
+  if (/[.!?]/.test(cleaned)) return true;
+  if (cleaned.split(/\s+/).length > 7) return true;
+  // Filter second-person copywriting phrases ("you", "your", "we ", "didn't", "what's")
+  if (/\b(you|your|yours|we|our|what's|don't|didn't|won't|can't)\b/i.test(cleaned)) return true;
   return false;
 }
 
@@ -608,6 +671,73 @@ const verdict = (v: unknown): ChannelVerdict => {
 };
 const side = (v: any) => ({ verdict: str(v?.verdict), points: strList(v?.points) });
 
+const areaTier = (v: unknown): AreaBlueprintTier => {
+  const s = str(v).toUpperCase();
+  if (s === 'DEFEND' || s === 'CAPTURE' || s === 'EXPAND') return s;
+  if (s.includes('ACTIVE') || s.includes('DEFEND')) return 'DEFEND';
+  if (s.includes('EXPAND') || s.includes('NEW') || s.includes('ADJACENT')) return 'EXPAND';
+  return 'CAPTURE';
+};
+
+function normaliseBusinessStrategy(raw: unknown): BusinessGrowthThesis | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, any>;
+  const businessType = str(r.businessType);
+  const cleanOfferings = strList(r.cleanOfferings).filter((o) => !isUtilityOrGenericOffering(o)).slice(0, 6);
+  const idealCustomerProfile = str(r.idealCustomerProfile);
+  const northStarMetric = str(r.northStarMetric);
+  const unfairAdvantage = str(r.unfairAdvantage);
+  const revenueLevers = list(r.revenueLevers)
+    .map((l) => ({
+      lever: str(l?.lever),
+      mechanism: str(l?.mechanism),
+      timeframe: str(l?.timeframe, '30–60 days'),
+    }))
+    .filter((l) => l.lever && l.mechanism)
+    .slice(0, 4);
+
+  if (!businessType && !idealCustomerProfile && !unfairAdvantage && revenueLevers.length === 0) {
+    return undefined;
+  }
+  return {
+    businessType: businessType || 'Digital & Local Growth Business',
+    cleanOfferings,
+    idealCustomerProfile,
+    northStarMetric,
+    unfairAdvantage,
+    revenueLevers,
+  };
+}
+
+function normaliseAreaBlueprints(raw: unknown): AreaGrowthBlueprint[] | undefined {
+  const items = list(raw)
+    .map((a): AreaGrowthBlueprint | null => {
+      const area = str(a?.area);
+      if (!area) return null;
+      const lp = (a?.landingPageBlueprint && typeof a.landingPageBlueprint === 'object' ? a.landingPageBlueprint : {}) as Record<string, any>;
+      return {
+        area,
+        tier: areaTier(a?.tier),
+        businessFit: str(a?.businessFit),
+        currentSignal: str(a?.currentSignal),
+        microLocalities: strList(a?.microLocalities).slice(0, 8),
+        targetKeywords: strList(a?.targetKeywords).slice(0, 6),
+        landingPageBlueprint: {
+          urlSlug: str(lp.urlSlug, `/locations/${area.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`),
+          titleTag: str(lp.titleTag),
+          metaDescription: str(lp.metaDescription),
+          h1: str(lp.h1),
+          mustIncludeProof: strList(lp.mustIncludeProof).slice(0, 5),
+        },
+        acquisitionChannels: strList(a?.acquisitionChannels).slice(0, 5),
+        firstActionThisWeek: str(a?.firstActionThisWeek),
+      };
+    })
+    .filter((x): x is AreaGrowthBlueprint => Boolean(x))
+    .slice(0, 6);
+  return items.length > 0 ? items : undefined;
+}
+
 /**
  * Coerces whatever the model returned into the report's shape. A missing
  * field becomes empty rather than failing the whole report. Priorities are
@@ -638,8 +768,14 @@ export function normaliseAnalysis(raw: unknown): GoogleReportAnalysis {
     )
     .map((p, i) => ({ ...p, rank: i + 1 }));
 
+  const businessStrategy = normaliseBusinessStrategy(r.businessStrategy);
+  const areaGrowthBlueprints = normaliseAreaBlueprints(r.areaGrowthBlueprints);
+  const playbook = normalisePlaybook(r.playbook);
+
   return {
     executiveSummary: str(r.executiveSummary),
+    ...(businessStrategy ? { businessStrategy } : {}),
+    ...(areaGrowthBlueprints ? { areaGrowthBlueprints } : {}),
     whereWeAre: { searchConsole: side(r.whereWeAre?.searchConsole), analytics: side(r.whereWeAre?.analytics) },
     priorities,
     quickWins: strList(r.quickWins),
@@ -660,7 +796,7 @@ export function normaliseAnalysis(raw: unknown): GoogleReportAnalysis {
     },
     plan: list(r.plan).map((w, i) => ({ week: str(w?.week, `Week ${i + 1}`), actions: strList(w?.actions) })),
     dataGaps: strList(r.dataGaps),
-    ...(normalisePlaybook(r.playbook) ? { playbook: normalisePlaybook(r.playbook) } : {}),
+    ...(playbook ? { playbook } : {}),
   };
 }
 
@@ -777,13 +913,44 @@ ${f.notMeasured.map((m) => `  - ${m}`).join('\n') || '  nothing'}
 Return JSON exactly in this shape:
 {
   "executiveSummary": "4-5 crisp executive sentences: true traffic trajectory (separating real human demand from any datacenter/bot noise), what is working, the #1 bottleneck holding back growth, and the exact single highest-leverage move to execute first.",
+  "businessStrategy": {
+    "businessType": "Exact archetype (e.g. B2B AI SEO SaaS Platform, Hyper-Local D2C Dairy Subscription, Local Performance Marketing Agency, Multi-Location Clinic)",
+    "cleanOfferings": ["3-5 REAL commercial products or services sold by this business — NEVER copy marketing slogans or hero headlines!"],
+    "idealCustomerProfile": "2 sentences naming exactly who buys, what triggers their Google/AI search, and how they convert (e.g. trial, audit, WhatsApp order, booking).",
+    "northStarMetric": "The single commercial KPI that matters most (e.g. Qualified Free Audits -> Paid Subscriptions)",
+    "unfairAdvantage": "2 sentences explaining the specific moat this business can win vs. larger competitors in its target geography.",
+    "revenueLevers": [
+      { "lever": "Lever 1 name (e.g. High-Intent Local Search Capture)", "mechanism": "Exact business-specific mechanism connecting search/traffic to revenue", "timeframe": "Days 1–30" },
+      { "lever": "Lever 2 name", "mechanism": "...", "timeframe": "Days 31–60" },
+      { "lever": "Lever 3 name", "mechanism": "...", "timeframe": "Days 61–90" }
+    ]
+  },
+  "areaGrowthBlueprints": [
+    {
+      "area": "Exact target city, metro, or adjacent expansion hub (e.g. Mumbai, Navi Mumbai, Bengaluru, Pune)",
+      "tier": "DEFEND | CAPTURE | EXPAND",
+      "businessFit": "Why this specific city/market has strong commercial demand for THIS business model and its buyers.",
+      "currentSignal": "Measured GA4/GSC signal for this area from the facts above (say '0 GA4 sessions / 0 clicks' or 'Not yet targeted' if absent — never invent numbers).",
+      "microLocalities": ["4-6 REAL high-value commercial hubs or residential neighborhoods inside this city where THIS business's buyers live or work (e.g. for Mumbai B2B/SaaS: BKC, Lower Parel, Andheri East, Powai, Malad Mindspace; for Navi Mumbai D2C: Kharghar, Vashi, Seawoods, Nerul, Panvel)"],
+      "targetKeywords": ["4-5 natural, high-buyer-intent local search queries combining clean offerings + area/micro-locality — NEVER paste hero slogans!"],
+      "landingPageBlueprint": {
+        "urlSlug": "Clean SEO URL slug (e.g. /seo-platform-mumbai or /a2-milk-delivery-kharghar)",
+        "titleTag": "Ready-to-publish 50-60 char SEO title naming the real offering + city",
+        "metaDescription": "Ready-to-publish 135-155 char meta description with offer, local proof, and CTA",
+        "h1": "Clear, natural H1 headline for local buyers",
+        "mustIncludeProof": ["3-4 concrete local trust elements: local case studies/landmarks, INR pricing/SLA, Google reviews, LocalBusiness areaServed schema"]
+      },
+      "acquisitionChannels": ["3-4 area-specific channels tailored to this business (e.g. Google Business Profile Maps Pack, Hyper-Local SEO pages, LinkedIn/Agency outbound, WhatsApp/Society QR)"],
+      "firstActionThisWeek": "One concrete action to ship this week to start capturing buyers in this area."
+    }
+  ],
   "whereWeAre": {
     "searchConsole": { "verdict": "one sharp sentence", "points": ["3-4 specific findings citing real queries, positions, impressions, CTR, or index status"] },
     "analytics": { "verdict": "one sharp sentence", "points": ["3-4 specific findings citing real sessions, engagement, datacenter noise, key events, and top cities/landing pages"] }
   },
   "priorities": [
     {
-      "title": "the specific action in plain, natural English (never repeat a city name twice)",
+      "title": "the specific action in plain, natural English (never repeat a city name twice, never include hero slogans)",
       "platform": "GSC | GA4 | BOTH",
       "priority": "high|medium|low",
       "impact": "high|medium|low",
@@ -810,17 +977,25 @@ Return JSON exactly in this shape:
     ],
     "audience": ["distinct insights about visitor geography, target market coverage vs. bot noise or untapped adjacent cities — do NOT copy-paste the Target City findings word for word"]
   },
-  "plan": [ { "week": "Week 1", "actions": ["2-3 specific actions"] } ],
+  "plan": [
+    { "week": "Week 1 · Tracking, Attribution & Quick Wins", "actions": ["3 specific actions for Week 1"] },
+    { "week": "Week 2 · Indexation, Technical SEO & Primary Area Page", "actions": ["3 specific actions for Week 2"] },
+    { "week": "Week 3 · Micro-Area Expansion, Content & CTR Upgrades", "actions": ["3 specific actions for Week 3"] },
+    { "week": "Week 4 · Conversion Optimization, Off-Site Authority & Proof Review", "actions": ["3 specific actions for Week 4"] }
+  ],
   "dataGaps": ["what could not be measured and exactly how to unlock it"],
   ${buildPlaybookSchemaSnippet('traffic')}
 }
 
 Rules:
+- ALWAYS populate "businessStrategy" tailored to the exact business model (e.g. B2B SaaS, Local Agency, Hyper-Local D2C, Ecommerce, Clinic). Sanitize hero taglines into real, crisp commercial offerings — NEVER use taglines or sentences as product names or keywords!
+- ALWAYS populate 3 to 5 entries in "areaGrowthBlueprints": cover every configured target city/service area first (CAPTURE or DEFEND), then add 1–3 high-fit adjacent expansion cities or major business hubs in the same state/country (EXPAND) using your deep geographic knowledge of real commercial hubs and residential neighborhoods relevant to this business!
+- ALWAYS return ALL 4 WEEKS in "plan" (Week 1, Week 2, Week 3, Week 4) — never stop at Week 1!
 - Order "priorities" by highest impact & lowest effort first. Provide 5 to 7 DISTINCT priorities covering: (a) GA4 conversion tracking if key events = 0/missing, (b) datacenter/bot filtering & Direct UTM attribution if Direct > 50% or bot cities exist, (c) striking-distance queries (positions 4-20) naming the exact query & rank, (d) CTR opportunities naming exact URLs/missed clicks, (e) each target city with 0 clicks or low traffic, and (f) indexation or declining queries when present.
 - NEVER copy-paste identical strategies or bullets across different channels in marketingStrategy.channels. Every channel must have advice specific to how that channel actually works.
 - NEVER repeat a city name twice inside a keyword or title (e.g. write "service name in City", never "service name in City in City").
-- NEVER treat utility pages (/app, /account, /cart, /about-us) as commercial products.
-- Use ONLY the facts given. Never invent rankings, traffic, revenue, benchmarks or numbers. If something is "not measured", say so plainly.
+- NEVER treat utility pages (/app, /account, /cart, /about-us, /legal/security, /legal/privacy) as commercial products.
+- Use ONLY the facts given for metrics. Never invent rankings, traffic, revenue, benchmarks or numbers. If something is "not measured", say so plainly. You MAY use your world knowledge of real city neighborhoods, commercial hubs, local search behavior, and industry best practices to build the strategic roadmap and area blueprints!
 - Small numbers are small: when click counts are small, say the sample is early-stage and prioritize visibility & tracking foundations over micro-tuning.`;
 }
 
@@ -1394,9 +1569,340 @@ export function enrichAnalysisWithBusinessGaps(
           `Add clear internal links from your top GA4 landing page (${facts.traffic?.landingPages[0]?.page || '/'}) straight to your core ${offering} conversion page.`,
         ].slice(0, 5);
 
+  // Guarantee all 4 weeks in the 4-week sprint plan (never allow a 1-week truncated stub)
+  const fallbackWeeks: Array<{ week: string; actions: string[] }> = [
+    {
+      week: 'Week 1 · Tracking, Attribution & Quick Wins',
+      actions: [
+        diag.conversionTracking.status !== 'ACTIVE'
+          ? `Enable GA4 Key Events (${diag.conversionTracking.recommendedEvents.slice(0, 2).join(', ')}) and verify in DebugView.`
+          : `Audit GA4 conversion funnel drop-offs on top landing pages.`,
+        diag.attributionHealth.status === 'DARK_TRAFFIC_HIGH'
+          ? `Apply UTM-tagged links across Google Business Profile, WhatsApp, and Instagram bio to untangle Direct dark traffic (${pct(diag.attributionHealth.directShare)}).`
+          : `Optimize title tags and H1s on primary ${offering} commercial pages.`,
+        diag.botAndNoise.suspectedBotSessions > 0
+          ? `Filter suspected datacenter/bot traffic (${diag.botAndNoise.suspectedBotCities.slice(0, 2).map((c) => c.city).join(', ')}) from GA4 reporting views.`
+          : `Submit updated XML sitemap and priority commercial URLs in Google Search Console.`,
+      ],
+    },
+    {
+      week: 'Week 2 · Indexation, Technical SEO & Primary Area Page',
+      actions: [
+        gaps[0]
+          ? `Publish or upgrade a dedicated local landing page for ${offering} in ${gaps[0].location} with LocalBusiness areaServed JSON-LD.`
+          : `Deploy Organization / LocalBusiness and Service JSON-LD schema across commercial pages.`,
+        facts.index && facts.index.indexableButNotIndexed > 0
+          ? `Resolve indexation blocks on ${facts.index.indexableButNotIndexed} unindexed pages via internal links, canonical verification, and Search Console URL Inspection.`
+          : `Audit canonical tags and add 3–5 contextual internal links from top traffic pages into primary revenue pages.`,
+        facts.strikingDistance[0]
+          ? `Upgrade the page targeting "${facts.strikingDistance[0].key}" (pos #${pos(facts.strikingDistance[0].position)}) with buyer FAQs and stronger H2 subheadings.`
+          : `Add clear above-the-fold proof, pricing clarity, and conversion CTAs on top GA4 landing pages.`,
+      ],
+    },
+    {
+      week: 'Week 3 · Micro-Area Expansion, Content & CTR Upgrades',
+      actions: [
+        gaps[1]
+          ? `Launch dedicated landing copy, local trust proof, and FAQ schema for ${offering} in ${gaps[1].location}.`
+          : `Publish 2 high-intent buyer guides targeting commercial "${offering}${business?.primaryCity ? ` in ${business.primaryCity}` : ''}" queries.`,
+        facts.ctrOpportunities[0]
+          ? `Rewrite the <title> and meta description on ${facts.ctrOpportunities[0].key} to capture missed search clicks.`
+          : `Upgrade titles and meta descriptions on high-impression, low-click pages and request re-indexing.`,
+        `Publish a weekly Google Business Profile update with UTM-tagged link and request fresh local customer reviews.`,
+      ],
+    },
+    {
+      week: 'Week 4 · Conversion Optimization, AI Citations & Proof Review',
+      actions: [
+        `Publish/refresh /llms.txt and direct Q&A answer blocks so ChatGPT, Perplexity, and Gemini cite ${brand} for ${offering}.`,
+        `Review 28-day movement in GSC non-branded clicks, clean human GA4 sessions, and recorded Key Events.`,
+        `Verify shipped Fix Engine PRs/updates via fresh Website Audit crawl and export the monthly client proof deck.`,
+      ],
+    },
+  ];
+
+  const mergedPlan = [...(base.plan ?? [])];
+  for (let i = mergedPlan.length; i < 4; i++) {
+    mergedPlan.push(fallbackWeeks[i]);
+  }
+
+  // Synthesize Business Growth Thesis if LLM did not provide one
+  const cleanOfferingsList = (business?.offerings ?? [])
+    .map((o) => stripLocationFromOffering(o, targetCities))
+    .filter((o) => !isUtilityOrGenericOffering(o, brand))
+    .slice(0, 5);
+  const businessStrategy: BusinessGrowthThesis = base.businessStrategy ?? {
+    businessType: business?.businessModel
+      ? `${business.businessModel} · ${business.industry || 'Growth Business'}`
+      : business?.industry || 'Commercial Website & Local Services',
+    cleanOfferings: cleanOfferingsList.length > 0 ? cleanOfferingsList : [offering],
+    idealCustomerProfile:
+      business?.targetAudience ||
+      `High-intent buyers searching Google and AI assistants for ${offering}${business?.primaryCity ? ` in ${business.primaryCity}` : ''}.`,
+    northStarMetric:
+      diag.conversionTracking.recommendedEvents[0]
+        ? `Qualified ${diag.conversionTracking.recommendedEvents[0].replace(/_/g, ' ')} conversions from clean organic & local sessions`
+        : 'Qualified organic leads and conversions from target markets',
+    unfairAdvantage: `Combining verified technical site quality, hyper-local coverage${business?.primaryCity ? ` across ${targetCities.join(', ')}` : ''}, and measurable conversion tracking lets ${brand} outrank generic national directories for high-intent buyers.`,
+    revenueLevers: [
+      {
+        lever: 'Conversion Visibility & Attribution Hygiene',
+        mechanism: `Enabling GA4 Key Events (${diag.conversionTracking.recommendedEvents.slice(0, 2).join(', ')}) and UTM tagging turns blind traffic into provable lead/order attribution.`,
+        timeframe: 'Days 1–14',
+      },
+      {
+        lever: `Hyper-Local & Commercial Search Capture`,
+        mechanism: `Dedicated landing pages and striking-distance keyword upgrades convert high-intent searches for ${offering}${business?.primaryCity ? ` in ${business.primaryCity}` : ''} into compounding free clicks.`,
+        timeframe: 'Days 15–45',
+      },
+      {
+        lever: 'AI Search Citations & Local Trust Compounding',
+        mechanism: `Pairing clean JSON-LD schema, /llms.txt, and Google Business Profile authority earns both Google Maps visibility and ChatGPT/Perplexity recommendations.`,
+        timeframe: 'Days 45–90',
+      },
+    ],
+  };
+
+  // Synthesize Area Growth Blueprints if LLM did not provide them
+  const areaGrowthBlueprints: AreaGrowthBlueprint[] =
+    base.areaGrowthBlueprints && base.areaGrowthBlueprints.length > 0
+      ? base.areaGrowthBlueprints
+      : [
+          ...(facts.locationGaps ?? []).slice(0, 3).map((g): AreaGrowthBlueprint => {
+            const slug = `/locations/${g.location.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
+            const tier: AreaBlueprintTier = g.status === 'ACTIVE' ? 'DEFEND' : 'CAPTURE';
+            return {
+              area: g.location,
+              tier,
+              businessFit: `${g.location} is a configured target market for ${brand}'s ${offering}.`,
+              currentSignal: `${n(g.sessions)} GA4 sessions · ${n(g.searchClicks)} search clicks (${n(g.searchImpressions)} impressions) in last ${facts.days} days.`,
+              microLocalities: (facts.businessContext?.missingAreas ?? []).slice(0, 4),
+              targetKeywords: [
+                `${offering} in ${g.location}`,
+                `best ${offering} ${g.location}`,
+                `${offering} near ${g.location}`,
+              ],
+              landingPageBlueprint: {
+                urlSlug: g.matchingPages[0] || slug,
+                titleTag: `${offering} in ${g.location} | ${brand}`.slice(0, 60),
+                metaDescription: `Looking for ${offering} in ${g.location}? Explore verified plans, local coverage, and fast onboarding from ${brand}.`.slice(0, 155),
+                h1: `${offering} in ${g.location}`,
+                mustIncludeProof: [
+                  `Specific ${g.location} neighborhoods / commercial hubs served`,
+                  'Clear pricing, turnaround/delivery SLA, and direct conversion CTA',
+                  `LocalBusiness & Service JSON-LD with areaServed: "${g.location}"`,
+                ],
+              },
+              acquisitionChannels: [
+                'Google Organic Local SEO Landing Page',
+                'Google Business Profile & Maps Pack (UTM-tagged)',
+                'WhatsApp / Social Bio UTM Campaigns',
+              ],
+              firstActionThisWeek: g.recommendedSteps[0] || `Publish and submit ${g.matchingPages[0] || slug} in Google Search Console.`,
+            };
+          }),
+          ...diag.targetMarketFit.topUntappedCities.slice(0, 2).map((c): AreaGrowthBlueprint => {
+            const slug = `/locations/${c.city.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
+            return {
+              area: c.city,
+              tier: 'EXPAND',
+              businessFit: `${c.city} is already sending organic/referral visitors (${n(c.sessions)} GA4 sessions) despite not being targeted with a dedicated page yet.`,
+              currentSignal: `${n(c.sessions)} GA4 sessions recorded from ${c.city} (${c.country}) in last ${facts.days} days.`,
+              microLocalities: [],
+              targetKeywords: [`${offering} in ${c.city}`, `best ${offering} ${c.city}`],
+              landingPageBlueprint: {
+                urlSlug: slug,
+                titleTag: `${offering} in ${c.city} | ${brand}`.slice(0, 60),
+                metaDescription: `${brand} brings ${offering} to ${c.city}. See coverage, proof, and get started today.`.slice(0, 155),
+                h1: `${offering} for ${c.city}`,
+                mustIncludeProof: [
+                  `Dedicated ${c.city} buyer FAQ & service availability`,
+                  'Customer reviews and clear call-to-action',
+                  `LocalBusiness JSON-LD referencing ${c.city}`,
+                ],
+              },
+              acquisitionChannels: ['Organic Search Expansion Page', 'Targeted Social/Search Retargeting'],
+              firstActionThisWeek: `Validate whether ${brand} can fulfill demand in ${c.city} and add it to Target Cities.`,
+            };
+          }),
+        ];
+
+  // Synthesize 7-Layer Playbook if absent (ensures PDF & UI always have complete 30/60/90 roadmap + assets)
+  const primaryLoc = targetCities[0] || business?.primaryCity || 'your primary market';
+  const playbook: ReportGrowthPlaybook = base.playbook ?? {
+    businessAngle: businessStrategy.unfairAdvantage,
+    possibilities: [
+      {
+        tier: 'conservative',
+        timeframe: '30 days',
+        headline: 'Clean Attribution, Conversion Tracking & First Index Wins',
+        expectedOutcome: `Full visibility into real human sessions (removing ${pct(diag.botAndNoise.noiseShare)} datacenter noise), active GA4 Key Events, and commercial pages indexed in Search Console.`,
+        assumptions: ['GA4 Key Events enabled in Week 1', 'UTM links deployed across GBP and social profiles'],
+        unlocksBy: ['GA4 Key Event setup', 'Datacenter IP/city filtering', 'GSC sitemap & URL indexing'],
+      },
+      {
+        tier: 'realistic',
+        timeframe: '60 days',
+        headline: 'Non-Branded Local & Striking-Distance Search Growth',
+        expectedOutcome: `Measured lift in non-branded Google clicks and qualified leads from ${primaryLoc} as dedicated local landing pages and upgraded CTR titles begin ranking on Page 1.`,
+        assumptions: ['Primary local landing pages published with schema', 'Top CTR/striking-distance titles refreshed'],
+        unlocksBy: [`Dedicated ${primaryLoc} landing page`, 'Title/meta CTR upgrades', 'Weekly GBP updates'],
+      },
+      {
+        tier: 'aggressive',
+        timeframe: '90 days',
+        headline: 'Multi-Area Dominance & AI Assistant Citations',
+        expectedOutcome: `Compounding organic acquisition across primary and adjacent expansion areas plus recurring citations in ChatGPT, Gemini, and Perplexity buyer answers.`,
+        assumptions: ['3–5 area blueprints shipped and internally linked', 'Consistent review velocity & AI-quotable FAQ blocks'],
+        unlocksBy: ['Micro-area landing page cluster', '/llms.txt + FAQPage schema', 'Off-site local authority & reviews'],
+      },
+    ],
+    methods: [
+      {
+        category: 'ANALYTICS',
+        title: 'Clean Human Telemetry & Conversion Attribution',
+        objective: 'Separate real buyers from datacenter bots and measure every lead or order in GA4.',
+        whyForThisBusiness: `With ${pct(diag.attributionHealth.directShare)} Direct share and ${diag.conversionTracking.keyEvents ?? 0} Key Events, attribution hygiene unlocks every future marketing decision.`,
+        howToApply: [
+          `Mark ${diag.conversionTracking.recommendedEvents.slice(0, 3).join(', ')} as Key Events in GA4.`,
+          'Apply UTM links across Google Business Profile, WhatsApp, and social bios.',
+          'Create a GA4 Exploration excluding known datacenter cities to track clean human conversion rate.',
+        ],
+        owner: 'both',
+        effort: 'low',
+        expectedImpact: 'high',
+        verifyWith: 'GA4 Realtime / DebugView and Key Events report',
+      },
+      {
+        category: 'HYPER_LOCAL',
+        title: `Area-Specific Search Capture (${primaryLoc})`,
+        objective: `Own high-intent commercial searches for ${offering} across ${primaryLoc} and adjacent hubs.`,
+        whyForThisBusiness: `Buyers searching with city and neighborhood modifiers convert at significantly higher rates than generic national queries.`,
+        howToApply: [
+          `Publish dedicated landing pages for each CAPTURE area blueprint using exact Title, H1, and local proof.`,
+          `Embed LocalBusiness + Service JSON-LD specifying areaServed.`,
+          `Link area pages from your homepage footer and request indexing in Search Console.`,
+        ],
+        owner: 'developer',
+        effort: 'medium',
+        expectedImpact: 'high',
+        verifyWith: 'Google Search Console city query clicks & impressions',
+      },
+      {
+        category: 'CONTENT',
+        title: 'Striking-Distance & CTR Snippet Upgrade',
+        objective: 'Turn existing Google impressions into free clicks without waiting for new domain authority.',
+        whyForThisBusiness: 'Improving titles, metas, and H2 buyer answers on pages already indexed delivers the fastest SEO payback.',
+        howToApply: [
+          'Rewrite titles on high-impression pages to lead with buyer outcome, pricing/offer, and location.',
+          'Add 4–6 direct buyer FAQ answers with FAQPage schema on core commercial pages.',
+          'Add internal links from your highest-session landing pages to your primary conversion pages.',
+        ],
+        owner: 'both',
+        effort: 'low',
+        expectedImpact: 'high',
+        verifyWith: 'GSC average CTR and page-level click lift over 28 days',
+      },
+      {
+        category: 'AI_CITATIONS',
+        title: 'AI Search & Entity Authority (ChatGPT / Gemini / Perplexity)',
+        objective: `Ensure AI assistants recommend ${brand} when buyers ask for ${offering} in ${primaryLoc}.`,
+        whyForThisBusiness: `AI Visibility currently records ${diag.aiVisibility ? `${diag.aiVisibility.brandMentions}/${diag.aiVisibility.answersMeasured} citations` : 'early-stage coverage'} — structured facts and local citations capture this fast-growing channel early.`,
+        howToApply: [
+          'Keep /llms.txt up to date with clean offerings, pricing, and service areas.',
+          'Add concise, quotable summary blocks ("Who it is for, Pricing, Service Areas, Proof") near the top of key pages.',
+          'Build consistent NAP citations and Google reviews mentioning your core service and city.',
+        ],
+        owner: 'you',
+        effort: 'medium',
+        expectedImpact: 'high',
+        verifyWith: 'Reigel AI Visibility scan citation share %',
+      },
+    ],
+    readyToUseAssets: [
+      {
+        kind: 'TITLE_META',
+        title: `Homepage / Primary Commercial Title & Meta for ${primaryLoc}`,
+        targetUrlOrChannel: '/',
+        copyText: `Title: ${offering} in ${primaryLoc} | ${brand}\nMeta: ${brand} delivers ${offering} for buyers in ${primaryLoc}. Transparent pricing, verified results, and fast onboarding — get started today.`,
+        usageNote: 'Update on your primary commercial page or apply via Reigel Fix Engine, then request indexing in GSC.',
+      },
+      {
+        kind: 'GBP_POST',
+        title: `Weekly Google Business Profile Post (${primaryLoc})`,
+        targetUrlOrChannel: 'Google Business Profile',
+        copyText: `Serving ${primaryLoc} with ${offering}! Discover how ${brand} helps local customers get faster, measurable results. Visit our website to check availability and get started: ${diag.attributionHealth.utmTemplates[0]?.url || `https://${facts.site || 'yourdomain.com'}/`}`,
+        usageNote: 'Publish weekly on Google Business Profile with a real local photo and the UTM-tagged CTA link.',
+      },
+      {
+        kind: 'SCHEMA_SNIPPET',
+        title: `LocalBusiness JSON-LD Schema (${primaryLoc})`,
+        targetUrlOrChannel: `Homepage & /locations/${primaryLoc.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        copyText: JSON.stringify(
+          {
+            '@context': 'https://schema.org',
+            '@type': 'LocalBusiness',
+            name: brand,
+            url: `https://${(facts.site || 'yourdomain.com').replace(/^https?:\/\//i, '')}`,
+            areaServed: targetCities.length > 0 ? targetCities : [primaryLoc],
+            description: business?.summary || `${brand} — ${offering} in ${primaryLoc}`,
+          },
+          null,
+          2,
+        ),
+        usageNote: 'Embed inside <script type="application/ld+json"> on your homepage and target area landing pages.',
+      },
+    ],
+    roadmap90Day: [
+      {
+        phase: 'Days 1–30 · Foundation, Tracking & First Local Capture',
+        goal: 'Eliminate blind spots in GA4, clean up Direct attribution, and index core commercial + primary area pages.',
+        ownerTasks: [
+          'Replace Google Business Profile, WhatsApp, and Instagram links with UTM-tagged URLs.',
+          'Collect 5–10 fresh Google reviews naming your core offering and city.',
+        ],
+        developerTasks: [
+          `Configure GA4 Key Events (${diag.conversionTracking.recommendedEvents.slice(0, 2).join(', ')}) and datacenter exclusions.`,
+          `Publish primary ${primaryLoc} landing page with LocalBusiness JSON-LD and submit sitemap in GSC.`,
+        ],
+        kpiTarget: '100% key event tracking active, Direct share declining, and priority commercial pages indexed.',
+      },
+      {
+        phase: 'Days 31–60 · Micro-Area Expansion & Page-1 Push',
+        goal: 'Capture adjacent high-demand areas and lift striking-distance queries into the top 3.',
+        ownerTasks: [
+          'Publish weekly GBP updates and 2 local buyer case studies/proof posts.',
+          'Review city-level leads in GA4 to prioritize top converting neighborhoods.',
+        ],
+        developerTasks: [
+          'Launch 2–3 additional Area Growth Blueprint landing pages with internal hub links.',
+          'Upgrade titles, meta descriptions, and FAQPage schema on CTR & striking-distance pages.',
+        ],
+        kpiTarget: 'Measurable rise in non-branded GSC clicks and clean human GA4 sessions from target areas.',
+      },
+      {
+        phase: 'Days 61–90 · Compounding Authority & AI Visibility',
+        goal: 'Turn organic search, Google Maps, and AI assistants into a predictable, compounding acquisition engine.',
+        ownerTasks: [
+          'Build local partner/community referral placements pointing to commercial area pages.',
+          'Review 90-day attribution ROI and scale the highest-converting channels.',
+        ],
+        developerTasks: [
+          'Refresh /llms.txt and add quotable comparison/FAQ sections to win ChatGPT & Perplexity citations.',
+          'Run full Website Audit & Fix Engine verification to lock in a 90+ health score.',
+        ],
+        kpiTarget: 'Sustained month-over-month growth in organic conversions, target-city share, and AI citations.',
+      },
+    ],
+  };
+
   return {
     ...base,
+    businessStrategy,
+    areaGrowthBlueprints,
     priorities: ranked,
     quickWins,
+    plan: mergedPlan,
+    playbook,
   };
 }

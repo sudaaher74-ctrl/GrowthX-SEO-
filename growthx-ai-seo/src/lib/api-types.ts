@@ -1513,11 +1513,39 @@ export interface GoogleReportFacts {
   diagnostics?: TrafficQualityDiagnostics | null;
   notMeasured: string[];
 }
+export interface BusinessGrowthThesis {
+  businessType: string;
+  cleanOfferings: string[];
+  idealCustomerProfile: string;
+  northStarMetric: string;
+  unfairAdvantage: string;
+  revenueLevers: { lever: string; mechanism: string; timeframe: string }[];
+}
+export type AreaBlueprintTier = "DEFEND" | "CAPTURE" | "EXPAND";
+export interface AreaGrowthBlueprint {
+  area: string;
+  tier: AreaBlueprintTier;
+  businessFit: string;
+  currentSignal: string;
+  microLocalities: string[];
+  targetKeywords: string[];
+  landingPageBlueprint: {
+    urlSlug: string;
+    titleTag: string;
+    metaDescription: string;
+    h1: string;
+    mustIncludeProof: string[];
+  };
+  acquisitionChannels: string[];
+  firstActionThisWeek: string;
+}
 export interface GoogleReport {
   generatedAt: string;
   facts: GoogleReportFacts;
   analysis: {
     executiveSummary: string;
+    businessStrategy?: BusinessGrowthThesis;
+    areaGrowthBlueprints?: AreaGrowthBlueprint[];
     whereWeAre: {
       searchConsole: { verdict: string; points: string[] };
       analytics: { verdict: string; points: string[] };

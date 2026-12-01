@@ -1558,6 +1558,36 @@ export const api = {
   generateGoogleReport: (projectId: string, days: number, targetCities?: string[]) =>
     post<GoogleReport>(`/api/projects/${projectId}/google/report?days=${days}`, targetCities?.length ? { targetCities } : {}),
   getLatestGoogleReport: (projectId: string) => get<GoogleReport | null>(`/api/projects/${projectId}/google/report/latest`),
+  downloadGoogleReportPdf: async (
+    projectId: string,
+    days: number,
+    targetCities?: string[],
+  ): Promise<{ blob: Blob; filename: string | null }> => {
+    const csrfToken = await ensureCsrfToken();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "x-auth-mode": "cookie",
+    };
+    const orgId = auth.getOrgId();
+    if (orgId) headers["x-organization-id"] = orgId;
+    if (csrfToken) headers["x-csrf-token"] = csrfToken;
+    const res = await fetch(
+      `${getApiBase()}/api/projects/${encodeURIComponent(projectId)}/google/report/pdf?days=${days}`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: JSON.stringify(targetCities?.length ? { targetCities } : {}),
+      },
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new ApiError(res.status, text || `PDF generation failed (${res.status})`);
+    }
+    const cd = res.headers.get("content-disposition") ?? "";
+    const match = cd.match(/filename="?([^"]+)"?/i);
+    return { blob: await res.blob(), filename: match?.[1] ?? null };
+  },
   googlePage: (projectId: string, days: number, url: string) =>
     get<GooglePageDetail>(`/api/projects/${projectId}/google/page?days=${days}&url=${encodeURIComponent(url)}`),
   ga4PageValue: (projectId: string, days: number) =>

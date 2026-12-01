@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { GoogleAlertsService } from './google-alerts.service';
@@ -84,5 +85,26 @@ export class GoogleOverviewController {
   @ApiOperation({ summary: 'The most recently generated Google improvement report, or null' })
   latestReport(@Param('projectId') projectId: string) {
     return this.reportService.latest(projectId);
+  }
+
+  @Post('report/pdf')
+  @ApiOperation({ summary: 'Download a boardroom-grade Executive Traffic & Area Growth Blueprint PDF' })
+  async reportPdf(
+    @Param('projectId') projectId: string,
+    @Req() req: any,
+    @Res() res: Response,
+    @Query('days') days?: string,
+    @Body() body?: { targetCities?: string[] },
+  ) {
+    const { buffer, filename } = await this.reportService.exportPdf(
+      projectId,
+      req.organizationId,
+      parseGoogleWindow(days),
+      body?.targetCities,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
   }
 }

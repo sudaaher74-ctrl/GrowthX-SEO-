@@ -1,6 +1,6 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { AiProvider, AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
+import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { AnalyticsReportService, Ga4Range } from '../integrations/google/analytics-report.service';
 import { SearchConsoleInsightsService } from '../integrations/google/search-console-insights.service';
@@ -10,6 +10,7 @@ import { GoogleKeywordsService } from './google-keywords.service';
 import { GoogleOverviewService, GoogleWindow } from './google-overview.service';
 import { IndexStatusService } from './index-status.service';
 import { UnifiedReportContextService } from '../report-context/unified-report-context.service';
+import { renderTrafficExecutivePdfHtml, TrafficPdfWhiteLabel } from './google-report-pdf';
 import {
   BusinessTrafficContext,
   GoogleReport,
@@ -175,8 +176,8 @@ export class GoogleReportService {
             .sort((a, b) => b.sessions - a.sessions)
             .slice(0, 15)
             .map((x) => ({ ...x, share: total > 0 ? x.sessions / total : 0 })),
-          countries: [...data.countries].sort((a, b) => b.sessions - a.sessions).slice(0, 5).map((c) => ({ country: c.country, sessions: c.sessions })),
-          cities: [...(data.cities ?? [])].sort((a, b) => b.sessions - a.sessions).slice(0, 8).map((c) => ({ city: c.city, country: c.country, sessions: c.sessions })),
+          countries: [...data.countries].sort((a, b) => b.sessions - a.sessions).slice(0, 8).map((c) => ({ country: c.country, sessions: c.sessions })),
+          cities: [...(data.cities ?? [])].sort((a, b) => b.sessions - a.sessions).slice(0, 15).map((c) => ({ city: c.city, country: c.country, sessions: c.sessions })),
         }
       : null;
 
@@ -281,6 +282,93 @@ export class GoogleReportService {
     return row ? { ...(row.report as unknown as GoogleReport), snapshotId: row.id } : null;
   }
 
+  /**
+   * Renders the latest (or freshly generated) Traffic & Area Growth Blueprint
+   * as a pixel-perfect A4 PDF via headless Chromium with clean running page numbers
+   * and zero browser print chrome (`about:blank` / system dates).
+   */
+  async exportPdf(
+    projectId: string,
+    organizationId?: string,
+    days: GoogleWindow = 28,
+    customCities?: string[],
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const project = await this.prisma.project.findFirst({
+      where: organizationId ? { id: projectId, organizationId } : { id: projectId },
+      select: {
+        name: true,
+        websites: { select: { domain: true }, take: 1 },
+        organization: {
+          select: {
+            whiteLabelEnabled: true,
+            agencyName: true,
+            logoUrl: true,
+            brandColor: true,
+            contactLine: true,
+            footerText: true,
+          },
+        },
+      },
+    });
+    if (!project) {
+      throw new NotFoundException('Project not found.');
+    }
+
+    let report = await this.latest(projectId);
+    if (!report) {
+      report = await this.generate(projectId, organizationId, days, customCities);
+    } else if (report.analysis) {
+      // Upgrade older stored snapshots seamlessly on export so 4-week plan, area blueprints & thesis are always present
+      report = {
+        ...report,
+        analysis: enrichAnalysisWithBusinessGaps(report.analysis, report.facts),
+      };
+    }
+
+    const org = project.organization;
+    const whiteLabel: TrafficPdfWhiteLabel = {
+      enabled: Boolean(org?.whiteLabelEnabled && org?.agencyName),
+      agencyName: org?.agencyName ?? null,
+      logoUrl: org?.logoUrl ?? null,
+      brandColor: org?.brandColor ?? null,
+      contactLine: org?.contactLine ?? null,
+      footerText: org?.footerText ?? null,
+    };
+
+    const html = renderTrafficExecutivePdfHtml(report, whiteLabel);
+    const domain = (report.facts.site || project.websites[0]?.domain || project.name || 'site')
+      .replace(/^https?:\/\//i, '')
+      .replace(/[^a-z0-9.-]/gi, '-');
+    const dateSlug = report.generatedAt.slice(0, 10);
+    const brandLabel = whiteLabel.enabled && whiteLabel.agencyName ? whiteLabel.agencyName : 'Reigel AI SEO';
+    const safeFooterBrand = brandLabel.replace(/[<>&"]/g, '');
+    const safeFooterDomain = domain.replace(/[<>&"]/g, '');
+
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(html, { waitUntil: 'load' });
+      const pdfBytes = await page.pdf({
+        format: 'A4',
+        printBackground: true,
+        displayHeaderFooter: true,
+        headerTemplate: '<div></div>',
+        footerTemplate: `<div style="width:100%;font-size:8.5px;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#64748b;padding:0 14mm;display:flex;justify-content:space-between;align-items:center;"><span>${safeFooterBrand} · Growth Blueprint (${safeFooterDomain})</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
+        margin: { top: '12mm', bottom: '16mm', left: '10mm', right: '10mm' },
+      });
+      return {
+        buffer: Buffer.from(pdfBytes),
+        filename: `growth-blueprint-${domain}-${dateSlug}.pdf`,
+      };
+    } finally {
+      await browser.close().catch(() => undefined);
+    }
+  }
+
   /** Kept so the report can be read again; a failed save never loses the report itself. */
   private async store(projectId: string, report: GoogleReport): Promise<string | null> {
     try {
@@ -319,18 +407,19 @@ export class GoogleReportService {
       const completion = await this.router.generate({
         prompt: buildPrompt(facts),
         systemInstruction:
-          'You are a principal SEO & digital analytics strategist writing an executive growth report for a business owner or agency. ' +
+          'You are a principal SEO, digital analytics, and hyper-local growth strategist writing an executive boardroom growth blueprint for a business owner or agency. ' +
           'Read their Website Audit business context, Traffic Quality Diagnostics, Google Search Console, and Google Analytics 4 figures. ' +
+          'Tailor the entire strategy to their exact business model (e.g. SaaS, Agency, Hyper-Local D2C, Ecommerce, Clinic), clean away any marketing hero slogans into real commercial offerings, ' +
+          'and use your deep geographic knowledge of real commercial hubs and residential micro-localities to build concrete Area Growth Blueprints (with exact buyer keywords and landing page specs). ' +
           'Call out datacenter/bot traffic noise, 0 key events, dark Direct attribution, striking-distance queries, CTR gaps, and target cities with 0/low clicks. ' +
-          'Never copy-paste identical strategies across channels and never duplicate city names inside keyword phrases. ' +
-          'Use only the facts given. Never invent rankings, traffic, revenue or numbers not in the facts. Reply with valid JSON only.',
+          'Always return ALL 4 weeks in plan and the complete 7-layer playbook (3 possibilities, 4-5 methods, 4-5 copy-paste assets, 30/60/90-day roadmap). ' +
+          'Never copy-paste identical strategies across channels, never use marketing taglines as keywords, and never duplicate city names. ' +
+          'Ground every metric strictly in the facts given — never invent rankings, traffic, or revenue numbers. Reply with valid JSON only.',
         task: AiTask.SEO_ANALYSIS,
-        provider: AiProvider.GEMINI,
-        model: 'gemini-3.1-flash-lite',
         allowFallback: true,
         organizationId,
         projectId,
-        maxTokens: 6000,
+        maxTokens: 10000,
       });
       if (completion.refused || !completion.text.trim()) {
         return {
@@ -515,7 +604,7 @@ export class GoogleReportService {
             if (path === '/' && p.metaDescription && !fallbackSummary) {
               fallbackSummary = p.metaDescription.trim();
             }
-            if (!utility && title && detectedOfferings.size < 6) {
+            if (!utility && title && detectedOfferings.size < 6 && (p.pageType === 'PRODUCT' || p.pageType === 'SERVICE' || path !== '/')) {
               const rawHeading = p.h1?.[0] || title.split('|')[0].split('–')[0].split('-')[0] || '';
               addOffering(rawHeading);
             }
@@ -570,6 +659,17 @@ export class GoogleReportService {
       if (seenCleanOffering.has(key)) continue;
       seenCleanOffering.add(key);
       cleanOfferings.push(stripped);
+    }
+    if (cleanOfferings.length === 0 && Array.isArray(profile?.seedKeywords)) {
+      for (const kw of profile.seedKeywords as string[]) {
+        if (typeof kw !== 'string') continue;
+        const stripped = stripLocationFromOffering(kw, targetCities);
+        if (!isUtilityOrGenericOffering(stripped, brandName) && !seenCleanOffering.has(stripped.toLowerCase())) {
+          seenCleanOffering.add(stripped.toLowerCase());
+          cleanOfferings.push(stripped);
+          if (cleanOfferings.length >= 4) break;
+        }
+      }
     }
     if (cleanOfferings.length === 0 && profile?.industry) {
       const cleanIndustry = stripLocationFromOffering(profile.industry, targetCities);

@@ -1,7 +1,8 @@
 import type { GoogleReport, WhiteLabelSettings } from "@/lib/api-client";
-import { markdownToPrintableHtml, type PrintColours } from "@/lib/competitor-report";
+import type { PrintColours } from "@/lib/competitor-report";
 import { businessContextToMarkdown, playbookToMarkdown } from "@/lib/report-playbook-markdown";
 import type { CsvSection } from "@/lib/report-csv";
+import { renderTrafficExecutivePrintHtml } from "@/lib/traffic-executive-pdf";
 
 /** Downloads for the Traffic & Business Improvement Report: Markdown, 1-Click CSV, and White-Label Printable PDF. */
 
@@ -19,17 +20,18 @@ function fmtKpiVal(value: number | null, format: string): string {
 }
 
 export function googleReportFilename(report: GoogleReport, ext: string): string {
-  return `traffic-intelligence-report-${report.facts.site ?? "site"}-${report.generatedAt.slice(0, 10)}.${ext}`;
+  return `growth-blueprint-${report.facts.site ?? "site"}-${report.generatedAt.slice(0, 10)}.${ext}`;
 }
 
 export function googleReportMarkdown(report: GoogleReport, whiteLabel?: WhiteLabelSettings | null): string {
   const { facts, analysis: a } = report;
   const brandPrefix = whiteLabel?.whiteLabelEnabled && whiteLabel.agencyName ? `${whiteLabel.agencyName} — ` : "";
+  const preparedLabel = whiteLabel?.whiteLabelEnabled && whiteLabel.agencyName ? whiteLabel.agencyName : "Reigel Growth Intelligence";
   const lines: string[] = [
-    `# ${brandPrefix}Traffic & Growth Intelligence Report${facts.site ? `: ${facts.site}` : ""}`,
+    `# ${brandPrefix}Traffic & Area Growth Blueprint${facts.site ? `: ${facts.site}` : ""}`,
     "",
-    `Last ${facts.days} days · Generated ${report.generatedAt.slice(0, 10)}${report.model ? ` · Analyzed by ${report.model}` : ""}.`,
-    ...(whiteLabel?.whiteLabelEnabled && whiteLabel.contactLine ? [`Prepared by ${whiteLabel.agencyName || "Agency"} · ${whiteLabel.contactLine}`] : []),
+    `Last ${facts.days} days · Generated ${report.generatedAt.slice(0, 10)} · Prepared by ${preparedLabel}.`,
+    ...(whiteLabel?.whiteLabelEnabled && whiteLabel.contactLine ? [`Contact: ${whiteLabel.contactLine}`] : []),
     "",
   ];
 
@@ -62,7 +64,7 @@ export function googleReportMarkdown(report: GoogleReport, whiteLabel?: WhiteLab
     if (d.attributionHealth.utmTemplates.length > 0) {
       lines.push("", "### Ready-to-Use UTM Links", "");
       for (const utm of d.attributionHealth.utmTemplates) {
-        lines.push(`- **${utm.label} (${utm.channel}):** ${utm.url}`);
+        lines.push(`- **${utm.label} (${utm.channel}):** \`${utm.url}\``);
       }
     }
     lines.push("");
@@ -87,6 +89,38 @@ export function googleReportMarkdown(report: GoogleReport, whiteLabel?: WhiteLab
     lines.push(report.analysisError ?? "The analysis could not be written.", "");
   } else {
     lines.push("## Executive Summary", "", a.executiveSummary || "No summary returned.", "");
+    if (a.businessStrategy) {
+      const bs = a.businessStrategy;
+      lines.push("## Business-Tailored Growth Strategy", "");
+      lines.push(`- **Business Type:** ${bs.businessType}`);
+      if (bs.cleanOfferings.length) lines.push(`- **Core Commercial Offerings:** ${bs.cleanOfferings.join(", ")}`);
+      if (bs.idealCustomerProfile) lines.push(`- **Ideal Customer Profile:** ${bs.idealCustomerProfile}`);
+      if (bs.northStarMetric) lines.push(`- **North Star Metric:** ${bs.northStarMetric}`);
+      if (bs.unfairAdvantage) lines.push(`- **Unfair Advantage:** ${bs.unfairAdvantage}`);
+      if (bs.revenueLevers.length) {
+        lines.push("", "### Revenue Levers", "");
+        for (const l of bs.revenueLevers) {
+          lines.push(`- **${l.lever}** (${l.timeframe}): ${l.mechanism}`);
+        }
+      }
+      lines.push("");
+    }
+    if (a.areaGrowthBlueprints && a.areaGrowthBlueprints.length > 0) {
+      lines.push("## Area & Geography Growth Blueprints", "");
+      for (const bp of a.areaGrowthBlueprints) {
+        lines.push(`### ${bp.area} [${bp.tier}]`, "");
+        if (bp.currentSignal) lines.push(`- **Measured Signal:** ${bp.currentSignal}`);
+        if (bp.businessFit) lines.push(`- **Business Fit:** ${bp.businessFit}`);
+        if (bp.microLocalities.length) lines.push(`- **Target Micro-Localities / Hubs:** ${bp.microLocalities.join(", ")}`);
+        if (bp.targetKeywords.length) lines.push(`- **Target Local Keywords:** ${bp.targetKeywords.join(", ")}`);
+        lines.push(`- **Landing Page Slug:** \`${bp.landingPageBlueprint.urlSlug}\``);
+        if (bp.landingPageBlueprint.titleTag) lines.push(`- **SEO Title:** ${bp.landingPageBlueprint.titleTag}`);
+        if (bp.landingPageBlueprint.metaDescription) lines.push(`- **Meta Description:** ${bp.landingPageBlueprint.metaDescription}`);
+        if (bp.acquisitionChannels.length) lines.push(`- **Acquisition Mix:** ${bp.acquisitionChannels.join(" · ")}`);
+        if (bp.firstActionThisWeek) lines.push(`- **Ship This Week:** ${bp.firstActionThisWeek}`);
+        lines.push("");
+      }
+    }
     lines.push("## Where You Stand", "");
     for (const [name, side] of [
       ["Search Console", a.whereWeAre.searchConsole],
@@ -278,12 +312,8 @@ export function googleReportCsvSections(report: GoogleReport): CsvSection[] {
 
 export function googleReportPrintableHtml(
   report: GoogleReport,
-  colours: PrintColours,
+  _colours: PrintColours,
   whiteLabel?: WhiteLabelSettings | null,
 ): string {
-  return markdownToPrintableHtml(
-    googleReportMarkdown(report, whiteLabel),
-    googleReportFilename(report, "pdf"),
-    colours,
-  );
+  return renderTrafficExecutivePrintHtml(report, whiteLabel);
 }
