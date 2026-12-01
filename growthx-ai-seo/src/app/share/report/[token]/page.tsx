@@ -297,9 +297,28 @@ export default function SharedMonthlyReportPage() {
                 {brandName} · Monthly Executive Report
               </p>
               <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-brand-950">
-                {payload.domain}
+                {payload.businessProfile?.businessName || payload.domain}
               </h1>
-              <p className="mt-1 text-xs text-brand-500">{monthLabel}</p>
+              <p className="mt-1 text-xs text-brand-500">
+                {payload.domain} · {monthLabel}
+              </p>
+              {payload.businessProfile && (payload.businessProfile.offerings.length > 0 || payload.businessProfile.serviceAreas.length > 0) && (
+                <p className="mt-1.5 text-xs text-brand-600">
+                  {payload.businessProfile.offerings.length > 0 && (
+                    <span>
+                      <strong className="font-semibold text-brand-800">Offerings:</strong>{" "}
+                      {payload.businessProfile.offerings.slice(0, 5).join(", ")}
+                    </span>
+                  )}
+                  {payload.businessProfile.offerings.length > 0 && payload.businessProfile.serviceAreas.length > 0 ? " · " : ""}
+                  {payload.businessProfile.serviceAreas.length > 0 && (
+                    <span>
+                      <strong className="font-semibold text-brand-800">Areas:</strong>{" "}
+                      {payload.businessProfile.serviceAreas.slice(0, 5).join(", ")}
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
             {wl?.enabled && wl.contactLine && (
               <p className="text-xs font-medium text-brand-600">{wl.contactLine}</p>
@@ -316,9 +335,9 @@ export default function SharedMonthlyReportPage() {
           {payload.executiveSummary && (
             <section className="report-section grid grid-cols-1 md:grid-cols-3 gap-3">
               {[
-                { title: "Wins This Month", items: payload.executiveSummary.wins },
-                { title: "Work Verified Live", items: payload.executiveSummary.workCompleted },
-                { title: "Next Month Focus", items: payload.executiveSummary.nextMonthFocus },
+                { title: "What Grew This Month", items: payload.executiveSummary.wins },
+                { title: "What Was Fixed", items: payload.executiveSummary.workCompleted },
+                { title: "Next Month's Priorities", items: payload.executiveSummary.nextMonthFocus },
               ].map((col) => (
                 <div key={col.title} className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 space-y-2">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-brand-950">{col.title}</h2>

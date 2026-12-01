@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
@@ -15,6 +16,7 @@ import {
   Link2,
   Lock,
   MessageSquare,
+  Printer,
   RotateCcw,
   Save,
   Share2,
@@ -47,6 +49,7 @@ export interface MonthlyReportSnapshotContext {
   monthLabel: string;
   isCurrentMonth: boolean;
   whiteLabel: MonthlyReportPayload["whiteLabel"];
+  businessProfile?: MonthlyReportPayload["businessProfile"];
   liveKpis: NonNullable<MonthlyReportPayload["kpis"]>;
   liveAiVisibility: MonthlyReportPayload["aiVisibility"];
   liveCompetitors: MonthlyReportPayload["competitors"];
@@ -170,30 +173,61 @@ export function useMonthlyReportSnapshotData(ctx: MonthlyReportSnapshotContext |
   if (ctx?.liveKpis.clicks != null && ctx.liveKpis.clicks > 0) {
     const diffStr =
       ctx.liveKpis.clicksDiff != null
-        ? ` (${ctx.liveKpis.clicksDiff >= 0 ? "+" : ""}${fmtNum(ctx.liveKpis.clicksDiff)} vs prior month)`
+        ? ctx.liveKpis.clicksDiff >= 0
+          ? ` (+${fmtNum(ctx.liveKpis.clicksDiff)} more than last month)`
+          : ` (${fmtNum(ctx.liveKpis.clicksDiff)} vs last month)`
         : "";
-    liveWins.push(`${fmtNum(ctx.liveKpis.clicks)} Google Search clicks recorded${diffStr}.`);
+    liveWins.push(`${fmtNum(ctx.liveKpis.clicks)} people clicked your site from Google Search${diffStr}.`);
   }
-  if (ctx?.liveKpis.sessions != null && ctx.liveKpis.sessions > 0) {
-    liveWins.push(`${fmtNum(ctx.liveKpis.sessions)} total website sessions tracked in GA4.`);
+  const cleanSessions =
+    ctx?.liveKpis.humanSessions != null && (ctx.liveKpis.botSessionsFiltered ?? 0) > 0
+      ? ctx.liveKpis.humanSessions
+      : ctx?.liveKpis.sessions;
+  if (cleanSessions != null && cleanSessions > 0) {
+    const botNote =
+      (ctx?.liveKpis.botSessionsFiltered ?? 0) > 0
+        ? ` (${fmtNum(ctx!.liveKpis.botSessionsFiltered)} cloud bot visits filtered out)`
+        : "";
+    liveWins.push(`${fmtNum(cleanSessions)} human website visits recorded${botNote}.`);
+  }
+  if (liveTopKeywords.length > 0 && liveTopKeywords[0].clicks > 0) {
+    liveWins.push(`Top search phrase driving buyers: "${liveTopKeywords[0].query}" (${fmtNum(liveTopKeywords[0].clicks)} clicks).`);
   }
   if (liveBacklinks && liveBacklinks.referringDomains > 0) {
-    liveWins.push(`${fmtNum(liveBacklinks.referringDomains)} verified referring domains (${fmtNum(liveBacklinks.totalVerified)} live links).`);
+    liveWins.push(`${fmtNum(liveBacklinks.referringDomains)} websites link back to you (${fmtNum(liveBacklinks.totalVerified)} active links).`);
   }
-  if (ctx?.liveKpis.healthScore != null) {
-    liveWins.push(`Technical website health score measured at ${ctx.liveKpis.healthScore}/100.`);
+  if (ctx?.liveKpis.healthScore != null && liveWins.length < 4) {
+    liveWins.push(`Website health scored ${ctx.liveKpis.healthScore}/100 across your audited pages.`);
   }
 
   const liveWorkCompleted: string[] = [];
   if (ctx && ctx.liveFixes.length > 0) {
-    liveWorkCompleted.push(`${ctx.liveFixes.length} website optimization${ctx.liveFixes.length === 1 ? "" : "s"} verified live in DOM.`);
+    liveWorkCompleted.push(`${ctx.liveFixes.length} website improvement${ctx.liveFixes.length === 1 ? "" : "s"} shipped and confirmed live.`);
   }
   if (regressionsCount > 0) {
-    liveWorkCompleted.push(`Regression Guard caught & reopened ${regressionsCount} recurring defect${regressionsCount === 1 ? "" : "s"}.`);
+    liveWorkCompleted.push(`Caught and flagged ${regressionsCount} recurring issue${regressionsCount === 1 ? "" : "s"} before rankings dropped.`);
   }
   if (rollbacksCount > 0) {
-    liveWorkCompleted.push(`${rollbacksCount} change${rollbacksCount === 1 ? "" : "s"} safely rolled back.`);
+    liveWorkCompleted.push(`${rollbacksCount} update${rollbacksCount === 1 ? "" : "s"} safely reversed with one-click rollback.`);
   }
+  if (ctx?.liveKpis.pagesCrawled != null && ctx.liveKpis.pagesCrawled > 0 && liveWorkCompleted.length === 0) {
+    liveWorkCompleted.push(`Audited ${fmtNum(ctx.liveKpis.pagesCrawled)} pages on your website for speed, search, and AI readiness.`);
+  }
+
+  const dailyTrend: NonNullable<MonthlyReportPayload["dailyTrend"]> = ctx
+    ? (() => {
+        const byDate = new Map<string, { date: string; clicks: number | null; sessions: number | null }>();
+        for (const r of ctx.dailyGscRows) {
+          byDate.set(r.date, { date: r.date, clicks: r.a, sessions: null });
+        }
+        for (const r of ctx.dailyGa4Rows) {
+          const prev = byDate.get(r.date);
+          if (prev) prev.sessions = r.a;
+          else byDate.set(r.date, { date: r.date, clicks: null, sessions: r.a });
+        }
+        return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+      })()
+    : [];
 
   const livePayload: MonthlyReportPayload | null = ctx
     ? {
@@ -202,6 +236,7 @@ export function useMonthlyReportSnapshotData(ctx: MonthlyReportSnapshotContext |
         monthLabel: ctx.monthLabel,
         generatedAt: new Date().toISOString(),
         whiteLabel: ctx.whiteLabel,
+        businessProfile: ctx.businessProfile ?? null,
         executiveSummary: {
           wins: liveWins,
           workCompleted: liveWorkCompleted,
@@ -214,6 +249,7 @@ export function useMonthlyReportSnapshotData(ctx: MonthlyReportSnapshotContext |
           referringDomains: liveBacklinks?.referringDomains ?? null,
           verifiedBacklinks: liveBacklinks?.totalVerified ?? null,
         },
+        dailyTrend,
         topKeywords: liveTopKeywords,
         decliningKeywords: liveDecliningKeywords,
         aiVisibility: ctx.liveAiVisibility,
@@ -239,13 +275,16 @@ export function useMonthlyReportSnapshotData(ctx: MonthlyReportSnapshotContext |
 export function MonthlyReportToolbarActions({
   ctx,
   snapshotData,
+  onPrintView,
 }: {
   ctx: MonthlyReportSnapshotContext;
   snapshotData: ReturnType<typeof useMonthlyReportSnapshotData>;
+  onPrintView?: (tabId: "ALL" | "TRAFFIC" | "AI" | "FIXES" | "AUDIT") => void;
 }) {
   const queryClient = useQueryClient();
   const { snapshot, activePayload, livePayload } = snapshotData;
   const [shareOpen, setShareOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -472,22 +511,72 @@ export function MonthlyReportToolbarActions({
         type="button"
         disabled={pdfBusy}
         onClick={handleServerPdf}
-        title="Download server-rendered A4 white-labeled PDF"
-        className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
+        title="Download boardroom A4 executive PDF report"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-3.5 py-1.5 text-xs font-bold text-signal-ink shadow-xs hover:bg-signal-500 transition cursor-pointer disabled:opacity-50"
       >
-        <Download size={12} className="text-brand-600" />
-        <span>{pdfBusy ? "Rendering PDF…" : "A4 PDF"}</span>
+        <Download size={12} />
+        <span>{pdfBusy ? "Building PDF…" : "Download PDF"}</span>
       </button>
 
-      <button
-        type="button"
-        onClick={handleDownloadCsv}
-        title="Export all monthly metrics, keywords, backlinks, and fixes as CSV"
-        className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer"
-      >
-        <FileSpreadsheet size={12} className="text-success-700" />
-        <span>CSV</span>
-      </button>
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => {
+            setMoreOpen((v) => !v);
+            setShareOpen(false);
+          }}
+          title="Export CSV or print view"
+          className="inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-surface-1 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-surface-2 hover:text-brand-950 transition cursor-pointer"
+        >
+          <span>More</span>
+          <ChevronDown size={12} />
+        </button>
+
+        {moreOpen && (
+          <div className="absolute right-0 top-10 z-40 w-52 rounded-xl border border-brand-200 bg-surface-1 p-1.5 shadow-xl text-xs space-y-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                handleDownloadCsv();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-brand-800 hover:bg-surface-2 hover:text-brand-950 cursor-pointer"
+            >
+              <FileSpreadsheet size={13} className="text-success-700" />
+              <span>Export CSV</span>
+            </button>
+            {onPrintView && (
+              <>
+                <div className="my-1 border-t border-brand-200/70" />
+                <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-brand-400">
+                  Browser Print
+                </div>
+                {(
+                  [
+                    { id: "ALL", label: "Print Full Report" },
+                    { id: "TRAFFIC", label: "Print Search & Visitors" },
+                    { id: "FIXES", label: "Print Fixes & Proof" },
+                    { id: "AUDIT", label: "Print Audit & Rivals" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onPrintView(item.id);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-brand-800 hover:bg-surface-2 hover:text-brand-950 cursor-pointer"
+                  >
+                    <Printer size={12} className="text-brand-500" />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+      </div>
 
       {toast && (
         <span
@@ -590,9 +679,9 @@ export function MonthlyReportExecutiveSummaryAndNotes({
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {[
-              { title: "Wins Observed This Month", items: summary.wins, empty: "Connect GSC/GA4 or run a crawl to measure monthly wins." },
-              { title: "Work Verified Live", items: summary.workCompleted, empty: "No verified Fix Engine deployments recorded in this month yet." },
-              { title: "Next Month's Focus", items: summary.nextMonthFocus, empty: "All open Fix Engine priorities are currently resolved." },
+              { title: "What Grew This Month", items: summary.wins, empty: "Connect Google Search Console or Analytics, or run a website audit to see monthly highlights." },
+              { title: "What Was Fixed", items: summary.workCompleted, empty: "No verified website updates recorded in this month yet." },
+              { title: "Top Priorities for Next Month", items: summary.nextMonthFocus, empty: "All top website priorities are currently clear." },
             ].map((col) => (
               <div key={col.title} className="rounded-xl border border-brand-200/70 bg-surface-2/50 p-3.5 space-y-2">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-brand-700">{col.title}</p>

@@ -90,7 +90,7 @@ export class MonthlyReportsService {
   } | null): WhiteLabelMeta {
     return {
       enabled: Boolean(org?.whiteLabelEnabled),
-      agencyName: org?.agencyName || 'GrowthX / Reigel AI',
+      agencyName: org?.agencyName || 'Reigel',
       logoUrl: org?.logoUrl ?? null,
       brandColor: org?.brandColor || '#111827',
       contactLine: org?.contactLine ?? null,
@@ -406,7 +406,7 @@ export class MonthlyReportsService {
     const monthStart = new Date(Date.UTC(y, m - 1, 1));
     const monthEnd = new Date(Date.UTC(y, m, 1));
 
-    const [latestCrawl, ledgerEvents, topFindings, backlinkSources, compReport] = await Promise.all([
+    const [latestCrawl, ledgerEvents, topFindings, backlinkSources, compReport, profile] = await Promise.all([
       websiteId && this.prisma.crawlJob?.findFirst
         ? this.prisma.crawlJob
             .findFirst({
@@ -451,6 +451,21 @@ export class MonthlyReportsService {
               where: { projectId, createdAt: { lt: monthEnd } },
               orderBy: { createdAt: 'desc' },
               select: { report: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      this.prisma.projectBusinessProfile?.findUnique
+        ? this.prisma.projectBusinessProfile
+            .findUnique({
+              where: { projectId },
+              select: {
+                businessName: true,
+                industry: true,
+                summary: true,
+                offerings: true,
+                city: true,
+                signals: true,
+              },
             })
             .catch(() => null)
         : Promise.resolve(null),
@@ -500,12 +515,34 @@ export class MonthlyReportsService {
 
     const compData = (compReport?.report ?? null) as Record<string, any> | null;
 
+    const serviceAreas: string[] = [];
+    if (profile?.city) serviceAreas.push(profile.city);
+    for (const sig of profile?.signals ?? []) {
+      const m = /^targetCities\s*:\s*(.+)$/i.exec(sig || '');
+      if (!m) continue;
+      for (const part of m[1].split(',')) {
+        const clean = part.trim();
+        if (clean && !serviceAreas.some((a) => a.toLowerCase() === clean.toLowerCase())) {
+          serviceAreas.push(clean);
+        }
+      }
+    }
+
     return {
       domain,
       month,
       monthLabel: formatMonthLabel(month),
       generatedAt: new Date().toISOString(),
       whiteLabel: this.buildWhiteLabel(project.organization),
+      businessProfile: profile
+        ? {
+            businessName: profile.businessName ?? null,
+            industry: profile.industry ?? null,
+            summary: profile.summary ?? null,
+            offerings: (profile.offerings ?? []).filter(Boolean).slice(0, 8),
+            serviceAreas: serviceAreas.slice(0, 8),
+          }
+        : null,
       executiveSummary: {
         wins,
         workCompleted,

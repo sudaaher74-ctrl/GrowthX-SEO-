@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,10 +18,8 @@ import {
 import {
   AlertCircle,
   ArrowRight,
-  BarChart3,
   Bot,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -32,7 +30,6 @@ import {
   Globe,
   Layers,
   MousePointerClick,
-  Printer,
   RefreshCw,
   ShieldCheck,
   TrendingDown,
@@ -42,6 +39,8 @@ import {
 import { api } from "@/lib/api-client";
 import { assistantLabel } from "@/lib/ai-assistants";
 import { usePortfolio, useWorkspace, useWhiteLabel } from "@/hooks/use-growthx";
+import { useGa4Report } from "@/hooks/use-ga4-report";
+import { detectDatacenterCity } from "@/lib/geo-coordinates";
 import { useSubscription } from "@/lib/subscription-engine";
 import { ActionButton, Panel } from "@/components/ui/console";
 import { cn } from "@/lib/utils";
@@ -131,21 +130,31 @@ export default function MonthlyReport() {
   const contactLine = whiteLabel?.contactLine;
   const footerText = whiteLabel?.footerText;
 
-  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const [selectedMonthState, setSelectedMonthState] = useState<{
+    projectId: string | null | undefined;
+    month: string | null;
+  }>({ projectId: undefined, month: null });
+  const selectedMonth = selectedMonthState.projectId === projectId ? selectedMonthState.month : null;
+  const setSelectedMonth = (nextMonth: string | null) => setSelectedMonthState({ projectId, month: nextMonth });
   const [activeTab, setActiveTab] = useState<"ALL" | "TRAFFIC" | "AI" | "FIXES" | "AUDIT">("ALL");
-  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [hideBotHubs, setHideBotHubs] = useState(true);
 
   const handlePrintPreset = (tabId: "ALL" | "TRAFFIC" | "AI" | "FIXES" | "AUDIT") => {
     setActiveTab(tabId);
-    setShowExportMenu(false);
     setTimeout(() => {
       window.print();
     }, 120);
   };
 
-  useEffect(() => {
-    setSelectedMonth(null);
-  }, [projectId]);
+  const businessProfileQuery = useQuery({
+    queryKey: ["business-profile", projectId],
+    queryFn: () => api.getBusinessProfile(projectId!),
+    enabled: !!projectId,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const ga4Report = useGa4Report(projectId);
 
   const search = useQuery({
     queryKey: ["monthly-search", projectId],
@@ -272,6 +281,35 @@ export default function MonthlyReport() {
   const priorSessions = priorTraffic.reduce(
     (acc, row) => acc + ("sessions" in row ? Number(row.sessions) : 0),
     0,
+  );
+
+  // Cloud / datacenter bot filtering from GA4 city breakdown (applied to current month)
+  const ga4CityRows = ga4Report.report.data?.data?.cities;
+  let botHubsDetected = 0;
+  let botSessionsFiltered = 0;
+  if (isCurrentMonth && ga4CityRows && ga4CityRows.length > 0 && totalSessions > 0) {
+    let botVisits = 0;
+    for (const c of ga4CityRows) {
+      if (detectDatacenterCity(c.city)) {
+        botHubsDetected += 1;
+        botVisits += Number(c.sessions ?? 0);
+      }
+    }
+    botSessionsFiltered = Math.min(totalSessions, botVisits);
+  }
+
+  const humanSessions = Math.max(0, totalSessions - botSessionsFiltered);
+  const isFilteringBots = hideBotHubs && botSessionsFiltered > 0;
+  const displayedSessions = isFilteringBots ? humanSessions : totalSessions;
+
+  const businessProfile = businessProfileQuery.data ?? null;
+  const bpOfferings = (businessProfile?.offerings ?? []).filter(Boolean);
+  const bpAreas = Array.from(
+    new Set(
+      [...(businessProfile?.serviceAreas ?? []), ...(businessProfile?.city ? [businessProfile.city] : [])].filter(
+        Boolean,
+      ),
+    ),
   );
 
   const ga4Days = countDays(trafficRows);
@@ -457,12 +495,24 @@ export default function MonthlyReport() {
           contactLine: contactLine ?? null,
           footerText: footerText ?? null,
         },
+        businessProfile: businessProfile
+          ? {
+              businessName: businessProfile.businessName || null,
+              industry: businessProfile.industry || null,
+              summary: businessProfile.summary || null,
+              offerings: bpOfferings.slice(0, 8),
+              serviceAreas: bpAreas.slice(0, 8),
+            }
+          : null,
         liveKpis: {
           clicks: searchRows.length ? totalClicks : null,
           clicksDiff,
           impressions: searchRows.length ? totalImpressions : null,
           ctrPct,
           sessions: trafficRows.length ? totalSessions : null,
+          humanSessions: trafficRows.length ? humanSessions : null,
+          botSessionsFiltered: botSessionsFiltered > 0 ? botSessionsFiltered : null,
+          botHubsDetected: botHubsDetected > 0 ? botHubsDetected : null,
           sessionsDiff,
           peakUsers: trafficRows.length ? peakUsers : null,
           healthScore: portfolioClient?.health ?? null,
@@ -546,15 +596,22 @@ export default function MonthlyReport() {
                 style={{ color: isWhiteLabeled ? brandColor : "var(--color-brand-500)" }}
               >
                 {isWhiteLabeled
-                  ? `${agencyName} · Executive Client Deliverable`
-                  : "GrowthX SEO · Executive Client Deliverable"}
+                  ? `${agencyName} · Monthly Performance Report`
+                  : "Reigel · Monthly Performance Report"}
               </span>
               <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-brand-950 font-sans">
-                Monthly SEO Performance &amp; Verification Report
+                {businessProfile?.businessName || domain || project?.name || "Monthly Performance Report"}
               </h1>
               <p className="mt-1 text-xs font-semibold text-brand-700 font-mono">
-                Target Property: <span className="text-brand-950 font-bold">{domain || project?.name || "Target Website"}</span> · Reporting Period: <span className="text-brand-950 font-bold">{title}</span>
+                Website: <span className="text-brand-950 font-bold">{domain || project?.name || "Target Website"}</span> · Period: <span className="text-brand-950 font-bold">{title}</span>
               </p>
+              {(bpOfferings.length > 0 || bpAreas.length > 0) && (
+                <p className="mt-1 text-[11px] text-brand-600">
+                  {bpOfferings.length > 0 ? `Offerings: ${bpOfferings.slice(0, 5).join(", ")}` : ""}
+                  {bpOfferings.length > 0 && bpAreas.length > 0 ? " · " : ""}
+                  {bpAreas.length > 0 ? `Service Areas: ${bpAreas.slice(0, 5).join(", ")}` : ""}
+                </p>
+              )}
               {isWhiteLabeled && contactLine && (
                 <p className="mt-1 text-[11px] font-mono text-brand-600">
                   {contactLine}
@@ -563,16 +620,16 @@ export default function MonthlyReport() {
             </div>
           </div>
           <div className="text-right font-mono text-xs text-brand-600">
-            <p className="font-bold text-brand-950 uppercase">REP-{month}-{projectId?.slice(0, 6) || (isWhiteLabeled ? "AGENCY" : "GROWTHX")}</p>
+            <p className="font-bold text-brand-950 uppercase">REP-{month}-{projectId?.slice(0, 6) || (isWhiteLabeled ? "AGENCY" : "REIGEL")}</p>
             <p className="mt-0.5 text-[11px]">Period: {title}</p>
-            <p className="mt-0.5 text-[10px] text-success-700 font-bold">Status: Formally Verified &amp; Merged</p>
+            <p className="mt-0.5 text-[10px] text-success-700 font-bold">Measured Performance Report</p>
           </div>
         </div>
 
         {/* Executive Summary Snapshot Table for Print */}
         <div className="mt-5 grid grid-cols-4 gap-3 p-3.5 rounded-xl border border-brand-300 bg-brand-50/50">
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Organic Clicks</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Search Clicks</span>
             <span className="text-lg font-extrabold text-brand-950 font-mono">
               {searchRows.length ? format(totalClicks) : "0"}
             </span>
@@ -581,181 +638,200 @@ export default function MonthlyReport() {
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Organic Impressions</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Search Impressions</span>
             <span className="text-lg font-extrabold text-brand-950 font-mono">
               {searchRows.length ? format(totalImpressions) : "0"}
             </span>
             <span className="text-[10px] text-brand-600 font-mono block">
-              Avg CTR: {ctrPct}%
+              Avg CTR: {ctrPct ?? "—"}%
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">GA4 Total Sessions</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">
+              {isFilteringBots ? "Human Visits" : "Website Visits"}
+            </span>
             <span className="text-lg font-extrabold text-brand-950 font-mono">
-              {trafficRows.length ? format(totalSessions) : "0"}
+              {trafficRows.length ? format(displayedSessions) : "0"}
             </span>
             <span className="text-[10px] text-brand-600 font-mono block">
-              Peak users: {format(peakUsers)}
+              {isFilteringBots ? `${format(botSessionsFiltered)} bots hidden` : `Peak users: ${format(peakUsers)}`}
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Autonomous Fix PRs</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Website Fixes</span>
             <span className="text-lg font-extrabold text-brand-950 font-mono">
-              {merged.length} Merged
+              {live.length} Verified
             </span>
             <span className="text-[10px] text-success-700 font-mono font-bold block">
-              {live.length} Live HTML Verified
+              {merged.length} Shipped
             </span>
           </div>
         </div>
 
         <p className="mt-2.5 text-[10.5px] text-brand-600 italic">
-          Certification: All telemetry in this deliverable is derived directly from connected Google Search Console, GA4, and verified Git Pull Request deployments. No synthetic projections.
+          All numbers come directly from your connected Google Search Console, Google Analytics, website audit, and verified fixes.
         </p>
       </div>
 
       {/* =====================================================================
-          1. EXECUTIVE HEADER & CONTROLS
+          1. SINGLE UNIFIED EXECUTIVE COMMAND BAR
          ===================================================================== */}
       <div className="no-print flex flex-col gap-3.5 rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-success-500" />
-              {domain || project?.name || "Website"}
-            </span>
-            <span className="text-xs text-brand-400">·</span>
-            <span className="text-xs font-semibold uppercase tracking-wider text-brand-500">
-              Monthly report
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-brand-950 sm:text-3xl">
-            {title}
-          </h1>
-          <p className="text-xs text-brand-600">
-            Recorded work and results for {project?.name ?? "your website"} in {title}. Recorded data only · gaps mean no measurement · changes do not prove cause.
-          </p>
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
-          <div className="inline-flex shrink-0 items-center rounded-xl border border-brand-200 bg-surface-2 p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setSelectedMonth(prior)}
-              title="Previous month"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-brand-600 transition hover:bg-surface-1 hover:text-brand-950 cursor-pointer"
-            >
-              <ChevronLeft size={15} />
-            </button>
-
-            <select
-              aria-label="Report month"
-              value={month}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="cursor-pointer appearance-none bg-transparent px-2 text-center text-xs font-semibold text-brand-950 outline-none"
-            >
-              {availableMonths.map((m) => (
-                <option key={m.key} value={m.key} className="bg-surface-1 text-brand-950">
-                  {m.label}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              disabled={isCurrentMonth}
-              onClick={() => setSelectedMonth(next)}
-              title="Next month"
-              className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
-                isCurrentMonth
-                  ? "cursor-not-allowed text-brand-400 opacity-50"
-                  : "text-brand-600 hover:bg-surface-1 hover:text-brand-950 cursor-pointer"
-              }`}
-            >
-              <ChevronRight size={15} />
-            </button>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-success-500" />
+                {domain || project?.name || "Website"}
+              </span>
+              <span className="text-xs text-brand-400">·</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-brand-500">
+                Monthly report
+              </span>
+              {live.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-success-200/70 bg-success-50 px-2 py-0.5 text-[10.5px] font-semibold text-success-700">
+                  <CheckCircle2 size={11} className="text-success-600" />
+                  {live.length} verified {live.length === 1 ? "fix" : "fixes"}
+                </span>
+              )}
+              {provenWins.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-signal-400/40 bg-signal-400/10 px-2 py-0.5 text-[10.5px] font-semibold text-brand-950">
+                  <TrendingUp size={11} className="text-signal-500" />
+                  {provenWins.length} search {provenWins.length === 1 ? "win" : "wins"}
+                </span>
+              )}
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-brand-950 sm:text-3xl">
+              {title}
+            </h1>
+            <p className="text-xs text-brand-600">
+              {bpOfferings.length > 0 || bpAreas.length > 0 ? (
+                <>
+                  {bpOfferings.length > 0 && (
+                    <span>
+                      Offerings:{" "}
+                      <strong className="font-semibold text-brand-900">
+                        {bpOfferings.slice(0, 4).join(", ")}
+                        {bpOfferings.length > 4 ? ` +${bpOfferings.length - 4}` : ""}
+                      </strong>
+                    </span>
+                  )}
+                  {bpOfferings.length > 0 && bpAreas.length > 0 ? " · " : ""}
+                  {bpAreas.length > 0 && (
+                    <span>
+                      Areas:{" "}
+                      <strong className="font-semibold text-brand-900">
+                        {bpAreas.slice(0, 4).join(", ")}
+                        {bpAreas.length > 4 ? ` +${bpAreas.length - 4}` : ""}
+                      </strong>
+                    </span>
+                  )}
+                </>
+              ) : (
+                `Measured search traffic, AI mentions, and verified improvements for ${project?.name ?? "your website"} in ${title}.`
+              )}
+            </p>
           </div>
 
-          <button
-            type="button"
-            onClick={refreshAll}
-            title="Refresh report data"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-200 bg-surface-2 text-brand-700 transition hover:bg-surface-1 hover:text-brand-950 cursor-pointer"
-          >
-            <RefreshCw size={14} />
-          </button>
-
-          <div className="relative shrink-0 whitespace-nowrap">
-            <div className="inline-flex items-center rounded-xl border border-brand-200 bg-surface-1 shadow-2xs">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="inline-flex shrink-0 items-center rounded-xl border border-brand-200 bg-surface-2 p-1 text-xs">
               <button
                 type="button"
-                onClick={() => handlePrintPreset(activeTab)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-brand-950 hover:bg-surface-2 transition rounded-l-xl cursor-pointer"
+                onClick={() => setSelectedMonth(prior)}
+                title="Previous month"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-brand-600 transition hover:bg-surface-1 hover:text-brand-950 cursor-pointer"
               >
-                <Printer size={13} className="text-brand-600" />
-                <span>Print / Save PDF</span>
+                <ChevronLeft size={15} />
               </button>
 
+              <select
+                aria-label="Report month"
+                value={month}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="cursor-pointer appearance-none bg-transparent px-2 text-center text-xs font-semibold text-brand-950 outline-none"
+              >
+                {availableMonths.map((m) => (
+                  <option key={m.key} value={m.key} className="bg-surface-1 text-brand-950">
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+
               <button
                 type="button"
-                onClick={() => setShowExportMenu(!showExportMenu)}
-                className="px-2 py-1.5 border-l border-brand-200 text-brand-600 hover:text-brand-950 hover:bg-surface-2 transition rounded-r-xl cursor-pointer"
-                title="Select Export View"
+                disabled={isCurrentMonth}
+                onClick={() => setSelectedMonth(next)}
+                title="Next month"
+                className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                  isCurrentMonth
+                    ? "cursor-not-allowed text-brand-400 opacity-50"
+                    : "text-brand-600 hover:bg-surface-1 hover:text-brand-950 cursor-pointer"
+                }`}
               >
-                <ChevronDown size={13} />
+                <ChevronRight size={15} />
               </button>
             </div>
 
-            {showExportMenu && (
-              <div className="absolute right-0 top-10 z-30 w-56 rounded-xl border border-brand-200 bg-surface-1 p-1.5 shadow-xl text-xs space-y-0.5">
-                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand-400 font-mono">
-                  Export Presets
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handlePrintPreset("ALL")}
-                  className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-surface-2 font-medium text-brand-800 hover:text-brand-950 cursor-pointer flex items-center justify-between"
-                >
-                  <span>Full Deliverable (All)</span>
-                  <span className="text-[10px] text-brand-400 font-mono">PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePrintPreset("TRAFFIC")}
-                  className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-surface-2 font-medium text-brand-800 hover:text-brand-950 cursor-pointer flex items-center justify-between"
-                >
-                  <span>Search &amp; Visitors Only</span>
-                  <span className="text-[10px] text-brand-400 font-mono">PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePrintPreset("FIXES")}
-                  className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-surface-2 font-medium text-brand-800 hover:text-brand-950 cursor-pointer flex items-center justify-between"
-                >
-                  <span>Fixes &amp; Live Proof Only</span>
-                  <span className="text-[10px] text-brand-400 font-mono">PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePrintPreset("AUDIT")}
-                  className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-surface-2 font-medium text-brand-800 hover:text-brand-950 cursor-pointer flex items-center justify-between"
-                >
-                  <span>Audit &amp; Rivals Only</span>
-                  <span className="text-[10px] text-brand-400 font-mono">PDF</span>
-                </button>
-              </div>
+            <button
+              type="button"
+              onClick={refreshAll}
+              title="Refresh report data"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-200 bg-surface-2 text-brand-700 transition hover:bg-surface-1 hover:text-brand-950 cursor-pointer"
+            >
+              <RefreshCw size={14} />
+            </button>
+
+            {snapshotContext && (
+              <MonthlyReportToolbarActions
+                ctx={snapshotContext}
+                snapshotData={snapshotData}
+                onPrintView={handlePrintPreset}
+              />
             )}
           </div>
         </div>
-        </div>
 
-        {snapshotContext && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-200/70 pt-3">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-              Deliverable Actions
-            </span>
-            <MonthlyReportToolbarActions ctx={snapshotContext} snapshotData={snapshotData} />
+        {/* Quiet 1-line data freshness strip */}
+        {projectId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-200/60 pt-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className={cn("h-2 w-2 rounded-full", searchRows.length > 0 ? "bg-success-500" : "bg-brand-300")} />
+                <span className="text-brand-500 font-medium">Google Search:</span>
+                <span className="font-mono font-bold text-brand-950">
+                  {searchRows.length ? `${format(totalClicks)} clicks` : "Not connected"}
+                </span>
+              </div>
+              <span className="text-brand-300">·</span>
+              <div className="flex items-center gap-1.5">
+                <span className={cn("h-2 w-2 rounded-full", trafficRows.length > 0 ? "bg-success-500" : "bg-brand-300")} />
+                <span className="text-brand-500 font-medium">{isFilteringBots ? "Human visits:" : "Website visits:"}</span>
+                <span className="font-mono font-bold text-brand-950">
+                  {trafficRows.length ? format(displayedSessions) : "Not connected"}
+                </span>
+              </div>
+              <span className="text-brand-300">·</span>
+              <div className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-signal-400" />
+                <span className="text-brand-500 font-medium">Fixes shipped:</span>
+                <span className="font-mono font-bold text-brand-950">{live.length} live</span>
+              </div>
+              <span className="text-brand-300">·</span>
+              <div className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-brand-400" />
+                <span className="text-brand-500 font-medium">AI checks:</span>
+                <span className="font-mono text-brand-800">{displayedAiScans.length}</span>
+              </div>
+            </div>
+
+            <Link
+              href="/fix-engine?tab=results"
+              className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:text-brand-950 transition"
+            >
+              <GitPullRequest size={11} />
+              <span>View verified fixes</span>
+              <ArrowRight size={11} />
+            </Link>
           </div>
         )}
       </div>
@@ -764,94 +840,6 @@ export default function MonthlyReport() {
         <Panel padded>Select a website to see its report.</Panel>
       ) : (
         <>
-          {/* ── EXECUTIVE PERFORMANCE & DELIVERABLE TELEMETRY RIBBON ── */}
-          <div className="no-print rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-signal-400 text-signal-ink font-bold shadow-2xs">
-                    <BarChart3 size={18} />
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-[14.5px] font-bold text-brand-950">
-                        Monthly Executive Performance &amp; Deliverable
-                      </h2>
-                      {live.length > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-success-200/60 bg-success-50 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-success-700">
-                          <CheckCircle2 size={12} className="text-success-600" />
-                          {live.length} Live HTML Verified Improvements
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-brand-100 border border-brand-200/80 px-2.5 py-0.5 text-[10.5px] font-mono font-semibold text-brand-700">
-                          Baseline Period
-                        </span>
-                      )}
-                      {provenWins.length > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-signal-400/40 bg-signal-400/10 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-brand-950">
-                          <TrendingUp size={11} className="text-signal-500" />
-                          {provenWins.length} Organic Lift Wins
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-[11.5px] text-brand-400">
-                      Cross-pillar audit, organic search attribution, AI visibility, and closed-loop before/after verification for {title}.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href="/fix-engine?tab=results"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-signal-400 px-3.5 py-1.5 text-[11.5px] font-bold text-signal-ink shadow-xs transition-all hover:bg-signal-500 active:scale-[0.98]"
-                  >
-                    <GitPullRequest size={12} className="text-signal-ink" />
-                    <span>Fix Engine Results</span>
-                    <ArrowRight size={12} />
-                  </Link>
-                  <Link
-                    href="/reports/plan"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200/80 bg-surface-1 px-3.5 py-1.5 text-[11.5px] font-semibold text-brand-800 hover:bg-brand-50 hover:text-brand-950 transition-colors shadow-2xs"
-                  >
-                    <span>Full Plan Report</span>
-                    <ArrowRight size={12} />
-                  </Link>
-                </div>
-              </div>
-
-              {/* Data Freshness Beacons */}
-              <div className="flex flex-wrap items-center gap-3 border-t border-brand-200/60 pt-3 text-[11px]">
-                <div className="flex items-center gap-1.5">
-                  <span className={cn("h-2 w-2 rounded-full", searchRows.length > 0 ? "bg-success-500" : "bg-brand-300")} />
-                  <span className="text-brand-500 font-medium">Search Console:</span>
-                  <span className="font-mono font-bold text-brand-950">
-                    {searchRows.length ? `${format(totalClicks)} clicks (${gscCoveragePct}%)` : "No data"}
-                  </span>
-                </div>
-                <span className="text-brand-300">·</span>
-                <div className="flex items-center gap-1.5">
-                  <span className={cn("h-2 w-2 rounded-full", trafficRows.length > 0 ? "bg-success-500" : "bg-brand-300")} />
-                  <span className="text-brand-500 font-medium">Analytics:</span>
-                  <span className="font-mono font-bold text-brand-950">
-                    {trafficRows.length ? `${format(totalSessions)} sessions (${ga4CoveragePct}%)` : "No data"}
-                  </span>
-                </div>
-                <span className="text-brand-300">·</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-signal-400" />
-                  <span className="text-brand-500 font-medium">Verified Code Changes:</span>
-                  <span className="font-mono font-bold text-brand-950">{merged.length} merged ({live.length} live)</span>
-                </div>
-                <span className="text-brand-300">·</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-brand-400" />
-                  <span className="text-brand-500 font-medium">AI Answers Checked:</span>
-                  <span className="font-mono text-brand-800">{displayedAiScans.length} scans</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* Navigation Sub-Pills */}
           <div className="no-print flex flex-wrap items-center gap-1.5 rounded-xl border border-brand-200/80 bg-surface-1 p-1.5 shadow-2xs">
             {([
@@ -995,12 +983,12 @@ export default function MonthlyReport() {
               </div>
             </div>
 
-            {/* KPI 3: Website Sessions */}
+            {/* KPI 3: Human Website Visits */}
             <div className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs transition hover:border-brand-300">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-                    Website sessions
+                    {isFilteringBots ? "Human visits" : "Website visits"}
                   </span>
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
                     <Globe size={14} />
@@ -1012,7 +1000,7 @@ export default function MonthlyReport() {
                   <p className="mt-2 text-xs text-error-700">Source unavailable</p>
                 ) : (
                   <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-brand-950">
-                    {trafficRows.length ? format(totalSessions) : "—"}
+                    {trafficRows.length ? format(displayedSessions) : "—"}
                   </p>
                 )}
               </div>
@@ -1029,7 +1017,22 @@ export default function MonthlyReport() {
                     style={{ width: `${ga4CoveragePct}%` }}
                   />
                 </div>
-                {sessionsDiff !== null ? (
+                {botSessionsFiltered > 0 ? (
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="truncate text-brand-500">
+                      {isFilteringBots
+                        ? `${format(botSessionsFiltered)} cloud bots hidden`
+                        : `${format(botSessionsFiltered)} cloud bots included`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setHideBotHubs((prev) => !prev)}
+                      className="no-print shrink-0 font-semibold text-primary-700 hover:underline cursor-pointer"
+                    >
+                      {hideBotHubs ? "Show raw" : "Hide bots"}
+                    </button>
+                  </div>
+                ) : sessionsDiff !== null ? (
                   <p
                     className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${
                       sessionsDiff >= 0 ? "text-success-700" : "text-error-700"

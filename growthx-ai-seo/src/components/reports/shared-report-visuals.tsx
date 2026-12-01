@@ -39,13 +39,27 @@ export function SharedReportScorecard({ payload }: { payload: MonthlyReportPaylo
   const health = kpis.healthScore ?? null;
   const verifiedFixes = kpis.verifiedFixes ?? payload.fixes?.length ?? 0;
 
+  const hasBotFilter =
+    kpis.humanSessions != null &&
+    kpis.botSessionsFiltered != null &&
+    kpis.botSessionsFiltered > 0;
+  const displayedSessions = hasBotFilter ? kpis.humanSessions : kpis.sessions;
+
   const statItems = [
     { label: "Search Clicks", value: fmt(kpis.clicks), sub: kpis.ctrPct ? `${kpis.ctrPct}% CTR` : null },
     { label: "Impressions", value: fmt(kpis.impressions), sub: null },
-    { label: "Website Sessions", value: fmt(kpis.sessions), sub: kpis.peakUsers != null ? `Peak ${fmt(kpis.peakUsers)}/day` : null },
+    {
+      label: hasBotFilter ? "Human Visits" : "Website Visits",
+      value: fmt(displayedSessions),
+      sub: hasBotFilter
+        ? `${fmt(kpis.botSessionsFiltered)} cloud bots hidden`
+        : kpis.peakUsers != null
+          ? `Peak ${fmt(kpis.peakUsers)}/day`
+          : null,
+    },
     { label: "AI Mention Share", value: kpis.aiCitationSharePct != null ? `${kpis.aiCitationSharePct}%` : "—", sub: null },
     { label: "Referring Domains", value: fmt(kpis.referringDomains), sub: kpis.verifiedBacklinks != null ? `${fmt(kpis.verifiedBacklinks)} links` : null },
-    { label: "Verified Fixes", value: fmt(verifiedFixes), sub: (kpis.regressions ?? 0) > 0 ? `${kpis.regressions} caught` : "Live HTML matched" },
+    { label: "Verified Fixes", value: fmt(verifiedFixes), sub: (kpis.regressions ?? 0) > 0 ? `${kpis.regressions} caught` : "Confirmed live" },
   ];
 
   return (

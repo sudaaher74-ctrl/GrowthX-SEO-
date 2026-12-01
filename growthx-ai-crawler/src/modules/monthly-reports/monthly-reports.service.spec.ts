@@ -189,4 +189,56 @@ describe('MonthlyReportsService', () => {
     expect(html).toContain('&lt;b&gt;Note&lt;/b&gt; &amp; &lt;script&gt;bad()&lt;/script&gt;');
     expect(html).toContain('#111827');
   });
+
+  it('renders Boardroom Executive Monthly PDF with Business Profile, human visits, and SVG charts', () => {
+    const html = renderMonthlyReportHtml({
+      domain: 'freshbrew.example',
+      month: '2026-11',
+      monthLabel: 'November 2026',
+      generatedAt: '2026-11-30T00:00:00Z',
+      whiteLabel: {
+        enabled: false,
+        agencyName: 'Reigel',
+        logoUrl: null,
+        brandColor: '#10b981',
+        contactLine: null,
+        footerText: null,
+      },
+      businessProfile: {
+        businessName: 'FreshBrew Roasters',
+        industry: 'Coffee Delivery',
+        summary: 'Small-batch coffee beans delivered weekly.',
+        offerings: ['Single Origin Beans', 'Cold Brew Packs'],
+        serviceAreas: ['Austin', 'Round Rock'],
+      },
+      kpis: {
+        clicks: 420,
+        clicksDiff: 85,
+        sessions: 900,
+        humanSessions: 740,
+        botSessionsFiltered: 160,
+        healthScore: 86,
+        aiCitationSharePct: 35,
+      },
+      dailyTrend: [
+        { date: '2026-11-01', clicks: 10, sessions: 22 },
+        { date: '2026-11-15', clicks: 18, sessions: 35 },
+        { date: '2026-11-30', clicks: 25, sessions: 44 },
+      ],
+      aiVisibility: {
+        citationSharePct: 35,
+        averagePosition: 2.1,
+        byAssistant: [{ assistant: 'ChatGPT', cited: 7, checked: 20, citationSharePct: 35 }],
+      },
+    });
+
+    expect(html).toContain('FreshBrew Roasters');
+    expect(html).toContain('Single Origin Beans, Cold Brew Packs');
+    expect(html).toContain('Austin, Round Rock');
+    expect(html).toContain('Human Website Visits');
+    expect(html).toContain('160 cloud bots filtered');
+    expect(html).toContain('<svg');
+    expect(html).toContain('AI Search Assistant Mentions');
+    expect(html).toContain('Reigel · Monthly Performance Report');
+  });
 });

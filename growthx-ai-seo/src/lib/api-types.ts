@@ -3449,6 +3449,13 @@ export interface MonthlyReportPayload {
   monthLabel: string;
   generatedAt: string;
   whiteLabel: MonthlyReportWhiteLabel;
+  businessProfile?: {
+    businessName?: string | null;
+    industry?: string | null;
+    summary?: string | null;
+    offerings: string[];
+    serviceAreas: string[];
+  } | null;
   executiveSummary?: {
     wins: string[];
     workCompleted: string[];
@@ -3460,6 +3467,9 @@ export interface MonthlyReportPayload {
     impressions?: number | null;
     ctrPct?: string | null;
     sessions?: number | null;
+    humanSessions?: number | null;
+    botSessionsFiltered?: number | null;
+    botHubsDetected?: number | null;
     sessionsDiff?: number | null;
     peakUsers?: number | null;
     healthScore?: number | null;
@@ -3471,6 +3481,7 @@ export interface MonthlyReportPayload {
     referringDomains?: number | null;
     verifiedBacklinks?: number | null;
   };
+  dailyTrend?: Array<{ date: string; clicks: number | null; sessions: number | null }>;
   topKeywords?: Array<{ query: string; clicks: number; impressions: number; position: number; ctr?: number }>;
   decliningKeywords?: Array<{ query: string; clicks: number; position: number; previousPosition?: number | null }>;
   aiVisibility?: {
