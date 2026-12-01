@@ -134,6 +134,7 @@ function TrafficViewClient() {
   }, []);
 
   const [presentationMode, setPresentationMode] = useState(false);
+  const [hideBotHubs, setHideBotHubs] = useState(true);
   const [globeTabSignal, setGlobeTabSignal] = useState<{ tab: "countries" | "cities" | "live"; nonce: number } | null>(null);
   const [consoleTabSignal, setConsoleTabSignal] = useState<{ tab: GrowthConsoleTab; nonce: number } | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -430,6 +431,23 @@ function TrafficViewClient() {
   const alerts = googleAlerts.query.data?.alerts ?? [];
   const changes = changeLedger.data?.changes ?? [];
   const botHubCount = useMemo(() => citiesBreakdown.filter((c) => Boolean(c.botHubReason)).length, [citiesBreakdown]);
+  const botSessionsCount = useMemo(
+    () => citiesBreakdown.filter((c) => Boolean(c.botHubReason)).reduce((sum, c) => sum + c.count, 0),
+    [citiesBreakdown],
+  );
+  const isFilteringBots = hideBotHubs && botSessionsCount > 0;
+  const displayedVisitors =
+    visitorsCount === null
+      ? null
+      : isFilteringBots
+        ? Math.max(0, visitorsCount - botSessionsCount)
+        : visitorsCount;
+  const displayedSessions =
+    sessionsCount === null
+      ? null
+      : isFilteringBots
+        ? Math.max(0, sessionsCount - botSessionsCount)
+        : sessionsCount;
 
   const handleManualSync = useCallback(() => {
     if (!projectId || googleRefresh.isPending) return;
@@ -627,10 +645,19 @@ function TrafficViewClient() {
                 <button
                   type="button"
                   onClick={() => jumpToGlobeTab("cities")}
-                  className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2.5 py-0.5 font-semibold text-warning-700 hover:bg-warning-100 transition cursor-pointer"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold transition cursor-pointer",
+                    hideBotHubs
+                      ? "bg-success-50 text-success-700 hover:bg-success-100"
+                      : "bg-warning-50 text-warning-700 hover:bg-warning-100",
+                  )}
                 >
                   <Bot className="h-3 w-3" />
-                  <span>{botHubCount} cloud/bot city {botHubCount === 1 ? "hub" : "hubs"} flagged</span>
+                  <span>
+                    {hideBotHubs
+                      ? `${botHubCount} cloud bot ${botHubCount === 1 ? "hub" : "hubs"} hidden (${count(botSessionsCount)})`
+                      : `${botHubCount} cloud bot ${botHubCount === 1 ? "hub" : "hubs"} included (${count(botSessionsCount)})`}
+                  </span>
                 </button>
               )}
 
@@ -662,14 +689,16 @@ function TrafficViewClient() {
             <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Visitors</p>
+                  <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
+                    {isFilteringBots ? "Human visitors" : "Visitors"}
+                  </p>
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-600">
                     <Users className="h-3.5 w-3.5" />
                   </span>
                 </div>
                 <div className="mt-2 flex items-baseline justify-between gap-2">
                   <span className="font-mono text-2xl font-extrabold tracking-tight text-brand-950">
-                    {count(visitorsCount)}
+                    {count(displayedVisitors)}
                   </span>
                   {engagementRate !== null && (
                     <span className="rounded-md bg-brand-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-600">
@@ -686,9 +715,24 @@ function TrafficViewClient() {
                   </div>
                 )}
               </div>
-              <p className="mt-2.5 border-t border-brand-100 pt-2 text-[10.5px] text-brand-400">
-                {count(sessionsCount)} sessions{newUserShare !== null ? ` · ${Math.round(newUserShare * 100)}% new` : ""}
-              </p>
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-brand-100 pt-2 text-[10.5px] text-brand-400">
+                <span className="truncate">
+                  {botSessionsCount > 0
+                    ? isFilteringBots
+                      ? `${count(displayedSessions)} clean · ${count(botSessionsCount)} bots hidden`
+                      : `${count(displayedSessions)} raw · ${count(botSessionsCount)} bots`
+                    : `${count(displayedSessions)} sessions${newUserShare !== null ? ` · ${Math.round(newUserShare * 100)}% new` : ""}`}
+                </span>
+                {botSessionsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHideBotHubs((prev) => !prev)}
+                    className="shrink-0 font-semibold text-primary-700 hover:underline cursor-pointer"
+                  >
+                    {hideBotHubs ? "Show raw" : "Hide bots"}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* 2. Realtime Live 30m */}
@@ -806,6 +850,8 @@ function TrafficViewClient() {
               landingPages={landingPages}
               targetGapCities={targetGapCities}
               tabFocusSignal={globeTabSignal}
+              hideBotHubs={hideBotHubs}
+              onHideBotHubsChange={setHideBotHubs}
               onOpenReport={() => selectTab("report")}
             />
           </div>

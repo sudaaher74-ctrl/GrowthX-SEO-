@@ -47,6 +47,7 @@ import { HealthSummary, gradeScore } from "@/components/dashboard/health-summary
 import { ProblemDetailDrawer, TodoRow } from "@/components/dashboard/priority-todos";
 import { ClosedLoopResultsCard } from "@/components/dashboard/closed-loop-results-card";
 import { WorkspacePipelineBar } from "@/components/dashboard/workspace-pipeline-bar";
+import { BusinessConfirmStrip } from "@/components/dashboard/business-confirm-strip";
 import {
   DashboardIntelligenceBento,
   KpiSparkline,
@@ -501,6 +502,9 @@ export default function UnifiedDashboardPage() {
           </Link>
         </div>
       )}
+
+      {/* Quiet 1-line business confirmation strip (disappears permanently once confirmed) */}
+      <BusinessConfirmStrip projectId={projectId} />
 
       {/* ── ZONE 2: 4 VISUAL EXECUTIVE KPI CARDS (WITH RING & MICRO-SPARKLINES) ── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

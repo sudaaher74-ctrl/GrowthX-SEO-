@@ -255,6 +255,9 @@ export interface GapRow {
 export interface KeywordGapsReport {
   connected: boolean;
   market: SearchMarket;
+  scope?: "in_scope" | "all";
+  activeOfferings?: string[];
+  outOfScopeFilteredCount?: number;
   competitors: Array<{
     domain: string;
     label: string | null;
@@ -265,6 +268,7 @@ export interface KeywordGapsReport {
     ownKeywordsRead: number;
     missing: number;
     behind: number;
+    outOfScopeCount?: number;
     rows: GapRow[];
   }>;
   shared: Array<{ keyword: string; searchVolume: number | null; competitors: Array<{ domain: string; position: number; url: string | null }> }>;

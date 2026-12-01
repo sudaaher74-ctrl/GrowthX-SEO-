@@ -13,6 +13,39 @@ export const PROMPT_CATEGORIES_CONFIG = [
 
 export type PromptCategoryName = typeof PROMPT_CATEGORIES_CONFIG[number]['name'];
 
+export function extractServiceAreasFromProfile(profile: {
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  signals?: string[] | null;
+} | null | undefined): string[] {
+  if (!profile) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw: string | null | undefined) => {
+    const clean = (raw || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+
+  push(profile.city);
+  for (const sig of profile.signals || []) {
+    const match = /^targetCities\s*:\s*(.+)$/i.exec(sig || '');
+    if (!match) continue;
+    for (const part of match[1].split(',')) {
+      push(part);
+    }
+  }
+  if (out.length === 0) {
+    push(profile.state);
+    push(profile.country);
+  }
+  return out;
+}
+
 @Injectable()
 export class PromptEngineService {
   private readonly logger = new Logger(PromptEngineService.name);
@@ -57,26 +90,46 @@ export class PromptEngineService {
     const ownWebsite = project.websites[0];
     const domain = ownWebsite?.domain || project.name;
     const industry = profile?.industry || 'Business Services';
-    const city = profile?.city || '';
-    const offerings = (profile?.offerings || []).join(', ');
+    const serviceAreas = extractServiceAreasFromProfile(profile);
+    const geographyLabel = serviceAreas.length > 0
+      ? serviceAreas.join(', ')
+      : [profile?.state, profile?.country].filter(Boolean).join(', ') || 'Regional & National';
+    const offeringsList = (profile?.offerings || []).map((o) => o.trim()).filter(Boolean);
+    const offerings = offeringsList.join(', ');
+    const summary = (profile?.summary || '').trim();
+    const businessModel = (profile?.businessModel || '').trim();
     const competitorNames = project.competitors.map((c) => c.label || c.domain).join(', ');
 
     const promptContext = `
-Business Type / Industry: ${industry}
-City / Target Geography: ${city || 'Regional & National'}
-Key Offerings / Services: ${offerings || domain}
+Business Type / Industry: ${industry}${businessModel ? ` (${businessModel})` : ''}
+What This Business Actually Does: ${summary || `${industry} provider at ${domain}`}
+Service Areas / Target Cities: ${geographyLabel}
+Confirmed Products / Services Sold (${offeringsList.length || 'general'}): ${offerings || domain}
 Competitors: ${competitorNames || 'Other leading providers in the market'}
 Website: ${domain}
 `;
 
+    const offeringLockRule = offeringsList.length > 0
+      ? `OFFERING SCOPE LOCK (MANDATORY):
+This business ONLY sells: ${offerings}.
+- Every question in "Product/Service Discovery", "Local Search Intent", "Competitor Comparison", and "Trust and Purchase Decisions" MUST focus strictly on these listed offerings.
+- NEVER invent or ask about products/services outside this list, even if a larger competitor sells a wider catalog.`
+      : '';
+
+    const areaSpreadRule = serviceAreas.length > 1
+      ? `Spread the 4 "Local Search Intent" questions across these confirmed service areas (${serviceAreas.slice(0, 6).join(', ')}) so every key delivery/service zone is monitored.`
+      : `Anchor the 4 "Local Search Intent" questions in ${geographyLabel}.`;
+
     const systemPrompt = `You are a neutral AI Search and Search Intent intelligence expert.
 Generate 20 customer-oriented search discovery questions that prospective customers would ask conversational AI models (like ChatGPT, Perplexity, Gemini, Claude).
 You must organize them into exactly 5 categories with 4 prompts each:
-1. "General Discovery" (4 prompts): High-level industry discovery questions where a user explores options.
-2. "Product/Service Discovery" (4 prompts): Questions about specific capabilities, features, packages, or services.
-3. "Local Search Intent" (4 prompts): City or region-oriented discovery (e.g. in ${city || 'local markets'}).
-4. "Competitor Comparison" (4 prompts): Unbiased comparison questions between solutions or top market brands (can mention competitors: ${competitorNames || 'top brands'}).
-5. "Trust and Purchase Decisions" (4 prompts): Questions asking which providers are most reliable, trustworthy, verified, or best to buy from.
+1. "General Discovery" (4 prompts): High-level industry discovery questions where a user explores options for what this business actually offers.
+2. "Product/Service Discovery" (4 prompts): Questions about the specific confirmed products/services (${offerings || domain}), pricing, quality, or delivery/booking.
+3. "Local Search Intent" (4 prompts): City or neighborhood-oriented buyer questions. ${areaSpreadRule}
+4. "Competitor Comparison" (4 prompts): Unbiased comparison questions between solutions or top market brands ONLY on overlapping offerings (can mention competitors: ${competitorNames || 'top brands'}).
+5. "Trust and Purchase Decisions" (4 prompts): Questions asking which providers are most reliable, trustworthy, verified, or best to buy these specific offerings from.
+
+${offeringLockRule}
 
 CRITICAL REQUIREMENT:
 All prompts must be 100% NEUTRAL buyer queries.

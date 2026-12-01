@@ -1,4 +1,20 @@
 import * as cheerio from 'cheerio';
+import { isUtilityPath } from '../search-intelligence/google-report';
+
+const LEGAL_OR_UTILITY_TYPES = new Set(['LEGAL', 'UTILITY', 'AUTH', 'CHECKOUT', 'CART', 'ACCOUNT', 'ADMIN']);
+
+export function isLegalOrUtilityPage(url: string, pageType?: string | null): boolean {
+  const normalizedType = (pageType || '').trim().toUpperCase();
+  if (LEGAL_OR_UTILITY_TYPES.has(normalizedType)) return true;
+  let pathname = url || '';
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    pathname = url || '';
+  }
+  if (pathname === '/' || pathname === '') return false;
+  return isUtilityPath(pathname);
+}
 
 export interface HtmlSnapshotSummary {
   title: string | null;
@@ -203,7 +219,9 @@ export function generateLlmsTxt(
     statusCode: number;
   }>,
 ): string {
-  const indexable = pages.filter((p) => p.statusCode === 200 && p.indexability !== 'NOT_INDEXABLE');
+  const indexable = pages.filter(
+    (p) => p.statusCode === 200 && p.indexability !== 'NOT_INDEXABLE' && !isLegalOrUtilityPage(p.url, p.pageType),
+  );
   const home = indexable.find((p) => {
     try {
       const path = new URL(p.url).pathname;

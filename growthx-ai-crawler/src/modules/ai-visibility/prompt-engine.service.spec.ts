@@ -1,4 +1,4 @@
-import { PromptEngineService } from './prompt-engine.service';
+import { PromptEngineService, extractServiceAreasFromProfile } from './prompt-engine.service';
 import { HttpException, HttpStatus } from '@nestjs/common';
 
 describe('PromptEngineService', () => {
@@ -234,6 +234,63 @@ describe('PromptEngineService', () => {
       expect(variants[1]).toEqual({ language: 'hi', text: 'पुणे में सबसे अच्छी एसईओ एजेंसी कौन सी है?' });
       expect(variants[2]).toEqual({ language: 'hinglish', text: 'Pune mein best SEO agency kaun si hai?' });
       expect(variants[3]).toEqual({ language: 'mr', text: 'पुण्यात सर्वात चांगली एसईओ एजन्सी कोणती आहे?' });
+    });
+  });
+
+  describe('generatePromptsForProject — multi-area & offering lock', () => {
+    it('extracts deduplicated service areas from primary city and targetCities signals', () => {
+      const areas = extractServiceAreasFromProfile({
+        city: 'Austin',
+        state: 'Texas',
+        country: 'USA',
+        signals: ['schema:LocalBusiness', 'targetCities:Austin, Round Rock, Cedar Park, San Marcos'],
+      });
+      expect(areas).toEqual(['Austin', 'Round Rock', 'Cedar Park', 'San Marcos']);
+    });
+
+    it('injects all service areas and strict offering scope lock into prompt generation', async () => {
+      prisma.project.findUnique.mockResolvedValue({
+        id: 'proj-1',
+        name: 'FarmFresh',
+        organizationId: 'org-1',
+        websites: [{ domain: 'farmfresh.example' }],
+        competitors: [{ label: 'GiantMart', domain: 'giantmart.example' }],
+      });
+      prisma.aiVisibilityPrompt.count.mockResolvedValue(0);
+      prisma.projectBusinessProfile.findUnique.mockResolvedValue({
+        industry: 'Dairy Delivery',
+        businessModel: 'D2C Subscription',
+        summary: 'Morning doorstep delivery of farm-fresh milk and paneer.',
+        city: 'Pune',
+        state: 'Maharashtra',
+        country: 'India',
+        offerings: ['A2 Cow Milk', 'Buffalo Milk', 'Fresh Paneer', 'A2 Ghee'],
+        signals: ['targetCities:Pune, Pimpri-Chinchwad, Hinjewadi, Baner'],
+      });
+      aiRouter.generate.mockResolvedValue({
+        text: JSON.stringify({
+          categories: [
+            { category: 'General Discovery', prompts: ['Best farm-fresh A2 milk subscription?'] },
+            { category: 'Product/Service Discovery', prompts: ['Where to buy pure A2 ghee?'] },
+            { category: 'Local Search Intent', prompts: ['Fresh cow milk delivery in Hinjewadi?'] },
+            { category: 'Competitor Comparison', prompts: ['Best A2 milk brand compared to GiantMart?'] },
+            { category: 'Trust and Purchase Decisions', prompts: ['Most reliable lab-tested milk delivery?'] },
+          ],
+        }),
+      });
+      prisma.aiVisibilityPrompt.create.mockImplementation((args: any) =>
+        Promise.resolve({ id: `p-${Math.random()}`, ...args.data }),
+      );
+      prisma.aiVisibilityPromptVersion.create.mockResolvedValue({ id: 'v1' });
+
+      const result = await service.generatePromptsForProject('proj-1', false);
+
+      expect(result.count).toBe(5);
+      const callArgs = aiRouter.generate.mock.calls[0][0];
+      expect(callArgs.prompt).toContain('Pune, Pimpri-Chinchwad, Hinjewadi, Baner');
+      expect(callArgs.prompt).toContain('A2 Cow Milk, Buffalo Milk, Fresh Paneer, A2 Ghee');
+      expect(callArgs.systemInstruction).toContain('OFFERING SCOPE LOCK');
+      expect(callArgs.systemInstruction).toContain('Pimpri-Chinchwad');
     });
   });
 });

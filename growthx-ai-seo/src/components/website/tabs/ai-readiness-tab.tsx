@@ -31,8 +31,23 @@ function safePath(url: string): string {
   }
 }
 
+const UTILITY_PATH_RE =
+  /^\/(legal|privacy|terms|cookies?|security|compliance|gdpr|disclaimer|refund|shipping|cancellation|login|signin|sign-in|signup|sign-up|register|auth|account|profile|cart|checkout|dashboard|admin|app|wp-admin|wp-login|sitemap|feed|rss)(\/|$)/i;
+
+function isLegalOrUtilityPage(url: string, pageType?: string | null): boolean {
+  const normalizedType = (pageType || "").trim().toUpperCase();
+  if (["LEGAL", "UTILITY", "AUTH", "CHECKOUT", "CART", "ACCOUNT", "ADMIN"].includes(normalizedType)) {
+    return true;
+  }
+  const path = safePath(url).split("?")[0];
+  if (path === "/" || path === "") return false;
+  return UTILITY_PATH_RE.test(path);
+}
+
 function buildClientLlmsTxt(domain: string, pages: CrawlPage[]): string {
-  const indexable = pages.filter((p) => p.statusCode === 200 && p.indexability !== "NOT_INDEXABLE");
+  const indexable = pages.filter(
+    (p) => p.statusCode === 200 && p.indexability !== "NOT_INDEXABLE" && !isLegalOrUtilityPage(p.url, p.pageType),
+  );
   const home = indexable.find((p) => {
     const path = safePath(p.url);
     return path === "/" || path === "";
@@ -104,6 +119,9 @@ function buildFallbackFromPages(
     };
   });
 
+  const nonUtilityArch = archPages.filter((p) => !isLegalOrUtilityPage(p.url, p.pageType));
+  const authorityPool = nonUtilityArch.length > 0 ? nonUtilityArch : archPages;
+
   return {
     domain,
     robotsTxtFound: edgeData.robotsTxtFound,
@@ -120,8 +138,8 @@ function buildFallbackFromPages(
     schemaCoverage: [],
     architecture: {
       depthBuckets,
-      topAuthorityPages: [...archPages].sort((a, b) => b.equity - a.equity).slice(0, 8),
-      starvedMoneyPages: archPages.filter((p) => p.isMoney && p.depth >= 3).slice(0, 8),
+      topAuthorityPages: [...authorityPool].sort((a, b) => b.equity - a.equity).slice(0, 8),
+      starvedMoneyPages: nonUtilityArch.filter((p) => p.isMoney && p.depth >= 3).slice(0, 8),
     },
   };
 }

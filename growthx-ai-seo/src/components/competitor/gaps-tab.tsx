@@ -251,15 +251,22 @@ export function GapsTab({
     saveDismissed(projectId, empty);
   };
 
+  const [comparisonScope, setComparisonScope] = useState<"in_scope" | "all">("in_scope");
+
   const facts = useQuery({
-    queryKey: ["rival-advantages", projectId],
-    queryFn: () => api.getRivalAdvantages(projectId),
+    queryKey: ["rival-advantages", projectId, comparisonScope],
+    queryFn: () => api.getRivalAdvantages(projectId, comparisonScope),
     enabled: Boolean(projectId),
     staleTime: 5 * 60 * 1000,
   });
   const series = useProgrammaticMatrix(projectId);
 
   const rivals = useMemo(() => facts.data?.rivals ?? [], [facts.data]);
+  const outOfScopeTotal = useMemo(
+    () => rivals.reduce((sum, r) => sum + (r.advantages?.outOfScopeTotal ?? 0), 0),
+    [rivals],
+  );
+  const offeringCount = facts.data?.businessContext?.offerings?.length ?? 0;
   const allItems = useMemo(() => buildGapItems(rivals, series.data?.clusters ?? []), [rivals, series.data]);
 
   const rivalScoped = useMemo(
@@ -432,6 +439,33 @@ export function GapsTab({
                     );
                   })}
 
+                <div className="inline-flex rounded-lg border border-brand-200 bg-brand-50 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setComparisonScope("in_scope")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 transition cursor-pointer",
+                      comparisonScope === "in_scope"
+                        ? "bg-signal-400 text-signal-ink font-bold"
+                        : "text-brand-600 hover:text-brand-950",
+                    )}
+                  >
+                    My products only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setComparisonScope("all")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 transition cursor-pointer",
+                      comparisonScope === "all"
+                        ? "bg-signal-400 text-signal-ink font-bold"
+                        : "text-brand-600 hover:text-brand-950",
+                    )}
+                  >
+                    All rival products
+                  </button>
+                </div>
+
                 {canUseFixEngine && topicsCount > 0 && (
                   <button
                     type="button"
@@ -455,6 +489,16 @@ export function GapsTab({
                 )}
               </div>
             </div>
+
+            {comparisonScope === "in_scope" && outOfScopeTotal > 0 && (
+              <p className="text-[11px] text-brand-500">
+                Showing gaps for your {offeringCount > 0 ? `${offeringCount} ` : ""}products ·{" "}
+                <span className="font-semibold text-brand-700">
+                  {outOfScopeTotal} unrelated rival product page{outOfScopeTotal === 1 ? "" : "s"} hidden
+                </span>
+                .
+              </p>
+            )}
 
             {/* Category filter pills */}
             <div className="flex flex-wrap items-center gap-1.5 border-t border-brand-100/60 pt-2.5">

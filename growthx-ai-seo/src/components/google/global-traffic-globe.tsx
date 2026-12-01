@@ -135,6 +135,8 @@ interface GlobalTrafficGlobeProps {
   landingPages?: CityLandingPageSignal[];
   targetGapCities?: TargetMarketGapCity[];
   tabFocusSignal?: { tab: RightPanelTab; nonce: number } | null;
+  hideBotHubs?: boolean;
+  onHideBotHubsChange?: (hide: boolean) => void;
   onOpenReport: () => void;
 }
 
@@ -364,6 +366,8 @@ export function GlobalTrafficGlobe({
   landingPages = [],
   targetGapCities = [],
   tabFocusSignal,
+  hideBotHubs: controlledHideBotHubs,
+  onHideBotHubsChange,
   onOpenReport,
 }: GlobalTrafficGlobeProps) {
   const { isDark } = useTheme();
@@ -377,7 +381,16 @@ export function GlobalTrafficGlobe({
   const [drilledCity, setDrilledCity] = useState<CityDrillTarget | null>(null);
   const [showBorders, setShowBorders] = useState<boolean>(true);
   const [showTargetGaps, setShowTargetGaps] = useState<boolean>(true);
-  const [hideBotHubs, setHideBotHubs] = useState<boolean>(false);
+  const [internalHideBotHubs, setInternalHideBotHubs] = useState<boolean>(true);
+  const hideBotHubs = controlledHideBotHubs ?? internalHideBotHubs;
+  const setHideBotHubs = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const resolved = typeof next === "function" ? next(hideBotHubs) : next;
+      if (onHideBotHubsChange) onHideBotHubsChange(resolved);
+      else setInternalHideBotHubs(resolved);
+    },
+    [hideBotHubs, onHideBotHubsChange],
+  );
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedCountryCode, setSelectedCountryCode] = useState<string | null>(null);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
@@ -1220,7 +1233,7 @@ export function GlobalTrafficGlobe({
               <div className="globe-glass globe-hud-side flex-col rounded-2xl px-3.5 py-2.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-brand-950">
-                    {botHubStats.botCityCount > 0 && hideBotHubs ? "Est. Human City Traffic" : "Total Sessions"}
+                    {botHubStats.botCityCount > 0 && hideBotHubs ? "Human City Traffic" : "Total Sessions"}
                   </span>
                   <span className="text-[10px] text-brand-400">last {periodDays} days</span>
                 </div>
@@ -1266,14 +1279,16 @@ export function GlobalTrafficGlobe({
                   <div className="mt-2 flex items-center justify-between border-t border-brand-200/50 pt-2 text-[10px]">
                     <span className="inline-flex items-center gap-1 font-medium text-warning-700">
                       <Bot className="h-3 w-3" />
-                      {botHubStats.botCityCount} cloud hubs ({count(botHubStats.botSessions)})
+                      {hideBotHubs
+                        ? `${botHubStats.botCityCount} bot hubs hidden (${count(botHubStats.botSessions)})`
+                        : `${botHubStats.botCityCount} bot hubs (${count(botHubStats.botSessions)})`}
                     </span>
                     <button
                       type="button"
                       onClick={() => setHideBotHubs((prev) => !prev)}
                       className="font-semibold text-primary-700 hover:underline cursor-pointer"
                     >
-                      {hideBotHubs ? "Show all" : "Filter out"}
+                      {hideBotHubs ? "Show all" : "Hide bots"}
                     </button>
                   </div>
                 )}

@@ -67,6 +67,43 @@ export function computeGaps(
   return rows.sort((a, b) => (b.searchVolume ?? -1) - (a.searchVolume ?? -1) || a.competitorPosition - b.competitorPosition);
 }
 
+const KW_SCOPE_STOP = new Set([
+  'the', 'and', 'for', 'with', 'from', 'best', 'top', 'buy', 'online', 'price', 'shop', 'store',
+  'order', 'fresh', 'pure', 'natural', 'organic', 'free', 'new', 'near', 'india', 'home', 'delivery',
+  'service', 'services', 'product', 'products', 'company', 'agency', 'platform', 'solution', 'solutions',
+]);
+
+function kwScopeTokens(text: string): string[] {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .map((t) => (t.length > 4 && t.endsWith('s') && !t.endsWith('ss') ? t.slice(0, -1) : t))
+    .filter((t) => t.length >= 3 && !KW_SCOPE_STOP.has(t) && !/^\d+$/.test(t));
+}
+
+export function filterGapRowsByOfferings(
+  rows: GapRow[],
+  offerings: string[],
+  seedKeywords: string[] = [],
+): { inScope: GapRow[]; outOfScopeCount: number } {
+  const vocab = new Set<string>();
+  for (const item of [...offerings, ...seedKeywords]) {
+    for (const tok of kwScopeTokens(item)) vocab.add(tok);
+  }
+  if (vocab.size === 0 || offerings.length === 0) {
+    return { inScope: rows, outOfScopeCount: 0 };
+  }
+  const inScope: GapRow[] = [];
+  let outOfScopeCount = 0;
+  for (const r of rows) {
+    const tokens = kwScopeTokens(`${r.keyword} ${r.competitorUrl ?? ''}`);
+    if (tokens.some((t) => vocab.has(t))) inScope.push(r);
+    else outOfScopeCount += 1;
+  }
+  return { inScope, outOfScopeCount };
+}
+
 @Injectable()
 export class KeywordGapService {
   private readonly logger = new Logger(KeywordGapService.name);
@@ -95,25 +132,51 @@ export class KeywordGapService {
   }
 
   /** The latest stored gaps for each tracked competitor. Reads only; spends nothing. */
-  async latest(projectId: string) {
-    const [competitors, market] = await Promise.all([
+  async latest(projectId: string, scope: 'in_scope' | 'all' = 'in_scope') {
+    const [competitors, market, profile] = await Promise.all([
       this.prisma.competitorDomain.findMany({ where: { projectId }, select: { domain: true, label: true }, take: MAX_COMPETITORS }),
       resolveMarket(this.prisma, projectId),
+      this.prisma.projectBusinessProfile?.findUnique
+        ? this.prisma.projectBusinessProfile
+            .findUnique({ where: { projectId }, select: { offerings: true, seedKeywords: true } })
+            .catch(() => null)
+        : Promise.resolve(null),
     ]);
+    const activeOfferings = scope === 'in_scope' ? (profile?.offerings ?? []) : [];
+    const seedKeywords = scope === 'in_scope' ? (profile?.seedKeywords ?? []) : [];
     const perCompetitor = [];
+    let totalOutOfScope = 0;
     for (const c of competitors) {
       const domain = bareDomain(c.domain) ?? c.domain;
       const snap = await this.prisma.keywordGapSnapshot.findFirst({
         where: { projectId, competitorDomain: domain },
         orderBy: { fetchedAt: 'desc' },
       });
-      perCompetitor.push(this.present(domain, c.label, snap));
+      const presented = this.present(domain, c.label, snap, activeOfferings, seedKeywords);
+      totalOutOfScope += presented.outOfScopeCount;
+      perCompetitor.push(presented);
     }
-    return { connected: this.dataforseo.isConfigured(), market, competitors: perCompetitor, shared: sharedGaps(perCompetitor) };
+    return {
+      connected: this.dataforseo.isConfigured(),
+      market,
+      scope,
+      activeOfferings,
+      outOfScopeFilteredCount: totalOutOfScope,
+      competitors: perCompetitor,
+      shared: sharedGaps(perCompetitor),
+    };
   }
 
-  private present(domain: string, label: string | null, snap: { fetchedAt: Date; rows: Prisma.JsonValue; competitorKeywordsRead: number; ownKeywordsRead: number; error: string | null; country: string } | null) {
-    const rows = ((snap?.rows as unknown as GapRow[]) ?? []).slice(0, 200);
+  private present(
+    domain: string,
+    label: string | null,
+    snap: { fetchedAt: Date; rows: Prisma.JsonValue; competitorKeywordsRead: number; ownKeywordsRead: number; error: string | null; country: string } | null,
+    activeOfferings: string[] = [],
+    seedKeywords: string[] = [],
+  ) {
+    const rawRows = (snap?.rows as unknown as GapRow[]) ?? [];
+    const { inScope, outOfScopeCount } = filterGapRowsByOfferings(rawRows, activeOfferings, seedKeywords);
+    const rows = inScope.slice(0, 200);
     return {
       domain,
       label,
@@ -124,6 +187,7 @@ export class KeywordGapService {
       ownKeywordsRead: snap?.ownKeywordsRead ?? 0,
       missing: rows.filter((r) => r.status === 'MISSING').length,
       behind: rows.filter((r) => r.status === 'BEHIND').length,
+      outOfScopeCount,
       rows,
     };
   }

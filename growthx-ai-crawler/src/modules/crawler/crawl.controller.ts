@@ -23,6 +23,7 @@ import { OWN_SCOPE, claimScope, websiteKey } from './website-scope';
 import {
   extractHtmlSnapshotSummary,
   generateLlmsTxt,
+  isLegalOrUtilityPage,
   parseAiBotsFromRobotsTxt,
 } from './audit-xray.util';
 
@@ -1135,8 +1136,10 @@ export class CrawlController {
       });
     }
 
-    const topAuthorityPages = [...equityPages].sort((a, b) => b.equity - a.equity).slice(0, 8);
-    const starvedMoneyPages = equityPages
+    const nonUtilityEquityPages = equityPages.filter((p) => !isLegalOrUtilityPage(p.url, p.pageType));
+    const authorityPool = nonUtilityEquityPages.length > 0 ? nonUtilityEquityPages : equityPages;
+    const topAuthorityPages = [...authorityPool].sort((a, b) => b.equity - a.equity).slice(0, 8);
+    const starvedMoneyPages = nonUtilityEquityPages
       .filter((p) => p.isMoney && (p.depth === null || p.depth >= 3 || p.equity < 0.6))
       .sort((a, b) => a.equity - b.equity)
       .slice(0, 8);

@@ -1526,7 +1526,8 @@ export const api = {
       del<{ removed: boolean }>(`/api/projects/${projectId}/search-intelligence/rankings/keywords/${encodeURIComponent(id)}`),
     checkRankings: (projectId: string) =>
       post<{ checked: number; failed: string[] }>(`/api/projects/${projectId}/search-intelligence/rankings/check`, {}),
-    keywordGaps: (projectId: string) => get<KeywordGapsReport>(`/api/projects/${projectId}/search-intelligence/keyword-gaps`),
+    keywordGaps: (projectId: string, scope: "in_scope" | "all" = "in_scope") =>
+      get<KeywordGapsReport>(`/api/projects/${projectId}/search-intelligence/keyword-gaps?scope=${scope}`),
     refreshKeywordGaps: (projectId: string, body: { competitorDomain?: string; force?: boolean } = {}) =>
       post<KeywordGapsReport>(`/api/projects/${projectId}/search-intelligence/keyword-gaps/refresh`, body),
     changes: (projectId: string) => get<ChangeLedger>(`/api/projects/${projectId}/search-intelligence/changes`),

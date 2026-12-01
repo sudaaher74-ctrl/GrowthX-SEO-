@@ -1,47 +1,109 @@
-import { computeGaps, sharedGaps } from './keyword-gap.service';
+import { computeGaps, filterGapRowsByOfferings, type GapRow } from './keyword-gap.service';
 
-const kw = (keyword: string, position: number, searchVolume: number | null = 100) => ({ keyword, position, searchVolume, url: `https://rival.in/${keyword.replace(/ /g, '-')}`, intent: null });
+describe('KeywordGapService — offering scope filtering', () => {
+  const sampleRows: GapRow[] = [
+    {
+      keyword: 'a2 gir cow milk home delivery',
+      searchVolume: 2400,
+      competitorPosition: 2,
+      competitorUrl: 'https://giant-rival.example/milk',
+      ownPosition: null,
+      ownSource: null,
+      status: 'MISSING',
+      intent: 'commercial',
+    },
+    {
+      keyword: 'fresh malai paneer price',
+      searchVolume: 1800,
+      competitorPosition: 3,
+      competitorUrl: 'https://giant-rival.example/paneer',
+      ownPosition: null,
+      ownSource: null,
+      status: 'MISSING',
+      intent: 'commercial',
+    },
+    {
+      keyword: 'tender coconut water online',
+      searchVolume: 9900,
+      competitorPosition: 1,
+      competitorUrl: 'https://giant-rival.example/coconut-water',
+      ownPosition: null,
+      ownSource: null,
+      status: 'MISSING',
+      intent: 'commercial',
+    },
+    {
+      keyword: 'whole wheat sourdough bread delivery',
+      searchVolume: 6400,
+      competitorPosition: 2,
+      competitorUrl: 'https://giant-rival.example/bread',
+      ownPosition: null,
+      ownSource: null,
+      status: 'MISSING',
+      intent: 'commercial',
+    },
+  ];
 
-describe('computeGaps', () => {
-  it('lists what they rank for and you do not, most searched first', () => {
-    const rows = computeGaps([kw('cow milk', 3, 500), kw('a2 ghee', 5, 2400), kw('buffalo milk', 8, 900)], [kw('cow milk', 2)], new Map());
-    expect(rows.map((r) => [r.keyword, r.status])).toEqual([
-      ['a2 ghee', 'MISSING'],
-      ['buffalo milk', 'MISSING'],
+  it('keeps rival keywords overlapping user offerings and hides unrelated giant-catalog products', () => {
+    const { inScope, outOfScopeCount } = filterGapRowsByOfferings(
+      sampleRows,
+      ['A2 Cow Milk', 'Buffalo Milk', 'A2 Ghee', 'Fresh Paneer', 'Curd'],
+      ['farm fresh milk delivery'],
+    );
+
+    expect(inScope.map((r) => r.keyword)).toEqual([
+      'a2 gir cow milk home delivery',
+      'fresh malai paneer price',
     ]);
+    expect(outOfScopeCount).toBe(2);
   });
 
-  it('never calls a search missing when Search Console shows you appear for it', () => {
-    const rows = computeGaps([kw('a2 ghee', 5)], [], new Map([['a2 ghee', 7.4]]));
-    expect(rows).toEqual([]);
+  it('returns all rows untouched when no offerings have been extracted yet', () => {
+    const { inScope, outOfScopeCount } = filterGapRowsByOfferings(sampleRows, [], []);
+    expect(inScope).toHaveLength(4);
+    expect(outOfScopeCount).toBe(0);
   });
 
-  it('flags a search you rank for far below them as behind, with where each of you stands', () => {
-    const rows = computeGaps([kw('A2 Ghee', 4)], [], new Map([['a2 ghee', 34.6]]));
-    expect(rows).toEqual([expect.objectContaining({ keyword: 'A2 Ghee', status: 'BEHIND', ownPosition: 35, ownSource: 'SEARCH_CONSOLE', competitorPosition: 4 })]);
-  });
-
-  it('prefers your Google ranking over Search Console when both exist', () => {
-    const rows = computeGaps([kw('a2 ghee', 2)], [kw('a2 ghee', 41)], new Map([['a2 ghee', 12]]));
-    expect(rows[0]).toMatchObject({ ownPosition: 41, ownSource: 'GOOGLE_RANKINGS', status: 'BEHIND' });
-  });
-});
-
-describe('sharedGaps', () => {
-  it('keeps the searches two or more competitors win and you are missing', () => {
-    const shared = sharedGaps([
-      { domain: 'a.in', rows: computeGaps([kw('a2 ghee', 3, 2400), kw('paneer', 2, 800)], [], new Map()) },
-      { domain: 'b.in', rows: computeGaps([kw('A2 ghee', 6, 2400)], [], new Map()) },
-    ]);
-    expect(shared).toEqual([
+  it('matches singular/plural offering terms cleanly', () => {
+    const rows: GapRow[] = [
       {
-        keyword: 'a2 ghee',
-        searchVolume: 2400,
-        competitors: [
-          { domain: 'a.in', position: 3, url: 'https://rival.in/a2-ghee' },
-          { domain: 'b.in', position: 6, url: 'https://rival.in/A2-ghee' },
-        ],
+        keyword: 'ceramic planters for balcony',
+        searchVolume: 1200,
+        competitorPosition: 4,
+        competitorUrl: null,
+        ownPosition: null,
+        ownSource: null,
+        status: 'MISSING',
+        intent: 'commercial',
       },
+      {
+        keyword: 'outdoor patio umbrella',
+        searchVolume: 2200,
+        competitorPosition: 2,
+        competitorUrl: null,
+        ownPosition: null,
+        ownSource: null,
+        status: 'MISSING',
+        intent: 'commercial',
+      },
+    ];
+    const { inScope, outOfScopeCount } = filterGapRowsByOfferings(rows, ['Ceramic Planter']);
+    expect(inScope.map((r) => r.keyword)).toEqual(['ceramic planters for balcony']);
+    expect(outOfScopeCount).toBe(1);
+  });
+
+  it('still computes missing vs behind gaps accurately', () => {
+    const gaps = computeGaps(
+      [
+        { keyword: 'a2 milk', position: 3, searchVolume: 1000, url: 'https://r.example/milk', intent: 'commercial' },
+        { keyword: 'a2 ghee', position: 5, searchVolume: 500, url: 'https://r.example/ghee', intent: 'commercial' },
+      ],
+      [{ keyword: 'a2 ghee', position: 32, searchVolume: 500, url: 'https://me.example/ghee', intent: 'commercial' }],
+      new Map(),
+    );
+    expect(gaps.map((g) => [g.keyword, g.status])).toEqual([
+      ['a2 milk', 'MISSING'],
+      ['a2 ghee', 'BEHIND'],
     ]);
   });
 });

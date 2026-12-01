@@ -1,6 +1,7 @@
 import {
   extractHtmlSnapshotSummary,
   generateLlmsTxt,
+  isLegalOrUtilityPage,
   parseAiBotsFromRobotsTxt,
 } from './audit-xray.util';
 
@@ -52,10 +53,13 @@ describe('audit-xray.util', () => {
     expect(claude?.status).toBe('ALLOWED');
   });
 
-  it('generates standards-compliant llms.txt excluding non-indexable pages', () => {
+  it('generates standards-compliant llms.txt excluding non-indexable and legal/utility pages', () => {
     const txt = generateLlmsTxt('example.com', [
       { url: 'https://example.com/', title: 'Example Dairy | Fresh Milk', metaDescription: 'Farm fresh milk', pageType: 'HOME', indexability: 'INDEXABLE', statusCode: 200 },
       { url: 'https://example.com/products/milk', title: 'A2 Cow Milk', metaDescription: 'Pure A2 milk', pageType: 'PRODUCT', indexability: 'INDEXABLE', statusCode: 200 },
+      { url: 'https://example.com/legal/privacy', title: 'Privacy Policy', metaDescription: 'Privacy terms', pageType: 'OTHER', indexability: 'INDEXABLE', statusCode: 200 },
+      { url: 'https://example.com/legal/security', title: 'Security Policy', metaDescription: 'Security overview', pageType: 'OTHER', indexability: 'INDEXABLE', statusCode: 200 },
+      { url: 'https://example.com/login', title: 'Sign In', metaDescription: null, pageType: 'OTHER', indexability: 'INDEXABLE', statusCode: 200 },
       { url: 'https://example.com/cart', title: 'Cart', metaDescription: null, pageType: 'OTHER', indexability: 'NOT_INDEXABLE', statusCode: 200 },
     ]);
 
@@ -63,5 +67,18 @@ describe('audit-xray.util', () => {
     expect(txt).toContain('## Core Pages & Offerings');
     expect(txt).toContain('https://example.com/products/milk');
     expect(txt).not.toContain('/cart');
+    expect(txt).not.toContain('/legal/privacy');
+    expect(txt).not.toContain('/legal/security');
+    expect(txt).not.toContain('/login');
+  });
+
+  it('classifies legal, auth, cart, and account paths as utility while keeping product and home pages', () => {
+    expect(isLegalOrUtilityPage('https://example.com/')).toBe(false);
+    expect(isLegalOrUtilityPage('https://example.com/products/a2-milk')).toBe(false);
+    expect(isLegalOrUtilityPage('https://example.com/legal/privacy')).toBe(true);
+    expect(isLegalOrUtilityPage('https://example.com/legal/terms')).toBe(true);
+    expect(isLegalOrUtilityPage('https://example.com/login')).toBe(true);
+    expect(isLegalOrUtilityPage('https://example.com/checkout')).toBe(true);
+    expect(isLegalOrUtilityPage('https://example.com/custom-page', 'LEGAL')).toBe(true);
   });
 });

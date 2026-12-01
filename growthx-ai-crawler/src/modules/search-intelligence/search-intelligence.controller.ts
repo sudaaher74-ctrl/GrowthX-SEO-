@@ -181,8 +181,8 @@ export class SearchIntelligenceController {
   @Get('keyword-gaps')
   @ApiOperation({ summary: 'Keywords competitors rank for that you do not (as last fetched)' })
   @ApiParam({ name: 'projectId' })
-  keywordGaps(@Param('projectId') projectId: string) {
-    return this.gaps.latest(projectId);
+  keywordGaps(@Param('projectId') projectId: string, @Query('scope') scope?: string) {
+    return this.gaps.latest(projectId, scope === 'all' ? 'all' : 'in_scope');
   }
 
   @Post('keyword-gaps/refresh')
