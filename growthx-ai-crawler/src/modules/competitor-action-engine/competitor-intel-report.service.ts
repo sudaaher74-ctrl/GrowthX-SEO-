@@ -6,7 +6,7 @@ import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { brandTerms, questionGroup } from '../ai-visibility/questions/question-group';
 import { normalizeDomain } from '../ai-visibility/citation/citation-detector';
 import { CompetitorSeoReportService, SideBySide } from './competitor-seo-report.service';
-import { AdvantagePage, LONG_PAGE_WORDS, RivalAdvantages, computeAdvantages, dedupePages } from './rival-advantages';
+import { AdvantagePage, CompetitorComparisonScope, LONG_PAGE_WORDS, OfferingScopeContext, RivalAdvantages, computeAdvantages, dedupePages } from './rival-advantages';
 import { ContentIdeas, ContentIdeasService } from '../content-ideas/content-ideas.service';
 import {
   BusinessContextSummary,
@@ -72,6 +72,8 @@ export interface ReportFacts {
   notIncluded: string[];
   /** Shared business, offerings, micro-area coverage, catalog, and GBP context. */
   businessContext?: BusinessContextSummary | null;
+  /** 'in_scope' = compare only on your active offerings; 'all' = include full rival catalog. */
+  comparisonScope?: CompetitorComparisonScope;
 }
 
 export type Priority = 'high' | 'medium' | 'low';
@@ -191,7 +193,10 @@ export class CompetitorIntelReportService {
     @Optional() private readonly reportContext?: UnifiedReportContextService,
   ) {}
 
-  async gatherFacts(projectId: string): Promise<ReportFacts> {
+  async gatherFacts(
+    projectId: string,
+    scope: CompetitorComparisonScope = 'in_scope',
+  ): Promise<ReportFacts> {
     const [project, competitors, businessContext, rivalCatalogRows, rivalSignalRows] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: projectId },
@@ -240,6 +245,18 @@ export class CompetitorIntelReportService {
 
     const mentions = await this.aiMentions(projectId, project?.name, website ? [website.domain] : []);
 
+    const offeringScope: OfferingScopeContext | undefined = businessContext?.offerings?.length
+      ? {
+          offerings: businessContext.offerings,
+          serviceAreas: [
+            ...(businessContext.serviceAreas ?? []),
+            ...(businessContext.coveredAreas ?? []),
+            ...(businessContext.missingAreas ?? []),
+          ],
+          mode: scope,
+        }
+      : undefined;
+
     const rivals: ReportRival[] = [];
     for (const c of competitors.slice(0, MAX_RIVALS)) {
       const r = await this.seoReport.report(projectId, c.id);
@@ -274,7 +291,7 @@ export class CompetitorIntelReportService {
         googleRating: hasReviews ? (c.localRating ?? null) : null,
         googleReviews: hasReviews ? c.localReviewCount : null,
         comparison: r.comparison.filter((row) => STRENGTH_ROWS.has(row.label)),
-        advantages: yourPages && theirPages ? computeAdvantages(yourPages, theirPages) : null,
+        advantages: yourPages && theirPages ? computeAdvantages(yourPages, theirPages, offeringScope) : null,
         ...(catalogHighlights.length ? { catalogHighlights } : {}),
         ...(marketingSignals.length ? { marketingSignals } : {}),
         notes: r.notes,
@@ -287,6 +304,7 @@ export class CompetitorIntelReportService {
       rivals,
       notIncluded: competitors.slice(MAX_RIVALS).map((c) => c.domain),
       ...(businessContext ? { businessContext } : {}),
+      comparisonScope: scope,
     };
   }
 
@@ -352,8 +370,12 @@ export class CompetitorIntelReportService {
     return { asked, namedYou, byDomain };
   }
 
-  async generate(projectId: string, organizationId?: string): Promise<CompetitorIntelReport> {
-    const report = await this.write(projectId, organizationId);
+  async generate(
+    projectId: string,
+    organizationId?: string,
+    scope: CompetitorComparisonScope = 'in_scope',
+  ): Promise<CompetitorIntelReport> {
+    const report = await this.write(projectId, organizationId, scope);
     return { ...report, snapshotId: await this.store(projectId, report) };
   }
 
@@ -386,8 +408,12 @@ export class CompetitorIntelReportService {
     }
   }
 
-  private async write(projectId: string, organizationId?: string): Promise<CompetitorIntelReport> {
-    const facts = await this.gatherFacts(projectId);
+  private async write(
+    projectId: string,
+    organizationId?: string,
+    scope: CompetitorComparisonScope = 'in_scope',
+  ): Promise<CompetitorIntelReport> {
+    const facts = await this.gatherFacts(projectId, scope);
     // Side by side, as their own Gemini call: the suggestions draw on what the
     // rivals cover that you do not, and neither call can cost the other.
     const [report, ideas] = await Promise.all([
@@ -587,6 +613,7 @@ Return JSON exactly in this shape:
 
 Rules:
 - Focus on their strengths and my gaps. Do not list their technical SEO problems or mine.
+- OFFERING SCOPE RULE (CRITICAL): When my site lists specific core products/offerings (e.g. 5–6 products) and a rival sells 100+ products, compare ONLY on the products/services I actually sell and related local/educational pages. NEVER tell me to launch pages for unrelated products I do not sell!
 - One whyTheyRank entry per rival that has been crawled, 2-5 reasons each, strongest first.
 - Group the gaps across rivals: a topic or page type several rivals share is one gap naming all of them. Highest priority first.
 - Name the specific missing topics and URLs to build pages for. Give 3-5 concrete steps per gap to match and then beat them.

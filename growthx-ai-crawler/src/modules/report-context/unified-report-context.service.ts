@@ -362,6 +362,18 @@ export class UnifiedReportContextService {
       const primaryCity = profile?.city?.trim() || visibilitySettings?.targetCity?.trim() || null;
       if (primaryCity) serviceAreasSet.add(primaryCity);
       if (visibilitySettings?.targetCity?.trim()) serviceAreasSet.add(visibilitySettings.targetCity.trim());
+      if (Array.isArray(profile?.signals)) {
+        for (const sig of profile.signals as string[]) {
+          if (typeof sig === 'string' && sig.startsWith('targetCities:')) {
+            sig
+              .slice('targetCities:'.length)
+              .split(',')
+              .map((c) => c.trim())
+              .filter(Boolean)
+              .forEach((c) => serviceAreasSet.add(c));
+          }
+        }
+      }
 
       const excludeFromSubAreas = [
         primaryCity ?? '',
@@ -391,22 +403,27 @@ export class UnifiedReportContextService {
       const serviceAreas = [...serviceAreasSet].slice(0, 8);
       const resolvedPrimaryCity = primaryCity || ownDetectedAreas[0] || null;
 
-      // Build clean commercial offerings list
+      // Build clean commercial offerings list (respect operator-confirmed catalog first)
+      const isOperatorConfirmed = Boolean(
+        profile && (profile.source === 'operator' || (Array.isArray(profile.signals) && profile.signals.includes('Confirmed by operator'))),
+      );
       const offeringSet = new Set<string>();
       for (const o of profile?.offerings ?? []) {
         const clean = o.trim();
         if (clean && !GENERIC_TITLE_RE.test(clean)) offeringSet.add(clean);
       }
-      for (const c of catalogRows) {
-        const clean = c.name?.trim();
-        if (clean && !GENERIC_TITLE_RE.test(clean)) offeringSet.add(clean);
-      }
-      if (offeringSet.size < 4) {
-        for (const p of commercialPages) {
-          if (p.pageType === 'PRODUCT' || p.pageType === 'SERVICE') {
-            const clean = p.title.split(/[|–—-]/)[0]?.trim();
-            if (clean && clean.length >= 3 && clean.length <= 60 && !GENERIC_TITLE_RE.test(clean)) {
-              offeringSet.add(clean);
+      if (!isOperatorConfirmed || offeringSet.size === 0) {
+        for (const c of catalogRows) {
+          const clean = c.name?.trim();
+          if (clean && !GENERIC_TITLE_RE.test(clean)) offeringSet.add(clean);
+        }
+        if (offeringSet.size < 4) {
+          for (const p of commercialPages) {
+            if (p.pageType === 'PRODUCT' || p.pageType === 'SERVICE') {
+              const clean = p.title.split(/[|–—-]/)[0]?.trim();
+              if (clean && clean.length >= 3 && clean.length <= 60 && !GENERIC_TITLE_RE.test(clean)) {
+                offeringSet.add(clean);
+              }
             }
           }
         }

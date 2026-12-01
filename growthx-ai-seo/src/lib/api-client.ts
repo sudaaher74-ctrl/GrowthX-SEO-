@@ -1161,11 +1161,18 @@ export const api = {
   // ── Competitor SEO detail
   /** Spends Sarvam tokens, so only on request. The facts come back even if the analysis fails. */
   /** The measured half of the competitor report: what each rival has that you do not. No model call. */
-  getRivalAdvantages: (projectId: string) =>
-    get<CompetitorIntelReport["facts"]>(`/api/projects/${projectId}/action-engine/rival-advantages`),
+  getBusinessProfile: (projectId: string) =>
+    get<import("./api-types").BusinessProfileRecord | null>(`/api/projects/${projectId}/business-profile`),
+  updateBusinessProfile: (projectId: string, body: import("./api-types").UpdateBusinessProfileInput) =>
+    patch<import("./api-types").BusinessProfileRecord>(`/api/projects/${projectId}/business-profile`, body),
+  refreshBusinessProfile: (projectId: string) =>
+    post<import("./api-types").BusinessProfileRecord | null>(`/api/projects/${projectId}/business-profile/refresh`, {}),
 
-  generateCompetitorIntelReport: (projectId: string) =>
-    post<CompetitorIntelReport>(`/api/projects/${projectId}/action-engine/competitor-report`, {}),
+  getRivalAdvantages: (projectId: string, scope: import("./api-types").CompetitorComparisonScope = "in_scope") =>
+    get<CompetitorIntelReport["facts"]>(`/api/projects/${projectId}/action-engine/rival-advantages?scope=${scope}`),
+
+  generateCompetitorIntelReport: (projectId: string, scope: import("./api-types").CompetitorComparisonScope = "in_scope") =>
+    post<CompetitorIntelReport>(`/api/projects/${projectId}/action-engine/competitor-report?scope=${scope}`, {}),
   downloadCompetitorReportPdf: (projectId: string) =>
     postPdf(`/api/projects/${encodeURIComponent(projectId)}/action-engine/competitor-report/pdf`, {}),
     // ── Organizations & projects

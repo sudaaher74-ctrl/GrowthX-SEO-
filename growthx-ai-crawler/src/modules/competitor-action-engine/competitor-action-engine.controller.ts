@@ -181,19 +181,19 @@ export class CompetitorActionEngineController {
       'Topics, kinds of page, structured data, content depth, question headings, AI mentions and Google ' +
       'reviews, counted from the latest crawls. The measured half of the competitor report, without the model.',
   })
-  rivalAdvantages(@Param('projectId') projectId: string) {
-    return this.intelReport.gatherFacts(projectId);
+  rivalAdvantages(@Param('projectId') projectId: string, @Query('scope') scope?: string) {
+    return this.intelReport.gatherFacts(projectId, scope === 'all' ? 'all' : 'in_scope');
   }
 
   @Post('competitor-report')
   @ApiOperation({
-    summary: 'Full competitor report: crawl facts for you and each rival, analysed by Sarvam',
+    summary: 'Full competitor report: crawl facts for you and each rival, analysed by AI',
     description:
       'A POST because it spends model tokens. The facts are returned even when the analysis fails, ' +
       'with analysisError saying why, so the data can still be downloaded.',
   })
-  competitorReport(@Param('projectId') projectId: string, @Req() req: any) {
-    return this.intelReport.generate(projectId, req.organizationId);
+  competitorReport(@Param('projectId') projectId: string, @Req() req: any, @Query('scope') scope?: string) {
+    return this.intelReport.generate(projectId, req.organizationId, scope === 'all' ? 'all' : 'in_scope');
   }
 
   @Get('competitor-report/latest')

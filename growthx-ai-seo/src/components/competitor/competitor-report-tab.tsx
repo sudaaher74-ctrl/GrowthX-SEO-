@@ -35,11 +35,13 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
   const { data: whiteLabel } = useWhiteLabel(orgId);
   const isWhiteLabeled = subscription?.tierId === "agency" && Boolean(whiteLabel?.whiteLabelEnabled);
 
+  const [comparisonScope, setComparisonScope] = useState<"in_scope" | "all">("in_scope");
+
   // A query rather than a mutation so the report survives switching tabs.
   // Never fetched on its own: each run spends model tokens.
   const report = useQuery({
-    queryKey: ["competitor-intel-report", projectId],
-    queryFn: () => api.generateCompetitorIntelReport(projectId),
+    queryKey: ["competitor-intel-report", projectId, comparisonScope],
+    queryFn: () => api.generateCompetitorIntelReport(projectId, comparisonScope),
     enabled: false,
     staleTime: Infinity,
     gcTime: 60 * 60 * 1000,
@@ -55,13 +57,19 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
     retry: false,
   });
   const liveFacts = useQuery({
-    queryKey: ["rival-advantages", projectId],
-    queryFn: () => api.getRivalAdvantages(projectId),
+    queryKey: ["rival-advantages", projectId, comparisonScope],
+    queryFn: () => api.getRivalAdvantages(projectId, comparisonScope),
     enabled: Boolean(projectId),
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
   const data = report.data ?? saved.data ?? undefined;
+  const activeFacts = data?.facts ?? liveFacts.data;
+  const outOfScopeTotal = (activeFacts?.rivals ?? []).reduce(
+    (sum, r) => sum + (r.advantages?.outOfScopeTotal ?? 0),
+    0,
+  );
+  const offeringCount = activeFacts?.businessContext?.offerings?.length ?? 0;
 
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -85,16 +93,46 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
     <div className="space-y-4">
       <Panel
         title="Full competitor report"
-        subtitle={`Compare your ${rivalCount} rival${rivalCount === 1 ? "" : "s"} using saved website audits: topics, page types, structured data and content depth, with a 4-week action plan. Unmeasured rankings and traffic are excluded.`}
+        subtitle={
+          comparisonScope === "in_scope" && outOfScopeTotal > 0
+            ? `Focused on your ${offeringCount || "core"} products · ${outOfScopeTotal} unrelated rival product pages hidden so your plan stays relevant.`
+            : `Compare your ${rivalCount} rival${rivalCount === 1 ? "" : "s"} using saved website audits: topics, page types, structured data, and a 4-week action plan.`
+        }
         actions={
-          <ActionButton
-            variant="primary"
-            icon={report.isFetching ? <Loader2 size={13} className="animate-spin" /> : <Bot size={13} />}
-            onClick={() => report.refetch()}
-            disabled={report.isFetching || !projectId}
-          >
-            {report.isFetching ? "Writing report…" : data ? "Regenerate" : "Generate report"}
-          </ActionButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-brand-200 bg-brand-50 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setComparisonScope("in_scope")}
+                className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                  comparisonScope === "in_scope"
+                    ? "bg-signal-400 text-signal-ink font-bold"
+                    : "text-brand-600 hover:text-brand-950"
+                }`}
+              >
+                My products only
+              </button>
+              <button
+                type="button"
+                onClick={() => setComparisonScope("all")}
+                className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                  comparisonScope === "all"
+                    ? "bg-signal-400 text-signal-ink font-bold"
+                    : "text-brand-600 hover:text-brand-950"
+                }`}
+              >
+                All rival products
+              </button>
+            </div>
+            <ActionButton
+              variant="primary"
+              icon={report.isFetching ? <Loader2 size={13} className="animate-spin" /> : <Bot size={13} />}
+              onClick={() => report.refetch()}
+              disabled={report.isFetching || !projectId}
+            >
+              {report.isFetching ? "Writing report…" : data ? "Regenerate" : "Generate report"}
+            </ActionButton>
+          </div>
         }
         padded
       >

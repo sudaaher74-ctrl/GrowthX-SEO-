@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   Calendar,
@@ -9,13 +10,20 @@ import {
   Copy,
   FileCode2,
   Layers,
+  Loader2,
   MapPin,
+  PenLine,
+  Plus,
+  RefreshCw,
   Sparkles,
   Star,
   Target,
   TrendingUp,
+  X,
 } from "lucide-react";
-import { Panel, Pill } from "@/components/ui/console";
+import { ActionButton, Panel, Pill } from "@/components/ui/console";
+import { useWorkspace } from "@/hooks/use-growthx";
+import { api } from "@/lib/api-client";
 import type {
   ReportBusinessContext,
   ReportGrowthPlaybook,
@@ -73,118 +81,313 @@ export function BusinessContextStrip({
   ctx: ReportBusinessContext | null | undefined;
   compact?: boolean;
 }) {
+  const { projectId } = useWorkspace();
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [offerings, setOfferings] = useState<string[]>([]);
+  const [newOffering, setNewOffering] = useState("");
+  const [areasText, setAreasText] = useState("");
+  const [summaryText, setSummaryText] = useState("");
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const invalidateAll = () => {
+    if (!projectId) return;
+    for (const key of [
+      "business-profile",
+      "rival-advantages",
+      "competitor-report-latest",
+      "audit-report-latest",
+      "google-improvement-report-latest",
+      "visibility-insights",
+    ]) {
+      void qc.invalidateQueries({ queryKey: [key, projectId] });
+    }
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const areas = areasText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return api.updateBusinessProfile(projectId!, {
+        offerings,
+        serviceAreas: areas,
+        city: areas[0] || undefined,
+        summary: summaryText.trim() || undefined,
+      });
+    },
+    onSuccess: () => {
+      setEditing(false);
+      setSavedNotice("Saved — all reports and rival comparisons now focus on your real products and areas.");
+      invalidateAll();
+    },
+  });
+
+  const refreshMutation = useMutation({
+    mutationFn: () => api.refreshBusinessProfile(projectId!),
+    onSuccess: (res) => {
+      if (res) {
+        setOfferings(res.offerings ?? []);
+        setAreasText((res.serviceAreas ?? []).join(", "));
+        setSummaryText(res.summary ?? "");
+      }
+      setSavedNotice("Refreshed from your latest Website Audit.");
+      invalidateAll();
+    },
+  });
+
   if (!ctx) return null;
   const geo = [ctx.primaryCity, ctx.state, ctx.country].filter(Boolean).join(", ");
   const hasAreas = ctx.coveredAreas.length > 0 || ctx.missingAreas.length > 0;
 
+  const openEditor = () => {
+    setOfferings(ctx.offerings.slice(0, 12));
+    setAreasText(
+      Array.from(new Set([...(ctx.serviceAreas ?? []), ...(ctx.primaryCity ? [ctx.primaryCity] : [])])).join(", "),
+    );
+    setSummaryText(ctx.summary ?? "");
+    setNewOffering("");
+    setSavedNotice(null);
+    setEditing(true);
+  };
+
+  const addOffering = () => {
+    const v = newOffering.trim();
+    if (!v) return;
+    if (!offerings.some((o) => o.toLowerCase() === v.toLowerCase())) {
+      setOfferings((prev) => [...prev, v]);
+    }
+    setNewOffering("");
+  };
+
   return (
     <Panel
-      title="Business & Hyper-Local Market Context"
-      subtitle="Shared dossier feeding this report — your real products, neighborhoods already covered, and nearby high-demand areas still missing"
+      title="Your business profile"
+      subtitle="What Reigel understands from your website — shared across Audit, Traffic, Competitors, and AI Visibility"
+      actions={
+        projectId ? (
+          <button
+            type="button"
+            onClick={() => (editing ? setEditing(false) : openEditor())}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-surface-1 px-2.5 py-1 text-[11.5px] font-semibold text-brand-800 hover:bg-brand-100 transition cursor-pointer"
+          >
+            {editing ? <X size={12} /> : <PenLine size={12} />}
+            <span>{editing ? "Close" : "Edit details"}</span>
+          </button>
+        ) : undefined
+      }
       padded
     >
-      <div className={`grid grid-cols-1 gap-3 ${compact ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
-        <div className="rounded-xl border border-brand-200/70 bg-brand-50/50 p-3.5 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Building2 size={13} className="text-accent-600" />
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
-              Business &amp; Positioning
-            </span>
-          </div>
-          <p className="text-[13px] font-bold text-brand-950">{ctx.businessName}</p>
-          {ctx.industry && <p className="text-[12px] text-brand-600">{ctx.industry}</p>}
-          {ctx.businessModel && <Pill tone="info">{ctx.businessModel}</Pill>}
-          {ctx.localPresence && (ctx.localPresence.rating != null || ctx.localPresence.reviewCount != null) && (
-            <p className="flex items-center gap-1 pt-1 text-[11.5px] text-brand-600">
-              <Star size={12} className="text-warning-600" />
-              <span className="font-semibold text-brand-950">
-                {ctx.localPresence.rating != null ? `${ctx.localPresence.rating}★` : "Listed"}
-              </span>
-              {ctx.localPresence.reviewCount != null && (
-                <span>({ctx.localPresence.reviewCount} Google reviews)</span>
-              )}
-            </p>
-          )}
-        </div>
+      {savedNotice && !editing && (
+        <p className="mb-3 rounded-lg border border-success-500/30 bg-success-500/10 px-3 py-1.5 text-[11.5px] font-medium text-brand-900">
+          {savedNotice}
+        </p>
+      )}
 
-        <div className="rounded-xl border border-brand-200/70 bg-brand-50/50 p-3.5 space-y-2">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
-            Offerings &amp; Proof Signals
-          </p>
-          {ctx.offerings.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {ctx.offerings.slice(0, 6).map((item) => (
-                <Pill key={item} tone="default">
-                  {item}
-                </Pill>
+      {editing ? (
+        <div className="space-y-3.5 rounded-xl border border-brand-200 bg-brand-50/40 p-4">
+          <div>
+            <label className="block text-[11.5px] font-semibold text-brand-900">
+              What you sell (only your actual products or services)
+            </label>
+            <p className="text-[11px] text-brand-500">
+              Competitor comparisons focus strictly on these items and hide unrelated products bigger rivals sell.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {offerings.map((item) => (
+                <span
+                  key={item}
+                  className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-surface-1 px-2.5 py-0.5 text-[11.5px] font-semibold text-brand-900"
+                >
+                  <span>{item}</span>
+                  <button
+                    type="button"
+                    onClick={() => setOfferings((prev) => prev.filter((o) => o !== item))}
+                    className="text-brand-400 hover:text-brand-900 cursor-pointer"
+                    aria-label={`Remove ${item}`}
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
               ))}
             </div>
-          ) : (
-            <p className="text-[12px] text-brand-500">Run Website Audit to extract commercial offerings.</p>
-          )}
-          {ctx.catalogHighlights.length > 0 && (
-            <p className="text-[11px] text-brand-500">
-              Catalog prices:{" "}
-              <span className="font-medium text-brand-800">
-                {ctx.catalogHighlights
-                  .slice(0, 3)
-                  .map((c) => `${c.name}${c.price ? ` (${c.price})` : ""}`)
-                  .join(" · ")}
-              </span>
-            </p>
-          )}
-          {ctx.trustSignals.length > 0 && (
-            <p className="text-[11px] text-brand-500">
-              Proof: <span className="text-brand-700">{ctx.trustSignals.slice(0, 2).join(" · ")}</span>
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-brand-200/70 bg-brand-50/50 p-3.5 space-y-2">
-          <div className="flex items-center gap-1.5">
-            <MapPin size={13} className="text-accent-600" />
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
-              Local Coverage {geo ? `· ${geo}` : ""}
-            </span>
-          </div>
-          {hasAreas ? (
-            <div className="space-y-2">
-              {ctx.coveredAreas.length > 0 && (
-                <div>
-                  <p className="text-[10.5px] font-semibold text-brand-500">Covered by pages</p>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {ctx.coveredAreas.slice(0, 6).map((area) => (
-                      <Pill key={area} tone="good">
-                        {area}
-                      </Pill>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {ctx.missingAreas.length > 0 && (
-                <div>
-                  <p className="text-[10.5px] font-semibold text-brand-500">
-                    Uncovered nearby areas (expansion opportunity)
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {ctx.missingAreas.slice(0, 6).map((area) => (
-                      <Pill key={area} tone="warn">
-                        {area}
-                      </Pill>
-                    ))}
-                  </div>
-                </div>
-              )}
+            <div className="mt-2 flex gap-2">
+              <input
+                type="text"
+                value={newOffering}
+                onChange={(e) => setNewOffering(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addOffering();
+                  }
+                }}
+                placeholder="Add a product or service you sell"
+                className="flex-1 rounded-lg border border-brand-200 bg-surface-1 px-3 py-1.5 text-[12px] text-brand-950 placeholder:text-brand-400"
+              />
+              <button
+                type="button"
+                onClick={addOffering}
+                className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-surface-1 px-3 py-1.5 text-[12px] font-semibold text-brand-900 hover:bg-brand-100 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Add</span>
+              </button>
             </div>
-          ) : (
-            <p className="text-[12px] text-brand-500">
-              {ctx.serviceAreas.length > 0
-                ? `Target market: ${ctx.serviceAreas.join(", ")}`
-                : "Set your primary city in Business Profile to map local neighborhood gaps."}
-            </p>
-          )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-[11.5px] font-semibold text-brand-900">
+                Where you serve (cities or areas, comma-separated)
+              </label>
+              <input
+                type="text"
+                value={areasText}
+                onChange={(e) => setAreasText(e.target.value)}
+                placeholder="Add cities or areas, separated by commas"
+                className="mt-1.5 w-full rounded-lg border border-brand-200 bg-surface-1 px-3 py-1.5 text-[12px] text-brand-950 placeholder:text-brand-400"
+              />
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold text-brand-900">
+                How your business works (1 short sentence)
+              </label>
+              <input
+                type="text"
+                value={summaryText}
+                onChange={(e) => setSummaryText(e.target.value)}
+                placeholder="Short description of what you do and how customers buy"
+                className="mt-1.5 w-full rounded-lg border border-brand-200 bg-surface-1 px-3 py-1.5 text-[12px] text-brand-950 placeholder:text-brand-400"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => refreshMutation.mutate()}
+              disabled={refreshMutation.isPending}
+              className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-brand-600 hover:text-brand-950 cursor-pointer"
+            >
+              {refreshMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+              <span>Re-read from website</span>
+            </button>
+            <div className="flex gap-2">
+              <ActionButton onClick={() => setEditing(false)}>Cancel</ActionButton>
+              <ActionButton
+                variant="primary"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending}
+              >
+                {saveMutation.isPending ? "Saving…" : "Save profile"}
+              </ActionButton>
+            </div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className={`grid grid-cols-1 gap-3 ${compact ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+          <div className="rounded-xl border border-brand-200/70 bg-brand-50/50 p-3.5 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Building2 size={13} className="text-accent-600" />
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
+                How you operate
+              </span>
+            </div>
+            <p className="text-[13px] font-bold text-brand-950">{ctx.businessName}</p>
+            {ctx.industry && <p className="text-[12px] text-brand-600">{ctx.industry}</p>}
+            {ctx.businessModel && <Pill tone="info">{ctx.businessModel}</Pill>}
+            {ctx.localPresence && (ctx.localPresence.rating != null || ctx.localPresence.reviewCount != null) && (
+              <p className="flex items-center gap-1 pt-1 text-[11.5px] text-brand-600">
+                <Star size={12} className="text-warning-600" />
+                <span className="font-semibold text-brand-950">
+                  {ctx.localPresence.rating != null ? `${ctx.localPresence.rating}★` : "Listed"}
+                </span>
+                {ctx.localPresence.reviewCount != null && (
+                  <span>({ctx.localPresence.reviewCount} Google reviews)</span>
+                )}
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-brand-200/70 bg-brand-50/50 p-3.5 space-y-2">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
+              What you sell
+            </p>
+            {ctx.offerings.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {ctx.offerings.slice(0, 6).map((item) => (
+                  <Pill key={item} tone="default">
+                    {item}
+                  </Pill>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[12px] text-brand-500">Click &quot;Edit details&quot; to add the products or services you sell.</p>
+            )}
+            {ctx.catalogHighlights.length > 0 && (
+              <p className="text-[11px] text-brand-500">
+                Prices:{" "}
+                <span className="font-medium text-brand-800">
+                  {ctx.catalogHighlights
+                    .slice(0, 3)
+                    .map((c) => `${c.name}${c.price ? ` (${c.price})` : ""}`)
+                    .join(" · ")}
+                </span>
+              </p>
+            )}
+            {ctx.trustSignals.length > 0 && (
+              <p className="text-[11px] text-brand-500">
+                Proof: <span className="text-brand-700">{ctx.trustSignals.slice(0, 2).join(" · ")}</span>
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-brand-200/70 bg-brand-50/50 p-3.5 space-y-2">
+            <div className="flex items-center gap-1.5">
+              <MapPin size={13} className="text-accent-600" />
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
+                Where you serve {geo ? `· ${geo}` : ""}
+              </span>
+            </div>
+            {hasAreas ? (
+              <div className="space-y-2">
+                {ctx.coveredAreas.length > 0 && (
+                  <div>
+                    <p className="text-[10.5px] font-semibold text-brand-500">Covered by your pages</p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {ctx.coveredAreas.slice(0, 6).map((area) => (
+                        <Pill key={area} tone="good">
+                          {area}
+                        </Pill>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {ctx.missingAreas.length > 0 && (
+                  <div>
+                    <p className="text-[10.5px] font-semibold text-brand-500">Nearby areas still missing</p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {ctx.missingAreas.slice(0, 6).map((area) => (
+                        <Pill key={area} tone="warn">
+                          {area}
+                        </Pill>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-[12px] text-brand-500">
+                {ctx.serviceAreas.length > 0
+                  ? ctx.serviceAreas.join(", ")
+                  : "Click \"Edit details\" to set the cities or areas you serve."}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </Panel>
   );
 }

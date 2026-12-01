@@ -3088,9 +3088,56 @@ export interface WebsiteAuditReport {
 export type IntelPriority = "high" | "medium" | "low";
 
 /** What a rival's site has that yours does not, counted from both crawls. */
+export type CompetitorComparisonScope = "in_scope" | "all";
+
+export interface BusinessProfileRecord {
+  projectId: string;
+  domain: string;
+  businessName: string;
+  industry: string;
+  summary: string;
+  offerings: string[];
+  businessModel: string;
+  city: string;
+  state: string;
+  country: string;
+  serviceAreas: string[];
+  targetAudience: string;
+  businessGoal: string;
+  seedKeywords: string[];
+  confidence: "high" | "medium" | "low";
+  confirmedByUser: boolean;
+  signals: string[];
+  source: string;
+  detectedAt: string;
+}
+
+export interface UpdateBusinessProfileInput {
+  businessName?: string;
+  industry?: string;
+  summary?: string;
+  offerings?: string[];
+  businessModel?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  serviceAreas?: string[];
+  targetAudience?: string;
+  businessGoal?: string;
+  seedKeywords?: string[];
+}
+
 export interface IntelRivalAdvantages {
   missingTopics: Array<{ title: string; url: string; pageType: string; wordCount: number }>;
   missingTopicsTotal: number;
+  outOfScopeTopics?: Array<{ title: string; url: string; pageType: string; wordCount: number }>;
+  outOfScopeTotal?: number;
+  scopeSummary?: {
+    mode: CompetitorComparisonScope;
+    activeOfferings: string[];
+    inScopeCount: number;
+    outOfScopeFilteredCount: number;
+  };
   yourUniqueTopicsTotal: number;
   pageTypes: Array<{ pageType: string; label: string; you: number; them: number }>;
   schema: Array<{ type: string; you: number; them: number; exampleUrl: string }>;
