@@ -1,6 +1,7 @@
 "use client";
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle2, Link2, ShieldCheck, Zap } from 'lucide-react';
@@ -47,7 +48,13 @@ function ProjectBacklinks({ projectId }: { projectId: string }) {
   const [fileError, setFileError] = useState('');
   const [historySource, setHistorySource] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<'overview' | 'link-gap' | 'outreach' | 'recommendations' | 'explorer' | 'evidence'>('overview');
+  const searchParams = useSearchParams();
+  const VALID_TABS = ['overview', 'link-gap', 'outreach', 'recommendations', 'explorer', 'evidence'] as const;
+  type BacklinkTab = (typeof VALID_TABS)[number];
+  const rawTab = searchParams.get('tab');
+  const initialTab: BacklinkTab =
+    rawTab && (VALID_TABS as readonly string[]).includes(rawTab) ? (rawTab as BacklinkTab) : 'overview';
+  const [tab, setTab] = useState<BacklinkTab>(initialTab);
 
   const report = useQuery({
     queryKey: ['backlinks', projectId, offset],

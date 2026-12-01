@@ -6,8 +6,7 @@ import type { ContentIdeas } from "@/lib/api-client";
  * are labelled suggestions.
  */
 export function ideasToMarkdown(ideas: ContentIdeas | null | undefined): string[] {
-  if (!ideas || (!ideas.keywords.length && !ideas.blogIdeas.length)) return [];
-  const by = ideas.model ? ` (suggested by ${ideas.model})` : "";
+  if (!ideas || !ideas.keywords.length) return [];
   const out: string[] = [];
   const almost = ideas.search?.status === "OK" ? ideas.search.almostWinning : [];
   if (almost.length) {
@@ -23,7 +22,7 @@ export function ideasToMarkdown(ideas: ContentIdeas | null | undefined): string[
   }
   if (ideas.keywords.length) {
     out.push(
-      `## Words your customers search for${by}\n` +
+      `## Words your customers search for\n` +
         ideas.keywords
           .map(
             (k) =>
@@ -34,12 +33,6 @@ export function ideasToMarkdown(ideas: ContentIdeas | null | undefined): string[
               }`,
           )
           .join("\n"),
-    );
-  }
-  if (ideas.blogIdeas.length) {
-    out.push(
-      `## Blog posts to write${by}\n` +
-        ideas.blogIdeas.map((b, i) => `${i + 1}. **${b.title}**: ${b.covers}${b.keyword ? ` _For: ${b.keyword}_` : ""}`).join("\n"),
     );
   }
   return out;

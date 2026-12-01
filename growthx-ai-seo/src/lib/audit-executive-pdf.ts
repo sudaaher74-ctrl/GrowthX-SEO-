@@ -209,26 +209,12 @@ export function renderAuditExecutivePrintHtml(
   sections.push(renderFourWeekPlanHtml(a?.plan));
   sections.push(renderPlaybookHtml(a?.playbook));
 
-  if (ideas && (ideas.keywords.length > 0 || ideas.blogIdeas.length > 0)) {
+  if (ideas && ideas.keywords.length > 0) {
     sections.push(`
-      <h2 class="sec-title">High-Intent Keyword &amp; Content Opportunities <span class="sec-tag">Organic Expansion</span></h2>
-      <div class="grid-2">
-        ${
-          ideas.keywords.length > 0
-            ? `<div class="card" style="margin-bottom:0;">
-                <div class="spec-title">Target Search Phrases</div>
-                <ul class="compact-list">${ideas.keywords.slice(0, 8).map((k) => `<li><strong>${escHtml(k.phrase)}</strong> — ${escHtml(k.why)}</li>`).join("")}</ul>
-              </div>`
-            : ""
-        }
-        ${
-          ideas.blogIdeas.length > 0
-            ? `<div class="card" style="margin-bottom:0;">
-                <div class="spec-title">Recommended Content &amp; Landing Pages</div>
-                <ul class="compact-list">${ideas.blogIdeas.slice(0, 6).map((b) => `<li><strong>${escHtml(b.title)}</strong> (${escHtml(b.keyword)}) — ${escHtml(b.covers)}</li>`).join("")}</ul>
-              </div>`
-            : ""
-        }
+      <h2 class="sec-title">High-Intent Search Opportunities <span class="sec-tag">Organic Expansion</span></h2>
+      <div class="card">
+        <div class="spec-title">Target Search Phrases</div>
+        <ul class="compact-list">${ideas.keywords.slice(0, 10).map((k) => `<li><strong>${escHtml(k.phrase)}</strong> — ${escHtml(k.why)}</li>`).join("")}</ul>
       </div>`);
   }
 

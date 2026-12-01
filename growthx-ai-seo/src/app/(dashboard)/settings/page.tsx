@@ -800,7 +800,7 @@ function IntegrationsView() {
               <button
                 type="button"
                 disabled={localSeo.isLoading || localSeo.isError}
-                onClick={() => { window.location.href = "/clients?tab=local"; }}
+                onClick={() => { window.location.href = "/local-seo"; }}
                 className="shrink-0 rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
               >
                 {localSeo.isLoading ? "Checking…" : localSeo.isError ? "Unavailable" : localSeo.data?.businessName ? "Manage" : "Set up"}

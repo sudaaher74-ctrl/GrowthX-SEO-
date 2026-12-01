@@ -320,7 +320,7 @@ export function CompetitorLinkGap({
             <StatusNote tone="warn">
               No tracked competitors found for this project yet. Add competitors in{" "}
               <a
-                href="/competitors"
+                href="/competitor-intelligence"
                 className="font-semibold text-primary-700 underline"
               >
                 Competitor Intelligence

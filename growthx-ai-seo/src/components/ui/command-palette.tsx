@@ -58,7 +58,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const { projectId, projects } = useWorkspace();
   const activeProject = useMemo(() => projects.find((p) => p.id === projectId), [projects, projectId]);
   const currentDomain = activeProject?.name
-    ? `${activeProject.name.toLowerCase().replace(/[^a-z0-9.-]/g, "")}.com`
+    ? (() => {
+        const cleaned = activeProject.name.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        return cleaned.includes(".") ? cleaned : `${cleaned.replace(/[^a-z0-9-]/g, "")}.com`;
+      })()
     : undefined;
   const startCrawlMutation = useStartCrawl();
 
@@ -142,7 +145,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     { id: "deep-cwv", title: "Speed & Core Web Vitals Deep Dive", category: "Deep Dives", icon: Gauge, href: "/website?tab=performance", pill: "CWV", subtitle: "LCP, INP, CLS threshold breakdown & crawl response times" },
     { id: "deep-striking", title: "Page-2 Striking Distance Opportunities", category: "Deep Dives", icon: Target, href: "/organic-search?tab=page2", pill: "Striking", subtitle: "Queries ranking #11–#20 ready to jump to Page 1" },
     { id: "deep-gaps", title: "Competitor Content & Keyword Gaps", category: "Deep Dives", icon: Layers, href: "/competitor-intelligence?tab=gaps", pill: "Gaps", subtitle: "Identify topics where competitors rank on Page 1" },
-    { id: "deep-rivals", title: "Competitor Rival Radar", category: "Deep Dives", icon: Radio, href: "/competitor-intelligence?tab=rivals", pill: "Rivals", subtitle: "Direct benchmark comparison against primary competitors" },
+    { id: "deep-rivals", title: "Competitor Rival Radar", category: "Deep Dives", icon: Radio, href: "/competitor-intelligence?tab=radar", pill: "Rivals", subtitle: "Direct benchmark comparison against primary competitors" },
     { id: "deep-link-gap", title: "Competitor Link Gap Matrix", category: "Deep Dives", icon: Link2, href: "/backlinks?tab=link-gap", pill: "Link Gap", subtitle: "Referring domains linking to 2+ rivals but missing you" },
     { id: "deep-results", title: "Verified HTML Results Ledger", category: "Deep Dives", icon: CheckCircle2, href: "/fix-engine?tab=results", pill: "Verified", subtitle: "Continuous rank and traffic lift observation loop" },
 

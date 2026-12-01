@@ -199,26 +199,12 @@ export function renderCompetitorExecutivePrintHtml(
   sections.push(renderFourWeekPlanHtml(a?.plan));
   sections.push(renderPlaybookHtml(a?.playbook));
 
-  if (ideas && (ideas.keywords.length > 0 || ideas.blogIdeas.length > 0)) {
+  if (ideas && ideas.keywords.length > 0) {
     sections.push(`
-      <h2 class="sec-title">Counter-Attack Keywords &amp; Content Briefs <span class="sec-tag">Capture Rival Traffic</span></h2>
-      <div class="grid-2">
-        ${
-          ideas.keywords.length > 0
-            ? `<div class="card" style="margin-bottom:0;">
-                <div class="spec-title">Target Phrases</div>
-                <ul class="compact-list">${ideas.keywords.slice(0, 8).map((k) => `<li><strong>${escHtml(k.phrase)}</strong> — ${escHtml(k.why)}</li>`).join("")}</ul>
-              </div>`
-            : ""
-        }
-        ${
-          ideas.blogIdeas.length > 0
-            ? `<div class="card" style="margin-bottom:0;">
-                <div class="spec-title">Pages &amp; Articles to Launch</div>
-                <ul class="compact-list">${ideas.blogIdeas.slice(0, 6).map((b) => `<li><strong>${escHtml(b.title)}</strong> (${escHtml(b.keyword)}) — ${escHtml(b.covers)}</li>`).join("")}</ul>
-              </div>`
-            : ""
-        }
+      <h2 class="sec-title">Counter-Attack Search Phrases <span class="sec-tag">Capture Rival Traffic</span></h2>
+      <div class="card">
+        <div class="spec-title">Words Your Customers Search For</div>
+        <ul class="compact-list">${ideas.keywords.slice(0, 10).map((k) => `<li><strong>${escHtml(k.phrase)}</strong> — ${escHtml(k.why)}</li>`).join("")}</ul>
       </div>`);
   }
 

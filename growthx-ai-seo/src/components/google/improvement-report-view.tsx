@@ -1676,17 +1676,16 @@ type Strategy = NonNullable<NonNullable<GoogleReport["analysis"]>["marketingStra
 /** Where the traffic comes from, and channel-specific marketing playbooks. */
 function MarketingStrategyPanels({
   strategy: m,
-  modelName,
 }: {
   strategy: Strategy;
-  modelName: string | null;
+  modelName?: string | null;
 }) {
   if (!m.summary && m.channels.length === 0 && m.whereTrafficComesFrom.length === 0) return null;
   return (
     <>
       <Panel
         title="Where your traffic comes from"
-        subtitle={`Measured by Google Analytics 4${modelName ? ` · Analyzed by ${modelName}` : ""}`}
+        subtitle="Measured by Google Analytics 4"
         padded
       >
         {m.summary && <p className="text-[13px] leading-relaxed text-brand-950">{m.summary}</p>}
