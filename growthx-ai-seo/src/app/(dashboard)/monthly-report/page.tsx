@@ -303,14 +303,32 @@ export default function MonthlyReport() {
   const displayedSessions = isFilteringBots ? humanSessions : totalSessions;
 
   const businessProfile = businessProfileQuery.data ?? null;
-  const bpOfferings = (businessProfile?.offerings ?? []).filter(Boolean);
-  const bpAreas = Array.from(
-    new Set(
-      [...(businessProfile?.serviceAreas ?? []), ...(businessProfile?.city ? [businessProfile.city] : [])].filter(
-        Boolean,
-      ),
-    ),
-  );
+  const bpOfferings = (() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of businessProfile?.offerings ?? []) {
+      const clean = raw.trim().replace(/\s+/g, " ");
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    return out;
+  })();
+  const bpAreas = (() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of [...(businessProfile?.serviceAreas ?? []), ...(businessProfile?.city ? [businessProfile.city] : [])]) {
+      const clean = raw.trim().replace(/\s+/g, " ");
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    return out;
+  })();
 
   const ga4Days = countDays(trafficRows);
   const ga4CoveragePct = Math.round((ga4Days / Math.max(1, expectedDays)) * 100);
@@ -676,65 +694,39 @@ export default function MonthlyReport() {
       {/* =====================================================================
           1. SINGLE UNIFIED EXECUTIVE COMMAND BAR
          ===================================================================== */}
-      <div className="no-print flex flex-col gap-3.5 rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 flex-1 space-y-1">
+      <div className="no-print flex flex-col gap-3 rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
+        {/* Row 1: Title on left, compact controls on right (wraps cleanly on narrow screens) */}
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700">
                 <span className="h-1.5 w-1.5 rounded-full bg-success-500" />
                 {domain || project?.name || "Website"}
               </span>
               <span className="text-xs text-brand-400">·</span>
-              <span className="text-xs font-semibold uppercase tracking-wider text-brand-500">
+              <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-brand-500">
                 Monthly report
               </span>
               {live.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-success-200/70 bg-success-50 px-2 py-0.5 text-[10.5px] font-semibold text-success-700">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-success-200/70 bg-success-50 px-2 py-0.5 text-[10.5px] font-semibold text-success-700">
                   <CheckCircle2 size={11} className="text-success-600" />
                   {live.length} verified {live.length === 1 ? "fix" : "fixes"}
                 </span>
               )}
               {provenWins.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-signal-400/40 bg-signal-400/10 px-2 py-0.5 text-[10.5px] font-semibold text-brand-950">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-signal-400/40 bg-signal-400/10 px-2 py-0.5 text-[10.5px] font-semibold text-brand-950">
                   <TrendingUp size={11} className="text-signal-500" />
                   {provenWins.length} search {provenWins.length === 1 ? "win" : "wins"}
                 </span>
               )}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-brand-950 sm:text-3xl">
+            <h1 className="whitespace-nowrap text-2xl font-bold tracking-tight text-brand-950 sm:text-3xl">
               {title}
             </h1>
-            <p className="text-xs text-brand-600">
-              {bpOfferings.length > 0 || bpAreas.length > 0 ? (
-                <>
-                  {bpOfferings.length > 0 && (
-                    <span>
-                      Offerings:{" "}
-                      <strong className="font-semibold text-brand-900">
-                        {bpOfferings.slice(0, 4).join(", ")}
-                        {bpOfferings.length > 4 ? ` +${bpOfferings.length - 4}` : ""}
-                      </strong>
-                    </span>
-                  )}
-                  {bpOfferings.length > 0 && bpAreas.length > 0 ? " · " : ""}
-                  {bpAreas.length > 0 && (
-                    <span>
-                      Areas:{" "}
-                      <strong className="font-semibold text-brand-900">
-                        {bpAreas.slice(0, 4).join(", ")}
-                        {bpAreas.length > 4 ? ` +${bpAreas.length - 4}` : ""}
-                      </strong>
-                    </span>
-                  )}
-                </>
-              ) : (
-                `Measured search traffic, AI mentions, and verified improvements for ${project?.name ?? "your website"} in ${title}.`
-              )}
-            </p>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <div className="inline-flex shrink-0 items-center rounded-xl border border-brand-200 bg-surface-2 p-1 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-xl border border-brand-200 bg-surface-2 p-1 text-xs">
               <button
                 type="button"
                 onClick={() => setSelectedMonth(prior)}
@@ -790,6 +782,35 @@ export default function MonthlyReport() {
             )}
           </div>
         </div>
+
+        {/* Row 2: Full-width Business Scope line (never squeezed into a narrow column) */}
+        <p className="text-xs leading-relaxed text-brand-600">
+          {bpOfferings.length > 0 || bpAreas.length > 0 ? (
+            <>
+              {bpOfferings.length > 0 && (
+                <span>
+                  Offerings:{" "}
+                  <strong className="font-semibold text-brand-900">
+                    {bpOfferings.slice(0, 4).join(", ")}
+                    {bpOfferings.length > 4 ? ` +${bpOfferings.length - 4}` : ""}
+                  </strong>
+                </span>
+              )}
+              {bpOfferings.length > 0 && bpAreas.length > 0 ? " · " : ""}
+              {bpAreas.length > 0 && (
+                <span>
+                  Areas:{" "}
+                  <strong className="font-semibold text-brand-900">
+                    {bpAreas.slice(0, 4).join(", ")}
+                    {bpAreas.length > 4 ? ` +${bpAreas.length - 4}` : ""}
+                  </strong>
+                </span>
+              )}
+            </>
+          ) : (
+            `Measured search traffic, AI mentions, and verified improvements for ${project?.name ?? "your website"} in ${title}.`
+          )}
+        </p>
 
         {/* Quiet 1-line data freshness strip */}
         {projectId && (

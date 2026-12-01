@@ -286,8 +286,17 @@ export function MonthlyReportToolbarActions({
   const [shareOpen, setShareOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [toast, setToast] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
+  const [toast, setToast] = useState<{ month: string; tone: "good" | "bad"; text: string } | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+
+  const showToast = (tone: "good" | "bad", text: string) => {
+    const entry = { month: ctx.month, tone, text };
+    setToast(entry);
+    setTimeout(() => {
+      setToast((prev) => (prev === entry ? null : prev));
+    }, 3500);
+  };
+  const visibleToast = toast && toast.month === ctx.month ? toast : null;
 
   const lockMutation = useMutation({
     mutationFn: () =>
@@ -296,9 +305,9 @@ export function MonthlyReportToolbarActions({
       }),
     onSuccess: (saved) => {
       queryClient.setQueryData(["monthly-snapshot", ctx.projectId, ctx.month], saved);
-      setToast({ tone: "good", text: `Locked ${ctx.monthLabel} snapshot for historical accuracy.` });
+      showToast("good", `Locked ${ctx.monthLabel} snapshot.`);
     },
-    onError: (err) => setToast({ tone: "bad", text: errorMessage(err) }),
+    onError: (err) => showToast("bad", errorMessage(err)),
   });
 
   const shareMutation = useMutation({
@@ -311,17 +320,17 @@ export function MonthlyReportToolbarActions({
       void queryClient.invalidateQueries({ queryKey: ["monthly-snapshot", ctx.projectId, ctx.month] });
       setShareOpen(true);
     },
-    onError: (err) => setToast({ tone: "bad", text: errorMessage(err) }),
+    onError: (err) => showToast("bad", errorMessage(err)),
   });
 
   const revokeMutation = useMutation({
     mutationFn: () => api.monthlyReports.revokeShare(ctx.projectId, ctx.month),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["monthly-snapshot", ctx.projectId, ctx.month] });
-      setToast({ tone: "good", text: "Client share link revoked." });
+      showToast("good", "Client share link revoked.");
       setShareOpen(false);
     },
-    onError: (err) => setToast({ tone: "bad", text: errorMessage(err) }),
+    onError: (err) => showToast("bad", errorMessage(err)),
   });
 
   const shareUrl =
@@ -336,7 +345,7 @@ export function MonthlyReportToolbarActions({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setToast({ tone: "bad", text: "Could not copy link automatically." });
+      showToast("bad", "Could not copy link automatically.");
     }
   };
 
@@ -412,26 +421,26 @@ export function MonthlyReportToolbarActions({
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setToast({ tone: "good", text: "Server-rendered A4 PDF downloaded." });
+      showToast("good", "Executive PDF downloaded.");
     } catch (err) {
-      setToast({ tone: "bad", text: `Server PDF unavailable (${errorMessage(err)}). Use Print / Save PDF instead.` });
+      showToast("bad", `PDF unavailable (${errorMessage(err)}). Try More → Print Full Report.`);
     } finally {
       setPdfBusy(false);
     }
   };
 
   return (
-    <div className="no-print flex flex-wrap items-center gap-2">
+    <div className="no-print relative flex flex-wrap items-center gap-2">
       <button
         type="button"
         disabled={lockMutation.isPending}
         onClick={() => lockMutation.mutate()}
         title={snapshot?.isLocked ? "Update & re-freeze this month's snapshot" : "Freeze this month's data so historical figures never drift"}
-        className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
+        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
       >
         <Lock size={12} className={snapshot?.isLocked ? "text-success-600" : "text-brand-500"} />
         <span>
-          {lockMutation.isPending ? "Locking…" : snapshot?.isLocked ? "Snapshot Locked" : "Lock Snapshot"}
+          {lockMutation.isPending ? "Locking…" : snapshot?.isLocked ? "Locked" : "Lock"}
         </span>
       </button>
 
@@ -439,14 +448,15 @@ export function MonthlyReportToolbarActions({
         <button
           type="button"
           onClick={() => {
+            setMoreOpen(false);
             if (snapshot?.shareToken) setShareOpen((v) => !v);
             else shareMutation.mutate();
           }}
           disabled={shareMutation.isPending}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
         >
           <Share2 size={12} className="text-primary-600" />
-          <span>{shareMutation.isPending ? "Creating link…" : "Share Client Link"}</span>
+          <span>{shareMutation.isPending ? "Sharing…" : "Share"}</span>
         </button>
 
         {shareOpen && shareUrl && (
@@ -578,16 +588,17 @@ export function MonthlyReportToolbarActions({
         )}
       </div>
 
-      {toast && (
-        <span
-          className={`w-full sm:w-auto rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-            toast.tone === "good"
+      {visibleToast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-50 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-lg ${
+            visibleToast.tone === "good"
               ? "bg-success-50 text-success-700 border border-success-200"
               : "bg-error-50 text-error-700 border border-error-200"
           }`}
         >
-          {toast.text}
-        </span>
+          {visibleToast.text}
+        </div>
       )}
     </div>
   );
