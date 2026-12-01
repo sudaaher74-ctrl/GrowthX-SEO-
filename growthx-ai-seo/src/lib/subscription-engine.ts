@@ -5,6 +5,14 @@ import type { Currency, BillingCycle } from "./pricing";
 
 export type SubscriptionTierId = "founder_free" | "starter" | "growth" | "agency";
 
+export function normalizeSubscriptionTier(raw: unknown): SubscriptionTierId {
+  const normalized = typeof raw === "string" ? raw.toLowerCase().trim() : "";
+  if (normalized === "agency") return "agency";
+  if (normalized === "growth") return "growth";
+  if (normalized === "starter") return "starter";
+  return "founder_free";
+}
+
 /** Automated Fix Engine (GitHub PRs, direct CMS auto-apply, batch pushes) is exclusive to Agency. */
 export function hasAutomatedFixEngine(tierId: SubscriptionTierId | null | undefined): boolean {
   return tierId === "agency";
@@ -257,6 +265,79 @@ export const subscriptionEngine = {
     }
 
     return claimed;
+  },
+
+  /**
+   * Aligns the client-cached subscription with the authoritative PostgreSQL
+   * `Organization.subscriptionTier` returned by `/organizations`.
+   * Prevents the UI from ever displaying stale client-only tiers (e.g. showing
+   * "Agency · 20 sites" while the server enforces a 1-site tier) and immediately
+   * reflects server/admin plan upgrades.
+   */
+  syncFromServer(
+    orgId: string | null | undefined,
+    serverTierRaw: unknown,
+    options?: { cycle?: BillingCycle; currency?: Currency; forceClaim?: boolean }
+  ): ClaimedSubscription | null {
+    if (!orgId || typeof window === "undefined") return null;
+    const serverTier = normalizeSubscriptionTier(serverTierRaw);
+    const existing = this.getClaimedSubscription(orgId);
+    const isPaidTier = serverTier !== "founder_free";
+
+    // Preserve the initial welcome modal for brand-new founder_free workspaces
+    // that have never claimed yet, unless explicitly forced.
+    if (!existing && !isPaidTier && !options?.forceClaim) {
+      return null;
+    }
+
+    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === serverTier) ?? SUBSCRIPTION_PLANS[0];
+    const nextCycle = options?.cycle ?? existing?.billingCycle ?? "monthly";
+    const nextCurrency = options?.currency ?? existing?.currency ?? "INR";
+
+    if (
+      existing &&
+      existing.tierId === plan.id &&
+      existing.tierName === plan.name &&
+      existing.status === "active" &&
+      existing.billingCycle === nextCycle &&
+      existing.currency === nextCurrency &&
+      existing.limits.websites === plan.websiteLimit &&
+      existing.limits.crawlPages === plan.crawlPageLimit &&
+      existing.limits.aiCycles === plan.aiCyclesMonthly &&
+      existing.limits.competitors === plan.competitorsLimit &&
+      existing.limits.credits === plan.creditsMonthly
+    ) {
+      return existing;
+    }
+
+    const synced: ClaimedSubscription = {
+      tierId: plan.id,
+      tierName: plan.name,
+      claimedAt: existing?.claimedAt ?? new Date().toISOString(),
+      expiresAt: existing?.expiresAt ?? PROMO_END_DATE,
+      status: "active",
+      billingCycle: nextCycle,
+      currency: nextCurrency,
+      limits: {
+        websites: plan.websiteLimit,
+        crawlPages: plan.crawlPageLimit,
+        aiCycles: plan.aiCyclesMonthly,
+        competitors: plan.competitorsLimit,
+        credits: plan.creditsMonthly,
+      },
+    };
+
+    try {
+      const key = getStorageKey(orgId);
+      const raw = JSON.stringify(synced);
+      localStorage.setItem(key, raw);
+      snapshotCache.set(key, { raw, parsed: synced });
+      notifyListeners();
+    } catch {
+      // ignore storage errors
+    }
+
+    return synced;
   },
 
   hasClaimedSubscription(orgId: string | null | undefined): boolean {

@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 import { api, ApiError, auth, getApiBase, type Role, type ProgrammaticMatrixResponse, type IssueGroupFilters, type UpdateWhiteLabelInput } from "@/lib/api-client";
 import { stagingEngine } from "@/lib/staging-engine";
+import { subscriptionEngine } from "@/lib/subscription-engine";
 
 const orgListeners = new Set<() => void>();
 const projectListeners = new Set<() => void>();
@@ -102,6 +103,15 @@ export function useWorkspace() {
   const orgId = orgs.isSuccess
     ? (isStoredOrgValid ? storedOrgId : (orgList[0]?.id ?? null))
     : storedOrgId;
+
+  useEffect(() => {
+    if (!orgs.isSuccess || !orgs.data) return;
+    for (const org of orgs.data) {
+      if (org.subscriptionTier) {
+        subscriptionEngine.syncFromServer(org.id, org.subscriptionTier);
+      }
+    }
+  }, [orgs.isSuccess, orgs.data]);
 
   useEffect(() => {
     if (orgId && orgId !== auth.getOrgId()) {

@@ -1176,7 +1176,7 @@ export const api = {
   downloadCompetitorReportPdf: (projectId: string) =>
     postPdf(`/api/projects/${encodeURIComponent(projectId)}/action-engine/competitor-report/pdf`, {}),
     // ── Organizations & projects
-  listOrganizations: () => get<{ id: string; name: string; slug: string }[]>("/organizations"),
+  listOrganizations: () => get<{ id: string; name: string; slug: string; subscriptionTier?: string | null }[]>("/organizations"),
   createOrganization: (name: string, slug: string) => post<{ id: string; name: string; slug: string }>("/organizations", { name, slug }),
   listProjects: (orgId: string) => get<{ id: string; name: string }[]>(`/projects/org/${orgId}`),
   listMembers: (orgId: string) => get<OrgMember[]>(`/organizations/${orgId}/members`),

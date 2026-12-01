@@ -917,7 +917,7 @@ export function GitHubAgentConnectWorkflow({
                     >
                       @{ghUser.login}
                     </a>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-success-100 px-2 py-0.5 text-[10px] font-semibold text-success-800">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-success-500/30 bg-success-50 px-2 py-0.5 text-[10px] font-semibold text-success-700">
                       <CheckCircle2 size={10} />
                       Authenticated via GitHub.com
                     </span>

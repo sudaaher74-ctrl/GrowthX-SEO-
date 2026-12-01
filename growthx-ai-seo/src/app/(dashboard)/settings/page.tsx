@@ -77,6 +77,7 @@ import {
 import { stagingEngine } from "@/lib/staging-engine";
 import {
   useSubscription,
+  subscriptionEngine,
   SUBSCRIPTION_PLANS,
   DEFAULT_SUBSCRIPTION_LIMITS,
   type SubscriptionTierId,
@@ -3314,8 +3315,9 @@ function DevicesView() {
    ========================================================================= */
 
 function SubscriptionView() {
+  const queryClient = useQueryClient();
   const { orgId } = useWorkspace();
-  const { subscription, plan, claim, allPlans } = useSubscription(orgId);
+  const { subscription, plan, allPlans } = useSubscription(orgId);
 
   const websiteCap = subscription ? subscription.limits.websites : DEFAULT_SUBSCRIPTION_LIMITS.websites;
   const crawlCap = subscription ? subscription.limits.crawlPages : DEFAULT_SUBSCRIPTION_LIMITS.crawlPages;
@@ -3327,6 +3329,7 @@ function SubscriptionView() {
   const [cycle, setCycle] = useState<BillingCycle>(subscription?.billingCycle ?? "monthly");
   const [switchingTierId, setSwitchingTierId] = useState<string | null>(null);
   const [switchSuccessNote, setSwitchSuccessNote] = useState<string | null>(null);
+  const [switchErrorNote, setSwitchErrorNote] = useState<string | null>(null);
 
   const activePlanDef = plan ?? allPlans[0];
 
@@ -3337,17 +3340,32 @@ function SubscriptionView() {
     return planPrice(tierId as PlanId, currency, cycle);
   };
 
-  const handleSwitchPlan = (tierId: SubscriptionTierId) => {
+  const handleSwitchPlan = async (tierId: SubscriptionTierId) => {
+    if (!orgId) return;
     setSwitchingTierId(tierId);
-    setTimeout(() => {
-      claim(tierId, { cycle, currency });
-      setSwitchingTierId(null);
+    setSwitchSuccessNote(null);
+    setSwitchErrorNote(null);
+    try {
+      await api.updateAdminTenant(orgId, { subscriptionTier: tierId });
+      subscriptionEngine.syncFromServer(orgId, tierId, { cycle, currency, forceClaim: true });
+      await queryClient.invalidateQueries({ queryKey: ["organizations"] });
       const targetPlan = allPlans.find((p) => p.id === tierId);
       setSwitchSuccessNote(
-        `Switched to ${targetPlan?.name || "plan"}. Limits updated.`
+        `Switched to ${targetPlan?.name || "plan"} (${targetPlan?.websiteLimit ?? 1} ${targetPlan?.websiteLimit === 1 ? "website" : "websites"}). Server limits updated.`
       );
-      setTimeout(() => setSwitchSuccessNote(null), 4000);
-    }, 350);
+      setTimeout(() => setSwitchSuccessNote(null), 5000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (/403|forbidden|admin/i.test(msg)) {
+        setSwitchErrorNote(
+          "Self-service billing upgrades are coming soon. Ask your workspace admin to activate this plan from the Admin Console."
+        );
+      } else {
+        setSwitchErrorNote(msg || "Could not update your workspace plan on the server.");
+      }
+    } finally {
+      setSwitchingTierId(null);
+    }
   };
 
   return (
@@ -3365,6 +3383,12 @@ function SubscriptionView() {
         <div className="rounded-xl border border-success-200 bg-success-50 p-3 text-xs text-success-800 flex items-center gap-2 animate-in fade-in">
           <CheckCircle2 size={15} className="text-success-600 shrink-0" />
           <span className="font-semibold">{switchSuccessNote}</span>
+        </div>
+      )}
+      {switchErrorNote && (
+        <div className="rounded-xl border border-error-200 bg-error-50 p-3 text-xs text-error-700 flex items-center gap-2 animate-in fade-in">
+          <AlertCircle size={15} className="text-error-600 shrink-0" />
+          <span className="font-semibold">{switchErrorNote}</span>
         </div>
       )}
 

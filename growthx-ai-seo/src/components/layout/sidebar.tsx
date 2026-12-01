@@ -16,7 +16,8 @@ import {
 
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
-import { useProfile } from "@/hooks/use-growthx";
+import { useProfile, useWorkspace } from "@/hooks/use-growthx";
+import { useSubscription, DEFAULT_SUBSCRIPTION_LIMITS } from "@/lib/subscription-engine";
 import { useTheme } from "@/hooks/use-theme";
 import { resetTour } from "@/hooks/use-tour";
 import { SiteSwitcher } from "@/components/layout/site-switcher";
@@ -43,14 +44,16 @@ export function Sidebar({
   const router = useRouter();
   const queryClient = useQueryClient();
   const profile = useProfile();
+  const { orgId, projects } = useWorkspace();
+  const { subscription, plan } = useSubscription(orgId);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
 
   const { mainNav } = useMainNav();
   const compact = false;
 
-  const stepItems = mainNav.filter((item) => item.step);
-  const completedSteps = stepItems.filter((item) => item.step?.done).length;
+  const siteLimit = subscription?.limits.websites ?? DEFAULT_SUBSCRIPTION_LIMITS.websites;
+  const siteCount = projects.length;
 
   return (
     <>
@@ -124,19 +127,17 @@ export function Sidebar({
                 <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-brand-400">
                   Workspace
                 </span>
-                {stepItems.length > 0 && (
-                  <span
-                    title={`${completedSteps} of ${stepItems.length} core setup steps complete`}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold",
-                      completedSteps === stepItems.length
-                        ? "border border-success-500/30 bg-success-50 text-success-700"
-                        : "border border-brand-200 bg-surface-2 text-brand-500",
-                    )}
-                  >
-                    {completedSteps}/{stepItems.length} Ready
-                  </span>
-                )}
+                <span
+                  title={`${siteCount} of ${siteLimit} monitored ${siteLimit === 1 ? "website" : "websites"} used on your ${plan?.name ?? "current"} plan`}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold",
+                    siteCount >= siteLimit
+                      ? "border border-warning-500/40 bg-warning-50 text-warning-700"
+                      : "border border-brand-200 bg-surface-2 text-brand-500",
+                  )}
+                >
+                  {siteCount}/{siteLimit} {siteLimit === 1 ? "site" : "sites"}
+                </span>
               </div>
               <SiteSwitcher onDone={() => setMobileOpen?.(false)} />
             </div>
