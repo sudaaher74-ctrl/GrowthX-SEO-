@@ -197,13 +197,35 @@ export async function POST(req: NextRequest) {
         process.env.GITHUB_APP_SLUG?.trim() ||
         process.env.NEXT_PUBLIC_GITHUB_APP_SLUG?.trim() ||
         null;
+      const webClientId =
+        customApp?.clientId ||
+        process.env.GITHUB_CLIENT_ID?.trim() ||
+        process.env.NEXT_PUBLIC_GITHUB_CLIENT_ID?.trim() ||
+        null;
+      const hasWebSecret = Boolean(customApp?.clientSecret || process.env.GITHUB_CLIENT_SECRET?.trim());
 
-      const authorizeUrl =
-        purpose === "github_manifest"
-          ? `https://github.com/settings/apps/new?state=${encodeURIComponent(tx.state)}`
-          : activeAppSlug
-            ? `https://github.com/apps/${encodeURIComponent(activeAppSlug)}/installations/new?state=${encodeURIComponent(tx.state)}`
-            : null;
+      const reqOrigin = (() => {
+        const forwardedHost = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").split(",")[0].trim();
+        const forwardedProto = (req.headers.get("x-forwarded-proto") || "https").split(",")[0].trim();
+        return forwardedHost ? `${forwardedProto}://${forwardedHost}` : req.nextUrl.origin;
+      })();
+
+      let authorizeUrl: string | null = null;
+      if (purpose === "github_manifest") {
+        authorizeUrl = `https://github.com/settings/apps/new?state=${encodeURIComponent(tx.state)}`;
+      } else if (activeAppSlug) {
+        authorizeUrl = `https://github.com/apps/${encodeURIComponent(activeAppSlug)}/installations/new?state=${encodeURIComponent(tx.state)}`;
+      } else if (webClientId && hasWebSecret) {
+        const params = new URLSearchParams({
+          client_id: webClientId,
+          redirect_uri: `${reqOrigin}/api/github/callback`,
+          scope: "repo read:user user:email",
+          state: tx.state,
+          code_challenge: tx.codeChallenge,
+          code_challenge_method: tx.codeChallengeMethod,
+        });
+        authorizeUrl = `https://github.com/login/oauth/authorize?${params.toString()}`;
+      }
 
       const res = NextResponse.json(
         {
@@ -370,6 +392,22 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const activeAppSlug =
+        customApp?.slug ||
+        process.env.GITHUB_APP_SLUG?.trim() ||
+        process.env.NEXT_PUBLIC_GITHUB_APP_SLUG?.trim() ||
+        null;
+      const tokenPayload: Record<string, string> = {
+        client_id: clientId,
+        client_secret: clientSecret,
+        code: body.code,
+      };
+      // PKCE code_verifier is only sent when /login/oauth/authorize carried code_challenge
+      // (GitHub App /apps/<slug>/installations/new redirects do not carry code_challenge).
+      if (!activeAppSlug) {
+        tokenPayload.code_verifier = tx.codeVerifier;
+      }
+
       const ghRes = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST",
         headers: {
@@ -377,12 +415,7 @@ export async function POST(req: NextRequest) {
           "Content-Type": "application/json",
           "User-Agent": "Reigel-AI-SEO-Platform",
         },
-        body: JSON.stringify({
-          client_id: clientId,
-          client_secret: clientSecret,
-          code: body.code,
-          code_verifier: tx.codeVerifier,
-        }),
+        body: JSON.stringify(tokenPayload),
         cache: "no-store",
       });
 
