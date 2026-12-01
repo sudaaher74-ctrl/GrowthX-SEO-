@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronDown, ExternalLink, FileSpreadsheet, FileText, Loader2, Printer } from "lucide-react";
+import { Bot, ChevronDown, Download, ExternalLink, FileSpreadsheet, FileText, Loader2, Printer } from "lucide-react";
 import { ActionButton, Panel, Pill, relativeTime } from "@/components/ui/console";
 import { ContentIdeasPanels } from "@/components/content/content-ideas-panels";
 import { ImplementationHandoffPanel } from "@/components/reports/implementation-handoff-panel";
@@ -15,11 +16,11 @@ import {
   download,
   reportFilename,
   reviewText,
-  themeColours,
   toCsv,
   toMarkdown,
-  toPrintableHtml,
 } from "@/lib/competitor-report";
+import { renderCompetitorExecutivePrintHtml } from "@/lib/competitor-executive-pdf";
+import { openPrintHtmlWindow, triggerBlobDownload } from "@/lib/executive-pdf-chrome";
 
 const PRIORITY_TONE: Record<IntelPriority, "bad" | "warn" | "default"> = { high: "bad", medium: "warn", low: "default" };
 
@@ -62,21 +63,22 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
   });
   const data = report.data ?? saved.data ?? undefined;
 
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
   const printReport = (r: CompetitorIntelReport) => {
-    const w = window.open("", "_blank");
-    if (!w) return;
-    const whiteLabelOpts = isWhiteLabeled ? {
-      enabled: true,
-      agencyName: whiteLabel?.agencyName,
-      logoUrl: whiteLabel?.logoUrl,
-      brandColor: whiteLabel?.brandColor,
-      contactLine: whiteLabel?.contactLine,
-      footerText: whiteLabel?.footerText,
-    } : undefined;
-    w.document.write(toPrintableHtml(r, themeColours(), whiteLabelOpts));
-    w.document.close();
-    w.focus();
-    w.print();
+    openPrintHtmlWindow(renderCompetitorExecutivePrintHtml(r, isWhiteLabeled ? whiteLabel : null));
+  };
+
+  const downloadExecutivePdf = async (r: CompetitorIntelReport) => {
+    setDownloadingPdf(true);
+    try {
+      const { blob, filename } = await api.downloadCompetitorReportPdf(projectId);
+      triggerBlobDownload(blob, filename || reportFilename(r, "pdf"));
+    } catch {
+      printReport(r);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   return (
@@ -110,7 +112,7 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-brand-400">
               Generated {relativeTime(data.generatedAt)}
-              {data.model ? ` · ${data.model}` : ""}
+              {isWhiteLabeled && whiteLabel?.agencyName ? ` · White-label: ${whiteLabel.agencyName}` : " · Reigel Competitive Intelligence"}
             </span>
             <span className="ml-auto flex flex-wrap gap-2">
               <ActionButton icon={<FileText size={13} />} onClick={() => download(reportFilename(data, "md"), toMarkdown(data), "text/markdown")}>
@@ -120,7 +122,15 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
                 Data (.csv)
               </ActionButton>
               <ActionButton icon={<Printer size={13} />} onClick={() => printReport(data)}>
-                Print / PDF
+                Print View
+              </ActionButton>
+              <ActionButton
+                variant="primary"
+                icon={downloadingPdf ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                onClick={() => downloadExecutivePdf(data)}
+                disabled={downloadingPdf}
+              >
+                {downloadingPdf ? "Building PDF…" : isWhiteLabeled ? "White-Label PDF" : "Download Competitor PDF"}
               </ActionButton>
             </span>
           </div>

@@ -8,11 +8,13 @@ import {
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { AiVisibilityService } from './ai-visibility.service';
 import { PromptEngineService } from './prompt-engine.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -162,6 +164,20 @@ export class AiVisibilityController {
       question,
       forceRefresh: Boolean(forceRefresh) || Boolean(question?.trim()),
     });
+  }
+
+  @Post('insights/pdf')
+  async exportInsightsPdf(
+    @Param('projectId') projectId: string,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    if (!this.insightsService) throw new ServiceUnavailableException('AI Visibility insights service unavailable.');
+    const { buffer, filename } = await this.insightsService.exportPdf(projectId, req?.organizationId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
   }
 
   @Get('prompts')

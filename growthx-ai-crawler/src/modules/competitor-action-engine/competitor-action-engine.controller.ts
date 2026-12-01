@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString } from 'class-validator';
 import { ActionStatus, FindingLifecycle, Prisma } from '@prisma/client';
@@ -199,6 +200,16 @@ export class CompetitorActionEngineController {
   @ApiOperation({ summary: 'The most recently generated competitor report, or null' })
   latestCompetitorReport(@Param('projectId') projectId: string) {
     return this.intelReport.latest(projectId);
+  }
+
+  @Post('competitor-report/pdf')
+  @ApiOperation({ summary: 'Download a boardroom-grade Executive Competitor Intelligence PDF' })
+  async competitorReportPdf(@Param('projectId') projectId: string, @Req() req: any, @Res() res: Response) {
+    const { buffer, filename } = await this.intelReport.exportPdf(projectId, req?.organizationId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
   }
 
   @Get('competitors/:competitorId/seo-report')

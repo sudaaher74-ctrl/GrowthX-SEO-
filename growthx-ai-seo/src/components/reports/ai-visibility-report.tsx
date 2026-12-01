@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, PenLine } from "lucide-react";
@@ -18,10 +19,12 @@ import { BusinessContextStrip, ReportPlaybookSections } from "@/components/repor
 import { AiVisibilityCharts } from "@/components/ai-visibility/ai-visibility-charts";
 import { businessContextToMarkdown, playbookToMarkdown } from "@/lib/report-playbook-markdown";
 import { Pill } from "@/components/ui/console";
-import { useVisibility } from "@/hooks/use-growthx";
+import { useVisibility, useWhiteLabel } from "@/hooks/use-growthx";
 import { api } from "@/lib/api-client";
 import { assistantLabel, assistantList } from "@/lib/ai-assistants";
 import { download } from "@/lib/competitor-report";
+import { renderAiVisibilityExecutivePrintHtml } from "@/lib/ai-visibility-executive-pdf";
+import { openPrintHtmlWindow, triggerBlobDownload } from "@/lib/executive-pdf-chrome";
 import { DASH, count } from "@/lib/google-format";
 import {
   buildAiVisibilityImplementationSpecs,
@@ -36,7 +39,9 @@ import { downloadCsvFile } from "@/lib/report-csv";
  * and delivers a universal AI-Readiness Handoff Kit (/llms.txt, robots.txt, FAQPage JSON-LD).
  */
 export function AiVisibilityReport() {
-  const { projectId, clientName, domain } = useReportContext();
+  const { orgId, projectId, clientName, domain } = useReportContext();
+  const { data: whiteLabel } = useWhiteLabel(orgId);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const visibility = useVisibility(projectId);
 
   const insights = useQuery({
@@ -190,6 +195,29 @@ export function AiVisibilityReport() {
     );
   };
 
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      const { blob, filename } = await api.downloadAiVisibilityPdf(projectId);
+      triggerBlobDownload(
+        blob,
+        filename || `ai-visibility-blueprint-${domain || "website"}-${new Date().toISOString().slice(0, 10)}.pdf`,
+      );
+    } catch {
+      openPrintHtmlWindow(
+        renderAiVisibilityExecutivePrintHtml({
+          domain: domain || clientName || "Website",
+          visibility: v,
+          insights: ins,
+          questionAnalysis: qa,
+          whiteLabel,
+        }),
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   return (
     <ReportPage
       title="AI Visibility & Citation Intelligence Report"
@@ -198,6 +226,8 @@ export function AiVisibilityReport() {
       intro="Whether ChatGPT, Claude, Gemini, Perplexity, and Sarvam recommend your business when buyers ask purchase questions — paired with a question-by-question signal audit and universal AI-readiness implementation pack (/llms.txt, robots.txt, and FAQPage JSON-LD)."
       onDownloadMarkdown={handleDownloadMarkdown}
       onDownloadCsv={handleDownloadCsv}
+      onDownloadPdf={handleDownloadPdf}
+      downloadingPdf={downloadingPdf}
     >
       {!v || v.summary.checked === 0 ? (
         <ReportSection title="At a glance">

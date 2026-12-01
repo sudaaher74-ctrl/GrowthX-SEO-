@@ -1,6 +1,6 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { AiProvider, AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
+import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { AiVisibilityService } from './ai-visibility.service';
 import {
@@ -11,6 +11,11 @@ import {
   normalisePlaybook,
 } from '../report-context/report-playbook.types';
 import { UnifiedReportContextService } from '../report-context/unified-report-context.service';
+import {
+  ExecutivePdfWhiteLabel,
+  renderHtmlToPdfBuffer,
+} from '../report-context/executive-pdf-chrome';
+import { renderAiVisibilityExecutivePdfHtml } from './ai-visibility-report-pdf';
 
 export type InsightLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 
@@ -146,16 +151,14 @@ export class AiVisibilityInsightsService {
       const completion = await this.router.generate({
         prompt,
         systemInstruction:
-          'You are an AI Search & Local Entity Visibility strategist writing an actionable citation playbook for a business owner. ' +
+          'You are a principal AI Search & Local Entity Visibility strategist writing an actionable citation playbook for a business owner. ' +
           'Explain why ChatGPT, Gemini, Claude, and Perplexity recommend rivals over this business, and give concrete on-site + off-site local authority playbooks and AI-quotable copy-paste blocks. ' +
           'Use only the measured facts provided. Never invent rankings, traffic, or review counts. Reply with valid JSON only.',
         task: AiTask.AI_VISIBILITY_ANALYSIS,
-        provider: AiProvider.GEMINI,
-        model: 'gemini-3.1-flash-lite',
-        allowFallback: false,
+        allowFallback: true,
         organizationId,
         projectId,
-        maxTokens: 6000,
+        maxTokens: 10000,
         cacheable: !options?.forceRefresh,
       });
 
@@ -216,6 +219,96 @@ export class AiVisibilityInsightsService {
       this.logger.warn(`[${projectId}] AI visibility insights generation failed: ${(err as Error).message}`);
       return emptyResponse;
     }
+  }
+
+  /** Renders the AI Visibility & Citation Blueprint as a boardroom A4 PDF via Playwright Chromium. */
+  async exportPdf(
+    projectId: string,
+    organizationId?: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const project = await this.prisma.project.findFirst({
+      where: organizationId ? { id: projectId, organizationId } : { id: projectId },
+      select: {
+        name: true,
+        websites: { select: { domain: true }, take: 1 },
+        organization: {
+          select: {
+            whiteLabelEnabled: true,
+            agencyName: true,
+            logoUrl: true,
+            brandColor: true,
+            contactLine: true,
+            footerText: true,
+          },
+        },
+      },
+    });
+    if (!project) throw new NotFoundException('Project not found.');
+
+    const [report, questionAnalysis, insights] = await Promise.all([
+      this.visibility.getReport(projectId, 28),
+      this.visibility.getQuestionAnalysis(projectId).catch(() => ({ questions: [] as any[] })),
+      this.getInsights(projectId, { organizationId }).catch(() => null),
+    ]);
+
+    const domain = (project.websites[0]?.domain || project.name || 'site')
+      .replace(/^https?:\/\//i, '')
+      .replace(/[^a-z0-9.-]/gi, '-');
+    const org = project.organization;
+    const whiteLabel: ExecutivePdfWhiteLabel = {
+      enabled: Boolean(org?.whiteLabelEnabled && org?.agencyName),
+      agencyName: org?.agencyName ?? null,
+      logoUrl: org?.logoUrl ?? null,
+      brandColor: org?.brandColor ?? null,
+      contactLine: org?.contactLine ?? null,
+      footerText: org?.footerText ?? null,
+    };
+
+    const questions = Array.isArray((questionAnalysis as any)?.questions)
+      ? (questionAnalysis as any).questions.map((q: any) => ({
+          text: String(q.text ?? ''),
+          outcome: String(q.outcome ?? ''),
+          rivalsCited: Array.isArray(q.answer?.competitorsCited) ? q.answer.competitorsCited : [],
+          ownPageUrl: q.ownPage?.url ?? null,
+        }))
+      : [];
+
+    const html = renderAiVisibilityExecutivePdfHtml(
+      {
+        domain,
+        generatedAt: insights?.generatedAt || new Date().toISOString(),
+        summary: {
+          checked: report.summary.checked,
+          cited: report.summary.cited,
+          citationSharePct: report.summary.citationSharePct,
+          failedChecks: report.summary.failedChecks,
+        },
+        byAssistant: (report.byAssistant ?? []).map((a: any) => ({
+          assistant: String(a.assistant ?? ''),
+          model: a.model,
+          checked: Number(a.checked ?? 0),
+          cited: Number(a.cited ?? 0),
+          citationSharePct: Number(a.citationSharePct ?? 0),
+        })),
+        shareOfVoice: (report.shareOfVoice ?? []).map((s: any) => ({
+          label: String(s.label ?? s.domain ?? ''),
+          domain: s.domain ?? null,
+          mentions: Number(s.mentions ?? 0),
+          sharePct: Number(s.sharePct ?? 0),
+          isOwn: Boolean(s.isOwn || s.domain == null),
+        })),
+        questions,
+        insights,
+      },
+      whiteLabel,
+    );
+
+    const brandLabel = whiteLabel.enabled && whiteLabel.agencyName ? `${whiteLabel.agencyName} · AI Visibility Blueprint` : 'Reigel AI SEO · AI Visibility Blueprint';
+    const buffer = await renderHtmlToPdfBuffer(html, brandLabel, domain);
+    return {
+      buffer,
+      filename: `ai-visibility-blueprint-${domain}-${new Date().toISOString().slice(0, 10)}.pdf`,
+    };
   }
 
   private buildPrompt(

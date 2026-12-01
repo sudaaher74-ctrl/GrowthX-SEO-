@@ -51,7 +51,7 @@ export function auditToMarkdown(report: WebsiteAuditReport): string {
   const out: string[] = [];
   out.push(`# Website audit: ${facts.site?.domain ?? "your website"}`);
   out.push(
-    `Generated ${date(report.generatedAt)}${report.model ? ` · written by ${report.model}` : ""} · website read ${date(facts.site?.crawledAt)} · health score ${facts.site?.healthScore ?? "not measured"}/100`,
+    `Generated ${date(report.generatedAt)} · Prepared by Reigel Audit Intelligence · website read ${date(facts.site?.crawledAt)} · health score ${facts.site?.healthScore ?? "not measured"}/100`,
   );
 
   out.push(...businessContextToMarkdown(facts.businessContext));

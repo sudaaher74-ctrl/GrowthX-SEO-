@@ -68,7 +68,7 @@ describe('AuditReportService', () => {
     };
     const { service, prisma } = setup(router);
     const report = await service.generate('p1', 'o1');
-    expect(router.generate).toHaveBeenCalledWith(expect.objectContaining({ provider: AiProvider.GEMINI, model: 'gemini-3.1-flash-lite', maxTokens: 6000, allowFallback: false }));
+    expect(router.generate).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 10000, allowFallback: true }));
     expect(report.analysis?.fixes.map((f) => [f.title, f.priority, f.whoCanFix])).toEqual([
       ['a', 'high', 'developer'],
       ['b', 'low', 'you'],

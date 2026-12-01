@@ -74,7 +74,7 @@ export function toMarkdown(report: CompetitorIntelReport): string {
   const out: string[] = [];
   out.push(`# Why your competitors rank: ${facts.you?.domain ?? "your site"}`);
   out.push(
-    `Generated ${date(report.generatedAt)}${report.model ? ` · analysis by ${report.model}` : ""} · ${facts.rivals.length} rival(s) · ` +
+    `Generated ${date(report.generatedAt)} · Prepared by Reigel Competitive Intelligence · ${facts.rivals.length} rival(s) · ` +
       (facts.aiAnswers.asked ? `you were named in ${facts.aiAnswers.namedYou} of ${facts.aiAnswers.asked} AI answers` : "AI answers not measured"),
   );
 

@@ -582,6 +582,33 @@ const patch = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "PATCH", body: body === undefined ? undefined : JSON.stringify(body) });
 const del = <T>(path: string) => request<T>(path, { method: "DELETE" });
 
+async function postPdf(
+  path: string,
+  body?: unknown,
+): Promise<{ blob: Blob; filename: string | null }> {
+  const csrfToken = await ensureCsrfToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "x-auth-mode": "cookie",
+  };
+  const orgId = auth.getOrgId();
+  if (orgId) headers["x-organization-id"] = orgId;
+  if (csrfToken) headers["x-csrf-token"] = csrfToken;
+  const res = await fetch(`${getApiBase()}${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new ApiError(res.status, text || `PDF generation failed (${res.status})`);
+  }
+  const cd = res.headers.get("content-disposition") ?? "";
+  const match = cd.match(/filename="?([^"]+)"?/i);
+  return { blob: await res.blob(), filename: match?.[1] ?? null };
+}
+
 export const visibilityJourneyApi = {
   read: (projectId: string) => get<VisibilityJourneyResponse>(`/api/projects/${projectId}/ai-visibility/journey`),
   prepare: (projectId: string) => post<{ id: string; status: string }>(`/api/projects/${projectId}/ai-visibility/journey`, {}),
@@ -939,6 +966,8 @@ export const api = {
 
   generateAuditReport: (projectId: string) => post<WebsiteAuditReport>(`/api/projects/${projectId}/audit-report`, {}),
   getLatestAuditReport: (projectId: string) => get<WebsiteAuditReport | null>(`/api/projects/${projectId}/audit-report/latest`),
+  downloadAuditReportPdf: (projectId: string) =>
+    postPdf(`/api/projects/${encodeURIComponent(projectId)}/audit-report/pdf`, {}),
 
   /** The most recently generated competitor report, so it survives a reload. */
   getLatestCompetitorReport: (projectId: string) =>
@@ -1137,6 +1166,8 @@ export const api = {
 
   generateCompetitorIntelReport: (projectId: string) =>
     post<CompetitorIntelReport>(`/api/projects/${projectId}/action-engine/competitor-report`, {}),
+  downloadCompetitorReportPdf: (projectId: string) =>
+    postPdf(`/api/projects/${encodeURIComponent(projectId)}/action-engine/competitor-report/pdf`, {}),
     // ── Organizations & projects
   listOrganizations: () => get<{ id: string; name: string; slug: string }[]>("/organizations"),
   createOrganization: (name: string, slug: string) => post<{ id: string; name: string; slug: string }>("/organizations", { name, slug }),
@@ -1287,10 +1318,12 @@ export const api = {
       suggestions: QuestionSuggestion[];
       basedOn: { ownPages: number; rivalPages: number; contentGaps: number };
     }>(`/api/projects/${projectId}/ai-visibility/questions/suggestions`),
-    getVisibilityInsights: (projectId: string, question?: string) =>
+  getVisibilityInsights: (projectId: string, question?: string) =>
     question
       ? post<VisibilityInsights>(`/api/projects/${projectId}/ai-visibility/insights`, { question })
       : get<VisibilityInsights>(`/api/projects/${projectId}/ai-visibility/insights`),
+  downloadAiVisibilityPdf: (projectId: string) =>
+    postPdf(`/api/projects/${encodeURIComponent(projectId)}/ai-visibility/insights/pdf`, {}),
   getAiVisibilityUnified: (projectId: string) =>
     get<AvUnifiedIntelligence>(`/api/projects/${projectId}/ai-visibility/unified`),
   getAiVisibilityCitations: (projectId: string) =>
@@ -1558,36 +1591,15 @@ export const api = {
   generateGoogleReport: (projectId: string, days: number, targetCities?: string[]) =>
     post<GoogleReport>(`/api/projects/${projectId}/google/report?days=${days}`, targetCities?.length ? { targetCities } : {}),
   getLatestGoogleReport: (projectId: string) => get<GoogleReport | null>(`/api/projects/${projectId}/google/report/latest`),
-  downloadGoogleReportPdf: async (
+  downloadGoogleReportPdf: (
     projectId: string,
     days: number,
     targetCities?: string[],
-  ): Promise<{ blob: Blob; filename: string | null }> => {
-    const csrfToken = await ensureCsrfToken();
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      "x-auth-mode": "cookie",
-    };
-    const orgId = auth.getOrgId();
-    if (orgId) headers["x-organization-id"] = orgId;
-    if (csrfToken) headers["x-csrf-token"] = csrfToken;
-    const res = await fetch(
-      `${getApiBase()}/api/projects/${encodeURIComponent(projectId)}/google/report/pdf?days=${days}`,
-      {
-        method: "POST",
-        credentials: "include",
-        headers,
-        body: JSON.stringify(targetCities?.length ? { targetCities } : {}),
-      },
-    );
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new ApiError(res.status, text || `PDF generation failed (${res.status})`);
-    }
-    const cd = res.headers.get("content-disposition") ?? "";
-    const match = cd.match(/filename="?([^"]+)"?/i);
-    return { blob: await res.blob(), filename: match?.[1] ?? null };
-  },
+  ): Promise<{ blob: Blob; filename: string | null }> =>
+    postPdf(
+      `/api/projects/${encodeURIComponent(projectId)}/google/report/pdf?days=${days}`,
+      targetCities?.length ? { targetCities } : {},
+    ),
   googlePage: (projectId: string, days: number, url: string) =>
     get<GooglePageDetail>(`/api/projects/${projectId}/google/page?days=${days}&url=${encodeURIComponent(url)}`),
   ga4PageValue: (projectId: string, days: number) =>

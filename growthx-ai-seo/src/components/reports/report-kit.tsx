@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { ArrowLeft, Download, FileText, Printer } from "lucide-react";
+import { ArrowLeft, Download, FileText, Loader2, Printer } from "lucide-react";
 import { ActionButton } from "@/components/ui/console";
 import { usePortfolio, useWhiteLabel, useWorkspace } from "@/hooks/use-growthx";
 import { useSubscription } from "@/lib/subscription-engine";
@@ -27,6 +27,8 @@ export function ReportPage({
   domain,
   onDownloadMarkdown,
   onDownloadCsv,
+  onDownloadPdf,
+  downloadingPdf,
   children,
 }: {
   title: string;
@@ -35,6 +37,8 @@ export function ReportPage({
   domain: string | null;
   onDownloadMarkdown?: () => void;
   onDownloadCsv?: () => void;
+  onDownloadPdf?: () => void;
+  downloadingPdf?: boolean;
   children: React.ReactNode;
 }) {
   const { orgId } = useWorkspace();
@@ -64,8 +68,13 @@ export function ReportPage({
               Export CSV
             </ActionButton>
           )}
-          <ActionButton icon={<Printer size={12} />} onClick={() => window.print()}>
-            Download PDF
+          <ActionButton
+            variant="primary"
+            icon={downloadingPdf ? <Loader2 size={12} className="animate-spin" /> : onDownloadPdf ? <Download size={12} /> : <Printer size={12} />}
+            onClick={onDownloadPdf ?? (() => window.print())}
+            disabled={downloadingPdf}
+          >
+            {downloadingPdf ? "Building PDF…" : "Download PDF"}
           </ActionButton>
         </div>
       </div>

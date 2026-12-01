@@ -1,11 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, FileSpreadsheet, FileText, Loader2, Printer, X } from "lucide-react";
+import { Check, ChevronDown, Download, FileSpreadsheet, FileText, Loader2, Printer, X } from "lucide-react";
 import { ActionButton, Panel, Pill, relativeTime } from "@/components/ui/console";
 import { api, type WebsiteAuditReport } from "@/lib/api-client";
 import { auditReportFilename, auditToCsv, auditToMarkdown, pageRows, severityWord } from "@/lib/audit-report";
-import { download, markdownToPrintableHtml, themeColours } from "@/lib/competitor-report";
+import { download } from "@/lib/competitor-report";
+import { renderAuditExecutivePrintHtml } from "@/lib/audit-executive-pdf";
+import { openPrintHtmlWindow, triggerBlobDownload } from "@/lib/executive-pdf-chrome";
 import { ContentIdeasPanels } from "@/components/content/content-ideas-panels";
 import { ImplementationHandoffPanel } from "@/components/reports/implementation-handoff-panel";
 import { BusinessContextStrip, ReportPlaybookSections } from "@/components/reports/report-playbook-sections";
@@ -45,21 +48,22 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
   });
   const data: WebsiteAuditReport | undefined = report.data ?? saved.data ?? undefined;
 
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
   const printReport = (r: WebsiteAuditReport) => {
-    const w = window.open("", "_blank");
-    if (!w) return;
-    const whiteLabelOpts = isWhiteLabeled ? {
-      enabled: true,
-      agencyName: whiteLabel?.agencyName,
-      logoUrl: whiteLabel?.logoUrl,
-      brandColor: whiteLabel?.brandColor,
-      contactLine: whiteLabel?.contactLine,
-      footerText: whiteLabel?.footerText,
-    } : undefined;
-    w.document.write(markdownToPrintableHtml(auditToMarkdown(r), auditReportFilename(r, "pdf"), themeColours(), whiteLabelOpts));
-    w.document.close();
-    w.focus();
-    w.print();
+    openPrintHtmlWindow(renderAuditExecutivePrintHtml(r, isWhiteLabeled ? whiteLabel : null));
+  };
+
+  const downloadExecutivePdf = async (r: WebsiteAuditReport) => {
+    setDownloadingPdf(true);
+    try {
+      const { blob, filename } = await api.downloadAuditReportPdf(projectId);
+      triggerBlobDownload(blob, filename || auditReportFilename(r, "pdf"));
+    } catch {
+      printReport(r);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   return (
@@ -91,7 +95,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-brand-400">
               Written {relativeTime(data.generatedAt)}
-              {data.model ? ` · ${data.model}` : ""}
+              {isWhiteLabeled && whiteLabel?.agencyName ? ` · White-label: ${whiteLabel.agencyName}` : " · Reigel Audit Intelligence"}
             </span>
             <span className="ml-auto flex flex-wrap gap-2">
               <ActionButton icon={<FileText size={13} />} onClick={() => download(auditReportFilename(data, "md"), auditToMarkdown(data), "text/markdown")}>
@@ -101,7 +105,15 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                 Data (.csv)
               </ActionButton>
               <ActionButton icon={<Printer size={13} />} onClick={() => printReport(data)}>
-                Print / PDF
+                Print View
+              </ActionButton>
+              <ActionButton
+                variant="primary"
+                icon={downloadingPdf ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                onClick={() => downloadExecutivePdf(data)}
+                disabled={downloadingPdf}
+              >
+                {downloadingPdf ? "Building PDF…" : isWhiteLabeled ? "White-Label PDF" : "Download Audit PDF"}
               </ActionButton>
             </span>
           </div>

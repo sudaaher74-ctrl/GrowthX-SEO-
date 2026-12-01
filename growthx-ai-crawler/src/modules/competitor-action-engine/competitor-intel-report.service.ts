@@ -1,7 +1,7 @@
-import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { FindingSyncService } from '../opportunities/finding-sync.service';
-import { AiProvider, AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
+import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { brandTerms, questionGroup } from '../ai-visibility/questions/question-group';
 import { normalizeDomain } from '../ai-visibility/citation/citation-detector';
@@ -16,6 +16,11 @@ import {
   normalisePlaybook,
 } from '../report-context/report-playbook.types';
 import { UnifiedReportContextService } from '../report-context/unified-report-context.service';
+import {
+  ExecutivePdfWhiteLabel,
+  renderHtmlToPdfBuffer,
+} from '../report-context/executive-pdf-chrome';
+import { renderCompetitorExecutivePdfHtml } from './competitor-intel-report-pdf';
 
 /** Rivals read into one report; the rest are named as not included. */
 export const MAX_RIVALS = 7;
@@ -401,17 +406,15 @@ export class CompetitorIntelReportService {
       const completion = await this.router.generate({
         prompt: buildPrompt(facts),
         systemInstruction:
-          'You are a senior SEO strategist writing for a business owner. Explain why their competitors rank ' +
-          'and what those competitors have that the business does not. Use only the facts given. ' +
+          'You are a principal SEO & competitive growth strategist writing for a business owner or agency. Explain why their competitors rank ' +
+          'and build a concrete, hyper-local counter-attack plan tailored to this exact business and market. ' +
+          'Always return all 4 weeks in plan and the complete 7-layer playbook. Use only the facts given. ' +
           'Never invent rankings, traffic, revenue or numbers not in the facts. Reply with valid JSON only.',
         task: AiTask.COMPETITOR_ANALYSIS,
-        provider: AiProvider.GEMINI,
-        // Pin the economical model; display the actual model returned by the router.
-        model: 'gemini-3.1-flash-lite',
-        allowFallback: false,
+        allowFallback: true,
         organizationId,
         projectId,
-        maxTokens: 6000,
+        maxTokens: 10000,
       });
       if (completion.refused || !completion.text.trim()) {
         return { ...base, analysis: null, model: completion.model, analysisError: 'Gemini returned no analysis. Try again.' };
@@ -432,6 +435,52 @@ export class CompetitorIntelReportService {
         analysisError: `The analysis could not be written: ${(err as Error).message}`.slice(0, 400),
       };
     }
+  }
+
+  /** Renders the latest (or freshly generated) Competitor Intelligence report as a boardroom A4 PDF. */
+  async exportPdf(
+    projectId: string,
+    organizationId?: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const project = await this.prisma.project.findFirst({
+      where: organizationId ? { id: projectId, organizationId } : { id: projectId },
+      select: {
+        name: true,
+        websites: { select: { domain: true }, take: 1 },
+        organization: {
+          select: {
+            whiteLabelEnabled: true,
+            agencyName: true,
+            logoUrl: true,
+            brandColor: true,
+            contactLine: true,
+            footerText: true,
+          },
+        },
+      },
+    });
+    if (!project) throw new NotFoundException('Project not found.');
+
+    const report = (await this.latest(projectId)) ?? (await this.generate(projectId, organizationId));
+    const org = project.organization;
+    const whiteLabel: ExecutivePdfWhiteLabel = {
+      enabled: Boolean(org?.whiteLabelEnabled && org?.agencyName),
+      agencyName: org?.agencyName ?? null,
+      logoUrl: org?.logoUrl ?? null,
+      brandColor: org?.brandColor ?? null,
+      contactLine: org?.contactLine ?? null,
+      footerText: org?.footerText ?? null,
+    };
+    const html = renderCompetitorExecutivePdfHtml(report, whiteLabel);
+    const domain = (report.facts.you?.domain || project.websites[0]?.domain || project.name || 'site')
+      .replace(/^https?:\/\//i, '')
+      .replace(/[^a-z0-9.-]/gi, '-');
+    const brandLabel = whiteLabel.enabled && whiteLabel.agencyName ? `${whiteLabel.agencyName} · Competitor Blueprint` : 'Reigel AI SEO · Competitor Blueprint';
+    const buffer = await renderHtmlToPdfBuffer(html, brandLabel, domain);
+    return {
+      buffer,
+      filename: `competitor-blueprint-${domain}-${report.generatedAt.slice(0, 10)}.pdf`,
+    };
   }
 }
 
@@ -526,7 +575,12 @@ Return JSON exactly in this shape:
     }
   ],
   "whereYouLead": ["what my site has that they do not, with numbers"],
-  "plan": [ { "week": "Week 1", "actions": ["..."] } ],
+  "plan": [
+    { "week": "Week 1 · Quick Counter-Attacks & Schema Parity", "actions": ["2-3 specific actions"] },
+    { "week": "Week 2 · High-Priority Missing Commercial Pages", "actions": ["2-3 specific actions"] },
+    { "week": "Week 3 · Local Area Takeover & Comparison Content", "actions": ["2-3 specific actions"] },
+    { "week": "Week 4 · Review Velocity, AI Citations & Re-Audit", "actions": ["2-3 specific actions"] }
+  ],
   "dataGaps": ["what could not be measured and what would measure it"],
   ${buildPlaybookSchemaSnippet('competitor')}
 }

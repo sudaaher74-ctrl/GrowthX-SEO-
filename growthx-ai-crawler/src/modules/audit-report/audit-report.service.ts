@@ -1,6 +1,6 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { AiProvider, AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
+import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { IssueCountService } from '../issues/issue-count.service';
 import { IssueGroupService } from '../issues/issue-group.service';
@@ -13,6 +13,11 @@ import {
   normalisePlaybook,
 } from '../report-context/report-playbook.types';
 import { UnifiedReportContextService } from '../report-context/unified-report-context.service';
+import {
+  ExecutivePdfWhiteLabel,
+  renderHtmlToPdfBuffer,
+} from '../report-context/executive-pdf-chrome';
+import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
 
 /** Problems sent to the model and listed in the report, most harmful first. */
 const GROUPS_KEPT = 25;
@@ -258,16 +263,14 @@ export class AuditReportService {
       const completion = await this.router.generate({
         prompt: buildAuditPrompt(facts),
         systemInstruction:
-          'You are a friendly website expert explaining an audit to a business owner who knows nothing about SEO. ' +
-          'Use simple everyday words, no jargon. Use only the facts given. Reply with valid JSON only.',
+          'You are a friendly principal website & SEO strategist explaining an audit to a business owner in plain words. ' +
+          'Tailor every fix, copy-paste asset, and roadmap task to their exact business model, offerings, and service areas. ' +
+          'Always return all 4 weeks in plan and the complete 7-layer playbook. Use only the facts given. Reply with valid JSON only.',
         task: AiTask.SEO_ANALYSIS,
-        provider: AiProvider.GEMINI,
-        model: 'gemini-3.1-flash-lite',
-        // Keep reports on this economical model even if GEMINI_MODEL changes.
-        allowFallback: false,
+        allowFallback: true,
         organizationId,
         projectId,
-        maxTokens: 6000,
+        maxTokens: 10000,
       });
       if (completion.refused || !completion.text.trim()) {
         return { analysis: null, model: completion.model, analysisError: 'Gemini returned no analysis. Try again.' };
@@ -302,6 +305,52 @@ export class AuditReportService {
       select: { id: true, report: true },
     });
     return row ? { ...(row.report as unknown as WebsiteAuditReport), snapshotId: row.id } : null;
+  }
+
+  /** Renders the latest (or freshly generated) Website Audit as a boardroom A4 PDF via Playwright Chromium. */
+  async exportPdf(
+    projectId: string,
+    organizationId?: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const project = await this.prisma.project.findFirst({
+      where: organizationId ? { id: projectId, organizationId } : { id: projectId },
+      select: {
+        name: true,
+        websites: { select: { domain: true }, take: 1 },
+        organization: {
+          select: {
+            whiteLabelEnabled: true,
+            agencyName: true,
+            logoUrl: true,
+            brandColor: true,
+            contactLine: true,
+            footerText: true,
+          },
+        },
+      },
+    });
+    if (!project) throw new NotFoundException('Project not found.');
+
+    const report = (await this.latest(projectId, organizationId)) ?? (await this.generate(projectId, organizationId));
+    const org = project.organization;
+    const whiteLabel: ExecutivePdfWhiteLabel = {
+      enabled: Boolean(org?.whiteLabelEnabled && org?.agencyName),
+      agencyName: org?.agencyName ?? null,
+      logoUrl: org?.logoUrl ?? null,
+      brandColor: org?.brandColor ?? null,
+      contactLine: org?.contactLine ?? null,
+      footerText: org?.footerText ?? null,
+    };
+    const html = renderAuditExecutivePdfHtml(report, whiteLabel);
+    const domain = (report.facts.site?.domain || project.websites[0]?.domain || project.name || 'site')
+      .replace(/^https?:\/\//i, '')
+      .replace(/[^a-z0-9.-]/gi, '-');
+    const brandLabel = whiteLabel.enabled && whiteLabel.agencyName ? `${whiteLabel.agencyName} · Website Audit` : 'Reigel AI SEO · Website Audit';
+    const buffer = await renderHtmlToPdfBuffer(html, brandLabel, domain);
+    return {
+      buffer,
+      filename: `website-audit-blueprint-${domain}-${report.generatedAt.slice(0, 10)}.pdf`,
+    };
   }
 
   private async store(projectId: string, report: WebsiteAuditReport): Promise<string | null> {
@@ -368,7 +417,12 @@ Return JSON exactly in this shape:
   ],
   "quickWins": ["things they can do today in under an hour tailored to their products & area"],
   "whatIsGood": ["what the website already does well, from the numbers"],
-  "plan": [ { "week": "Week 1", "actions": ["..."] } ],
+  "plan": [
+    { "week": "Week 1 · Critical Blockers & Quick Wins", "actions": ["2-3 specific actions"] },
+    { "week": "Week 2 · Speed, Indexing & Core Commercial Pages", "actions": ["2-3 specific actions"] },
+    { "week": "Week 3 · Local Landing Pages, Copy Depth & Schema", "actions": ["2-3 specific actions"] },
+    { "week": "Week 4 · Verification Crawl & Conversion Polish", "actions": ["2-3 specific actions"] }
+  ],
   "dataGaps": ["what this audit could not measure, e.g. Google rankings need Search Console"],
   ${buildPlaybookSchemaSnippet('audit')}
 }

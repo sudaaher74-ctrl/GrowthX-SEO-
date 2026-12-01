@@ -93,7 +93,7 @@ describe('CompetitorIntelReportService.generate', () => {
     const report = await setup(router).generate('p1', 'org1');
 
     expect(router.generate).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: AiProvider.GEMINI, model: 'gemini-3.1-flash-lite', allowFallback: false, organizationId: 'org1', projectId: 'p1' }),
+      expect.objectContaining({ maxTokens: 10000, allowFallback: true, organizationId: 'org1', projectId: 'p1' }),
     );
     expect(report.model).toBe('gemini-3.1-flash-lite');
     expect(report.analysisError).toBeNull();
