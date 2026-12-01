@@ -92,14 +92,17 @@ test("High #13: GitHub tokens and App client secrets are never persisted in brow
     delete process.env.GITHUB_OAUTH_SESSION_SECRET;
     const prevEnc = process.env.ENCRYPTION_KEY;
     const prevJwt = process.env.JWT_SECRET;
+    const prevGhSecret = process.env.GITHUB_CLIENT_SECRET;
     delete process.env.ENCRYPTION_KEY;
     delete process.env.JWT_SECRET;
+    delete process.env.GITHUB_CLIENT_SECRET;
     process.env.NODE_ENV = "production";
     try {
       assert.throws(() => ghServer.getGitHubSessionKey(), /must be configured on the server/i);
     } finally {
       if (prevEnc !== undefined) process.env.ENCRYPTION_KEY = prevEnc;
       if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
+      if (prevGhSecret !== undefined) process.env.GITHUB_CLIENT_SECRET = prevGhSecret;
     }
   } finally {
     if (prevSecret === undefined) delete process.env.GITHUB_OAUTH_SESSION_SECRET;
@@ -220,6 +223,55 @@ test("High #14: GitHub OAuth transactions enforce browser nonce, user/project bi
         expectedPurpose: "github_manifest",
       }),
     /expired/i,
+  );
+
+  // Serverless cross-instance handoff (e.g. Vercel Lambda split):
+  // Clearing in-memory tx store still validates AES-256-GCM sealed HttpOnly cookie cleanly,
+  // while still enforcing state match, user/project binding, and single-use replay protection.
+  const serverlessTx = ghServer.createGitHubOAuthTransaction({
+    userId: "user-serverless",
+    projectId: "proj-serverless",
+    purpose: "github_web",
+  });
+  assert.ok(serverlessTx.sealedTxCookie);
+  globalThis.__reigelGitHubTxStore?.clear();
+
+  // Mismatched state against sealed cookie fails
+  assert.throws(
+    () =>
+      ghServer.consumeGitHubOAuthTransaction({
+        state: "different-state-value",
+        browserNonce: serverlessTx.sealedTxCookie,
+        userId: "user-serverless",
+        projectId: "proj-serverless",
+        expectedPurpose: "github_web",
+      }),
+    /initiating browser session/i,
+  );
+
+  // Valid cross-instance consumption succeeds once and yields PKCE codeVerifier
+  const consumedServerless = ghServer.consumeGitHubOAuthTransaction({
+    state: serverlessTx.state,
+    browserNonce: serverlessTx.sealedTxCookie,
+    userId: "user-serverless",
+    projectId: "proj-serverless",
+    expectedPurpose: "github_web",
+  });
+  assert.equal(consumedServerless.userId, "user-serverless");
+  assert.equal(consumedServerless.projectId, "proj-serverless");
+  assert.ok(consumedServerless.codeVerifier);
+
+  // Replay of sealed cookie in the same process fails
+  assert.throws(
+    () =>
+      ghServer.consumeGitHubOAuthTransaction({
+        state: serverlessTx.state,
+        browserNonce: serverlessTx.sealedTxCookie,
+        userId: "user-serverless",
+        projectId: "proj-serverless",
+        expectedPurpose: "github_web",
+      }),
+    /invalid or was already used/i,
   );
 });
 

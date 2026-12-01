@@ -139,6 +139,7 @@ export function GitHubAgentConnectWorkflow({
 
   const popupRef = useRef<Window | null>(null);
   const deviceStartAttemptedRef = useRef<boolean>(false);
+  const processedOAuthKeyRef = useRef<string | null>(null);
 
   /**
    * Calls `/api/github/oauth` (`GET` or `POST`). When the dashboard (`reigel.in`)
@@ -336,11 +337,29 @@ export function GitHubAgentConnectWorkflow({
   // Handle callback code from `https://github.com` (`/api/github/callback`) using single-use browser-bound state
   useEffect(() => {
     if (!oauthCode) return;
+    const oauthKey = `${oauthCode}::${oauthState ?? ""}`;
+    if (processedOAuthKeyRef.current === oauthKey) return;
+    processedOAuthKeyRef.current = oauthKey;
+
     let cancelled = false;
+
+    const scrubOAuthParamsFromUrl = () => {
+      try {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete("github_code");
+        cleanUrl.searchParams.delete("installation_id");
+        cleanUrl.searchParams.delete("setup_action");
+        cleanUrl.searchParams.delete("github_state");
+        window.history.replaceState(null, "", cleanUrl.toString());
+      } catch {
+        // ignore
+      }
+    };
 
     async function handleOAuthReturn() {
       setErrorText(null);
       if (!oauthState) {
+        scrubOAuthParamsFromUrl();
         setErrorText("GitHub OAuth state is missing. Please restart the connection from Settings.");
         return;
       }
@@ -360,19 +379,10 @@ export function GitHubAgentConnectWorkflow({
         };
 
         if (webRes.ok && webData.user) {
+          scrubOAuthParamsFromUrl();
           if (cancelled) return;
           setGhUser(webData.user);
           setStatusBanner(null);
-          try {
-            const cleanUrl = new URL(window.location.href);
-            cleanUrl.searchParams.delete("github_code");
-            cleanUrl.searchParams.delete("installation_id");
-            cleanUrl.searchParams.delete("setup_action");
-            cleanUrl.searchParams.delete("github_state");
-            window.history.replaceState(null, "", cleanUrl.toString());
-          } catch {
-            // ignore
-          }
           return;
         }
 
@@ -393,6 +403,7 @@ export function GitHubAgentConnectWorkflow({
           if (!mfRes.ok || !mfData.slug || !mfData.installUrl) {
             throw new Error(mfData.error || "Failed to register GitHub App.");
           }
+          scrubOAuthParamsFromUrl();
           if (cancelled) return;
           setCustomAppSlug(mfData.slug);
           window.location.href = mfData.installUrl;
@@ -401,6 +412,7 @@ export function GitHubAgentConnectWorkflow({
 
         throw new Error(webData.error || "Could not verify GitHub OAuth callback.");
       } catch (err) {
+        scrubOAuthParamsFromUrl();
         if (!cancelled) {
           setStatusBanner(null);
           setErrorText(errorMessage(err));

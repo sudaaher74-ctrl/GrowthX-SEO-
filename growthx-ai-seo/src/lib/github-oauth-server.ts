@@ -40,10 +40,22 @@ export interface GitHubOAuthTxRecord {
   consumed: boolean;
 }
 
+interface SealedGitHubOAuthTx {
+  v: 1;
+  stateHash: string;
+  browserNonceHash: string;
+  userId: string;
+  projectId: string;
+  purpose: "github_web" | "github_manifest";
+  codeVerifier: string;
+  expiresAt: number;
+}
+
 const TX_TTL_MS = 10 * 60 * 1000;
 
 declare global {
   var __reigelGitHubTxStore: Map<string, GitHubOAuthTxRecord> | undefined;
+  var __reigelGitHubConsumedStates: Map<string, number> | undefined;
   var __reigelGitHubDevKey: Buffer | undefined;
 }
 
@@ -52,6 +64,13 @@ function getTxStore(): Map<string, GitHubOAuthTxRecord> {
     globalThis.__reigelGitHubTxStore = new Map();
   }
   return globalThis.__reigelGitHubTxStore;
+}
+
+function getConsumedStateStore(): Map<string, number> {
+  if (!globalThis.__reigelGitHubConsumedStates) {
+    globalThis.__reigelGitHubConsumedStates = new Map();
+  }
+  return globalThis.__reigelGitHubConsumedStates;
 }
 
 function sha256Hex(value: string): string {
@@ -74,7 +93,8 @@ export function getGitHubSessionKey(): Buffer {
   const raw =
     process.env.GITHUB_OAUTH_SESSION_SECRET?.trim() ||
     process.env.ENCRYPTION_KEY?.trim() ||
-    process.env.JWT_SECRET?.trim();
+    process.env.JWT_SECRET?.trim() ||
+    process.env.GITHUB_CLIENT_SECRET?.trim();
   if (raw) {
     return crypto.createHash("sha256").update(`reigel-gh-session:${raw}`, "utf8").digest();
   }
@@ -147,14 +167,21 @@ export function createGitHubOAuthTransaction(input: {
 }): {
   state: string;
   browserNonce: string;
+  sealedTxCookie: string;
   codeChallenge: string;
   codeChallengeMethod: "S256";
 } {
   const store = getTxStore();
+  const consumedStates = getConsumedStateStore();
   const now = Date.now();
   for (const [k, v] of store.entries()) {
     if (v.expiresAt <= now || v.consumed) {
       store.delete(k);
+    }
+  }
+  for (const [k, exp] of consumedStates.entries()) {
+    if (exp <= now) {
+      consumedStates.delete(k);
     }
   }
 
@@ -163,21 +190,35 @@ export function createGitHubOAuthTransaction(input: {
   const codeVerifier = crypto.randomBytes(32).toString("base64url");
   const codeChallenge = crypto.createHash("sha256").update(codeVerifier, "ascii").digest("base64url");
   const stateHash = sha256Hex(state);
+  const browserNonceHash = sha256Hex(browserNonce);
+  const expiresAt = now + (input.ttlMs ?? TX_TTL_MS);
 
   store.set(stateHash, {
     stateHash,
-    browserNonceHash: sha256Hex(browserNonce),
+    browserNonceHash,
     userId: input.userId,
     projectId: input.projectId,
     purpose: input.purpose,
     codeVerifier,
-    expiresAt: now + (input.ttlMs ?? TX_TTL_MS),
+    expiresAt,
     consumed: false,
   });
+
+  const sealedTxCookie = sealServerCookiePayload({
+    v: 1,
+    stateHash,
+    browserNonceHash,
+    userId: input.userId,
+    projectId: input.projectId,
+    purpose: input.purpose,
+    codeVerifier,
+    expiresAt,
+  } satisfies SealedGitHubOAuthTx);
 
   return {
     state,
     browserNonce,
+    sealedTxCookie,
     codeChallenge,
     codeChallengeMethod: "S256",
   };
@@ -197,32 +238,89 @@ export function consumeGitHubOAuthTransaction(input: {
   }
 
   const store = getTxStore();
-  const stateHash = sha256Hex(state);
-  const record = store.get(stateHash);
+  const consumedStates = getConsumedStateStore();
+  const now = Date.now();
+  for (const [k, exp] of consumedStates.entries()) {
+    if (exp <= now) {
+      consumedStates.delete(k);
+    }
+  }
 
-  if (!record || record.consumed) {
+  const stateHash = sha256Hex(state);
+  if (consumedStates.has(stateHash)) {
     throw new Error("GitHub OAuth state is invalid or was already used.");
   }
-  if (record.expiresAt <= Date.now()) {
+
+  const sealed = unsealServerCookiePayload<SealedGitHubOAuthTx>(browserNonce);
+  const record = store.get(stateHash);
+
+  if (record) {
+    if (record.consumed) {
+      throw new Error("GitHub OAuth state is invalid or was already used.");
+    }
+    if (record.expiresAt <= now) {
+      store.delete(stateHash);
+      throw new Error("GitHub OAuth state has expired. Start connecting again.");
+    }
+    const matchesSealedCookie = Boolean(
+      sealed &&
+        sealed.v === 1 &&
+        timingSafeHexEquals(record.stateHash, sealed.stateHash) &&
+        timingSafeHexEquals(record.browserNonceHash, sealed.browserNonceHash),
+    );
+    const matchesRawNonce = timingSafeHexEquals(record.browserNonceHash, sha256Hex(browserNonce));
+    if (!matchesSealedCookie && !matchesRawNonce) {
+      throw new Error("GitHub OAuth callback does not match the initiating browser session.");
+    }
+    if (record.purpose !== input.expectedPurpose) {
+      throw new Error("GitHub OAuth state purpose mismatch.");
+    }
+    if (record.userId !== input.userId) {
+      throw new Error("GitHub OAuth callback belongs to a different signed-in user.");
+    }
+    if (input.projectId && record.projectId !== input.projectId) {
+      throw new Error("GitHub OAuth callback does not match the active project.");
+    }
+
+    record.consumed = true;
     store.delete(stateHash);
-    throw new Error("GitHub OAuth state has expired. Start connecting again.");
-  }
-  if (!timingSafeHexEquals(record.browserNonceHash, sha256Hex(browserNonce))) {
-    throw new Error("GitHub OAuth callback does not match the initiating browser session.");
-  }
-  if (record.purpose !== input.expectedPurpose) {
-    throw new Error("GitHub OAuth state purpose mismatch.");
-  }
-  if (record.userId !== input.userId) {
-    throw new Error("GitHub OAuth callback belongs to a different signed-in user.");
-  }
-  if (input.projectId && record.projectId !== input.projectId) {
-    throw new Error("GitHub OAuth callback does not match the active project.");
+    consumedStates.set(stateHash, record.expiresAt);
+    return record;
   }
 
-  record.consumed = true;
-  store.delete(stateHash);
-  return record;
+  // Serverless cross-instance path (e.g. Vercel Lambda handoff between init_web_oauth and exchange_code):
+  // verify the AES-256-GCM sealed HttpOnly transaction cookie bound to this browser, state, user, and project.
+  if (sealed && sealed.v === 1) {
+    if (!timingSafeHexEquals(sealed.stateHash, stateHash)) {
+      throw new Error("GitHub OAuth callback does not match the initiating browser session.");
+    }
+    if (sealed.expiresAt <= now) {
+      throw new Error("GitHub OAuth state has expired. Start connecting again.");
+    }
+    if (sealed.purpose !== input.expectedPurpose) {
+      throw new Error("GitHub OAuth state purpose mismatch.");
+    }
+    if (sealed.userId !== input.userId) {
+      throw new Error("GitHub OAuth callback belongs to a different signed-in user.");
+    }
+    if (input.projectId && sealed.projectId !== input.projectId) {
+      throw new Error("GitHub OAuth callback does not match the active project.");
+    }
+
+    consumedStates.set(stateHash, sealed.expiresAt);
+    return {
+      stateHash: sealed.stateHash,
+      browserNonceHash: sealed.browserNonceHash,
+      userId: sealed.userId,
+      projectId: sealed.projectId,
+      purpose: sealed.purpose,
+      codeVerifier: sealed.codeVerifier,
+      expiresAt: sealed.expiresAt,
+      consumed: true,
+    };
+  }
+
+  throw new Error("GitHub OAuth state is invalid or was already used.");
 }
 
 export function getBackendApiBaseUrl(): string {

@@ -241,7 +241,7 @@ export async function POST(req: NextRequest) {
         },
         { headers: { "Cache-Control": "no-store" } },
       );
-      res.cookies.set(GITHUB_TX_NONCE_COOKIE, tx.browserNonce, serverCookieOptions(10 * 60));
+      res.cookies.set(GITHUB_TX_NONCE_COOKIE, tx.sealedTxCookie, serverCookieOptions(10 * 60));
       return res;
     }
 
@@ -529,7 +529,7 @@ export async function POST(req: NextRequest) {
         { headers: { "Cache-Control": "no-store" } },
       );
       res.cookies.set(GITHUB_APP_COOKIE, sealedApp, serverCookieOptions(24 * 60 * 60));
-      res.cookies.set(GITHUB_TX_NONCE_COOKIE, installTx.browserNonce, serverCookieOptions(10 * 60));
+      res.cookies.set(GITHUB_TX_NONCE_COOKIE, installTx.sealedTxCookie, serverCookieOptions(10 * 60));
       return res;
     }
 
