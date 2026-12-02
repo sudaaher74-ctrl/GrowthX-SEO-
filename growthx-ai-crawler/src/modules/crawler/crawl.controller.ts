@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, Query, Req, UseGuards, BadRequestException, ForbiddenException, UnauthorizedException, NotFoundException, HttpException, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, Query, Req, UseGuards, BadRequestException, ForbiddenException, UnauthorizedException, NotFoundException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { JobStatus, } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
@@ -69,6 +69,8 @@ function stripWebsiteSecrets<T extends { website?: Record<string, any> | null } 
 @ApiBearerAuth()
 @Controller('api')
 export class CrawlController {
+  private readonly logger = new Logger(CrawlController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly crawlerService: CrawlerService,
@@ -160,7 +162,7 @@ export class CrawlController {
       where: {
         status: { in: ['PENDING', 'RUNNING'] },
         updatedAt: { gte: new Date(Date.now() - CrawlerService.IN_FLIGHT_WINDOW_MS) },
-        website: { scope: OWN_SCOPE, project: { organizationId } },
+        website: { scope: { in: [OWN_SCOPE, claimScope(organizationId)] }, project: { organizationId } },
       },
       select: { websiteId: true },
     });
@@ -229,21 +231,12 @@ export class CrawlController {
     const tier = await this.quotaService.resolveTierForOrganization(targetOrganizationId);
     await this.quotaService.assertWebsiteQuota(targetOrganizationId, tier, domain);
 
-    // Only a VERIFIED exclusive own-site record blocks another organization.
-    // An unverified claim by another org must never block the real domain owner
-    // from registering their own temporary claim and proving DNS ownership.
     const existingOwn = await this.prisma.website.findUnique({
       where: websiteKey(domain, OWN_SCOPE),
       select: { id: true, isVerified: true, project: { select: { organizationId: true } } },
     });
 
     const ownOwner = existingOwn?.project?.organizationId;
-    if (existingOwn?.isVerified && ownOwner && ownOwner !== targetOrganizationId) {
-      throw new ForbiddenException(
-        `${domain} is already verified by another organization. If you own this domain, ask them to remove it first.`,
-      );
-    }
-
     // Reuse this org's existing OWN_SCOPE row (verified or legacy unverified);
     // for all new registrations, create an org-scoped temporary claim
     // (`claim:<organizationId>`) until domain ownership is proven via verify().
@@ -252,7 +245,22 @@ export class CrawlController {
         ? OWN_SCOPE
         : claimScope(targetOrganizationId);
 
-    return this.registerWebsite({ ...body, domain }, targetOrganizationId, scope);
+    const registered = await this.registerWebsite({ ...body, domain }, targetOrganizationId, scope);
+    if (body.projectId) {
+      await this.startInitialPublicAudit(registered.id, this.quotaService.clampCrawlPageLimit(undefined, tier));
+    }
+    return registered;
+  }
+
+  private async startInitialPublicAudit(websiteId: string, pageLimit: number) {
+    try {
+      return await this.crawlerService.startCrawlJob(websiteId, { firstAudit: true, pageLimit });
+    } catch (error) {
+      if (!(error instanceof HttpException) || error.getStatus() !== HttpStatus.TOO_MANY_REQUESTS) {
+        this.logger.warn(`Initial public audit could not be queued for website ${websiteId}`);
+      }
+      return null;
+    }
   }
 
   /** Shared helper for registering an org-scoped website claim or updating an owned website. */
@@ -360,7 +368,7 @@ export class CrawlController {
 
   @Post('crawls/start')
   @UseGuards(JwtAuthGuard)
-  @ApiOperation({ summary: 'Initiate a new high-concurrency crawl job for a verified website' })
+  @ApiOperation({ summary: 'Initiate a public crawl for a website attached to the caller’s workspace' })
   @ApiBody({ schema: { type: 'object', properties: { websiteId: { type: 'string' }, domain: { type: 'string' }, maxConcurrency: { type: 'number', example: 10 }, maxDepth: { type: 'number', example: 10 }, useSitemap: { type: 'boolean', example: true } } } })
   async startCrawlJob(@Req() req: any, @Body() body: { websiteId?: string; domain?: string; maxConcurrency?: number; maxDepth?: number; useSitemap?: boolean; pageLimit?: number }) {
     if (!body.websiteId && !body.domain) throw new BadRequestException('websiteId or domain is required');
@@ -369,19 +377,11 @@ export class CrawlController {
       ? await this.websiteForCaller(req, { id: body.websiteId }, 'write')
       : await this.websiteForCaller(req, { domain: body.domain as string }, 'write');
 
-    // Require proven domain ownership before queuing an own-site crawl.
-    const allowUnverifiedDev =
-      process.env.NODE_ENV !== 'production' && process.env.ALLOW_UNVERIFIED_DOMAINS === 'true';
-    if (!website.isVerified && !allowUnverifiedDev) {
-      throw new ForbiddenException(
-        `Domain ${website.domain} must be verified before starting an audit. Complete DNS TXT or meta-tag verification first.`,
-      );
-    }
-
     await this.assertCrawlCapacity(website.id, website.project!.organizationId);
     const tier = await this.quotaService.resolveTierForOrganization(website.project!.organizationId);
     const pageLimit = this.quotaService.clampCrawlPageLimit(body.pageLimit, tier);
-    const jobId = await this.crawlerService.startCrawlJob(website.id, { ...body, pageLimit });
+    const { maxConcurrency, maxDepth, useSitemap } = body;
+    const jobId = await this.crawlerService.startCrawlJob(website.id, { maxConcurrency, maxDepth, useSitemap, pageLimit });
     return { success: true, jobId, message: 'Crawl job initiated and dispatched to BullMQ distributed workers.' };
   }
 

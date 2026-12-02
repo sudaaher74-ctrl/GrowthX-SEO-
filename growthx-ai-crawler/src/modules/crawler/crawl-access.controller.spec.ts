@@ -4,6 +4,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { CrawlController } from './crawl.controller';
 import { UrlInventoryService } from './inventory/url-inventory.service';
 import { CrawlerService } from './crawler.service';
+import { FetcherService } from './fetcher.service';
 import { SecurityService } from '../security/security.service';
 import { HistoryService } from '../history/history.service';
 import { GraphService } from '../graph/graph.service';
@@ -35,6 +36,8 @@ describe('CrawlController — cross-tenant access', () => {
       issue: { findUnique: jest.fn().mockResolvedValue({ crawlJobId: 'job_other' }) },
       crawlJob: {
         findUnique: jest.fn().mockResolvedValue({ id: 'job_other', website: { project: { organizationId: 'org_other' } } }),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       project: { findUnique: jest.fn().mockResolvedValue({ organizationId: 'org_other' }) },
       website: {
@@ -59,7 +62,7 @@ describe('CrawlController — cross-tenant access', () => {
       controllers: [CrawlController],
       providers: [
         { provide: PrismaService, useValue: prisma },
-        { provide: CrawlerService, useValue: {} },
+        { provide: CrawlerService, useValue: { startCrawlJob: jest.fn().mockResolvedValue('job_first') } },
         { provide: SecurityService, useValue: { generateVerificationToken: () => 'token' } },
         { provide: HistoryService, useValue: {} },
         { provide: GraphService, useValue: {} },
@@ -78,6 +81,7 @@ describe('CrawlController — cross-tenant access', () => {
         },
         { provide: FixPreviewService, useValue: fixPreview },
         { provide: UrlInventoryService, useValue: {} },
+        { provide: FetcherService, useValue: {} },
       ],
     }).compile();
 
@@ -131,10 +135,11 @@ describe('CrawlController — cross-tenant access', () => {
         ),
       );
 
-      await expect(
-        controller.registerWebsiteRoute(REQ, { url: 'https://Victim.com/', domain: 'https://Victim.com/' }),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(prisma.website.upsert).not.toHaveBeenCalled();
+      const result = await controller.registerWebsiteRoute(REQ, { url: 'https://Victim.com/', domain: 'https://Victim.com/' });
+      expect(result).toMatchObject({ domain: 'victim.com', scope: 'claim:org_1', isVerified: false });
+      expect(prisma.website.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ domain_scope: { domain: 'victim.com', scope: 'claim:org_1' } }),
+      }));
     });
 
     it("registers an unverified site under an org-scoped claim without taking over competitor or exclusive own slots (Medium #18)", async () => {

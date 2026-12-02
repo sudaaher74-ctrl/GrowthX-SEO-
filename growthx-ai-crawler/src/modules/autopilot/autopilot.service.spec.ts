@@ -128,7 +128,7 @@ describe('AutopilotService', () => {
     else process.env.ALLOW_UNVERIFIED_DOMAINS = previousAllowUnverified;
   });
 
-  it('sets up a new customer under an org-scoped claim, defers unverified own-site crawl, and offers only real competitors', async () => {
+  it('sets up a new customer under an org-scoped claim, starts a public first audit, and offers only real competitors', async () => {
     const { service, prisma, crawler, router } = setup(MODEL);
     const view = await service.start({ userId: 'u1', organizationId: 'o1', domain: 'https://BrandKettle.co.in/' });
 
@@ -142,8 +142,8 @@ describe('AutopilotService', () => {
       },
       create: { domain: 'brandkettle.co.in', scope: 'claim:o1', projectId: 'p-new', isVerified: false },
     });
-    // Unverified domain claim must NOT start an own-site crawl until ownership is proven (Medium #18).
-    expect(crawler.startCrawlJob).not.toHaveBeenCalled();
+    expect(crawler.startCrawlJob).toHaveBeenCalledTimes(1);
+    expect(crawler.startCrawlJob).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ firstAudit: true }));
     expect(view).toMatchObject({ projectId: 'p-new', domain: 'brandkettle.co.in', status: 'DISCOVERING' });
 
     await service.discover(view.id);
@@ -165,15 +165,18 @@ describe('AutopilotService', () => {
     expect(crawler.startCrawlJob).toHaveBeenCalledWith('w-verified', expect.any(Object));
   });
 
-  it('refuses a verified website another account owns', async () => {
+  it('creates an isolated claim for a public domain verified by another account', async () => {
     const { service, prisma } = setup(MODEL);
-    prisma.website.findUnique.mockResolvedValue({
+    prisma.website.findUnique.mockResolvedValueOnce({
       id: 'w',
       isVerified: true,
       projectId: 'px',
       project: { organizationId: 'other' },
     });
-    await expect(service.start({ userId: 'u1', organizationId: 'o1', domain: 'brandkettle.co.in' })).rejects.toThrow('another account');
+    await expect(service.start({ userId: 'u1', organizationId: 'o1', domain: 'brandkettle.co.in' })).resolves.toMatchObject({ projectId: 'p-new' });
+    expect(prisma.website.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ scope: 'claim:o1', isVerified: false }),
+    }));
   });
 
   it('rejects concurrent onboarding uniqueness conflict without reassigning another tenant website (Medium #17)', async () => {

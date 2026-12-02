@@ -1,6 +1,6 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { isCompetitorScope } from './website-scope';
+import { claimScope, isClaimScope, isCompetitorScope, isOwnOrClaimScope, OWN_SCOPE } from './website-scope';
 import { StorageService } from '../../storage/storage.service';
 import * as cheerio from 'cheerio';
 import { QueueService, CrawlJobPayload, PageFetchPayload } from '../queue/queue.service';
@@ -10,6 +10,7 @@ import { FetcherService } from './fetcher.service';
 import { classifyPageType } from './page-type';
 import { detectProductSignals } from './product-detector';
 import { isCrawlablePage, isHtmlResponse, crawlExclusionReason } from './crawlable';
+import { blockedHostname } from '../security/ssrf';
 import { MetricsService } from '../observability/metrics.service';
 import { HtmlExtractorService } from '../extractor/html-extractor.service';
 import { ImageAnalyzerService } from '../analyzer/image-analyzer.service';
@@ -311,6 +312,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       timeBudgetMs?: number;
       /** Ceiling on headless-browser renders, below the deployment's own. */
       renderBudget?: number;
+      firstAudit?: boolean;
     } = {}
   ): Promise<string> {
     const website = await this.prisma.website.findUnique({ where: { id: websiteId } });
@@ -318,14 +320,14 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException(`Website with ID ${websiteId} not found`);
     }
 
-    // Separate public competitor audits (bounded by pageLimit and project-scoped)
-    // from own-site crawls, which require proven domain ownership.
     const allowUnverifiedDev =
       process.env.NODE_ENV !== 'production' && process.env.ALLOW_UNVERIFIED_DOMAINS === 'true';
-    if (!isCompetitorScope(website.scope) && !website.isVerified && !allowUnverifiedDev) {
-      throw new ForbiddenException(
-        `Domain ${website.domain} must be verified before starting an own-site crawl.`,
-      );
+    const publicAudit = Boolean(!website.isVerified && website.projectId && isOwnOrClaimScope(website.scope));
+    if (publicAudit && (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(website.domain) || blockedHostname(website.domain))) {
+      throw new ForbiddenException('Website Audit requires a public website domain.');
+    }
+    if (!isCompetitorScope(website.scope) && !website.isVerified && !allowUnverifiedDev && !publicAudit) {
+      throw new ForbiddenException('This website must be attached to its workspace before it can be audited.');
     }
 
     // One crawl of a site at a time. Pressing "Run audit" again while one is
@@ -348,22 +350,52 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     }
 
     const limits = crawlLimits();
-    const job = await this.prisma.crawlJob.create({
-      data: {
-        websiteId: website.id,
-        status: 'PENDING',
-        concurrency: clamp(options.maxConcurrency || website.maxConcurrency || 5, 1, limits.maxConcurrency),
-        depthLimit: clamp(options.maxDepth || website.maxDepth || 10, 1, limits.maxDepth),
-        // Operators can opt into full-site page coverage. Explicit caller
-        // limits still apply; concurrency, depth and render controls remain.
-        pageLimit: limits.unlimitedPages && options.pageLimit === undefined
-          ? null
-          : clamp(options.pageLimit ?? limits.defaultPageLimit, 1, limits.maxPageLimit),
-        startedAt: new Date(),
-      },
-    });
+    const data = {
+      websiteId: website.id,
+      status: 'PENDING' as const,
+      concurrency: clamp(options.maxConcurrency || website.maxConcurrency || 5, 1, limits.maxConcurrency),
+      depthLimit: clamp(options.maxDepth || website.maxDepth || 10, 1, limits.maxDepth),
+      pageLimit: !publicAudit && limits.unlimitedPages && options.pageLimit === undefined
+        ? null
+        : clamp(options.pageLimit ?? limits.defaultPageLimit, 1, limits.maxPageLimit),
+      startedAt: new Date(),
+    };
+    // Serialize initial audit requests for this site. Keep queue I/O
+    // outside the transaction so a worker can load the committed job immediately.
+    const reservation = options.firstAudit || publicAudit
+      ? await this.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'audit:site:' + websiteId}, 0))`;
+          const existing = await tx.crawlJob.findFirst({
+            where: { websiteId, ...(options.firstAudit ? {} : { status: { in: ['PENDING', 'RUNNING'] }, updatedAt: { gte: new Date(Date.now() - CrawlerService.IN_FLIGHT_WINDOW_MS) } }) },
+            select: { id: true },
+          });
+          if (existing) return { existing };
+          if (publicAudit) {
+            const project = await tx.project.findUnique({ where: { id: website.projectId! }, select: { organizationId: true } });
+            if (!project || (isClaimScope(website.scope) && claimScope(project.organizationId) !== website.scope)) {
+              throw new ForbiddenException('The website claim must belong to its project’s workspace.');
+            }
+            await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'audit:organization:' + project.organizationId}, 0))`;
+            const active = await tx.crawlJob.findMany({
+              where: {
+                status: { in: ['PENDING', 'RUNNING'] },
+                updatedAt: { gte: new Date(Date.now() - CrawlerService.IN_FLIGHT_WINDOW_MS) },
+                website: { scope: { in: [OWN_SCOPE, claimScope(project.organizationId)] }, project: { organizationId: project.organizationId } },
+              },
+              select: { websiteId: true },
+            });
+            const limit = Number(process.env.CRAWL_MAX_ACTIVE_PER_ORG) > 0 ? Number(process.env.CRAWL_MAX_ACTIVE_PER_ORG) : 3;
+            if (new Set(active.map((row) => row.websiteId)).size >= limit) {
+              throw new HttpException('Your workspace has reached its simultaneous audit limit. Try after an active audit finishes.', HttpStatus.TOO_MANY_REQUESTS);
+            }
+          }
+          return { job: await tx.crawlJob.create({ data }) };
+        })
+      : { job: await this.prisma.crawlJob.create({ data }) };
+    if (reservation.existing) return reservation.existing.id;
+    const job = reservation.job!;
 
-    let startUrl = website.url.trim();
+    let startUrl = publicAudit ? `https://${website.domain}/` : website.url.trim();
     if (!startUrl.startsWith('http://') && !startUrl.startsWith('https://')) {
       startUrl = `https://${startUrl}`;
     }
@@ -375,7 +407,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       startUrl,
       maxConcurrency: job.concurrency,
       maxDepth: job.depthLimit,
-      rateLimitDelayMs: Math.max(website.rateLimitDelayMs || 500, options.rateLimitDelayMs ?? 0),
+      rateLimitDelayMs: Math.max(website.rateLimitDelayMs || 500, options.rateLimitDelayMs ?? 0, publicAudit ? 1000 : 0),
       useSitemap: options.useSitemap !== false,
       pageLimit: job.pageLimit ?? undefined,
       timeBudgetMs: options.timeBudgetMs,
@@ -383,7 +415,15 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     };
 
     this.logger.log(`Created crawl job ${job.id} for ${website.domain}. Dispatching to queue...`);
-    await this.queue.addCrawlJob(payload);
+    try {
+      await this.queue.addCrawlJob(payload);
+    } catch (error) {
+      await this.prisma.crawlJob.updateMany({
+        where: { id: job.id, status: 'PENDING' },
+        data: { status: 'FAILED', finishedAt: new Date(), errorMessage: 'The audit could not be queued.' },
+      });
+      throw error;
+    }
 
     if (!this.queue.crawlJobsQueue) {
       this.logger.log(`Redis queue inactive. Executing job ${job.id} locally in memory...`);

@@ -33,7 +33,6 @@ import { IssuesTab } from "@/components/website/tabs/issues-tab";
 import { PageXrayDrawer } from "@/components/website/page-xray-drawer";
 import { RootCauseSimulator } from "@/components/website/root-cause-simulator";
 import { CrawlDiffRibbon } from "@/components/website/crawl-diff-ribbon";
-import { DomainVerificationCard } from "@/components/website/domain-verification-card";
 
 import type { WebsiteTabId as TabId } from "@/components/website/tabs/tab-id";
 
@@ -312,7 +311,7 @@ function WebsiteAuditClient() {
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-signal-400 px-3.5 py-1.5 text-xs font-bold text-signal-ink shadow-sm hover:bg-signal-500 active:scale-95 disabled:opacity-50 transition-all cursor-pointer"
               >
                 <RefreshCw size={13} className={cn(crawling && "animate-spin")} />
-                <span>{crawling ? "Starting…" : "Re-audit website"}</span>
+                <span>{crawling ? "Starting…" : crawl.data ? "Re-audit website" : "Start first audit"}</span>
               </button>
             )}
           </div>
@@ -390,18 +389,7 @@ function WebsiteAuditClient() {
       </div>
 
       {/* A re-audit that failed: the API returns the last good audit and says so. */}
-      {crawlActionError && auditDomain && /must be verified/i.test(crawlActionError) ? (
-        <DomainVerificationCard
-          domain={auditDomain}
-          projectId={auditProjectId}
-          onDismiss={() => setCrawlActionError(null)}
-          onVerified={() => {
-            setCrawlActionError(null);
-            setCrawlActionMessage(`${auditDomain} is verified. Starting your audit…`);
-            void handleReCrawl();
-          }}
-        />
-      ) : crawlActionError ? (
+      {crawlActionError ? (
         <div role="alert">
           <StatusNote tone="bad">Could not update the website check: {crawlActionError}</StatusNote>
         </div>

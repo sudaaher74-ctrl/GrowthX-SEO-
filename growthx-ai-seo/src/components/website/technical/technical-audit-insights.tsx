@@ -135,7 +135,7 @@ export function TechnicalAuditInsights({
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-[13px] font-bold text-brand-950">Crawl Status</h3>
             <span className="rounded-full border border-success-200/50 bg-success-50/50 px-2 py-0.5 text-[10px] font-mono font-bold text-success-700">
-              {crawl?.status || "Ready"}
+              {crawl?.status || "Not started"}
             </span>
           </div>
 
