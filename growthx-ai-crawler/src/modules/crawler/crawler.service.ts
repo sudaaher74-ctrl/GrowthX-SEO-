@@ -1297,6 +1297,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             true,
             pageType,
             { rawHtml: outcome.rawHtml, isRendered: outcome.tier === 'rendered' },
+            indexability.reasons.map((reason) => reason.code),
           );
 
           // The legacy engine knows nothing about rendering, so the highest-value

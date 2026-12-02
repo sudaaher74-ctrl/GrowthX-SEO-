@@ -375,6 +375,12 @@ export function GitHubFixesLogView({
     queryClient.invalidateQueries({ queryKey: ["webflow-connection", projectId] });
   };
 
+  const refreshFindings = useMutation({
+    mutationFn: () => api.syncFindings(projectId!),
+    onSettled: invalidateAll,
+    onError: (err) => setActionBanner({ tone: "bad", text: errorMessage(err) }),
+  });
+
   const allFindings = useMemo(() => findingsQuery.data?.items ?? [], [findingsQuery.data]);
   const runs = useMemo(() => runsQuery.data ?? [], [runsQuery.data]);
   const changeReports = useMemo(() => changesQuery.data ?? [], [changesQuery.data]);
@@ -817,6 +823,28 @@ export function GitHubFixesLogView({
     setSelectedFindingIds(ids);
   };
 
+  const retryGitHubRun = (run: AutomationRun, ctx: ReturnType<typeof resolveRunContext>) => {
+    const findingIds = ctx.matchedFindings
+      .filter((finding) => finding.lifecycle !== "RESOLVED" && finding.lifecycle !== "DISMISSED")
+      .map((finding) => finding.id);
+    if (findingIds.length) {
+      runPlanFixesMutation.mutate({ findingIds }, {
+        onSuccess: () => {
+          dismissRunMutation.mutate(run.id);
+          setSubSection("GITHUB_RUNNER");
+        },
+      });
+      return;
+    }
+    if (ctx.matchedFindings.length || /^Fix the following \d+ issue\(s\) from Fix Engine\b/i.test(ctx.rawInstruction)) {
+      setActionBanner({ tone: "bad", text: "This run has no matching open findings. Refresh data and select a current finding before retrying." });
+      return;
+    }
+    dismissRunMutation.mutate(run.id);
+    setSubSection("GITHUB_RUNNER");
+    runEngineerMutation.mutate(buildDirectEditRetryInstruction(ctx));
+  };
+
   const handleFixFindingWithGitHub = (finding: GrowthOpportunity) => {
     if (isEngineerBusy || runPlanFixesMutation.isPending) {
       setActionBanner({
@@ -844,9 +872,7 @@ export function GitHubFixesLogView({
     const priorRun = findingRunMap.get(finding.id);
     if (priorRun?.status === "FAILED") {
       const priorCtx = resolveRunContext(priorRun, allFindings);
-      dismissRunMutation.mutate(priorRun.id);
-      setSubSection("GITHUB_RUNNER");
-      runEngineerMutation.mutate(buildDirectEditRetryInstruction(priorCtx));
+      retryGitHubRun(priorRun, { ...priorCtx, matchedFindings: [finding] });
       return;
     }
     runPlanFixesMutation.mutate({ findingIds: [finding.id] });
@@ -1069,8 +1095,9 @@ export function GitHubFixesLogView({
             Apply via CMS / Platform
           </ActionButton>
           <ActionButton
-            icon={<RefreshCw size={12} className={changesQuery.isFetching || runsQuery.isFetching ? "animate-spin" : undefined} />}
-            onClick={invalidateAll}
+            icon={<RefreshCw size={12} className={refreshFindings.isPending || changesQuery.isFetching || runsQuery.isFetching ? "animate-spin" : undefined} />}
+            disabled={refreshFindings.isPending}
+            onClick={() => refreshFindings.mutate()}
           >
             Refresh data
           </ActionButton>
@@ -1433,11 +1460,7 @@ export function GitHubFixesLogView({
                                   runEngineerMutation.isPending
                                 }
                                 icon={<RefreshCw size={12} />}
-                                onClick={() => {
-                                  dismissRunMutation.mutate(run.id);
-                                  setSubSection("GITHUB_RUNNER");
-                                  runEngineerMutation.mutate(buildDirectEditRetryInstruction(ctx));
-                                }}
+                                onClick={() => retryGitHubRun(run, ctx)}
                               >
                                 {runRecoveryGuidance ? "Retry from Current Repository" : "Retry & Apply Repo Fix"}
                               </ActionButton>
@@ -2406,11 +2429,7 @@ export function GitHubFixesLogView({
                           (!ctx.matchedFindings.length && !ctx.rawInstruction.trim())
                         }
                         icon={<RefreshCw size={12} />}
-                        onClick={() => {
-                          dismissRunMutation.mutate(run.id);
-                          setSubSection("GITHUB_RUNNER");
-                          runEngineerMutation.mutate(buildDirectEditRetryInstruction(ctx));
-                        }}
+                        onClick={() => retryGitHubRun(run, ctx)}
                       >
                         {runRecoveryGuidance ? "Retry from Current Repository" : "Retry with GitHub"}
                       </ActionButton>

@@ -9,6 +9,7 @@ import { ValidatedSchema } from '../analyzer/schema-validator.service';
 import { fingerprintFor, fingerprintScope, issueGroupKey } from './fingerprint.util';
 import { detectSoft404 } from './soft-404';
 import { normalizeUrl } from '../crawler/url/url-normalizer';
+import type { IndexabilityReasonCode } from '../crawler/indexability';
 
 export interface DetectedIssueInput {
   issueType: string;
@@ -68,12 +69,15 @@ export class IssueEngineService {
     robotsTxtExists: boolean,
     pageType: string = 'OTHER',
     renderContext?: { rawHtml?: string; isRendered?: boolean },
+    indexabilityReasons: readonly IndexabilityReasonCode[] = [],
   ): Promise<PersistedIssue[]> {
     const issues: DetectedIssueInput[] = [];
     const isHomePage = this.isRootUrl(pageUrl);
     const utilityPage = /\/(?:app|admin|dashboard|delivery|chatbot|api|login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(pageUrl).pathname);
-    const hasNoindexMeta = /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(htmlData.robotsMeta || '');
-    const searchContent = !utilityPage && !hasNoindexMeta;
+    const explicitNoindex = indexabilityReasons.includes('META_ROBOTS_NOINDEX') ||
+      indexabilityReasons.includes('X_ROBOTS_TAG_NOINDEX') ||
+      /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(htmlData.robotsMeta || '');
+    const searchContent = !utilityPage && !explicitNoindex;
     const is2xx = statusCode >= 200 && statusCode < 300;
 
     // Measure initial HTML tag counts separately when JavaScript rendering was used
@@ -270,9 +274,9 @@ export class IssueEngineService {
       }
     }
 
-    // 5. Canonical checks (private/utility & noindex routes are low-priority advisory, not high-severity SEO defects)
-    if (!htmlData.canonicalUrl) {
-      const nonPublicOrExcluded = utilityPage || hasNoindexMeta;
+    // 5. Canonical checks. Utility routes without noindex still get an advisory.
+    if (!htmlData.canonicalUrl && is2xx && !explicitNoindex) {
+      const nonPublicOrExcluded = utilityPage;
       issues.push({
         issueType: 'MISSING_CANONICAL',
         severity: nonPublicOrExcluded ? 'LOW' : 'HIGH',
@@ -295,7 +299,7 @@ export class IssueEngineService {
         dedupKey: `${pageUrl}::MISSING_CANONICAL`,
         aiFixAvailable: !nonPublicOrExcluded,
       });
-    } else {
+    } else if (htmlData.canonicalUrl) {
       const canonical = htmlData.canonicalUrl.trim();
       // Broken protocol
       if (canonical.startsWith('http://') && pageUrl.startsWith('https://')) {

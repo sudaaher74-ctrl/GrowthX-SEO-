@@ -18,6 +18,8 @@ const FORBIDDEN_SEGMENTS = new Set([
 
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9-_]{0,160}$/;
+// eslint-disable-next-line no-control-regex -- Reject control bytes in repository paths.
+const CONTROL_CHARACTER_RE = /[\x00-\x1f\x7f]/;
 
 /**
  * Validates and normalizes a repository-relative content directory path.
@@ -32,7 +34,7 @@ export function validateContentDirectory(raw: string | null | undefined): string
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+  if (CONTROL_CHARACTER_RE.test(trimmed)) {
     throw new BadRequestException('Content directory contains invalid control characters.');
   }
   const normalizedSlashes = trimmed.replace(/\\/g, '/');
@@ -77,7 +79,7 @@ export function validateContentFilename(rawSlug: string): string {
     throw new BadRequestException('Content slug is required.');
   }
   const slug = rawSlug.trim().toLowerCase();
-  if (!slug || /[\x00-\x1f\x7f]/.test(slug)) {
+  if (!slug || CONTROL_CHARACTER_RE.test(slug)) {
     throw new BadRequestException('Content slug is invalid.');
   }
   if (slug.includes('/') || slug.includes('\\') || slug.includes('..') || slug.startsWith('.')) {

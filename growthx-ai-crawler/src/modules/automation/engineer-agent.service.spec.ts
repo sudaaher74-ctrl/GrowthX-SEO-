@@ -77,6 +77,7 @@ describe('EngineerAgentService', () => {
   let router: any;
   let git: any;
   let validation: any;
+  let repoUnderstanding: any;
   let service: EngineerAgentService;
   const replies: any[] = [];
 
@@ -103,11 +104,12 @@ describe('EngineerAgentService', () => {
       createPullRequest: jest.fn().mockResolvedValue('https://github.com/acme/site/pull/9'),
     };
     validation = { validateRepository: jest.fn().mockResolvedValue({ success: true, output: '' }) };
+    repoUnderstanding = { analyzeRepository: jest.fn().mockResolvedValue({ packageManager: 'npm' }) };
     service = new EngineerAgentService(
       prisma,
       router,
       git,
-      { analyzeRepository: jest.fn().mockResolvedValue({ packageManager: 'npm' }) } as any,
+      repoUnderstanding,
       validation,
       { decryptCredentials: jest.fn().mockReturnValue('ghp_realtoken123') } as any,
     );
@@ -116,6 +118,49 @@ describe('EngineerAgentService', () => {
   afterEach(() => fs.rm(dir, { recursive: true, force: true }).catch(() => undefined));
 
   const INSTRUCTION = 'Change the homepage title to New title';
+
+  it('includes measured canonical and indexing evidence from the current project audit', async () => {
+    const url = 'https://acme.in/app/cart';
+    const measuredAt = '2026-12-01T10:01:16.953Z';
+    prisma.growthOpportunity = { findMany: jest.fn().mockResolvedValue([{
+      id: 'audit-1', source: 'WEBSITE', title: 'Missing canonical', summary: 'Canonical absent',
+      recommendedAction: 'Check canonical', affectedPages: [url],
+    }]) };
+    prisma.crawlJob = { findFirst: jest.fn().mockResolvedValue({ id: 'latest-own-audit' }) };
+    prisma.page = { findMany: jest.fn().mockResolvedValue([{
+      url, crawledAt: new Date(measuredAt), statusCode: 200, canonicalUrl: null, indexabilityReason: [],
+    }]) };
+    const start = jest.spyOn(service, 'start').mockImplementation(async () => ({ run: {} as any, done: Promise.resolve({} as any) }));
+
+    await service.startForFindings('proj_1', 'org_1', { findingIds: ['audit-1'] });
+    expect(prisma.crawlJob.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'COMPLETED', website: { projectId: 'proj_1', scope: 'own' } },
+    }));
+    expect(prisma.page.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { crawlJobId: 'latest-own-audit', url: { in: [url] } },
+    }));
+    expect(start.mock.calls[0][2]).toContain('Never infer intent from the URL path alone');
+    expect(start.mock.calls[0][3]?.[0].crawlEvidence).toEqual([
+      { url, measuredAt, statusCode: 200, canonicalUrl: null, explicitNoindex: false },
+    ]);
+  });
+
+  it.each([false, true])('rejects a saved audit group before queuing when latest evidence is absent (detected: %s)', async (detected) => {
+    prisma.growthOpportunity = { findMany: jest.fn().mockResolvedValue(detected ? [{
+      id: 'orphan-finding', source: 'WEBSITE', detailType: 'ISSUE_GROUP', detailRef: 'ORPHAN_GROUP',
+    }] : []) };
+    const collect = jest.fn().mockResolvedValue([]);
+    const engineer = new EngineerAgentService(prisma, router, git, repoUnderstanding, validation, {} as any,
+      undefined, undefined, { collect } as any);
+
+    await expect(engineer.startForFindings('proj_1', 'org_1', { findingIds: ['orphan-finding'] }))
+      .rejects.toThrow(detected ? 'absent from the latest completed Website Audit' : 'No selected findings are open');
+    expect(prisma.growthOpportunity.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ lifecycle: { notIn: ['DISMISSED', 'RESOLVED'] } }),
+    }));
+    expect(prisma.automationRun.create).not.toHaveBeenCalled();
+    expect(router.generate).not.toHaveBeenCalled();
+  });
 
   it('searches a page file, reads it, edits it and produces a reviewable PR', async () => {
     replies.push(
@@ -156,10 +201,57 @@ describe('EngineerAgentService', () => {
     replies.push(
       act({ tool: 'read', path: 'app/page.tsx', start: 1, end: 1 }),
       act({ tool: 'replace_lines', path: 'app/page.tsx', start: 1, end: 2, new: '<title>New title</title>' }),
-      act({ tool: 'finish', summary: 'Unable to edit.' }),
+      act({ tool: 'finish', summary: 'Updated the homepage title.' }),
     );
-    expect((await service.run('proj_1', 'org_1', INSTRUCTION)).status).toBe(AutomationRunStatus.FAILED);
+    const run = await service.run('proj_1', 'org_1', INSTRUCTION);
+    expect(run.status).toBe(AutomationRunStatus.FAILED);
+    expect(run.error).not.toContain('Updated the homepage title');
+    expect(run.steps).toEqual(expect.arrayContaining([expect.objectContaining({ step: 'finish', ok: false })]));
     expect(git.createPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('shows the exact lines after an off-by-one read and only writes on resubmission', async () => {
+    const file = 'app/page.tsx';
+    const source = `${'// existing line\n'.repeat(68)}<title>Old title</title>;\n// keep\n`;
+    const replacement = act({ tool: 'replace_lines', path: file, start: 69, end: 70, new: '<title>New title</title>;\n// keep' });
+    await fs.writeFile(path.join(dir, file), source);
+    replies.push(act({ tool: 'read', path: file, start: 70, end: 70 }), replacement, replacement,
+      act({ tool: 'finish', summary: 'Updated the homepage title.' }));
+    router.generate.mockImplementation(async () => {
+      if (router.generate.mock.calls.length === 3) {
+        expect(await fs.readFile(path.join(dir, file), 'utf8')).toBe(source);
+      }
+      return replies.shift();
+    });
+
+    const run = await service.run('proj_1', 'org_1', INSTRUCTION);
+    expect(router.generate.mock.calls[2][0].prompt).toContain('69: <title>Old title</title>');
+    expect(router.generate.mock.calls[2][0].prompt).toContain('The proposed edit was not applied');
+    expect(run.status).toBe(AutomationRunStatus.AWAITING_REVIEW);
+    expect(git.createPullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['reigel.in', false],
+    ['www.milquufresh.in', true],
+  ])('checks the connected repository against the %s project before requesting edits', async (domain, matches) => {
+    repoUnderstanding.analyzeRepository.mockResolvedValue({ appRoot: 'frontend-react', framework: 'React', packageManager: 'npm' });
+    prisma.website = { findFirst: jest.fn().mockResolvedValue({ domain }) };
+    const publicDir = path.join(dir, 'frontend-react/public');
+    await fs.mkdir(publicDir, { recursive: true });
+    await fs.writeFile(path.join(publicDir, 'robots.txt'), 'Sitemap: https://milquufresh.in/sitemap.xml\n');
+    await fs.writeFile(path.join(publicDir, 'sitemap.xml'), '<urlset><url><loc>https://milquufresh.in/</loc></url></urlset>');
+
+    const run = await service.run('proj_1', 'org_1', INSTRUCTION);
+    if (matches) {
+      expect(router.generate).toHaveBeenCalled();
+    } else {
+      expect(run.status).toBe(AutomationRunStatus.FAILED);
+      expect(run.error).toContain('declares milquufresh.in as its website');
+      expect(git.createFeatureBranch).not.toHaveBeenCalled();
+      expect(router.generate).not.toHaveBeenCalled();
+      expect(git.createPullRequest).not.toHaveBeenCalled();
+    }
   });
 
   it('reserves queued work under a database project lock, rather than an API-local set', async () => {
