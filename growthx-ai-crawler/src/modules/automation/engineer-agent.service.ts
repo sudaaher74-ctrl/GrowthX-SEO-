@@ -14,6 +14,7 @@ import { AutomationService } from './automation.service';
 import { measuredFinding } from '../opportunities/finding-evidence';
 import { assertActorCanUseRepository, assertRepositoryAuthorized } from './repository-auth';
 import { parseSitemapXml } from '../crawler/discovery/sitemap-parser';
+import { WebsiteAuditAdapter } from '../issues/website-audit.adapter';
 
 interface RunStep {
   at: string;
@@ -320,6 +321,7 @@ export class EngineerAgentService {
     private readonly security: SecurityService,
     private readonly queue?: EngineerQueueService,
     private readonly automation?: AutomationService,
+    private readonly websiteAudit?: WebsiteAuditAdapter,
   ) {}
 
   /**
@@ -403,12 +405,14 @@ export class EngineerAgentService {
     actorUserId?: string,
   ) {
     if (options?.findingIds && options.findingIds.length > 8) throw new BadRequestException('Select at most 8 findings per run. Remaining findings can be queued in a later run.');
-    const where: Record<string, unknown> = { projectId };
+    const where: Record<string, unknown> = {
+      projectId,
+      status: { notIn: ['DISMISSED', 'RESOLVED'] },
+      lifecycle: { notIn: ['DISMISSED', 'RESOLVED'] },
+    };
     if (options?.findingIds && options.findingIds.length > 0) {
       where.id = { in: options.findingIds };
     } else {
-      where.status = { not: 'DISMISSED' };
-      where.lifecycle = { notIn: ['DISMISSED', 'RESOLVED'] };
       if (options?.sourceModule && options.sourceModule !== 'ALL') {
         where.source = options.sourceModule;
       }
@@ -422,7 +426,15 @@ export class EngineerAgentService {
       })) ?? [];
 
     if (rows.length === 0) {
-      throw new BadRequestException('No matching findings in Fix Engine to apply via GitHub. Refresh your plan or select findings first.');
+      throw new BadRequestException('No selected findings are open for GitHub fixes. Refresh your plan and select a current finding.');
+    }
+
+    const auditGroups = rows.filter((row) => row.source === 'WEBSITE' && row.detailType === 'ISSUE_GROUP');
+    if (auditGroups.length && this.websiteAudit) {
+      const current = new Set((await this.websiteAudit.collect(projectId)).map((finding) => finding.fingerprint));
+      if (auditGroups.some((row) => !current.has(row.detailRef ?? row.fingerprint))) {
+        throw new BadRequestException('A selected finding is absent from the latest completed Website Audit. Refresh your findings before starting another GitHub run.');
+      }
     }
 
     const findingsContext: FindingRunContext[] = rows.map(measuredFinding).map((r: any) => ({

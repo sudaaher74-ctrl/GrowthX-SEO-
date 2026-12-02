@@ -119,6 +119,23 @@ describe('EngineerAgentService', () => {
 
   const INSTRUCTION = 'Change the homepage title to New title';
 
+  it.each([false, true])('rejects a saved audit group before queuing when latest evidence is absent (detected: %s)', async (detected) => {
+    prisma.growthOpportunity = { findMany: jest.fn().mockResolvedValue(detected ? [{
+      id: 'orphan-finding', source: 'WEBSITE', detailType: 'ISSUE_GROUP', detailRef: 'ORPHAN_GROUP',
+    }] : []) };
+    const collect = jest.fn().mockResolvedValue([]);
+    const engineer = new EngineerAgentService(prisma, router, git, repoUnderstanding, validation, {} as any,
+      undefined, undefined, { collect } as any);
+
+    await expect(engineer.startForFindings('proj_1', 'org_1', { findingIds: ['orphan-finding'] }))
+      .rejects.toThrow(detected ? 'absent from the latest completed Website Audit' : 'No selected findings are open');
+    expect(prisma.growthOpportunity.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ lifecycle: { notIn: ['DISMISSED', 'RESOLVED'] } }),
+    }));
+    expect(prisma.automationRun.create).not.toHaveBeenCalled();
+    expect(router.generate).not.toHaveBeenCalled();
+  });
+
   it('searches a page file, reads it, edits it and produces a reviewable PR', async () => {
     replies.push(
       act({ tool: 'search', pattern: 'Old title', path: 'app/page.tsx' }),
