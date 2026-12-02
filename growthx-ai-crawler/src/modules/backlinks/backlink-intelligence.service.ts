@@ -249,8 +249,8 @@ export class BacklinkIntelligenceService {
     options?: { limit?: number; offset?: number; forceRefresh?: boolean },
   ): Promise<{ domain: string; items: DataForSeoReferringDomainItem[]; totalCount: number }> {
     const { domain } = await this.resolveDomain(projectId, explicitDomain);
-    const limit = options?.limit ?? 50;
-    const offset = options?.offset ?? 0;
+    const limit = Math.min(Math.max(1, Number.isFinite(options?.limit) ? Math.floor(options!.limit!) : 50), 200);
+    const offset = Math.max(0, Number.isFinite(options?.offset) ? Math.floor(options!.offset!) : 0);
 
     if (options?.forceRefresh) {
       const res = await this.dataforseo.getReferringDomains(domain, { limit, offset });
@@ -271,8 +271,8 @@ export class BacklinkIntelligenceService {
       };
     }
 
-    const res = await this.dataforseo.getReferringDomains(domain, { limit, offset });
-    return { domain, items: res.items, totalCount: res.totalCount };
+    // Never trigger billable provider calls on cache-miss GETs unless explicitly requested.
+    return { domain, items: [], totalCount: 0 };
   }
 
   /**
@@ -284,8 +284,8 @@ export class BacklinkIntelligenceService {
     options?: { limit?: number; offset?: number; mode?: 'as_is' | 'one_per_domain'; forceRefresh?: boolean },
   ): Promise<{ domain: string; items: DataForSeoBacklinkItem[]; totalCount: number }> {
     const { domain } = await this.resolveDomain(projectId, explicitDomain);
-    const limit = options?.limit ?? 50;
-    const offset = options?.offset ?? 0;
+    const limit = Math.min(Math.max(1, Number.isFinite(options?.limit) ? Math.floor(options!.limit!) : 50), 200);
+    const offset = Math.max(0, Number.isFinite(options?.offset) ? Math.floor(options!.offset!) : 0);
 
     if (options?.forceRefresh) {
       const res = await this.dataforseo.getBacklinks(domain, { limit, offset, mode: options?.mode });
@@ -306,8 +306,7 @@ export class BacklinkIntelligenceService {
       };
     }
 
-    const res = await this.dataforseo.getBacklinks(domain, { limit, offset, mode: options?.mode });
-    return { domain, items: res.items, totalCount: res.totalCount };
+    return { domain, items: [], totalCount: 0 };
   }
 
   /**
@@ -319,8 +318,8 @@ export class BacklinkIntelligenceService {
     options?: { limit?: number; offset?: number; forceRefresh?: boolean },
   ): Promise<{ domain: string; items: DataForSeoAnchorItem[]; totalCount: number }> {
     const { domain } = await this.resolveDomain(projectId, explicitDomain);
-    const limit = options?.limit ?? 50;
-    const offset = options?.offset ?? 0;
+    const limit = Math.min(Math.max(1, Number.isFinite(options?.limit) ? Math.floor(options!.limit!) : 50), 200);
+    const offset = Math.max(0, Number.isFinite(options?.offset) ? Math.floor(options!.offset!) : 0);
 
     if (options?.forceRefresh) {
       const res = await this.dataforseo.getAnchors(domain, { limit, offset });
@@ -341,8 +340,7 @@ export class BacklinkIntelligenceService {
       };
     }
 
-    const res = await this.dataforseo.getAnchors(domain, { limit, offset });
-    return { domain, items: res.items, totalCount: res.totalCount };
+    return { domain, items: [], totalCount: 0 };
   }
 
   /**

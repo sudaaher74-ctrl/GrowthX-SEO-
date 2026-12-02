@@ -185,6 +185,18 @@ export function BacklinkOutreachRecovery({ projectId }: { projectId: string }) {
         </div>
       )}
 
+      {workspaceQuery.error && (
+        <div className="rounded-xl border border-error-200 bg-error-50 px-3.5 py-2.5 text-xs font-medium text-error-800">
+          Failed to load outreach workspace: {workspaceQuery.error instanceof Error ? workspaceQuery.error.message : "Unknown error"}
+        </div>
+      )}
+
+      {workspaceQuery.isLoading && (
+        <div className="rounded-xl border border-brand-200/80 bg-surface-1 px-3.5 py-2.5 text-xs text-brand-600">
+          Loading lost-link recovery and outreach items…
+        </div>
+      )}
+
       {/* Auto-Discovered Candidates (Confirmed Lost Backlinks + Competitor Link Gaps) */}
       <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -239,23 +239,35 @@ describe('BacklinkIntelligenceService', () => {
   });
 
   describe('Referring Domains, Backlinks, and Anchors', () => {
-    it('returns referring domains list', async () => {
-      const res = await service.getReferringDomains('proj_1', 'milquufresh.in');
+    it('does not trigger billable DataForSEO calls on cache-miss GET without forceRefresh', async () => {
+      const domains = await service.getReferringDomains('proj_1', 'milquufresh.in');
+      const links = await service.getBacklinksList('proj_1', 'milquufresh.in');
+      const anchors = await service.getAnchors('proj_1', 'milquufresh.in');
+      expect(domains.items).toEqual([]);
+      expect(links.items).toEqual([]);
+      expect(anchors.items).toEqual([]);
+      expect(dataforseo.getReferringDomains).not.toHaveBeenCalled();
+      expect(dataforseo.getBacklinks).not.toHaveBeenCalled();
+      expect(dataforseo.getAnchors).not.toHaveBeenCalled();
+    });
+
+    it('returns referring domains list when forceRefresh is true', async () => {
+      const res = await service.getReferringDomains('proj_1', 'milquufresh.in', { forceRefresh: true });
       expect(res.items).toHaveLength(1);
       expect(res.items[0].domain).toBe('dairyreview.com');
       expect(res.items[0].rank).toBe(410);
     });
 
-    it('returns detailed backlinks list', async () => {
-      const res = await service.getBacklinksList('proj_1', 'milquufresh.in');
+    it('returns detailed backlinks list when forceRefresh is true', async () => {
+      const res = await service.getBacklinksList('proj_1', 'milquufresh.in', { forceRefresh: true });
       expect(res.items).toHaveLength(1);
       expect(res.items[0].urlFrom).toBe('https://dairyreview.com/post');
       expect(res.items[0].anchor).toBe('Pure A2 Milk');
       expect(res.items[0].dofollow).toBe(true);
     });
 
-    it('returns anchor text analysis', async () => {
-      const res = await service.getAnchors('proj_1', 'milquufresh.in');
+    it('returns anchor text analysis when forceRefresh is true', async () => {
+      const res = await service.getAnchors('proj_1', 'milquufresh.in', { forceRefresh: true });
       expect(res.items).toHaveLength(1);
       expect(res.items[0].anchor).toBe('Pure A2 Milk');
       expect(res.items[0].backlinks).toBe(85);

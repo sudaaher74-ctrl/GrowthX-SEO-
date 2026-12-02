@@ -892,20 +892,22 @@ export class BacklinksService {
       this.prisma.backlinkSource.count({ where: { projectId, discovery: { not: "DATAFORSEO" } } }),
       this.prisma.backlink.count({
         where: {
-          ...where,
-          source: { discovery: { not: "DATAFORSEO" } },
+          source: { projectId, discovery: { not: "DATAFORSEO" } },
           targetKind: "OWN",
           status: "VERIFIED",
           lastVerifiedAt: { gte: recent },
         },
       }),
       this.prisma.backlink.count({
-        where: { ...where, source: { discovery: { not: "DATAFORSEO" } }, targetKind: "OWN", status: "LOST" },
+        where: {
+          source: { projectId, discovery: { not: "DATAFORSEO" } },
+          targetKind: "OWN",
+          status: "LOST",
+        },
       }),
       this.prisma.backlink.findMany({
         where: {
-          ...where,
-          source: { discovery: { not: "DATAFORSEO" } },
+          source: { projectId, discovery: { not: "DATAFORSEO" } },
           status: "VERIFIED",
           lastVerifiedAt: { gte: recent },
         },

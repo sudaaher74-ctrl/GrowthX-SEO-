@@ -138,7 +138,7 @@ export class BacklinkQueue implements OnModuleInit, OnModuleDestroy {
 
   @Interval(60_000)
   async scheduleDue() {
-    if (!this.worker || !this.jobs || this.scheduling) return;
+    if (!this.jobs || this.scheduling) return;
     this.scheduling = true;
     try {
       const counts = await this.jobs.getJobCounts(

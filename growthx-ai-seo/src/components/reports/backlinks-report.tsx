@@ -181,6 +181,10 @@ export function BacklinksReport() {
     >
       {report.isLoading ? (
         <ReportLoading what="backlinks report" />
+      ) : report.error ? (
+        <ReportGap>
+          Could not load backlinks report: {report.error instanceof Error ? report.error.message : "Request failed"}. Please try refreshing.
+        </ReportGap>
       ) : !data || data.summary.totalSources === 0 ? (
         <ReportGap>
           No backlinks have been discovered or imported for this project yet. Run Backlink Discovery in the Backlinks tab to populate this report.
@@ -256,9 +260,9 @@ export function BacklinksReport() {
                         <td className="px-2 py-1.5">
                           <Pill
                             tone={
-                              statusUpper === "VERIFIED" || statusUpper === "LIVE"
+                              statusUpper === "READ" || statusUpper === "VERIFIED" || statusUpper === "LIVE"
                                 ? "good"
-                                : statusUpper === "LOST"
+                                : statusUpper === "FAILED" || statusUpper === "BLOCKED" || statusUpper === "LOST"
                                   ? "bad"
                                   : "default"
                             }

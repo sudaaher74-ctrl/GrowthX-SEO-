@@ -123,7 +123,7 @@ export function isPrivateAddress(ip: string): boolean {
 const INTERNAL_NAMES =
   /^(localhost|localhost\.localdomain|ip6-localhost|ip6-loopback|metadata\.google\.internal|metadata\.goog|metadata\.azure\.internal|instance-data)$|\.(localhost|local|internal|intranet|lan|home\.arpa)$/i;
 
-/** Hosts an operator has explicitly allowed (an egress proxy, say). */
+/** Hosts an operator has explicitly allowed (an egress proxy, say). Never auto-allow loopback. */
 function allowedHosts(): Set<string> {
   const hosts = new Set(
     (process.env.SSRF_ALLOWED_HOSTS ?? '')
@@ -134,7 +134,10 @@ function allowedHosts(): Set<string> {
   for (const proxy of [process.env.HTTPS_PROXY, process.env.HTTP_PROXY, process.env.https_proxy, process.env.http_proxy]) {
     if (!proxy) continue;
     try {
-      hosts.add(new URL(proxy).hostname.toLowerCase());
+      const host = new URL(proxy).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+      if (host && host !== 'localhost' && host !== '::1' && !host.startsWith('127.')) {
+        hosts.add(host);
+      }
     } catch {
       /* not a URL; nothing to allow */
     }

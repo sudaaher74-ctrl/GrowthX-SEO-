@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { linkUrl } from './backlink-evidence';
 
 export type OutreachKind = 'LOST_LINK_RECOVERY' | 'COMPETITOR_GAP';
 export type OutreachStatus = 'IDENTIFIED' | 'DRAFTED' | 'CONTACTED' | 'RECOVERED' | 'DISMISSED';
@@ -142,8 +143,14 @@ export class BacklinkOutreachService {
       notes?: string | null;
     },
   ) {
-    const sourceUrl = (input.sourceUrl || '').trim();
-    if (!sourceUrl) throw new BadRequestException('Referring sourceUrl is required.');
+    const rawSourceUrl = (input.sourceUrl || '').trim();
+    if (!rawSourceUrl) throw new BadRequestException('Referring sourceUrl is required.');
+    let sourceUrl: string;
+    try {
+      sourceUrl = linkUrl(rawSourceUrl);
+    } catch (err: any) {
+      throw new BadRequestException(err?.message || 'Invalid referring sourceUrl.');
+    }
 
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
@@ -154,9 +161,17 @@ export class BacklinkOutreachService {
     const sourceDomain = extractDomain(sourceUrl);
     const brandName = project.name;
     const ownDomain = project.websites[0]?.domain || project.name;
-    const targetUrl =
-      (input.targetUrl || '').trim() ||
-      (project.websites[0]?.domain ? `https://${project.websites[0].domain}/` : `https://${ownDomain}/`);
+    const rawTargetUrl = (input.targetUrl || '').trim();
+    let targetUrl: string;
+    if (rawTargetUrl) {
+      try {
+        targetUrl = linkUrl(rawTargetUrl);
+      } catch (err: any) {
+        throw new BadRequestException(err?.message || 'Invalid targetUrl.');
+      }
+    } else {
+      targetUrl = project.websites[0]?.domain ? `https://${project.websites[0].domain}/` : `https://${ownDomain}/`;
+    }
 
     const isRecovery = input.kind === 'LOST_LINK_RECOVERY';
     const subject = isRecovery

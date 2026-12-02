@@ -62,14 +62,15 @@ export function BacklinkOverview({
   });
   const snapshot = overview.data as BacklinkOverviewResponse | null | undefined;
 
-  // Toxic / Spam Score categorization
+  // Toxic / Spam Score categorization (exclude unknown null scores from Safe)
   const topReferringDomains = snapshot?.topReferringDomains || [];
-  const safeDomains = topReferringDomains.filter((d) => (d.spamScore ?? 0) < 10);
-  const suspiciousDomains = topReferringDomains.filter((d) => (d.spamScore ?? 0) >= 10 && (d.spamScore ?? 0) <= 30);
-  const toxicDomains = topReferringDomains.filter((d) => (d.spamScore ?? 0) > 30);
+  const scoredDomains = topReferringDomains.filter((d) => typeof d.spamScore === "number");
+  const safeDomains = scoredDomains.filter((d) => (d.spamScore as number) < 10);
+  const suspiciousDomains = scoredDomains.filter((d) => (d.spamScore as number) >= 10 && (d.spamScore as number) <= 30);
+  const toxicDomains = scoredDomains.filter((d) => (d.spamScore as number) > 30);
 
-  const totalDomainsCount = topReferringDomains.length;
-  const safePct = totalDomainsCount > 0 ? Math.round((safeDomains.length / totalDomainsCount) * 100) : 100;
+  const totalDomainsCount = scoredDomains.length;
+  const safePct = totalDomainsCount > 0 ? Math.round((safeDomains.length / totalDomainsCount) * 100) : 0;
   const suspPct = totalDomainsCount > 0 ? Math.round((suspiciousDomains.length / totalDomainsCount) * 100) : 0;
   const toxicPct = totalDomainsCount > 0 ? Math.round((toxicDomains.length / totalDomainsCount) * 100) : 0;
 
@@ -626,12 +627,12 @@ export function BacklinkOverview({
                       <AlertTriangle size={16} className="text-warning-700 shrink-0 mt-0.5" />
                       <div>
                         <div className="font-bold text-warning-800">
-                          Google SpamBrain Alert: Over-Optimized Commercial Anchor Detected
+                          Anchor Distribution Signal (Heuristic — Requires Human Review)
                         </div>
                         <p className="mt-0.5 text-warning-700">
-                          Keyword <strong className="font-mono text-brand-950">&ldquo;{anchor.anchor}&rdquo;</strong>{" "}
-                          accounts for <strong>{Math.round(anchor.share * 100)}%</strong> of all inbound backlinks (
-                          {number(anchor.backlinks)} links across {number(anchor.referringDomains)} domains). Exact-match commercial anchors exceeding 20% trigger algorithmic suppression.
+                          Anchor <strong className="font-mono text-brand-950">&ldquo;{anchor.anchor}&rdquo;</strong>{" "}
+                          accounts for <strong>{Math.round(anchor.share * 100)}%</strong> of sampled inbound backlinks (
+                          {number(anchor.backlinks)} links across {number(anchor.referringDomains)} domains). High exact-match anchor concentration is a review signal, not confirmation of a Google penalty.
                         </p>
                       </div>
                     </div>
@@ -653,11 +654,17 @@ export function BacklinkOverview({
                   </div>
                 ))}
               </div>
-            ) : (
+            ) : topAnchors.length > 0 ? (
               <div className="flex items-center gap-2 rounded-lg border border-success-200/60 bg-success-50/60 p-2.5 text-xs text-success-800 mb-4">
                 <ShieldCheck size={14} className="text-success-600 shrink-0" />
                 <span>
-                  <strong>Natural Anchor Profile:</strong> No commercial exact-match anchors exceed the 20% over-optimization threshold. Inbound anchor signals are well-distributed across brand and topical terms.
+                  <strong>Balanced Sampled Anchors:</strong> No non-branded anchors exceed the 20% concentration heuristic in the current sample.
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg border border-brand-200/80 bg-surface-2/60 p-2.5 text-xs text-brand-600 mb-4">
+                <span>
+                  <strong>Insufficient Anchor Data:</strong> Sync backlink data or verify live referring pages to evaluate anchor text distribution.
                 </span>
               </div>
             )}
@@ -739,7 +746,11 @@ export function BacklinkOverview({
                 {activeDisavowList.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setDisavowedDomains({})}
+                    onClick={() => {
+                      const cleared: Record<string, boolean> = {};
+                      for (const td of toxicDomains) cleared[td.domain] = false;
+                      setDisavowedDomains(cleared);
+                    }}
                     className="text-[10.5px] text-brand-400 hover:text-error-600 transition-colors"
                   >
                     Clear All
@@ -802,7 +813,7 @@ export function BacklinkOverview({
               <h4 className="text-xs font-semibold uppercase tracking-wider text-brand-950">Unlinked Mentions</h4>
             </div>
             <p className="mt-2 text-xs leading-5 text-brand-600">
-              Scan editorial articles and blogs that mention your brand name or founders without linking. A lightweight email request converts over 30% into live dofollow links.
+              Identify editorial articles and blogs that mention your brand name without linking, verify editorial fit, and send an approval-reviewed citation request.
             </p>
           </div>
 

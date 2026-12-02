@@ -536,7 +536,7 @@ export class BacklinkDiscovery implements OnModuleInit, OnModuleDestroy {
 
   @Interval(3600000)
   async schedule() {
-    if (!this.worker) return;
+    if (!this.jobs) return;
     // Only projects that opted into discovery are refreshed. No private project
     // data is added to the shared archive index.
     const runs = await this.prisma.backlinkDiscoveryRun.groupBy({
@@ -557,7 +557,7 @@ export class BacklinkDiscovery implements OnModuleInit, OnModuleDestroy {
 
   @Interval(60000)
   async repairInterrupted() {
-    if (!this.worker || !this.jobs) return;
+    if (!this.jobs) return;
     const runs = await this.prisma.backlinkDiscoveryRun.findMany({
       where: {
         status: { in: ["QUEUED", "RUNNING"] },

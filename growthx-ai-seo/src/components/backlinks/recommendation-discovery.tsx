@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ActionButton, Kpi, Panel, Pill, StatusNote, Table, Td, Th, Tr } from '@/components/ui/console';
 import { QueryState } from '@/components/ui/query-state';
@@ -176,7 +176,7 @@ export function RecommendationDiscovery({
               error={leads.error}
               isEmpty={Boolean(data && !data.items.length)}
               emptyTitle="No competitor recommendation articles found yet"
-              emptyBody="Start discovery to search 47,800+ public archive records and competitor footprints for publishers recommending similar businesses."
+              emptyBody="Start discovery to search public archive records and competitor footprints for publishers recommending similar businesses."
               emptyAction={
                 <div className="flex gap-2">
                   <ActionButton
@@ -519,6 +519,7 @@ export function RecommendationDiscovery({
             actions={
               <ActionButton
                 variant="primary"
+                disabled={!activeSourceId}
                 onClick={() => setShowOutreachModal(true)}
               >
                 Generate Outreach Draft
@@ -616,14 +617,16 @@ function OutreachModal({
   const [savedNote, setSavedNote] = useState('');
 
   const outreach = detail.data?.analysis?.outreach;
+  const initializedSourceRef = useRef<string | null>(null);
 
-  // Initialize draft when loaded
-  if (outreach && !pitch && outreach.pitchDraft) {
-    setPitch(outreach.pitchDraft);
+  useEffect(() => {
+    if (!outreach || initializedSourceRef.current === sourceId) return;
+    initializedSourceRef.current = sourceId;
+    if (outreach.pitchDraft) setPitch(outreach.pitchDraft);
     setApproved(outreach.approvedByUser);
     setStatus(outreach.status);
     if (outreach.contactChannel) setChannel(outreach.contactChannel);
-  }
+  }, [outreach, sourceId]);
 
   const updateMutation = useMutation({
     mutationFn: (body: Parameters<typeof api.backlinks.updateRecommendationOutreach>[2]) => api.backlinks.updateRecommendationOutreach(projectId, sourceId, body),

@@ -190,9 +190,11 @@ function ProjectBacklinks({ projectId }: { projectId: string }) {
               </div>
               <span className="text-brand-300">·</span>
               <div className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-success-500" />
-                <span className="text-brand-500 font-medium">Spam Shield:</span>
-                <span className="font-mono font-bold text-success-700">Protected</span>
+                <span className={cn("h-2 w-2 rounded-full", data.summary.verifiedLinks > 0 ? "bg-success-500" : "bg-brand-300")} />
+                <span className="text-brand-500 font-medium">Live Verification:</span>
+                <span className={cn("font-mono font-bold", data.summary.verifiedLinks > 0 ? "text-success-700" : "text-brand-700")}>
+                  {data.summary.verifiedLinks > 0 ? "Active" : "Pending"}
+                </span>
               </div>
             </div>
           )}

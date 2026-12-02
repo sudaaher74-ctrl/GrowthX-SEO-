@@ -126,7 +126,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     }
 
     request.organizationId = project.organizationId;
-    if (request.user) request.user.organizationId = project.organizationId;
+    request.membershipRole = membership.role;
+    if (request.user) {
+      request.user.organizationId = project.organizationId;
+      request.user.membershipRole = membership.role;
+    }
   }
 
   /** Routes an account must be able to reach before it belongs anywhere. */
