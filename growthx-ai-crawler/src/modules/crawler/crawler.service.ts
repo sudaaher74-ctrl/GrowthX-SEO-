@@ -1296,6 +1296,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             inSitemap,
             true,
             pageType,
+            { rawHtml: outcome.rawHtml, isRendered: outcome.tier === 'rendered' },
             indexability.reasons.map((reason) => reason.code),
           );
 

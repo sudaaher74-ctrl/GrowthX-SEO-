@@ -7,6 +7,7 @@ import { AiVisibilityAdapter } from '../ai-visibility/ai-visibility.adapter';
 import { BacklinksAdapter } from '../backlinks/backlinks.adapter';
 import { BacklinkDiscovery } from '../backlinks/backlink-discovery.service';
 import { CrawlerService } from '../crawler/crawler.service';
+import { OWN_SCOPE } from '../crawler/website-scope';
 import { CrawlerGateway } from '../socket/crawler.gateway';
 import { OpportunityDetectionService } from './opportunity-detection.service';
 import { RoiLearningService } from './roi-learning.service';
@@ -79,7 +80,7 @@ export class FindingSyncService implements OnModuleInit {
         select: { projectId: true, scope: true, project: { select: { organizationId: true } } },
       });
       if (!website?.projectId) return;
-      const source = website.scope === 'OWN' ? 'WEBSITE' : 'COMPETITOR';
+      const source = website.scope?.toLowerCase() === OWN_SCOPE ? 'WEBSITE' : 'COMPETITOR';
       const result = await this.syncProject(website.projectId, { sources: [source] });
       this.logger.log(
         `[${website.projectId}] Auto-synced ${source} findings after crawl: +${result.created} ~${result.updated} -${result.resolved}`,

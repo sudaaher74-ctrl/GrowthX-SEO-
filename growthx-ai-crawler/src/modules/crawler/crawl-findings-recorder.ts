@@ -36,18 +36,27 @@ export class CrawlFindingsRecorder {
   async persistRenderFindings(crawlJobId: string, websiteId: string, pageId: string, pageUrl: string, outcome: FetchOutcome): Promise<void> {
     if (outcome.jsRequired && outcome.renderDiff) {
       const diff = outcome.renderDiff;
+      const coreElementsInInitialHtml =
+        Boolean(diff.rawTitle && diff.rawTitle.trim()) &&
+        diff.rawWordCount >= 40 &&
+        diff.rawLinkCount >= 3;
       await this.persistIssue(crawlJobId, websiteId, pageId, pageUrl, {
         issueType: 'JS_RENDER_REQUIRED',
         severity: 'LOW',
         confidence: 'ADVISORY',
-        description: 'Content was available after JavaScript rendering on this crawl.',
-        explanation: 'The rendered response contains content absent from the initial HTML. Rendering succeeded; this alone does not establish an indexing failure.',
+        description: coreElementsInInitialHtml
+          ? 'Initial HTML already includes core tags and links; JavaScript adds additional content after rendering.'
+          : 'Core page content was available only after JavaScript rendering on this crawl.',
+        explanation: coreElementsInInitialHtml
+          ? 'The initial HTML already contains a title, copy, and navigation links, while client-side JavaScript adds further content. Rendering succeeded; this alone does not establish an indexing failure.'
+          : 'The rendered response contains essential content absent from the initial HTML. Rendering succeeded; this alone does not establish an indexing failure.',
         impact: 'Consumers that do not execute JavaScript may receive less content. GPTBot, PerplexityBot and ClaudeBot behavior and ranking impact were not measured.',
-        recommendation:
-          'Server-render or pre-render this route so the title, meta description, copy and navigation are present in the initial HTML response.',
+        recommendation: coreElementsInInitialHtml
+          ? 'Core SEO tags and navigation are already present in initial HTML. Only pre-render additional dynamic sections if you want non-JavaScript crawlers to read them without executing JS.'
+          : 'Server-render or pre-render this route so the title, meta description, copy and navigation are present in the initial HTML response.',
         evidence:
-          `Raw HTML: ${diff.rawWordCount} words, ${diff.rawLinkCount} links, title "${diff.rawTitle ?? '(none)'}". ` +
-          `After rendering: ${diff.renderedWordCount} words, ${diff.renderedLinkCount} links, title "${diff.renderedTitle ?? '(none)'}". ` +
+          `Initial HTML: ${diff.rawWordCount} words, ${diff.rawLinkCount} links, title "${diff.rawTitle ?? '(none)'}". ` +
+          `Rendered HTML: ${diff.renderedWordCount} words, ${diff.renderedLinkCount} links, title "${diff.renderedTitle ?? '(none)'}". ` +
           (diff.fingerprints.length ? `Build fingerprints: ${diff.fingerprints.join(', ')}.` : ''),
       });
       return;

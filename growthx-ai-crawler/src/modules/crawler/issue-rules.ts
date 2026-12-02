@@ -169,20 +169,29 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
   // The finding this rebuild exists to surface.
   if (outcome.jsRequired && outcome.renderDiff) {
     const diff = outcome.renderDiff;
+    const coreElementsInInitialHtml =
+      Boolean(diff.rawTitle && diff.rawTitle.trim()) &&
+      diff.rawWordCount >= 40 &&
+      diff.rawLinkCount >= 3;
     findings.push({
       id: 'JS_RENDER_REQUIRED',
       severity: 'LOW',
       confidence: 'ADVISORY',
       category: 'TECHNICAL',
       affectedUrl: url,
-      description: 'Content was available after JavaScript rendering on this crawl.',
-      explanation: 'The rendered response contains content absent from the initial HTML. Rendering succeeded; this alone does not establish an indexing failure.',
+      description: coreElementsInInitialHtml
+        ? 'Initial HTML already includes core tags and links; JavaScript adds additional content after rendering.'
+        : 'Content was available after JavaScript rendering on this crawl.',
+      explanation: coreElementsInInitialHtml
+        ? 'The initial HTML already contains a title, copy, and navigation links, while JavaScript adds further content. Rendering succeeded; this alone does not establish an indexing failure.'
+        : 'The rendered response contains content absent from the initial HTML. Rendering succeeded; this alone does not establish an indexing failure.',
       impact: 'Consumers that do not execute JavaScript may receive less content. GPTBot, PerplexityBot and ClaudeBot behavior and ranking impact were not measured.',
-      recommendation:
-        'Server-render or pre-render this route so the title, meta description, copy and navigation are present in the initial HTML response.',
+      recommendation: coreElementsInInitialHtml
+        ? 'Core SEO tags and navigation are already present in initial HTML. Only pre-render additional dynamic sections if you want non-JavaScript crawlers to read them without executing JS.'
+        : 'Server-render or pre-render this route so the title, meta description, copy and navigation are present in the initial HTML response.',
       evidence:
-        `Raw HTML: ${diff.rawWordCount} words, ${diff.rawLinkCount} links, title "${diff.rawTitle ?? '(none)'}". ` +
-        `After rendering: ${diff.renderedWordCount} words, ${diff.renderedLinkCount} links, title "${diff.renderedTitle ?? '(none)'}". ` +
+        `Initial HTML: ${diff.rawWordCount} words, ${diff.rawLinkCount} links, title "${diff.rawTitle ?? '(none)'}". ` +
+        `Rendered HTML: ${diff.renderedWordCount} words, ${diff.renderedLinkCount} links, title "${diff.renderedTitle ?? '(none)'}". ` +
         (diff.fingerprints.length ? `Build fingerprints: ${diff.fingerprints.join(', ')}.` : ''),
       sourceField: 'fetch.renderDiff',
       dedupKey: `${url}::JS_RENDER_REQUIRED`,
@@ -251,8 +260,9 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
   }
 
   const conflictingCanonicals = (extracted.canonicalUrls?.length || 0) > 1;
-  const utilityPage = /\/(?:app\/)?(?:login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(url).pathname);
-  const searchContent = !utilityPage && !/(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(extracted.metaRobots || '');
+  const utilityPage = /\/(?:app|admin|dashboard|delivery|chatbot|api|login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(url).pathname);
+  const hasNoindexMeta = /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(extracted.metaRobots || '');
+  const searchContent = !utilityPage && !hasNoindexMeta;
   if (conflictingCanonicals) {
     findings.push(content('CONFLICTING_CANONICALS', 'HIGH', 'CONFIRMED', url, {
       description: 'Page declares conflicting canonical URLs.',
@@ -262,13 +272,21 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
       evidence: extracted.canonicalUrls!.join(' | '), sourceField: 'extracted.canonicalUrls',
     }));
   } else if (!extracted.canonicalUrl) {
-    findings.push(content('NO_CANONICAL', 'MEDIUM', 'LIKELY', url, {
-      description: 'Page declares no canonical URL.',
-      explanation:
-        'Without a canonical, every URL that serves this page - with a tracking parameter, with and without a trailing slash, on www and without - ' +
-        'is a separate candidate for indexing, and the search engine picks one for you.',
-      impact: 'Ranking signals split across duplicate URLs instead of accumulating on one.',
-      recommendation: `Add <link rel="canonical" href="${url}"> to this page.`,
+    const nonPublicOrExcluded = utilityPage || hasNoindexMeta;
+    findings.push(content('NO_CANONICAL', nonPublicOrExcluded ? 'LOW' : 'MEDIUM', nonPublicOrExcluded ? 'ADVISORY' : 'LIKELY', url, {
+      description: nonPublicOrExcluded
+        ? 'Private, utility, or noindex route declares no canonical URL.'
+        : 'Page declares no canonical URL.',
+      explanation: nonPublicOrExcluded
+        ? 'Private app, checkout, or noindex routes are intentionally outside the public SEO sitemap.'
+        : 'Without a canonical, every URL that serves this page - with a tracking parameter, with and without a trailing slash, on www and without - ' +
+          'is a separate candidate for indexing, and the search engine picks one for you.',
+      impact: nonPublicOrExcluded
+        ? 'Minimal SEO impact while this route stays excluded from public search.'
+        : 'Ranking signals split across duplicate URLs instead of accumulating on one.',
+      recommendation: nonPublicOrExcluded
+        ? 'No urgent action needed if this route is intentionally private or excluded from search.'
+        : `Add <link rel="canonical" href="${url}"> to this page.`,
       evidence: 'No <link rel="canonical"> in the document head.',
       sourceField: 'extracted.canonicalUrl',
     }));
@@ -334,22 +352,37 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
   if (indexability.indexability === 'NOT_INDEXABLE') {
     for (const reason of indexability.reasons) {
       if (reason.code === 'META_ROBOTS_NOINDEX' || reason.code === 'X_ROBOTS_TAG_NOINDEX') {
-        findings.push(content('NOINDEX_DETECTED', 'CRITICAL', 'CONFIRMED', url, {
-          description: 'Page is marked noindex.',
-          explanation: 'A noindex directive tells search engines to keep this URL out of results entirely.',
-          impact: 'This page earns nothing from search, however good it is. If it shipped by accident, the loss is total.',
-          recommendation: 'Remove the noindex directive if this page is meant to be found.',
+        const intentionalLikely = utilityPage || !input.inSitemap || extracted.canonicalIsSelfReferential === false;
+        findings.push(content('NOINDEX_DETECTED', isHomepage ? 'CRITICAL' : intentionalLikely ? 'LOW' : 'MEDIUM', isHomepage ? 'CONFIRMED' : 'ADVISORY', url, {
+          description: utilityPage
+            ? 'Private/utility route is marked noindex (expected).'
+            : 'Page is marked noindex — verify whether this exclusion is intentional.',
+          explanation: 'A noindex directive tells search engines to keep this URL out of results. This is often deliberate for near-duplicate variants, drafts, or private routes.',
+          impact: utilityPage
+            ? 'Keeps private/app routes out of public search results.'
+            : 'This URL will not appear in Google search while noindex is present.',
+          recommendation: utilityPage
+            ? 'No action needed — private/utility routes should stay excluded from search.'
+            : 'Keep noindex if this URL is intentionally excluded (e.g. near-duplicate variant or draft). Remove noindex only if you want Google to index this page.',
           evidence: reason.evidence,
           sourceField: reason.code === 'META_ROBOTS_NOINDEX' ? 'extracted.metaRobots' : 'fetch.headers.x-robots-tag',
         }));
       }
       if (reason.code === 'ROBOTS_TXT_DISALLOW') {
-        findings.push(content('ROBOTS_TXT_BLOCKED', 'HIGH', 'CONFIRMED', url, {
-          description: 'robots.txt disallows this URL for our crawler.',
-          explanation: 'A disallowed URL is not fetched by compliant crawlers.',
-          impact: 'The page cannot be assessed, and search engines following the same rule will not read it either.',
-          recommendation: 'Relax the rule if this page should be crawlable.',
-          evidence: reason.evidence,
+        findings.push(content('ROBOTS_TXT_BLOCKED', utilityPage ? 'LOW' : 'HIGH', utilityPage ? 'ADVISORY' : 'CONFIRMED', url, {
+          description: utilityPage
+            ? `robots.txt restricts private/utility path ${new URL(url).pathname} (normal).`
+            : `robots.txt disallows public URL ${url}.`,
+          explanation: utilityPage
+            ? 'Restricting admin, API, delivery, chatbot, or private app paths in robots.txt is standard practice.'
+            : 'A disallowed public URL is not fetched by compliant crawlers.',
+          impact: utilityPage
+            ? 'No harm to public SEO pages.'
+            : 'This public URL cannot be assessed, and search engines following the same rule will not read it.',
+          recommendation: utilityPage
+            ? 'No action needed if this path is intentionally private.'
+            : `Relax the robots.txt Disallow rule affecting ${url} if this public page should be crawlable.`,
+          evidence: `${url} — ${reason.evidence}`,
           sourceField: 'robots.txt',
         }));
       }

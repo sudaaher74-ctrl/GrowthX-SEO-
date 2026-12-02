@@ -337,7 +337,7 @@ export function renderCopy(
         : `${n} pages have an issue (${issueType.toLowerCase().replace(/_/g, ' ')})`;
     return {
       title: fallbackTitle,
-      cost: "We can't measure how much traffic this affects until Search Console is connected.",
+      cost: 'Search traffic impact is not measured for these specific URLs yet (no matching clicks in the last 28 days, or Search Console is not connected).',
       action: 'Send the list of affected pages to your web developer so they can look at it.',
     };
   }
@@ -360,10 +360,12 @@ export function renderCopy(
     title = title.replace(/\{n\}/g, String(n));
   }
 
-  // 2. Cost formatting
+  // 2. Cost formatting — round measured percentages cleanly (never raw floats like 24.277456647398843%)
   let cost = copy.cost;
   if (ctx.traffic !== null && ctx.traffic !== undefined && !Number.isNaN(ctx.traffic)) {
-    cost = cost.replace(/\{traffic\}/g, `${ctx.traffic}% of your search traffic`);
+    const rounded = Math.round(ctx.traffic * 10) / 10;
+    const formattedPct = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+    cost = cost.replace(/\{traffic\}/g, `${formattedPct}% of your search traffic (last 28 days)`);
   } else {
     // When ctx.traffic is null, drop the sentence containing {traffic}; never print "null%"
     // Split sentences by period followed by space or end of string
@@ -372,12 +374,12 @@ export function renderCopy(
     if (retained.length > 0) {
       cost = retained.join(' ').trim();
     } else {
-      cost = "We can't measure how much traffic this affects until Search Console is connected.";
+      cost = 'Search traffic impact is not measured for these specific URLs yet (no matching clicks in the last 28 days, or Search Console is not connected).';
     }
     // Clean any trailing punctuation oddities if a sentence ended without period
     cost = cost.replace(/\s*\{traffic\}[^.]*(\.|$)/g, '').trim();
     if (!cost) {
-      cost = "We can't measure how much traffic this affects until Search Console is connected.";
+      cost = 'Search traffic impact is not measured for these specific URLs yet (no matching clicks in the last 28 days, or Search Console is not connected).';
     }
   }
 

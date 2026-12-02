@@ -46,7 +46,7 @@ describe('IssueEngineService', () => {
       'job', 'project', 'site', 'page', `https://example.com${path}`, 200, [], html, cheerio.load(html),
       { title: 'Catalog', h1: [], h2: [], h3: [], robotsMeta } as any, [],
       { internalCount: 1, externalCount: 0, brokenAnchors: [], nofollowLinks: [] } as any,
-      { wordCount: 300, headingStructureErrors: [] } as any, [], false, true, 'OTHER', reasons,
+      { wordCount: 300, headingStructureErrors: [] } as any, [], false, true, 'OTHER', undefined, reasons,
     );
     expect(issues.some((issue) => issue.issueType === 'MISSING_CANONICAL')).toBe(expected);
   });

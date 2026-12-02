@@ -68,16 +68,30 @@ export class IssueEngineService {
     inSitemap: boolean,
     robotsTxtExists: boolean,
     pageType: string = 'OTHER',
+    renderContext?: { rawHtml?: string; isRendered?: boolean },
     indexabilityReasons: readonly IndexabilityReasonCode[] = [],
   ): Promise<PersistedIssue[]> {
     const issues: DetectedIssueInput[] = [];
     const isHomePage = this.isRootUrl(pageUrl);
-    const utilityPage = /\/(?:app\/)?(?:login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(pageUrl).pathname);
+    const utilityPage = /\/(?:app|admin|dashboard|delivery|chatbot|api|login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(pageUrl).pathname);
     const explicitNoindex = indexabilityReasons.includes('META_ROBOTS_NOINDEX') ||
       indexabilityReasons.includes('X_ROBOTS_TAG_NOINDEX') ||
       /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(htmlData.robotsMeta || '');
     const searchContent = !utilityPage && !explicitNoindex;
     const is2xx = statusCode >= 200 && statusCode < 300;
+
+    // Measure initial HTML tag counts separately when JavaScript rendering was used
+    let initialTitleCount: number | null = null;
+    let initialDescCount: number | null = null;
+    if (renderContext?.isRendered && renderContext.rawHtml) {
+      try {
+        const $raw = cheerio.load(renderContext.rawHtml);
+        initialTitleCount = $raw('title').length;
+        initialDescCount = $raw('meta[name="description" i]').length;
+      } catch {
+        // Ignore raw HTML parse errors; fall back to current DOM counts
+      }
+    }
     const canonicalTargets = [...new Set((htmlData.canonicalUrls || [htmlData.canonicalUrl]).filter(Boolean).map(url => normalizeUrl(url!)).filter(Boolean))];
     if (is2xx) {
     if (canonicalTargets.length > 1) issues.push({
@@ -97,20 +111,31 @@ export class IssueEngineService {
       evidence: `${pageUrl} -> ${canonicalTargets[0]}`, dedupKey: `${pageUrl}::CANONICAL_POINTS_ELSEWHERE`, aiFixAvailable: false,
     });
 
-    // 1. Missing & Multiple Title checks
+    // 1. Missing & Multiple Title checks (explicitly distinguish initial HTML vs rendered HTML)
     if (htmlData.titles && htmlData.titles.length > 1) {
+      const renderedCount = htmlData.titles.length;
+      const scopeDescription =
+        initialTitleCount !== null
+          ? initialTitleCount <= 1
+            ? `Initial HTML has ${initialTitleCount} <title> tag; rendered HTML has ${renderedCount} <title> tags (duplicate injected by client-side JavaScript).`
+            : `Initial HTML has ${initialTitleCount} <title> tags; rendered HTML has ${renderedCount} <title> tags.`
+          : `Initial HTML contains ${renderedCount} <title> tags in the document head.`;
+      const scopeEvidence =
+        initialTitleCount !== null
+          ? `Initial HTML: ${initialTitleCount} <title> | Rendered HTML: ${renderedCount} <title> (${htmlData.titles.slice(0, 3).map((t) => `"${t}"`).join(' | ')})`
+          : `Initial HTML: ${renderedCount} <title> tags: ${htmlData.titles.slice(0, 3).map((t) => `"${t}"`).join(' | ')}`;
       issues.push({
         issueType: 'MULTIPLE_TITLE_TAGS',
         severity: 'HIGH',
         confidence: 'CONFIRMED',
         category: 'TECHNICAL',
         affectedUrl: pageUrl,
-        description: `Page contains ${htmlData.titles.length} <title> tags in the HTML head.`,
+        description: scopeDescription,
         explanation:
           'HTML allows only one <title> element per document. Duplicate title tags commonly occur when a CMS plugin or client-side library (such as React Helmet) injects a second title without removing the base template title.',
         impact: 'Search engines may pick the wrong or fallback title tag, causing duplicate titles across the site and lower organic CTR.',
         recommendation: 'Remove duplicate <title> elements so only a single authoritative <title> tag is rendered per page.',
-        evidence: `${htmlData.titles.length} <title> tags: ${htmlData.titles.slice(0, 3).map((t) => `"${t}"`).join(' | ')}`,
+        evidence: scopeEvidence,
         dedupKey: `${pageUrl}::MULTIPLE_TITLE_TAGS`,
         aiFixAvailable: false,
       });
@@ -169,20 +194,31 @@ export class IssueEngineService {
       }
     }
 
-    // 4. Meta Description checks (Multiple, Missing, Long, Short)
+    // 4. Meta Description checks (Multiple, Missing, Long, Short — distinguish initial vs rendered HTML)
     if (htmlData.metaDescriptions && htmlData.metaDescriptions.length > 1) {
+      const renderedDescCount = htmlData.metaDescriptions.length;
+      const descScopeDescription =
+        initialDescCount !== null
+          ? initialDescCount <= 1
+            ? `Initial HTML has ${initialDescCount} meta description; rendered HTML has ${renderedDescCount} meta description tags (duplicates added after JavaScript rendering).`
+            : `Initial HTML has ${initialDescCount} meta descriptions; rendered HTML has ${renderedDescCount} meta description tags.`
+          : `Initial HTML contains ${renderedDescCount} meta description tags.`;
+      const descScopeEvidence =
+        initialDescCount !== null
+          ? `Initial HTML: ${initialDescCount} description(s) | Rendered HTML: ${renderedDescCount} descriptions (${htmlData.metaDescriptions.slice(0, 3).map((d) => `"${d.slice(0, 80)}"`).join(' | ')})`
+          : `Initial HTML: ${renderedDescCount} description tags: ${htmlData.metaDescriptions.slice(0, 3).map((d) => `"${d.slice(0, 80)}"`).join(' | ')}`;
       issues.push({
         issueType: 'MULTIPLE_META_DESCRIPTIONS',
         severity: 'HIGH',
         confidence: 'CONFIRMED',
         category: 'CONTENT',
         affectedUrl: pageUrl,
-        description: `Page contains ${htmlData.metaDescriptions.length} meta description tags.`,
+        description: descScopeDescription,
         explanation:
           'Multiple <meta name="description"> tags usually occur when a theme, SEO plugin, or SPA hydration layer adds a new tag without replacing the fallback tag.',
         impact: 'Search engines may display an outdated fallback snippet or ignore both descriptions altogether.',
         recommendation: 'Deduplicate template and SEO plugin head tags so every page outputs exactly one <meta name="description"> tag.',
-        evidence: `${htmlData.metaDescriptions.length} description tags: ${htmlData.metaDescriptions.slice(0, 3).map((d) => `"${d.slice(0, 80)}"`).join(' | ')}`,
+        evidence: descScopeEvidence,
         dedupKey: `${pageUrl}::MULTIPLE_META_DESCRIPTIONS`,
         aiFixAvailable: false,
       });
@@ -238,21 +274,30 @@ export class IssueEngineService {
       }
     }
 
-    // 5. Canonical checks
+    // 5. Canonical checks. Utility routes without noindex still get an advisory.
     if (!htmlData.canonicalUrl && is2xx && !explicitNoindex) {
+      const nonPublicOrExcluded = utilityPage;
       issues.push({
         issueType: 'MISSING_CANONICAL',
-        severity: 'HIGH',
-        confidence: 'CONFIRMED',
+        severity: nonPublicOrExcluded ? 'LOW' : 'HIGH',
+        confidence: nonPublicOrExcluded ? 'ADVISORY' : 'CONFIRMED',
         category: 'TECHNICAL',
         affectedUrl: pageUrl,
-        description: 'Page does not specify a self-referencing or preferred canonical URL.',
-        explanation: 'Canonical tags instruct search engines which URL version is authoritative when duplicate or parameterised URLs exist.',
-        impact: 'Without a canonical, tracking parameters, sorting filters, or HTTP/HTTPS variations can create duplicate content issues.',
-        recommendation: 'Add a self-referencing <link rel="canonical" href="..." /> tag in the <head>.',
+        description: nonPublicOrExcluded
+          ? 'Private, utility, or noindex route has no canonical tag (outside public SEO sitemap).'
+          : 'Page does not specify a self-referencing or preferred canonical URL.',
+        explanation: nonPublicOrExcluded
+          ? 'Private app, login, checkout, or noindex routes are typically excluded from search, so a missing canonical is low priority.'
+          : 'Canonical tags instruct search engines which URL version is authoritative when duplicate or parameterised URLs exist.',
+        impact: nonPublicOrExcluded
+          ? 'Minimal SEO impact as long as this route stays outside public search results.'
+          : 'Without a canonical, tracking parameters, sorting filters, or HTTP/HTTPS variations can create duplicate content issues.',
+        recommendation: nonPublicOrExcluded
+          ? 'No urgent action needed if this route is intentionally private or non-indexed.'
+          : 'Add a self-referencing <link rel="canonical" href="..." /> tag in the <head>.',
         evidence: 'No <link rel="canonical"> tag detected.',
         dedupKey: `${pageUrl}::MISSING_CANONICAL`,
-        aiFixAvailable: true,
+        aiFixAvailable: !nonPublicOrExcluded,
       });
     } else if (htmlData.canonicalUrl) {
       const canonical = htmlData.canonicalUrl.trim();
@@ -524,25 +569,28 @@ export class IssueEngineService {
       const hasNofollow = tokens.has('nofollow') || tokens.has('none');
 
       if (hasNoindex && is2xx) {
+        const intentionalLikely = utilityPage || !inSitemap || (canonicalTargets.length === 1 && canonicalTargets[0] !== normalizeUrl(pageUrl));
         issues.push({
           issueType: 'NOINDEX_DETECTED',
-          severity: isHomePage ? 'CRITICAL' : utilityPage ? 'LOW' : 'HIGH',
-          confidence: utilityPage ? 'ADVISORY' : 'CONFIRMED',
+          severity: isHomePage ? 'CRITICAL' : intentionalLikely ? 'LOW' : 'MEDIUM',
+          confidence: isHomePage ? 'CONFIRMED' : 'ADVISORY',
           category: 'TECHNICAL',
           affectedUrl: pageUrl,
           description: utilityPage
-            ? 'Utility page contains robots meta directive "noindex" (expected for checkout/account paths).'
-            : 'Page contains robots meta directive "noindex".',
-          explanation: 'The noindex tag explicitly tells search engines not to display this URL in search results.',
+            ? 'Private/utility route contains robots meta directive "noindex" (expected for app/account/checkout paths).'
+            : intentionalLikely
+              ? 'Page is marked "noindex" and is outside the sitemap (likely an intentional variant, draft, or non-public page).'
+              : 'Page contains robots meta directive "noindex" — confirm whether this exclusion is intentional.',
+          explanation: 'The noindex directive tells search engines not to show this URL in search results. This is often deliberate for near-duplicate variants, drafts, or private routes.',
           impact: utilityPage
-            ? 'Prevents internal utility page from competing with public catalog pages.'
-            : 'Complete removal from organic search index if intended to be public.',
+            ? 'Prevents internal utility/app pages from competing with public catalog pages.'
+            : 'Google will keep this URL out of search results while noindex is present.',
           recommendation: utilityPage
-            ? 'No action required if this utility page is intended to stay out of search results.'
-            : 'If this page is meant for search indexation, remove the noindex directive.',
-          evidence: `robots meta: "${htmlData.robotsMeta}"`,
+            ? 'No action required — private and app routes should stay excluded from public search.'
+            : 'Keep noindex if this page is intentionally excluded (e.g. near-duplicate variant or draft awaiting confirmation). Remove noindex only if you want Google to index this exact URL.',
+          evidence: `robots meta: "${htmlData.robotsMeta}"${inSitemap ? ' (URL is listed in sitemap)' : ' (URL is not in sitemap)'}`,
           dedupKey: `${pageUrl}::NOINDEX_DETECTED`,
-          aiFixAvailable: !utilityPage,
+          aiFixAvailable: false,
         });
       }
 

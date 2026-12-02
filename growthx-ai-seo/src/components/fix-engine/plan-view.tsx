@@ -319,7 +319,13 @@ export function PlanView({
               Step-by-step action plan ({visibleItems.length})
             </h2>
             <p className="mt-0.5 text-xs text-brand-500">
-              Click any issue to read what’s wrong in plain English and see exact fix steps for your website platform.
+              {(() => {
+                const proposalCount = visibleItems.filter(({ finding }) => isProposalFinding(finding)).length;
+                const measuredCount = visibleItems.length - proposalCount;
+                return proposalCount > 0
+                  ? `${measuredCount} measured ${measuredCount === 1 ? "issue" : "issues"} · ${proposalCount} strategic ${proposalCount === 1 ? "proposal" : "proposals"}. Click any item to see plain-English steps.`
+                  : "Click any issue to read what’s wrong in plain English and see exact fix steps for your website platform.";
+              })()}
             </p>
           </div>
 
@@ -473,6 +479,39 @@ export function PlanView({
 
 const TECH_JARGON_RE = /\b(json-?ld|canonical|hreflang|dom|http\s*\d|cls|lcp|inp|ttfb|h1|h2|meta\s+tag|schema\.org|og:|noindex|robots\.txt|crawl\s+depth|serp)\b/i;
 
+function isProposalFinding(f: GrowthOpportunity): boolean {
+  if (f.detailType === "CONVERSION_FUNNEL" || f.detailType === "REPORT_PLAN") return true;
+  if (/^proposal:/i.test(f.title || "")) return true;
+  return (f.evidence ?? []).some(
+    (e) =>
+      /finding kind/i.test(e.label || "") ||
+      /strategic proposal|not been measured/i.test(e.value || ""),
+  );
+}
+
+function findingSnapshotLabel(f: GrowthOpportunity): { dateText: string | null; staleWarning: string | null } {
+  const sourceScan = (f.evidence ?? []).find((e) => /source scan/i.test(e.label || ""));
+  const freshness = (f.evidence ?? []).find((e) => /scan freshness/i.test(e.label || ""));
+  if (sourceScan?.value) {
+    return {
+      dateText: `Scan ${sourceScan.value}`,
+      staleWarning: freshness?.value ?? null,
+    };
+  }
+  const rawDate = f.updatedAt || f.createdAt;
+  if (!rawDate) return { dateText: null, staleWarning: null };
+  try {
+    const d = new Date(rawDate);
+    if (Number.isNaN(d.getTime())) return { dateText: null, staleWarning: null };
+    return {
+      dateText: `Updated ${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+      staleWarning: null,
+    };
+  } catch {
+    return { dateText: null, staleWarning: null };
+  }
+}
+
 function FindingRow({
   finding: f,
   guideDifficulty,
@@ -512,6 +551,8 @@ function FindingRow({
   const group = groupOf(f.source);
   const lifecycle = f.lifecycle ?? "DETECTED";
   const pageCount = f.affectedCount ?? f.affectedPages?.length ?? 0;
+  const isProposal = isProposalFinding(f);
+  const snapshotMeta = findingSnapshotLabel(f);
   const plainHeadline =
     !f.summary || TECH_JARGON_RE.test(f.summary)
       ? guideWhatIsWrong || f.summary
@@ -543,7 +584,21 @@ function FindingRow({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[13.5px] font-semibold text-brand-950">{f.title}</span>
+                {isProposal && <Pill tone="info">Proposal</Pill>}
                 {f.potential === "HIGH" && <Pill tone="warn">High impact</Pill>}
+                {snapshotMeta.staleWarning && (
+                  <span
+                    title={snapshotMeta.staleWarning}
+                    className="inline-flex items-center rounded-full border border-warning-300 bg-warning-50 px-2 py-0.5 text-[10px] font-semibold text-warning-700"
+                  >
+                    Prior scan
+                  </span>
+                )}
+                {snapshotMeta.dateText && (
+                  <span className="font-mono text-[10px] text-brand-400">
+                    {snapshotMeta.dateText}
+                  </span>
+                )}
                 {lifecycle !== "DETECTED" && (
                   <Pill tone={lifecycle === "VERIFIED" || lifecycle === "MEASURED" ? "good" : "default"}>
                     {LIFECYCLE_LABEL[lifecycle] ?? lifecycle}
