@@ -365,12 +365,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         : clamp(options.pageLimit ?? limits.defaultPageLimit, 1, publicFirstAudit ? Math.min(10, limits.maxPageLimit) : limits.maxPageLimit),
       startedAt: new Date(),
     };
-    // Serialize initial verification requests for this site. Keep queue I/O
+    // Serialize initial audit requests for this site. Keep queue I/O
     // outside the transaction so a worker can load the committed job immediately.
     const reservation = options.firstAudit
       ? await this.prisma.$transaction(async (tx) => {
-          const lockKey = 'first-audit:' + (publicFirstAudit ? website.scope : websiteId);
-          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'first-audit:site:' + websiteId}, 0))`;
           const existing = await tx.crawlJob.findFirst({ where: { websiteId }, select: { id: true } });
           if (existing) return { existing };
           if (publicFirstAudit) {
@@ -378,6 +377,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             if (!project || claimScope(project.organizationId) !== website.scope) {
               throw new ForbiddenException('The website claim must belong to its project’s workspace.');
             }
+            await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'first-audit:organization:' + project.organizationId}, 0))`;
             const active = await tx.crawlJob.findMany({
               where: {
                 status: { in: ['PENDING', 'RUNNING'] },
