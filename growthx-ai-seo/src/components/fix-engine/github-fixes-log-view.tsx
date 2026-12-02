@@ -19,6 +19,7 @@ import {
   Globe,
   History,
   Layers,
+  Loader2,
   Printer,
   RefreshCw,
   Search,
@@ -817,6 +818,13 @@ export function GitHubFixesLogView({
   };
 
   const handleFixFindingWithGitHub = (finding: GrowthOpportunity) => {
+    if (isEngineerBusy || runPlanFixesMutation.isPending) {
+      setActionBanner({
+        tone: "bad",
+        text: "A GitHub PR is already running for this repository. Wait for it to finish, or select multiple checkboxes to batch up to 8 findings into one PR.",
+      });
+      return;
+    }
     if (!connectedRepo) {
       setShowRepoConnect(true);
       setSelectedFindingIds((prev) => (prev.includes(finding.id) ? prev : [...prev, finding.id]));
@@ -1486,9 +1494,18 @@ export function GitHubFixesLogView({
                 </ActionButton>
                 {readyLowRiskGroups.length > 0 && connectedRepo && (
                   <ActionButton
-                    disabled={!connectedRepo || isEngineerBusy || runLowRiskFixesMutation.isPending}
+                    disabled={!connectedRepo || runLowRiskFixesMutation.isPending}
                     icon={<Wrench size={12} />}
-                    onClick={() => runLowRiskFixesMutation.mutate()}
+                    onClick={() => {
+                      if (isEngineerBusy) {
+                        setActionBanner({
+                          tone: "bad",
+                          text: "A GitHub PR is already running for this repository. Wait for it to finish before starting another PR.",
+                        });
+                        return;
+                      }
+                      runLowRiskFixesMutation.mutate();
+                    }}
                   >
                     {runLowRiskFixesMutation.isPending
                       ? "Preparing Audit PR…"
@@ -1500,21 +1517,27 @@ export function GitHubFixesLogView({
                   disabled={
                     !connectedRepo ||
                     Boolean(repoMismatchInfo) ||
-                    isEngineerBusy ||
                     runPlanFixesMutation.isPending ||
                     selectedFindingIds.length > 8 ||
                     (selectedFindingIds.length === 0 && filteredFindings.length === 0)
                   }
                   icon={<GitPullRequest size={13} />}
-                  onClick={() =>
+                  onClick={() => {
+                    if (isEngineerBusy) {
+                      setActionBanner({
+                        tone: "bad",
+                        text: "A GitHub PR is already running for this repository. Wait for it to finish before opening another PR.",
+                      });
+                      return;
+                    }
                     runPlanFixesMutation.mutate({
                       findingIds: selectedFindingIds.length > 0 ? selectedFindingIds : undefined,
                       sourceModule:
                         moduleFilter === "ALL"
                           ? undefined
                           : GROUPS.find((g) => g.id === moduleFilter)?.sources[0],
-                    })
-                  }
+                    });
+                  }}
                 >
                   {runPlanFixesMutation.isPending
                     ? "Opening GitHub PR…"
@@ -1550,6 +1573,12 @@ export function GitHubFixesLogView({
                   const isPrAwaitingMerge = Boolean(prUrl) && !isPrMerged && !isTaskComplete;
                   const isTaskRunning = ["PENDING", "RUNNING"].includes(fRun?.status ?? "");
                   const isTaskFailed = fRun?.status === "FAILED" && !isTaskComplete;
+                  const isThisRowTransitioning =
+                    transition.isPending && transition.variables?.id === f.id;
+                  const isThisRowStarting =
+                    runPlanFixesMutation.isPending &&
+                    (runPlanFixesMutation.variables?.findingIds?.includes(f.id) ?? false);
+                  const isThisRowBusy = isTaskRunning || isThisRowStarting;
 
                   return (
                     <div
@@ -1631,7 +1660,7 @@ export function GitHubFixesLogView({
                         )}
                         {lc === "DETECTED" && !isTaskComplete && (
                           <ActionButton
-                            disabled={transition.isPending}
+                            disabled={isThisRowTransitioning}
                             onClick={() => transition.mutate({ id: f.id, to: "QUEUED" })}
                           >
                             Add to plan
@@ -1640,7 +1669,7 @@ export function GitHubFixesLogView({
                         {!["VERIFIED", "RESOLVED"].includes(lc) &&
                           (isTaskComplete || ["QUEUED", "APPROVED", "VERIFYING"].includes(lc)) && (
                             <ActionButton
-                              disabled={transition.isPending}
+                              disabled={isThisRowTransitioning}
                               icon={<CheckCircle2 size={12} />}
                               onClick={() =>
                                 transition.mutate({
@@ -1663,13 +1692,19 @@ export function GitHubFixesLogView({
                         {(!prUrl || isTaskComplete || isConfirmedByWorkflow) && (
                           <ActionButton
                             variant={isTaskComplete || isConfirmedByWorkflow ? "secondary" : "primary"}
-                            disabled={isEngineerBusy || runPlanFixesMutation.isPending}
-                            icon={<GitPullRequest size={12} />}
+                            disabled={isThisRowBusy}
+                            icon={
+                              isThisRowBusy ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <GitPullRequest size={12} />
+                              )
+                            }
                             onClick={() => handleFixFindingWithGitHub(f)}
                           >
-                            {isTaskRunning
+                            {isThisRowBusy
                               ? "Fixing on GitHub…"
-                            : isTaskComplete || isConfirmedByWorkflow
+                              : isTaskComplete || isConfirmedByWorkflow
                                 ? "Re-run on GitHub"
                                 : isTaskFailed
                                   ? "Retry on GitHub"

@@ -1062,6 +1062,8 @@ export interface GrowthOpportunity {
   confidence: number;
   priority: number;
   affectedPages: string[];
+  createdAt?: string | null;
+  updatedAt?: string | null;
   status: "OPEN" | "ACTIONED" | "DISMISSED" | "RESOLVED";
   lifecycle?:
     | "DETECTED"

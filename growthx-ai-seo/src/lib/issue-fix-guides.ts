@@ -106,6 +106,9 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
   const origin = cleanOrigin(input.domain);
   const pages = (input.affectedPages ?? []).filter(Boolean);
   const firstUrl = pages[0] || `${origin}/`;
+  // Match strictly on finding type & title FIRST so unrelated words in summaries
+  // (like "CTR" or "description") never hijack Schema, Search Console, or GA4 guides.
+  const primaryKey = `${input.issueType ?? ""} ${input.title}`.toUpperCase();
   const key = `${input.issueType ?? ""} ${input.title} ${input.summary ?? ""} ${input.source ?? ""}`.toUpperCase();
 
   const finalize = (spec: {
@@ -139,6 +142,178 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
       ),
     };
   };
+
+  // ── 0. Explicit high-specificity guides matched on primaryKey (type + title) FIRST ──
+
+  if (
+    primaryKey.includes("SEARCH CONSOLE") ||
+    primaryKey.includes("GSC") ||
+    (primaryKey.includes("CONNECT") && primaryKey.includes("INTEGRATION"))
+  ) {
+    return finalize({
+      whatIsWrong:
+        input.summary?.trim() ||
+        "Google Search Console is either not connected yet or has not synced recent click data for this website.",
+      whyItMatters:
+        "Search Console is the only source of exact Google search clicks, impressions, keyword rankings, and indexing alerts for your site.",
+      difficulty: "no_code",
+      estimatedTime: "2–3 mins",
+      platformSteps: {
+        wordpress: [
+          "Open Settings → Integrations in Reigel.",
+          "Click Connect Google and sign in with the Google account that owns your Search Console property.",
+          "Pick your website property (e.g. sc-domain:yourdomain.com) and click Save.",
+        ],
+        shopify: [
+          "Open Settings → Integrations in Reigel.",
+          "Click Connect Google and select your verified Search Console property for your store.",
+          "Return to Organic Search and click Refresh to load 28-day search clicks.",
+        ],
+        webflow: [
+          "Open Settings → Integrations in Reigel.",
+          "Click Connect Google, authorize read-only Search Console access, and select your domain property.",
+        ],
+        wix: [
+          "Open Settings → Integrations in Reigel.",
+          "Click Connect Google and select the Search Console property connected to your Wix site.",
+        ],
+        developer: [
+          "Verify ownership of the domain in Google Search Console (DNS TXT or HTML tag).",
+          "Connect the verified property in Reigel under Settings → Integrations → Google.",
+        ],
+      },
+      verifySteps: [
+        "Open Organic Search or Traffic in Reigel and confirm your 28-day clicks and top queries appear.",
+      ],
+    });
+  }
+
+  if (
+    primaryKey.includes("GA4") ||
+    primaryKey.includes("CONVERSION TRACKING") ||
+    primaryKey.includes("GOOGLE ANALYTICS") ||
+    primaryKey.includes("CONVERSION_FUNNEL")
+  ) {
+    return finalize({
+      whatIsWrong:
+        input.summary?.trim() ||
+        "Key customer actions (orders, form leads, calls, or WhatsApp clicks) are not yet tracked as GA4 conversion events.",
+      whyItMatters:
+        "Without conversion events in Google Analytics 4, you can see page views but cannot tell which SEO pages and keywords actually bring paying customers.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "10–20 mins",
+      platformSteps: {
+        wordpress: [
+          "Install Google Site Kit or GTM4WP and connect your GA4 Measurement ID (G-XXXXXXXX).",
+          "In Google Analytics → Admin → Events, mark your key actions (form_submit, purchase, whatsapp_click) as Key Events.",
+          "Connect your GA4 property in Reigel under Settings → Integrations.",
+        ],
+        shopify: [
+          "Open Shopify Admin → Sales Channels → Google & YouTube and link your GA4 property.",
+          "Verify purchase, add_to_cart, and begin_checkout events fire in GA4 DebugView.",
+        ],
+        webflow: [
+          "Add your GA4 Measurement ID in Site Settings → Apps & Integrations → Google Analytics.",
+          "Mark your thank-you page or form submission event as a Key Event inside GA4.",
+        ],
+        wix: [
+          "Open Marketing & SEO → Marketing Integrations → Google Analytics and connect your GA4 ID.",
+          "Enable conversion events in GA4 Admin → Events.",
+        ],
+        developer: [
+          "Install gtag.js or Google Tag Manager with your GA4 Measurement ID.",
+          "Fire `gtag('event', 'generate_lead', ...)` or `purchase` on key conversions and mark them as Key Events in GA4.",
+        ],
+      },
+      verifySteps: [
+        "Trigger a test lead/click on your site and confirm the event appears in GA4 → Reports → Realtime.",
+      ],
+    });
+  }
+
+  if (
+    primaryKey.includes("SCHEMA") ||
+    primaryKey.includes("STRUCTURED DATA") ||
+    primaryKey.includes("JSON-LD") ||
+    primaryKey.includes("JSON_LD")
+  ) {
+    return finalize({
+      whatIsWrong:
+        input.summary?.trim() ||
+        "Your pages are missing structured data (JSON-LD schema) that clearly tells Google and AI assistants your business details, products, prices, and FAQs.",
+      whyItMatters:
+        "Schema markup unlocks rich results (stars, prices, FAQs) on Google and gives ChatGPT, Gemini, and Perplexity verified facts to cite your business accurately.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "10–15 mins",
+      platformSteps: {
+        wordpress: [
+          "Open Yoast SEO or Rank Math → Schema settings for your site and key pages.",
+          "Set your Organization / LocalBusiness details (name, logo, phone, address, service areas) and enable Product/FAQ schema on commercial pages.",
+          "Save and clear your site cache.",
+        ],
+        shopify: [
+          "Most modern Shopify themes include Product JSON-LD — verify your theme outputs price, availability, and brand.",
+          "Add Organization/LocalBusiness JSON-LD in theme.liquid or via a lightweight SEO app.",
+        ],
+        webflow: [
+          "Open Page Settings → Custom Code → Inside <head> tag.",
+          "Paste a clean <script type=\"application/ld+json\"> block for Organization/LocalBusiness or Product and Publish.",
+        ],
+        wix: [
+          "Open SEO Tools → Structured Data Markup in Wix.",
+          "Add Organization, LocalBusiness, or Product JSON-LD markup to your key pages and Publish.",
+        ],
+        developer: [
+          `Add valid JSON-LD <script type="application/ld+json"> markup (Organization/LocalBusiness/Product/FAQPage) to ${firstUrl} matching visible page content.`,
+          "Validate the live URL in Google Rich Results Test.",
+        ],
+      },
+      exampleLabel: "Example Organization / LocalBusiness JSON-LD",
+      exampleCode: `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "name": "Your Business Name",\n  "url": "${origin}"\n}\n</script>`,
+      verifySteps: [
+        `Test ${firstUrl} in Google Rich Results Test (search.google.com/test/rich-results) and confirm zero schema errors.`,
+      ],
+    });
+  }
+
+  if (
+    primaryKey.includes("AI MODELS CITE") ||
+    primaryKey.includes("ZERO AI BRAND") ||
+    primaryKey.includes("AI_VISIBILITY") ||
+    primaryKey.includes("AI_ZERO_VISIBILITY")
+  ) {
+    return finalize({
+      whatIsWrong:
+        input.summary?.trim() ||
+        "AI assistants (ChatGPT, Gemini, Perplexity, Claude) are citing competitors or omitting your brand when buyers ask about your products.",
+      whyItMatters:
+        "More buyers now ask AI assistants for recommendations before searching Google. Clear answer pages, proof signals, and consistent citations help AI engines recommend you.",
+      difficulty: "no_code",
+      estimatedTime: "20–30 mins",
+      platformSteps: {
+        wordpress: [
+          "Publish or update a clear service/product page answering the exact buyer question in the first 2 paragraphs.",
+          "Include concrete facts (pricing, delivery/service areas, turnaround time, customer reviews) and FAQ schema.",
+        ],
+        shopify: [
+          "Strengthen product/collection descriptions with clear buyer-focused answers, specifications, and FAQs.",
+          "Ensure your brand and product names match across your site, Google Business Profile, and directories.",
+        ],
+        webflow: [
+          "Add a dedicated comparison or buyer-guide page targeting the missed prompt and link to it from your main navigation or homepage.",
+        ],
+        wix: [
+          "Add a clear Q&A section and structured product/service details to your main commercial pages and Publish.",
+        ],
+        developer: [
+          input.recommendedAction?.trim() || "Create a dedicated, crawlable HTML page directly answering the buyer query with structured JSON-LD entity markup.",
+        ],
+      },
+      verifySteps: [
+        "Re-run AI Visibility after publishing updates to track whether your citation share improves.",
+      ],
+    });
+  }
 
   if (key.includes("MULTIPLE TITLE") || key.includes("MULTIPLE_TITLE_TAGS") || key.includes("MULTIPLE META DESCRIPTION") || key.includes("MULTIPLE_META_DESCRIPTIONS")) {
     const isTitle = key.includes("TITLE");

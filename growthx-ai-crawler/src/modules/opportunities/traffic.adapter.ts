@@ -170,7 +170,31 @@ export class TrafficAdapter implements FindingAdapter {
       this.logger.debug(`Traffic report snapshot inspection skipped: ${err.message}`);
     }
 
-    // 1. Search Console real query data if available in prisma
+    // 1. Search Console connection status & real query data
+    let gscConnected = false;
+    let ga4Connected = false;
+    try {
+      if (this.prisma.integration?.findMany) {
+        const connectedIntegrations = await this.prisma.integration.findMany({
+          where: {
+            projectId,
+            provider: { in: ['search_console', 'analytics'] },
+            status: 'CONNECTED',
+          },
+          select: { provider: true, selectedResourceId: true, updatedAt: true },
+        });
+        gscConnected = connectedIntegrations.some(
+          (i) => i.provider === 'search_console' && Boolean(i.selectedResourceId),
+        );
+        ga4Connected = connectedIntegrations.some(
+          (i) => i.provider === 'analytics' && Boolean(i.selectedResourceId),
+        );
+      }
+    } catch (err: any) {
+      this.logger.debug(`Integration status check skipped: ${err.message}`);
+    }
+
+    let searchRowsCount = 0;
     try {
       const searchRows = (this.prisma as any).searchConsoleRow
         ? await (this.prisma as any).searchConsoleRow.findMany({
@@ -179,6 +203,7 @@ export class TrafficAdapter implements FindingAdapter {
             take: 50,
           })
         : [];
+      searchRowsCount = searchRows.length;
 
       // Striking distance queries (positions 4 to 20 with notable impressions)
       const strikingDistanceRows = searchRows.filter(
@@ -248,24 +273,24 @@ export class TrafficAdapter implements FindingAdapter {
       this.logger.debug(`Search console row inspection skipped: ${err.message}`);
     }
 
-    // 2. High-value landing pages & analytics conversion
+    // 2. Priority commercial landing pages (explicitly labelled as a strategic proposal, not a measured defect)
     findings.push({
       projectId,
       organizationId,
       fingerprint: `traffic::high-value-pages::${projectId}`,
       source: 'ANALYTICS',
       category: 'SEO',
-      title: `Funnel search authority to your highest-converting landing pages`,
-      summary: `Choose target pages using your connected analytics. This recommendation does not include a measured page-level conversion comparison.`,
-      recommendedAction: `Add prominent contextual internal links from blog guides and high-traffic pages directly to your primary service and conversion pages.`,
+      title: `Proposal: Strengthen internal links to your priority commercial pages`,
+      summary: `Choose target product or service pages using your connected analytics. This is a strategic proposal and does not include a measured page-level conversion comparison.`,
+      recommendedAction: `Add prominent contextual internal links from blog guides and high-traffic pages directly to your primary service and commercial landing pages.`,
       evidence: [
+        { label: 'Finding Kind', value: 'Strategic proposal (not a measured defect)', source: 'Recommendation' },
         { label: 'Measurement status', value: 'Page-level conversion lift has not been measured for this recommendation.', source: 'Data availability' },
-        { label: 'SEO Lever', value: 'Internal PageRank flow boosts target page indexing and rank', source: 'Google Ranking Factors' },
       ],
-      potential: 'HIGH',
+      potential: 'MEDIUM',
       effort: 'LOW',
-      confidence: 85,
-      impact: 80,
+      confidence: 80,
+      impact: 70,
       fixClass: 'APPROVAL',
       affectedPages: [],
       affectedCount: 1,
@@ -273,49 +298,75 @@ export class TrafficAdapter implements FindingAdapter {
       detailRef: projectId,
     });
 
-    // 3. Google Search Console & GA4 Integration / Real-time Telemetry
-    findings.push({
-      projectId,
-      organizationId,
-      fingerprint: `traffic::gsc-connection::${projectId}`,
-      source: 'SEARCH_CONSOLE',
-      category: 'SEO',
-      title: `Connect Google Search Console & Analytics to track daily click and keyword trends`,
-      summary: `Direct Search Console integration enables daily tracking of search impressions, ranking movements, and CTR performance by keyword and device.`,
-      recommendedAction: `Connect your verified Search Console property in project settings to enable real-time keyword position tracking.`,
-      evidence: [
-        { label: 'Integration Target', value: domain, source: 'Search Console Settings' },
-        { label: 'Telemetry Type', value: 'Google Search Console API (URL inspection, query impressions, CTR)', source: 'Platform Settings' },
-      ],
-      potential: 'HIGH',
-      effort: 'LOW',
-      confidence: 95,
-      impact: 85,
-      fixClass: 'MANUAL',
-      affectedPages: [],
-      affectedCount: 1,
-      detailType: 'INTEGRATION',
-      detailRef: projectId,
-    });
+    // 3. Google Search Console & GA4 Integration — ONLY emit when actually disconnected,
+    // or emit a distinct stale-data notice if connected with zero query rows.
+    if (!gscConnected) {
+      findings.push({
+        projectId,
+        organizationId,
+        fingerprint: `traffic::gsc-connection::${projectId}`,
+        source: 'SEARCH_CONSOLE',
+        category: 'SEO',
+        title: `Connect Google Search Console to track daily click and keyword trends`,
+        summary: `No connected Search Console property was found for ${domain}. Connecting Search Console unlocks real click, impression, and keyword position data across your reports.`,
+        recommendedAction: `Open Settings → Integrations and connect your verified Google Search Console property for ${domain}.`,
+        evidence: [
+          { label: 'Integration Status', value: 'Not connected', source: 'Project Integrations' },
+          { label: 'Integration Target', value: domain, source: 'Search Console Settings' },
+        ],
+        potential: 'HIGH',
+        effort: 'LOW',
+        confidence: 95,
+        impact: 85,
+        fixClass: 'MANUAL',
+        affectedPages: [],
+        affectedCount: 1,
+        detailType: 'INTEGRATION',
+        detailRef: projectId,
+      });
+    } else if (searchRowsCount === 0 && !findings.some((f) => f.fingerprint.startsWith('traffic::report-'))) {
+      findings.push({
+        projectId,
+        organizationId,
+        fingerprint: `traffic::gsc-stale-data::${projectId}`,
+        source: 'SEARCH_CONSOLE',
+        category: 'SEO',
+        title: `Refresh Google Search Console data for ${domain}`,
+        summary: `Google Search Console is connected, but no recent query rows are cached yet for ${domain}. Refresh your Traffic or Organic Search view to pull the latest 28-day click data.`,
+        recommendedAction: `Open Organic Search and click Refresh, or confirm the selected Search Console property matches https://${domain}.`,
+        evidence: [
+          { label: 'Integration Status', value: ga4Connected ? 'Search Console & GA4 connected (awaiting fresh rows)' : 'Search Console connected (awaiting fresh rows)', source: 'Project Integrations' },
+        ],
+        potential: 'MEDIUM',
+        effort: 'LOW',
+        confidence: 85,
+        impact: 60,
+        fixClass: 'MANUAL',
+        affectedPages: [],
+        affectedCount: 1,
+        detailType: 'INTEGRATION',
+        detailRef: projectId,
+      });
+    }
 
-    // 4. Mobile Usability & Core Web Vitals
+    // 4. Mobile Usability & Core Web Vitals (strategic proposal)
     findings.push({
       projectId,
       organizationId,
       fingerprint: `traffic::core-web-vitals::${projectId}`,
       source: 'SEARCH_CONSOLE',
       category: 'TECHNICAL',
-      title: `Optimize mobile Core Web Vitals (LCP & CLS) to improve Google mobile rankings`,
-      summary: `Google's mobile-first index evaluates page speed, Largest Contentful Paint (LCP < 2.5s), and visual stability (CLS < 0.1) as direct search ranking factors.`,
-      recommendedAction: `Compress hero images, preload critical web fonts, and defer non-essential third-party JavaScript.`,
+      title: `Proposal: Review mobile Core Web Vitals (LCP & CLS) on key landing pages`,
+      summary: `Google evaluates page speed (LCP < 2.5s) and visual stability (CLS < 0.1) as mobile ranking signals. Verify live vitals in Speed & Vitals before prioritizing engineering work.`,
+      recommendedAction: `Compress hero images, preload critical web fonts, and defer non-essential third-party JavaScript on slow landing pages.`,
       evidence: [
-        { label: 'Search Ranking Factor', value: 'Page Experience & Core Web Vitals benchmark', source: 'Google Search Central' },
+        { label: 'Finding Kind', value: 'Strategic proposal (verify in Speed & Vitals)', source: 'Recommendation' },
         { label: 'Target Metrics', value: 'LCP under 2.5s, CLS under 0.1, INP under 200ms', source: 'Web Vitals Guide' },
       ],
-      potential: 'HIGH',
+      potential: 'MEDIUM',
       effort: 'MEDIUM',
-      confidence: 90,
-      impact: 75,
+      confidence: 82,
+      impact: 68,
       fixClass: 'APPROVAL',
       affectedPages: [],
       affectedCount: 1,
@@ -323,24 +374,24 @@ export class TrafficAdapter implements FindingAdapter {
       detailRef: projectId,
     });
 
-    // 5. XML Sitemap & Indexation Health
+    // 5. XML Sitemap & Indexation Health (strategic proposal)
     findings.push({
       projectId,
       organizationId,
       fingerprint: `traffic::sitemap-indexation::${projectId}`,
       source: 'SEARCH_CONSOLE',
       category: 'TECHNICAL',
-      title: `Submit XML sitemap and verify search indexation coverage for ${domain}`,
-      summary: `Submitting an up-to-date XML sitemap accelerates indexation of newly published content and ensures Google discovers all canonical URLs.`,
-      recommendedAction: `Generate a dynamic XML sitemap (sitemap.xml), reference it in robots.txt, and submit to Google Search Console.`,
+      title: `Proposal: Confirm XML sitemap is submitted in Search Console for ${domain}`,
+      summary: `An up-to-date XML sitemap helps Google discover new and updated canonical URLs faster.`,
+      recommendedAction: `Verify sitemap.xml is live, referenced in robots.txt, and submitted in Google Search Console.`,
       evidence: [
+        { label: 'Finding Kind', value: 'Strategic proposal (checklist item)', source: 'Recommendation' },
         { label: 'Target Property', value: domain, source: 'Crawler Inspection' },
-        { label: 'Indexation Best Practice', value: 'Clean XML sitemap with self-referencing canonicals', source: 'Google SEO Starter Guide' },
       ],
-      potential: 'HIGH',
+      potential: 'MEDIUM',
       effort: 'LOW',
-      confidence: 92,
-      impact: 70,
+      confidence: 85,
+      impact: 62,
       fixClass: 'AUTO',
       affectedPages: [],
       affectedCount: 1,

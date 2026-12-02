@@ -41,8 +41,8 @@ export class AiVisibilityAdapter implements FindingAdapter {
     const businessName = project.name || project.websites[0]?.domain || 'your business';
     const domain = (project.websites[0]?.domain || '').toLowerCase().replace(/^www\./, '');
 
-    // 1. Locate the latest AI Visibility scan or journey
-    const [latestJourney, latestScan] = await Promise.all([
+    // 1. Locate the latest COMPLETED/PARTIAL scan AND check whether a newer scan failed/incomplete
+    const [latestJourney, latestCompletedScan, latestOverallScan] = await Promise.all([
       this.prisma.aiVisibilityJourney.findFirst({
         where: { projectId, scanId: { not: null } },
         orderBy: { createdAt: 'desc' },
@@ -54,18 +54,49 @@ export class AiVisibilityAdapter implements FindingAdapter {
         },
         orderBy: { createdAt: 'desc' },
       }),
-    ]);
-
-    let scanId = latestJourney?.scanId || latestScan?.id;
-    if (!scanId) {
-      const anyScan = await this.prisma.aiVisibilityScan.findFirst({
+      this.prisma.aiVisibilityScan.findFirst({
         where: { projectId },
         orderBy: { createdAt: 'desc' },
-      });
-      scanId = anyScan?.id;
-    }
+      }),
+    ]);
 
+    const latestJourneyCompleted =
+      latestJourney && ['COMPLETED', 'READY'].includes(String(latestJourney.status || '').toUpperCase());
+    const scanId = (latestJourneyCompleted ? latestJourney?.scanId : null) || latestCompletedScan?.id;
+
+    // Never surface findings from a failed/incomplete scan with no completed baseline
     if (!scanId) return [];
+
+    const sourceScanDate =
+      (latestCompletedScan?.id === scanId ? latestCompletedScan.createdAt : latestJourney?.createdAt) ??
+      latestCompletedScan?.createdAt ??
+      new Date();
+    const scanDateLabel = new Date(sourceScanDate).toISOString().slice(0, 10);
+    const newerRunIncomplete = Boolean(
+      (latestOverallScan &&
+        latestOverallScan.id !== scanId &&
+        !['COMPLETED', 'PARTIAL'].includes(String(latestOverallScan.status || '').toUpperCase())) ||
+        (latestJourney &&
+          !latestJourneyCompleted &&
+          latestJourney.createdAt &&
+          new Date(latestJourney.createdAt).getTime() >= new Date(sourceScanDate).getTime()),
+    );
+    const scanProvenanceEvidence = [
+      {
+        label: 'Source Scan',
+        value: `${scanDateLabel} (${scanId.slice(0, 8)})`,
+        source: 'AI Visibility Scan',
+      },
+      ...(newerRunIncomplete
+        ? [
+            {
+              label: 'Scan Freshness',
+              value: `From prior completed scan (${scanDateLabel}) — latest AI Visibility run did not complete`,
+              source: 'Scan Status',
+            },
+          ]
+        : []),
+    ];
 
     // 2. Fetch all successfully saved assistant responses
     const responses = await this.prisma.aiVisibilityResponse.findMany({
@@ -174,6 +205,7 @@ export class AiVisibilityAdapter implements FindingAdapter {
           { label: 'Lost Queries', value: uniquePrompts.length.toString(), source: 'AI Mentions' },
           { label: 'Example Query', value: sample.promptText, source: 'AI Prompts' },
           { label: 'AI Engine', value: this.formatEngine(sample.provider, sample.model), source: 'AI Responses' },
+          ...scanProvenanceEvidence,
         ],
         potential: 'HIGH',
         effort: 'MEDIUM',
@@ -212,6 +244,7 @@ export class AiVisibilityAdapter implements FindingAdapter {
             { label: 'Omitted Queries', value: uniqueUnmentioned.length.toString(), source: 'AI Visibility Scan' },
             { label: 'Example Query', value: sample.promptText, source: 'Buyer Prompts' },
             { label: 'AI Assistant', value: this.formatEngine(sample.provider, sample.model), source: 'AI Engine' },
+            ...scanProvenanceEvidence,
           ],
           potential: 'HIGH',
           effort: 'MEDIUM',
