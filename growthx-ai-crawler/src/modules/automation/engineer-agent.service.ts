@@ -851,12 +851,22 @@ export class EngineerAgentService {
           if (++rejectedFinishes >= 3) throw new Error('Metadata integration checks failed. No pull request was pushed.');
           continue;
         }
-        if (box.changed.size === 0 && zeroChangeChallenges < 1 && turn <= MAX_TURNS - 3) {
+        if (box.changed.size === 0 && zeroChangeChallenges < 2 && turn <= MAX_TURNS - 2) {
           const proposedSummary = String(action.summary ?? '').trim();
           const unreadMatches = recon.matchedFiles.filter((f) => !everReadPaths.has(f)).slice(0, 6);
+          const claimsEdited = /\b(fixed|updated|added|changed|modified|replaced|differentiated|implemented|created|removed|repaired|corrected)\b/i.test(
+            proposedSummary,
+          );
           const claimsAlreadyFixed = /\b(already|dynamically|resolving|resolved|present|no change|ensures|configured)\b/i.test(
             proposedSummary,
           );
+          if (claimsEdited) {
+            zeroChangeChallenges += 1;
+            const editHint = `You wrote "${clip(proposedSummary, 160)}" in finish, but 0 files have been modified in this run. Describing a fix in finish does NOT change the repository. Call {"tool":"edit",...} or {"tool":"replace_lines",...} now to apply the actual code change to the target file(s), then call finish.`;
+            history.push({ call: 'zero-change edit check', result: editHint });
+            steps.push(this.step('review_check', clip(editHint, 300), false));
+            continue;
+          }
           if (unreadMatches.length > 0 || claimsAlreadyFixed) {
             zeroChangeChallenges += 1;
             const filesHint = unreadMatches.length
