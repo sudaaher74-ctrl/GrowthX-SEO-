@@ -123,7 +123,7 @@ export class BacklinkIntelligenceService {
 
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      include: { websites: { where: { scope: 'own' } } },
+      include: { websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] } } },
     });
     if (!project) throw new NotFoundException(`Project ${projectId} not found.`);
 

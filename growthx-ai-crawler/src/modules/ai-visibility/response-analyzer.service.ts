@@ -34,7 +34,9 @@ export class ResponseAnalyzerService {
 
   private async analyzeResponse(response: any) {
     const project = response.scanRun.scan.project;
-    const ownDomains = project.websites.filter((w: any) => w.scope === 'own').map((w: any) => w.domain);
+    const ownDomains = project.websites
+      .filter((w: any) => w.scope === 'own' || (typeof w.scope === 'string' && w.scope.startsWith('claim:')))
+      .map((w: any) => w.domain);
     const competitorDomains = project.competitors.map((c: any) => c.domain);
 
     const systemInstruction = `

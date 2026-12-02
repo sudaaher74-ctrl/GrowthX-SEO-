@@ -9,7 +9,7 @@ const words = (text: string): string[] => {
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 async function context(prisma: PrismaService, projectId: string) {
-  const project = await prisma.project.findUnique({ where: { id: projectId }, include: { websites: { where: { scope: 'own' } }, competitors: { include: { website: true } } } });
+  const project = await prisma.project.findUnique({ where: { id: projectId }, include: { websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] } }, competitors: { include: { website: true } } } });
   if (!project) throw new NotFoundException('Project not found');
   const ids = [...project.websites.map(w => w.id), ...project.competitors.map(c => c.websiteId).filter((id): id is string => !!id)];
   const jobs = ids.length ? await prisma.crawlJob.findMany({ where: { websiteId: { in: ids }, status: 'COMPLETED' }, orderBy: { createdAt: 'desc' }, distinct: ['websiteId'], select: { id: true, websiteId: true } }) : [];

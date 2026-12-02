@@ -63,7 +63,7 @@ export class PromptEngineService {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
       include: {
-        websites: { where: { scope: 'own' } },
+        websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] } },
         competitors: true,
       },
     });
@@ -296,7 +296,7 @@ NEVER insert the customer's brand name ("${project.name}") into generic discover
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
       include: {
-        websites: { where: { scope: 'own' } },
+        websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] } },
         competitors: true,
       },
     });

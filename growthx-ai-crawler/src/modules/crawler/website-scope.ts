@@ -37,6 +37,11 @@ export function isOwnOrClaimScope(scope: string | null | undefined): boolean {
   return scope === OWN_SCOPE || isClaimScope(scope);
 }
 
+/** Prisma `where` clause matching a project's own site whether verified (`own`) or claimed (`claim:<orgId>`). */
+export const OWN_OR_CLAIM_SCOPE_WHERE = {
+  OR: [{ scope: OWN_SCOPE }, { scope: { startsWith: 'claim:' } }],
+};
+
 /** A competitor's website as tracked by one project, and only that project. */
 export function competitorScope(projectId: string): string {
   if (!projectId) throw new Error('A competitor website belongs to a project.');

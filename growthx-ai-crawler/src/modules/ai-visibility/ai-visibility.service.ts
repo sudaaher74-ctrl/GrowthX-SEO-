@@ -106,7 +106,7 @@ export class AiVisibilityService {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
       include: {
-        websites: { where: { scope: 'own' } },
+        websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] } },
         competitors: true,
       },
     });
@@ -603,7 +603,7 @@ export class AiVisibilityService {
       where: { id: projectId },
       include: {
         businessProfile: true,
-        websites: { where: { scope: 'own' } },
+        websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] } },
         competitors: true,
       },
     });

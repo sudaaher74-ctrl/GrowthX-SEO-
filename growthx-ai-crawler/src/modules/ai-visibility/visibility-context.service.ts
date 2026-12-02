@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { load } from "cheerio";
 import { PrismaService } from "../../database/prisma.service";
+import { OWN_OR_CLAIM_SCOPE_WHERE } from "../crawler/website-scope";
 import { StorageService } from "../../storage/storage.service";
 import { GoogleReportService } from "../search-intelligence/google-report.service";
 import { CompetitorIntelReportService } from "../competitor-action-engine/competitor-intel-report.service";
@@ -21,7 +22,7 @@ export class VisibilityContextService {
       include: {
         businessProfile: true,
         websites: {
-          where: { scope: "own" },
+          where: OWN_OR_CLAIM_SCOPE_WHERE,
           orderBy: { createdAt: "asc" },
           take: 1,
         },

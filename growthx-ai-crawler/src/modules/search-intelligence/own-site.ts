@@ -1,6 +1,6 @@
 import { PrismaService } from '../../database/prisma.service';
 import { USABLE_CRAWL } from '../crawler/crawl-selection';
-import { OWN_SCOPE } from '../crawler/website-scope';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 
 export interface OwnSite {
   website: { id: string; domain: string; url: string };
@@ -17,7 +17,7 @@ export interface OwnSite {
  */
 export async function ownSite(prisma: PrismaService, projectId: string): Promise<OwnSite | null> {
   const website = await prisma.website.findFirst({
-    where: { projectId, scope: OWN_SCOPE },
+    where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE },
     orderBy: { createdAt: 'asc' },
     select: { id: true, domain: true, url: true },
   });

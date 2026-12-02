@@ -25,7 +25,7 @@ export class MetricsEngineService {
       where: { id: projectId },
       include: {
         businessProfile: true,
-        websites: { where: { scope: 'own' } },
+        websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] } },
         competitors: true,
       },
     });
