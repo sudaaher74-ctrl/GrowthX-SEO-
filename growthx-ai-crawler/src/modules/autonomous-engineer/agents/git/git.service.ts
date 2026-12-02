@@ -48,7 +48,13 @@ export class GitService {
     timeoutMs = resolveGitBlockTimeoutMs(),
     auth?: { origin: string; token: string },
   ): SimpleGit {
+    const authenticated = Boolean(auth?.token.trim());
+    if (authenticated && auth?.origin !== 'https://github.com') {
+      throw new Error('Authenticated Git operations require the HTTPS GitHub origin.');
+    }
     const git = simpleGit({
+      // Only authenticated transports set one fixed, origin-scoped header below.
+      ...(authenticated ? { unsafe: { allowUnsafeConfigEnvCount: true } } : {}),
       ...(baseDir ? { baseDir } : {}),
       timeout: { block: timeoutMs },
       config: [

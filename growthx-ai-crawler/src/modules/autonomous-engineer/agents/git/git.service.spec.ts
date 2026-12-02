@@ -72,6 +72,9 @@ describe('GitService', () => {
     expect(clone.mock.calls[0][0]).toBe('https://github.com/o/r.git');
     expect(clone.mock.calls[0][0]).not.toContain('ghp_supersecret');
     expect(clone.mock.calls[0][0]).not.toContain('x-access-token');
+    expect(mockSimpleGit).toHaveBeenCalledWith(expect.objectContaining({
+      unsafe: { allowUnsafeConfigEnvCount: true },
+    }));
     expect(env).toHaveBeenCalledWith('GIT_CONFIG_COUNT', '1');
     expect(env).toHaveBeenCalledWith('GIT_CONFIG_KEY_0', 'http.https://github.com/.extraHeader');
     expect(env).toHaveBeenCalledWith(
