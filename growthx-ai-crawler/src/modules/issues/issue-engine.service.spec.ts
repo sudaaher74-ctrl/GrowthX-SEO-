@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { IssueEngineService, DetectedIssueInput } from './issue-engine.service';
 import { PrismaService } from '../../database/prisma.service';
 import * as cheerio from 'cheerio';
+import type { IndexabilityReasonCode } from '../crawler/indexability';
 
 describe('IssueEngineService', () => {
   let service: IssueEngineService;
@@ -32,6 +33,22 @@ describe('IssueEngineService', () => {
     }).compile();
 
     service = module.get<IssueEngineService>(IssueEngineService);
+  });
+
+  it.each([
+    ['/catalog', '', [], true],
+    ['/app', '', [], true],
+    ['/catalog', 'noindex, follow', [], false],
+    ['/shop', '', ['X_ROBOTS_TAG_NOINDEX'], false],
+  ] as Array<[string, string, IndexabilityReasonCode[], boolean]>)('checks missing canonical for %s with robots %s and reasons %j', async (path, robotsMeta, reasons, expected) => {
+    const html = '<html><head><title>Catalog</title></head><body></body></html>';
+    const issues = await service.evaluateAndPersistIssues(
+      'job', 'project', 'site', 'page', `https://example.com${path}`, 200, [], html, cheerio.load(html),
+      { title: 'Catalog', h1: [], h2: [], h3: [], robotsMeta } as any, [],
+      { internalCount: 1, externalCount: 0, brokenAnchors: [], nofollowLinks: [] } as any,
+      { wordCount: 300, headingStructureErrors: [] } as any, [], false, true, 'OTHER', reasons,
+    );
+    expect(issues.some((issue) => issue.issueType === 'MISSING_CANONICAL')).toBe(expected);
   });
 
   it('detects missing title, thin content, and sets proper severity', async () => {

@@ -119,6 +119,32 @@ describe('EngineerAgentService', () => {
 
   const INSTRUCTION = 'Change the homepage title to New title';
 
+  it('includes measured canonical and indexing evidence from the current project audit', async () => {
+    const url = 'https://acme.in/app/cart';
+    const measuredAt = '2026-12-01T10:01:16.953Z';
+    prisma.growthOpportunity = { findMany: jest.fn().mockResolvedValue([{
+      id: 'audit-1', source: 'WEBSITE', title: 'Missing canonical', summary: 'Canonical absent',
+      recommendedAction: 'Check canonical', affectedPages: [url],
+    }]) };
+    prisma.crawlJob = { findFirst: jest.fn().mockResolvedValue({ id: 'latest-own-audit' }) };
+    prisma.page = { findMany: jest.fn().mockResolvedValue([{
+      url, crawledAt: new Date(measuredAt), statusCode: 200, canonicalUrl: null, indexabilityReason: [],
+    }]) };
+    const start = jest.spyOn(service, 'start').mockImplementation(async () => ({ run: {} as any, done: Promise.resolve({} as any) }));
+
+    await service.startForFindings('proj_1', 'org_1', { findingIds: ['audit-1'] });
+    expect(prisma.crawlJob.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'COMPLETED', website: { projectId: 'proj_1', scope: 'own' } },
+    }));
+    expect(prisma.page.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { crawlJobId: 'latest-own-audit', url: { in: [url] } },
+    }));
+    expect(start.mock.calls[0][2]).toContain('Never infer intent from the URL path alone');
+    expect(start.mock.calls[0][3]?.[0].crawlEvidence).toEqual([
+      { url, measuredAt, statusCode: 200, canonicalUrl: null, explicitNoindex: false },
+    ]);
+  });
+
   it.each([false, true])('rejects a saved audit group before queuing when latest evidence is absent (detected: %s)', async (detected) => {
     prisma.growthOpportunity = { findMany: jest.fn().mockResolvedValue(detected ? [{
       id: 'orphan-finding', source: 'WEBSITE', detailType: 'ISSUE_GROUP', detailRef: 'ORPHAN_GROUP',

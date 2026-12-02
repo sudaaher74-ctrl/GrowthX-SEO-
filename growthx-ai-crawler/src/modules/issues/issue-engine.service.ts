@@ -9,6 +9,7 @@ import { ValidatedSchema } from '../analyzer/schema-validator.service';
 import { fingerprintFor, fingerprintScope, issueGroupKey } from './fingerprint.util';
 import { detectSoft404 } from './soft-404';
 import { normalizeUrl } from '../crawler/url/url-normalizer';
+import type { IndexabilityReasonCode } from '../crawler/indexability';
 
 export interface DetectedIssueInput {
   issueType: string;
@@ -66,12 +67,16 @@ export class IssueEngineService {
     schemas: ValidatedSchema[],
     inSitemap: boolean,
     robotsTxtExists: boolean,
-    pageType: string = 'OTHER'
+    pageType: string = 'OTHER',
+    indexabilityReasons: readonly IndexabilityReasonCode[] = [],
   ): Promise<PersistedIssue[]> {
     const issues: DetectedIssueInput[] = [];
     const isHomePage = this.isRootUrl(pageUrl);
     const utilityPage = /\/(?:app\/)?(?:login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(pageUrl).pathname);
-    const searchContent = !utilityPage && !/(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(htmlData.robotsMeta || '');
+    const explicitNoindex = indexabilityReasons.includes('META_ROBOTS_NOINDEX') ||
+      indexabilityReasons.includes('X_ROBOTS_TAG_NOINDEX') ||
+      /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(htmlData.robotsMeta || '');
+    const searchContent = !utilityPage && !explicitNoindex;
     const is2xx = statusCode >= 200 && statusCode < 300;
     const canonicalTargets = [...new Set((htmlData.canonicalUrls || [htmlData.canonicalUrl]).filter(Boolean).map(url => normalizeUrl(url!)).filter(Boolean))];
     if (is2xx) {
@@ -234,7 +239,7 @@ export class IssueEngineService {
     }
 
     // 5. Canonical checks
-    if (!htmlData.canonicalUrl) {
+    if (!htmlData.canonicalUrl && is2xx && !explicitNoindex) {
       issues.push({
         issueType: 'MISSING_CANONICAL',
         severity: 'HIGH',
@@ -249,7 +254,7 @@ export class IssueEngineService {
         dedupKey: `${pageUrl}::MISSING_CANONICAL`,
         aiFixAvailable: true,
       });
-    } else {
+    } else if (htmlData.canonicalUrl) {
       const canonical = htmlData.canonicalUrl.trim();
       // Broken protocol
       if (canonical.startsWith('http://') && pageUrl.startsWith('https://')) {

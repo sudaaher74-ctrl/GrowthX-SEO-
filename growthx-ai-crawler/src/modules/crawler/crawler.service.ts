@@ -1295,7 +1295,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             schemas,
             inSitemap,
             true,
-            pageType
+            pageType,
+            indexability.reasons.map((reason) => reason.code),
           );
 
           // The legacy engine knows nothing about rendering, so the highest-value
