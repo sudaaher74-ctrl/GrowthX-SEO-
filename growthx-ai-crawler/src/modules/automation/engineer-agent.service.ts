@@ -1045,7 +1045,7 @@ export class EngineerAgentService {
       const label = `${action.tool}${action.path ? ` ${action.path}` : action.pattern ? ` "${clip(action.pattern, 40)}"` : ''}${action.tool === 'read' || action.tool === 'replace_lines' ? `:${action.start ?? 1}-${action.end ?? readEndDefault}` : ''}`;
       history.push({ call: label, result });
 
-      const stepEntry: RunStep = this.step(action.tool, clip(ok ? label : `${label}: ${result}`, 240), ok);
+      const stepEntry: RunStep = this.step(action.tool!, clip(ok ? label : `${label}: ${result}`, 240), ok);
       if (ok && (isEdit || action.tool === 'create' || action.tool === 'metadata') && action.path) {
         const matchedFinding =
           findingsContext[editIndex % Math.max(findingsContext.length, 1)] ?? findingsContext[0];
