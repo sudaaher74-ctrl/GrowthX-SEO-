@@ -66,16 +66,20 @@ export class SecurityService {
   async verifyDomainOwnership(domain: string, token: string): Promise<boolean> {
     this.logger.log(`Verifying ownership of domain ${domain} with token ${token}...`);
     
-    // 1. Try DNS TXT Record check
-    try {
-      const records = await dns.promises.resolveTxt(domain);
-      const flatRecords = records.flat();
-      if (flatRecords.some(r => r.includes(`growthx-verification=${token}`) || r.includes(token))) {
-        this.logger.log(`Domain ${domain} ownership verified via DNS TXT record.`);
-        return true;
+    // 1. Try DNS TXT Record check on the root domain and on the documented
+    //    `_growthx-challenge.<domain>` host (the instructions shown to customers).
+    const bareDomain = domain.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/^www\./i, '');
+    for (const host of [bareDomain, `_growthx-challenge.${bareDomain}`]) {
+      try {
+        const records = await dns.promises.resolveTxt(host);
+        const flatRecords = records.map((chunks) => chunks.join(''));
+        if (flatRecords.some((r) => r.includes(`growthx-verification=${token}`) || r.includes(token))) {
+          this.logger.log(`Domain ${domain} ownership verified via DNS TXT record on ${host}.`);
+          return true;
+        }
+      } catch (dnsError) {
+        this.logger.debug(`DNS TXT verification failed or not found for ${host}`, dnsError);
       }
-    } catch (dnsError) {
-      this.logger.debug(`DNS TXT verification failed or not found for ${domain}`, dnsError);
     }
 
     // 2. Try HTML Meta Tag check on homepage (connection-time SSRF-hardened, bounded size & redirects)
