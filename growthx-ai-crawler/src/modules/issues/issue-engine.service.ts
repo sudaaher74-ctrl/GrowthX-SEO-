@@ -745,12 +745,30 @@ export class IssueEngineService {
       }
     }
 
-    // 19. Duplicate Title check across crawl job
-    if (htmlData.title && statusCode === 200) {
+    const isDistinctIndexableCandidate = (otherUrl?: string | null): boolean => {
+      if (!otherUrl) return false;
+      try {
+        const cur = new URL(pageUrl);
+        const oth = new URL(otherUrl);
+        // Never treat query-parameter variants of the same pathname (e.g. ?category=milk vs ?category=by-products
+        // or ?plan=starter vs ?plan=agency) as duplicate SEO pages.
+        if (cur.pathname.replace(/\/+$/, '') === oth.pathname.replace(/\/+$/, '')) return false;
+        // Never compare against private/utility/auth routes.
+        if (/\/(?:app|admin|dashboard|delivery|chatbot|api|login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(oth.pathname)) {
+          return false;
+        }
+        return true;
+      } catch {
+        return true;
+      }
+    };
+
+    // 19. Duplicate Title check across crawl job (indexable public pages with distinct pathnames only)
+    if (htmlData.title && statusCode === 200 && searchContent) {
       const dupTitle = await this.prisma.page.findFirst({
         where: { crawlJobId, title: htmlData.title, NOT: { id: pageId } },
       });
-      if (dupTitle) {
+      if (dupTitle && isDistinctIndexableCandidate(dupTitle.url)) {
         issues.push({
           issueType: 'DUPLICATE_TITLE',
           severity: 'HIGH',
@@ -768,12 +786,12 @@ export class IssueEngineService {
       }
     }
 
-    // 20. Duplicate Meta Description check across crawl job
+    // 20. Duplicate Meta Description check across crawl job (indexable public pages with distinct pathnames only)
     if (htmlData.metaDescription && statusCode === 200 && searchContent) {
       const dupDesc = await this.prisma.page.findFirst({
         where: { crawlJobId, metaDescription: htmlData.metaDescription, NOT: { id: pageId } },
       });
-      if (dupDesc) {
+      if (dupDesc && isDistinctIndexableCandidate(dupDesc.url)) {
         issues.push({
           issueType: 'DUPLICATE_META_DESCRIPTION',
           severity: 'MEDIUM',

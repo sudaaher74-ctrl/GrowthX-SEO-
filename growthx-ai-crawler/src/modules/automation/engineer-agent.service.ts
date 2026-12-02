@@ -641,9 +641,11 @@ export class EngineerAgentService {
 
       if (steps.some((step) => step.step === 'stopped')) throw new Error(`The engineer stopped before completing the change. Nothing was pushed. ${outcome.summary}`);
       if (box.changed.size === 0) {
-        return this.finish(runId, AutomationRunStatus.FAILED, steps, {
-          error: 'The engineer finished without changing any files. No pull request was created.',
-        });
+        const verifiedInRepo = /\b(verified|already|correctly|distinct|handled|configured|present)\b/i.test(outcome.summary || '');
+        const msg = verifiedInRepo
+          ? `No repository change needed: ${clip(outcome.summary, 280)} Re-audit your live website after deploying your latest branch to refresh this finding.`
+          : 'The engineer finished without changing any files. No pull request was created.';
+        return this.finish(runId, AutomationRunStatus.FAILED, steps, { error: msg });
       }
       const changed = [...box.changed];
       const hasExistingCodeEdit = steps.some(
