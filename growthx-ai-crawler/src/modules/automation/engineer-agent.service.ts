@@ -13,6 +13,7 @@ import { metadataAcceptance } from './metadata-acceptance';
 import { AutomationService } from './automation.service';
 import { measuredFinding } from '../opportunities/finding-evidence';
 import { assertActorCanUseRepository, assertRepositoryAuthorized } from './repository-auth';
+import { parseSitemapXml } from '../crawler/discovery/sitemap-parser';
 
 interface RunStep {
   at: string;
@@ -563,14 +564,16 @@ export class EngineerAgentService {
       await this.prisma.automationRun.update({ where: { id: runId }, data: { steps: steps as any } });
 
       const context = await this.repoUnderstanding.analyzeRepository(dir);
-      const branch = `growthx-ai/engineer-${Date.now()}`;
-      await this.git.createFeatureBranch(dir, branch);
-      steps.push(this.step('branch', branch, true));
-
       const box = new RepoSandbox(dir);
       const website = await this.prisma.website?.findFirst({ where: { projectId, scope: 'own' }, select: { domain: true } });
       let origin = '';
       if (website?.domain) { try { const url = new URL(website.domain.includes('://') ? website.domain : `https://${website.domain}`); if (['https:', 'http:'].includes(url.protocol)) origin = url.origin; } catch { /* No verified site origin for route evidence. */ } }
+      if (origin && context.appRoot) {
+        await this.verifyRepositorySite(box, context.appRoot, origin, `${repo.owner}/${repo.name}`);
+      }
+      const branch = `growthx-ai/engineer-${Date.now()}`;
+      await this.git.createFeatureBranch(dir, branch);
+      steps.push(this.step('branch', branch, true));
       const detectedFramework =
         context.framework && context.framework !== 'Unknown'
           ? context.appRoot && context.appRoot !== '.'
@@ -593,7 +596,7 @@ export class EngineerAgentService {
       if (steps.some((step) => step.step === 'stopped')) throw new Error(`The engineer stopped before completing the change. Nothing was pushed. ${outcome.summary}`);
       if (box.changed.size === 0) {
         return this.finish(runId, AutomationRunStatus.FAILED, steps, {
-          error: `The engineer finished without changing any files. ${outcome.summary}`,
+          error: 'The engineer finished without changing any files. No pull request was created.',
         });
       }
       const changed = [...box.changed];
@@ -782,7 +785,7 @@ export class EngineerAgentService {
         timeoutMs: 45000,
       });
 
-      const action = completion.refused ? null : parseAction(completion.text);
+      let action = completion.refused ? null : parseAction(completion.text);
       if (!action || !action.tool || !isUsableAction(completion.text) || completion.refused) {
         malformed += 1;
         history.push({
@@ -868,7 +871,11 @@ export class EngineerAgentService {
           }
         }
         const summary = clip(String(action.summary ?? '').trim() || 'No summary was given.', 2000);
-        steps.push(this.step('finish', clip(summary, 200), true));
+        if (box.changed.size === 0) {
+          steps.push(this.step('finish', 'The repository contains no changes from this run.', false));
+        } else {
+          steps.push(this.step('finish', clip(summary, 200), true));
+        }
         return { summary };
       }
 
@@ -877,6 +884,12 @@ export class EngineerAgentService {
       let syntaxReverted = false;
       let isPreReadReminder = false;
       const actionPath = (action.path ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+      let readForReplacement = false;
+      if (action.tool === 'replace_lines' && readPaths.has(actionPath) && !box.hasReadRange(actionPath, action.start!, action.end!)) {
+        // Present the exact source and let the engineer resubmit. Never apply the unreviewed replacement.
+        action = { tool: 'read', path: actionPath, start: action.start, end: action.end };
+        readForReplacement = true;
+      }
       const isEdit = action.tool === 'edit' || action.tool === 'replace_lines';
       const isWriteTool = isEdit || action.tool === 'create' || action.tool === 'metadata';
       try {
@@ -962,6 +975,9 @@ export class EngineerAgentService {
           readPaths.add(actionPath);
           everReadPaths.add(actionPath);
           if (failedEditsByFile.has(actionPath)) readAfterFailure.add(actionPath);
+          if (readForReplacement) {
+            result += '\nThe proposed edit was not applied. Review these lines, then resubmit replace_lines for this range if the edit is still correct.';
+          }
         }
         if (isEdit || action.tool === 'metadata') {
           readPaths.delete(actionPath);
@@ -1135,6 +1151,28 @@ export class EngineerAgentService {
         },
       }).catch(() => undefined);
     }
+  }
+
+  private async verifyRepositorySite(box: RepoSandbox, appRoot: string, siteOrigin: string, repository: string): Promise<void> {
+    const publicDir = appRoot === '.' ? 'public' : `${appRoot}/public`;
+    const [robots, xml] = await Promise.all([
+      box.source(`${publicDir}/robots.txt`).catch(() => ''),
+      box.source(`${publicDir}/sitemap.xml`).catch(() => ''),
+    ]);
+    const [directive, ...others] = [...robots.matchAll(/^\s*sitemap:\s*(\S+)/gim)];
+    if (!directive || others.length || !xml) return;
+    const sitemapUrl = URL.canParse(directive[1]) ? new URL(directive[1]) : null;
+    if (!sitemapUrl || !['https:', 'http:'].includes(sitemapUrl.protocol) || sitemapUrl.pathname !== '/sitemap.xml') return;
+    const host = (url: URL) => url.hostname.replace(/^www\./, '');
+    const repositoryHost = host(sitemapUrl);
+    const projectHost = host(new URL(siteOrigin));
+    if (repositoryHost === projectHost) return;
+    const sitemap = parseSitemapXml(xml);
+    if (sitemap.kind !== 'urlset' || !sitemap.entries.length) return;
+    const pages = sitemap.entries.map(({ loc }) => URL.canParse(loc) ? new URL(loc) : null);
+    if (!pages.every((page) => page && ['https:', 'http:'].includes(page.protocol) && host(page) === repositoryHost) ||
+        !pages.some((page) => page?.pathname === '/')) return;
+    throw new Error(`GitHub repository ${repository} declares ${repositoryHost} as its website, but this Fix Engine run targets ${projectHost}. Use Change repo to connect the repository for ${projectHost}.`);
   }
 
   private runTool(box: RepoSandbox, a: Action): Promise<string> {

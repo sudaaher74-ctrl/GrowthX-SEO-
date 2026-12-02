@@ -501,6 +501,11 @@ export class RepoSandbox {
     return hits.length > 0 ? hits.join('\n') : 'No matches.';
   }
 
+  hasReadRange(rel: string, start: number, end: number): boolean {
+    const observed = this.lastReads.get(this.clean(rel));
+    return !!observed && start >= observed.start && end <= observed.end;
+  }
+
   /** Replace only lines actually read, with a full-file stale-read check. */
   async replaceLines(rel: string, start: number, end: number, replacement: string): Promise<string> {
     const p = this.clean(rel);
