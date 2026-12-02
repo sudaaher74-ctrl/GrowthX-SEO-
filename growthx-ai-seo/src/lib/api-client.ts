@@ -679,6 +679,19 @@ export const api = {
       get<{ domain: string; items: import('./backlink-intelligence').DataForSeoBacklinkItem[]; totalCount: number }>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/intelligence/links?${domain ? `domain=${encodeURIComponent(domain)}&` : ''}limit=${limit}&offset=${offset}${mode ? `&mode=${mode}` : ''}${refresh ? '&refresh=true' : ''}`),
     anchors: (projectId: string, domain?: string, limit = 50, offset = 0, refresh?: boolean) =>
       get<{ domain: string; items: import('./backlink-intelligence').DataForSeoAnchorItem[]; totalCount: number }>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/intelligence/anchors?${domain ? `domain=${encodeURIComponent(domain)}&` : ''}limit=${limit}&offset=${offset}${refresh ? '&refresh=true' : ''}`),
+    usage: (projectId: string) =>
+      get<{
+        monthStart: string;
+        totalCostUsd: number;
+        monthlyBudgetUsd: number;
+        remainingBudgetUsd: number;
+        budgetExceeded: boolean;
+        totalRequests: number;
+        cacheHits: number;
+        cacheHitRate: number;
+        rowsReturned: number;
+        byEndpoint: Array<{ endpoint: string; requests: number; cacheHits: number; rowsReturned: number; costUsd: number }>;
+      }>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/usage`),
     linkGap: async (
       projectId: string,
       competitorDomain?: string,

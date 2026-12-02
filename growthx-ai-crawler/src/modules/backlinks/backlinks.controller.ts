@@ -32,6 +32,7 @@ import { BacklinkDiscovery } from "./backlink-discovery.service";
 import { RecommendationService } from "./recommendation.service";
 import { BacklinkIntelligenceService } from "./backlink-intelligence.service";
 import { BacklinkOutreachService, OutreachKind, OutreachStatus } from "./backlink-outreach.service";
+import { BacklinkBudgetService } from "./backlink-budget.service";
 import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class CreateOutreachDraftDto {
@@ -102,7 +103,13 @@ export class BacklinksController {
     private readonly recommendations: RecommendationService,
     private readonly intelligence: BacklinkIntelligenceService,
     private readonly outreach: BacklinkOutreachService,
+    private readonly budget: BacklinkBudgetService,
   ) {}
+
+  @Get("usage")
+  getUsageSummary(@Param("projectId") projectId: string) {
+    return this.budget.getUsageSummary(projectId);
+  }
 
   private assertCanForceRefresh(req: any, forceRefresh: boolean) {
     if (forceRefresh && req?.membershipRole === "VIEWER") {

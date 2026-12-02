@@ -91,8 +91,47 @@ export class DataForSeoBacklinksService {
   private readonly BASE = 'https://api.dataforseo.com/v3';
   private readonly TIMEOUT_MS = 60_000;
   private readonly MAX_RETRIES = 3;
+  private readonly BREAKER_THRESHOLD = 5;
+  private readonly BREAKER_COOLDOWN_MS = 60_000;
+
+  private consecutiveFailures = 0;
+  private circuitOpenedAt: number | null = null;
+  private readonly inFlight = new Map<string, Promise<{ result: any; task?: any; costUsd: number | null }>>();
 
   constructor(private readonly config: ConfigService) {}
+
+  resetCircuitBreaker(): void {
+    this.consecutiveFailures = 0;
+    this.circuitOpenedAt = null;
+  }
+
+  private assertCircuitClosed(path: string): void {
+    if (this.circuitOpenedAt === null) return;
+    if (Date.now() - this.circuitOpenedAt >= this.BREAKER_COOLDOWN_MS) {
+      // Half-open: allow one probe
+      this.circuitOpenedAt = null;
+      this.consecutiveFailures = Math.max(0, this.BREAKER_THRESHOLD - 1);
+      return;
+    }
+    throw new DataForSeoBacklinksError(
+      'DataForSEO circuit breaker is temporarily open after repeated upstream failures. Please retry in 60 seconds.',
+      503,
+      path,
+    );
+  }
+
+  private recordFailure(): void {
+    this.consecutiveFailures += 1;
+    if (this.consecutiveFailures >= this.BREAKER_THRESHOLD) {
+      this.circuitOpenedAt = Date.now();
+      this.logger.error(`DataForSEO circuit breaker OPENED after ${this.consecutiveFailures} consecutive failures.`);
+    }
+  }
+
+  private recordSuccess(): void {
+    this.consecutiveFailures = 0;
+    this.circuitOpenedAt = null;
+  }
 
   /**
    * Resolves authentication credentials from environment variables.
@@ -122,6 +161,29 @@ export class DataForSeoBacklinksService {
    * Executes a POST request to DataForSEO with retry logic for 429 rate limits.
    */
   private async executeRequest<T = any>(
+    path: string,
+    payload: any,
+    method: 'POST' | 'GET' = 'POST',
+    attempt = 1,
+  ): Promise<{ result: T; task?: any; costUsd: number | null }> {
+    this.assertCircuitClosed(path);
+    const dedupeKey = attempt === 1 ? `${method}:${path}:${JSON.stringify(payload ?? null)}` : null;
+    if (dedupeKey && this.inFlight.has(dedupeKey)) {
+      return this.inFlight.get(dedupeKey)!;
+    }
+
+    const run = this.executeRequestRaw<T>(path, payload, method, attempt);
+    if (!dedupeKey) return run;
+
+    this.inFlight.set(dedupeKey, run);
+    try {
+      return await run;
+    } finally {
+      this.inFlight.delete(dedupeKey);
+    }
+  }
+
+  private async executeRequestRaw<T = any>(
     path: string,
     payload: any,
     method: 'POST' | 'GET' = 'POST',
@@ -158,6 +220,7 @@ export class DataForSeoBacklinksService {
         response = await axios.post(url, payload, axiosConfig);
       }
     } catch (error: any) {
+      this.recordFailure();
       throw new DataForSeoBacklinksError(
         `Network error communicating with DataForSEO at ${path}: ${error?.message || 'unknown error'}`,
         500,
@@ -168,13 +231,17 @@ export class DataForSeoBacklinksService {
     const body = response.data;
     const httpStatus = response.status;
 
+    if (httpStatus >= 500) {
+      this.recordFailure();
+    }
+
     // Handle Rate Limiting with exponential backoff
     if (httpStatus === 429 || body?.status_code === 42900) {
       if (attempt < this.MAX_RETRIES) {
         const delayMs = attempt * 1500;
         this.logger.warn(`DataForSEO rate limit reached at ${path}. Retrying in ${delayMs}ms (attempt ${attempt}/${this.MAX_RETRIES})…`);
         await new Promise((resolve) => setTimeout(resolve, delayMs));
-        return this.executeRequest<T>(path, payload, method, attempt + 1);
+        return this.executeRequestRaw<T>(path, payload, method, attempt + 1);
       }
       throw new DataForSeoBacklinksError('DataForSEO rate limit exceeded. Please try again shortly.', 429, path);
     }
@@ -227,6 +294,7 @@ export class DataForSeoBacklinksService {
 
     const costUsd = typeof task.cost === 'number' ? task.cost : typeof body.cost === 'number' ? body.cost : null;
     const result = Array.isArray(task.result) ? task.result[0] : task.result;
+    this.recordSuccess();
 
     return { result, task, costUsd };
   }
@@ -429,11 +497,202 @@ export class DataForSeoBacklinksService {
   }
 
   /**
-   * 5. TASK QUEUE PATTERNS (task_post and task_get fallback)
-   * Generic task post for high-volume or async queues.
+   * 5. ACCOUNT BALANCE MONITORING
+   * Endpoint: GET /v3/appendix/user_data
+   */
+  async getAccountBalance(): Promise<{
+    balanceUsd: number | null;
+    totalDepositedUsd: number | null;
+    totalSpentUsd: number | null;
+  }> {
+    const { result } = await this.executeRequest<any>('/appendix/user_data', null, 'GET');
+    const money = result?.money ?? {};
+    return {
+      balanceUsd: typeof money.balance === 'number' ? money.balance : null,
+      totalDepositedUsd: typeof money.total === 'number' ? money.total : null,
+      totalSpentUsd: typeof money.spent === 'number' ? money.spent : null,
+    };
+  }
+
+  /**
+   * 6. REFERRING NETWORKS
+   * Endpoint: POST /v3/backlinks/referring_networks/live
+   */
+  async getReferringNetworks(
+    domain: string,
+    options?: { networkAddressType?: 'ip' | 'subnet'; limit?: number; offset?: number },
+  ): Promise<{ items: any[]; totalCount: number; costUsd: number | null }> {
+    const target = bareDomain(domain) ?? domain;
+    const { result, costUsd } = await this.executeRequest('/backlinks/referring_networks/live', [
+      {
+        target,
+        network_address_type: options?.networkAddressType ?? 'subnet',
+        limit: Math.min(Math.max(options?.limit ?? 100, 1), 1000),
+        offset: Math.max(options?.offset ?? 0, 0),
+      },
+    ]);
+    const items = Array.isArray(result?.items) ? result.items : [];
+    return { items, totalCount: typeof result?.total_count === 'number' ? result.total_count : items.length, costUsd };
+  }
+
+  /**
+   * 7. BACKLINK COMPETITORS
+   * Endpoint: POST /v3/backlinks/competitors/live
+   */
+  async getCompetitors(
+    domain: string,
+    options?: { limit?: number; offset?: number },
+  ): Promise<{ items: any[]; totalCount: number; costUsd: number | null }> {
+    const target = bareDomain(domain) ?? domain;
+    const { result, costUsd } = await this.executeRequest('/backlinks/competitors/live', [
+      {
+        target,
+        limit: Math.min(Math.max(options?.limit ?? 50, 1), 500),
+        offset: Math.max(options?.offset ?? 0, 0),
+      },
+    ]);
+    const items = Array.isArray(result?.items) ? result.items : [];
+    return { items, totalCount: typeof result?.total_count === 'number' ? result.total_count : items.length, costUsd };
+  }
+
+  /**
+   * 8. DOMAIN INTERSECTION (Competitor Link Gap)
+   * Endpoint: POST /v3/backlinks/domain_intersection/live
+   */
+  async getDomainIntersection(
+    targets: Record<string, string>,
+    options?: { excludeTargets?: string[]; limit?: number; offset?: number },
+  ): Promise<{ items: any[]; totalCount: number; costUsd: number | null }> {
+    const payload: Record<string, any> = {
+      targets,
+      limit: Math.min(Math.max(options?.limit ?? 100, 1), 1000),
+      offset: Math.max(options?.offset ?? 0, 0),
+    };
+    if (options?.excludeTargets?.length) {
+      payload.exclude_targets = options.excludeTargets;
+    }
+    const { result, costUsd } = await this.executeRequest('/backlinks/domain_intersection/live', [payload]);
+    const items = Array.isArray(result?.items) ? result.items : [];
+    return { items, totalCount: typeof result?.total_count === 'number' ? result.total_count : items.length, costUsd };
+  }
+
+  /**
+   * 9. PAGE INTERSECTION
+   * Endpoint: POST /v3/backlinks/page_intersection/live
+   */
+  async getPageIntersection(
+    targets: Record<string, string>,
+    options?: { excludeTargets?: string[]; limit?: number; offset?: number },
+  ): Promise<{ items: any[]; totalCount: number; costUsd: number | null }> {
+    const payload: Record<string, any> = {
+      targets,
+      limit: Math.min(Math.max(options?.limit ?? 100, 1), 1000),
+      offset: Math.max(options?.offset ?? 0, 0),
+    };
+    if (options?.excludeTargets?.length) {
+      payload.exclude_targets = options.excludeTargets;
+    }
+    const { result, costUsd } = await this.executeRequest('/backlinks/page_intersection/live', [payload]);
+    const items = Array.isArray(result?.items) ? result.items : [];
+    return { items, totalCount: typeof result?.total_count === 'number' ? result.total_count : items.length, costUsd };
+  }
+
+  /**
+   * 10. TIMESERIES SUMMARY & NEW/LOST TIMESERIES
+   */
+  async getTimeseriesSummary(
+    domain: string,
+    options?: { dateFrom?: string; dateTo?: string; groupRange?: 'day' | 'week' | 'month' },
+  ): Promise<{ items: any[]; costUsd: number | null }> {
+    const target = bareDomain(domain) ?? domain;
+    const payload: Record<string, any> = { target, group_range: options?.groupRange ?? 'month' };
+    if (options?.dateFrom) payload.date_from = options.dateFrom;
+    if (options?.dateTo) payload.date_to = options.dateTo;
+    const { result, costUsd } = await this.executeRequest('/backlinks/timeseries_summary/live', [payload]);
+    return { items: Array.isArray(result?.items) ? result.items : [], costUsd };
+  }
+
+  async getNewAndLostSummary(
+    domain: string,
+    options?: { dateFrom?: string; dateTo?: string; groupRange?: 'day' | 'week' | 'month' },
+  ): Promise<{ items: any[]; costUsd: number | null }> {
+    const target = bareDomain(domain) ?? domain;
+    const payload: Record<string, any> = { target, group_range: options?.groupRange ?? 'month' };
+    if (options?.dateFrom) payload.date_from = options.dateFrom;
+    if (options?.dateTo) payload.date_to = options.dateTo;
+    const { result, costUsd } = await this.executeRequest('/backlinks/timeseries_new_lost_summary/live', [payload]);
+    return { items: Array.isArray(result?.items) ? result.items : [], costUsd };
+  }
+
+  /**
+   * 11. DOMAIN PAGES SUMMARY
+   * Endpoint: POST /v3/backlinks/domain_pages_summary/live
+   */
+  async getPagesSummary(
+    domain: string,
+    options?: { limit?: number; offset?: number },
+  ): Promise<{ items: any[]; totalCount: number; costUsd: number | null }> {
+    const target = bareDomain(domain) ?? domain;
+    const { result, costUsd } = await this.executeRequest('/backlinks/domain_pages_summary/live', [
+      {
+        target,
+        limit: Math.min(Math.max(options?.limit ?? 100, 1), 1000),
+        offset: Math.max(options?.offset ?? 0, 0),
+      },
+    ]);
+    const items = Array.isArray(result?.items) ? result.items : [];
+    return { items, totalCount: typeof result?.total_count === 'number' ? result.total_count : items.length, costUsd };
+  }
+
+  /**
+   * 12. BULK SCREENING ENDPOINTS (cost-effective batch checks up to 1,000 targets)
+   */
+  async getBulkBacklinks(targets: string[]): Promise<{ items: any[]; costUsd: number | null }> {
+    const { result, costUsd } = await this.executeRequest('/backlinks/bulk_backlinks/live', [
+      { targets: targets.slice(0, 1000) },
+    ]);
+    return { items: Array.isArray(result?.items) ? result.items : [], costUsd };
+  }
+
+  async getBulkRanks(targets: string[]): Promise<{ items: any[]; costUsd: number | null }> {
+    const { result, costUsd } = await this.executeRequest('/backlinks/bulk_ranks/live', [
+      { targets: targets.slice(0, 1000) },
+    ]);
+    return { items: Array.isArray(result?.items) ? result.items : [], costUsd };
+  }
+
+  async getBulkReferringDomains(targets: string[]): Promise<{ items: any[]; costUsd: number | null }> {
+    const { result, costUsd } = await this.executeRequest('/backlinks/bulk_referring_domains/live', [
+      { targets: targets.slice(0, 1000) },
+    ]);
+    return { items: Array.isArray(result?.items) ? result.items : [], costUsd };
+  }
+
+  async getBulkSpamScore(targets: string[]): Promise<{ items: any[]; costUsd: number | null }> {
+    const { result, costUsd } = await this.executeRequest('/backlinks/bulk_spam_score/live', [
+      { targets: targets.slice(0, 1000) },
+    ]);
+    return { items: Array.isArray(result?.items) ? result.items : [], costUsd };
+  }
+
+  async getBulkNewAndLostBacklinks(
+    targets: string[],
+    dateFrom?: string,
+  ): Promise<{ items: any[]; costUsd: number | null }> {
+    const payload: Record<string, any> = { targets: targets.slice(0, 1000) };
+    if (dateFrom) payload.date_from = dateFrom;
+    const { result, costUsd } = await this.executeRequest('/backlinks/bulk_new_lost_backlinks/live', [payload]);
+    return { items: Array.isArray(result?.items) ? result.items : [], costUsd };
+  }
+
+  /**
+   * 13. TASK QUEUE PATTERNS (task_post and task_get fallback, path-validated)
    */
   async postTask(endpoint: string, tasks: any[]): Promise<{ taskId: string; costUsd: number | null }> {
-    const cleanEndpoint = endpoint.replace(/^\//, '');
+    const cleanEndpoint = endpoint.replace(/^\/+/, '');
+    if (!/^[a-z0-9_/-]+$/i.test(cleanEndpoint) || cleanEndpoint.includes('..')) {
+      throw new DataForSeoBacklinksError(`Invalid DataForSEO endpoint: ${endpoint}`, 400);
+    }
     const { task, result, costUsd } = await this.executeRequest<any>(`/${cleanEndpoint}/task_post`, tasks);
     const taskId = task?.id || result?.id;
     if (!taskId) {
@@ -443,7 +702,10 @@ export class DataForSeoBacklinksService {
   }
 
   async getTaskResult<T = any>(endpoint: string, taskId: string): Promise<{ result: T; costUsd: number | null }> {
-    const cleanEndpoint = endpoint.replace(/^\//, '');
-    return this.executeRequest<T>(`/${cleanEndpoint}/task_get/${taskId}`, null, 'GET');
+    const cleanEndpoint = endpoint.replace(/^\/+/, '');
+    if (!/^[a-z0-9_/-]+$/i.test(cleanEndpoint) || cleanEndpoint.includes('..')) {
+      throw new DataForSeoBacklinksError(`Invalid DataForSEO endpoint: ${endpoint}`, 400);
+    }
+    return this.executeRequest<T>(`/${cleanEndpoint}/task_get/${encodeURIComponent(taskId)}`, null, 'GET');
   }
 }

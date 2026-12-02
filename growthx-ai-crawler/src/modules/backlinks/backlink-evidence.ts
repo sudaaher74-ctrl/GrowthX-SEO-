@@ -53,6 +53,8 @@ export type ExtractedLink = {
   targetHost: string;
   targetKind: "OWN" | "COMPETITOR";
   anchorText: string;
+  surroundingText?: string;
+  sourceCanonical?: string | null;
   rel: string[];
   linkType: "TEXT" | "IMAGE" | "OTHER";
   placement: "CONTENT" | "NAVIGATION" | "FOOTER" | "SIDEBAR" | "UNKNOWN";
@@ -84,6 +86,15 @@ export function extractBacklinks(
     base = linkUrl($("base[href]").first().attr("href") ?? finalUrl, finalUrl);
   } catch {
     /* ignore malformed base */
+  }
+  const sourceCanonicalRaw = $('link[rel="canonical"]').first().attr("href")?.trim();
+  let sourceCanonical: string | null = null;
+  if (sourceCanonicalRaw) {
+    try {
+      sourceCanonical = linkUrl(sourceCanonicalRaw, base);
+    } catch {
+      sourceCanonical = null;
+    }
   }
   $("a[href]").each((_, element) => {
     try {
@@ -137,12 +148,21 @@ export function extractBacklinks(
         placement,
         pageNofollow,
       ]);
+      const surroundingRaw = $(element)
+        .closest("p,li,blockquote,td")
+        .first()
+        .text()
+        .replace(/\s+/g, " ")
+        .trim();
+      const surroundingText = surroundingRaw ? surroundingRaw.slice(0, 240) : undefined;
       if (found.size < 500 || found.has(key))
         found.set(key, {
           targetUrl,
           targetHost,
           targetKind,
           anchorText,
+          surroundingText,
+          sourceCanonical,
           rel,
           linkType,
           placement,

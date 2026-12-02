@@ -9,6 +9,7 @@ import {
 } from './dataforseo-backlinks.service';
 import { BacklinksService } from './backlinks.service';
 import { RecommendationService } from './recommendation.service';
+import { BacklinkBudgetService } from './backlink-budget.service';
 
 export interface CompetitorLinkGapCompetitorMatch {
   competitorDomain: string;
@@ -96,6 +97,7 @@ export class BacklinkIntelligenceService {
     private readonly dataforseo: DataForSeoBacklinksService,
     @Optional() private readonly backlinks?: BacklinksService,
     @Optional() private readonly recommendations?: RecommendationService,
+    @Optional() private readonly budget?: BacklinkBudgetService,
   ) {}
 
   /**
@@ -182,6 +184,9 @@ export class BacklinkIntelligenceService {
     const target = resolved.domain;
     const kind = domain ? targetKind : resolved.targetKind;
 
+    const budgetCheck = await this.budget?.assertWithinBudget(projectId, 'syncDomainIntelligence', target);
+    const startedAt = Date.now();
+
     // Parallel calls to DataForSEO live endpoints
     const [summaryRes, refDomainsRes, backlinksRes, anchorsRes] = await Promise.all([
       this.dataforseo.getDomainSummary(target),
@@ -204,6 +209,18 @@ export class BacklinkIntelligenceService {
       (refDomainsRes.costUsd ?? 0) +
       (backlinksRes.costUsd ?? 0) +
       (anchorsRes.costUsd ?? 0);
+
+    await this.budget?.recordUsage({
+      projectId,
+      organizationId: budgetCheck?.organizationId,
+      endpoint: 'syncDomainIntelligence',
+      target,
+      rowsReturned: refDomainsRes.items.length + backlinksRes.items.length + anchorsRes.items.length,
+      costUsd: totalCostUsd,
+      cacheHit: false,
+      status: 'SUCCESS',
+      durationMs: Date.now() - startedAt,
+    });
 
     // Save snapshot in database
     const snapshot = await this.prisma.backlinkDomainSnapshot.create({
@@ -427,11 +444,12 @@ export class BacklinkIntelligenceService {
     const competitorDomains = [...competitorSet];
     const allTargetDomains = [ownDomain, ...competitorDomains];
 
-    // Fetch latest snapshots for own + competitors, monitored sources/links, and public archive edges
+    // Fetch latest snapshot per domain (distinct) + monitored sources/links + public archive edges
     const [snapshots, monitoredLinks, publicEdges, projectSources] = await Promise.all([
       this.prisma.backlinkDomainSnapshot.findMany({
         where: { projectId, domain: { in: allTargetDomains } },
-        orderBy: { checkedAt: 'desc' },
+        distinct: ['domain'],
+        orderBy: [{ domain: 'asc' }, { checkedAt: 'desc' }],
       }),
       this.prisma.backlink.findMany({
         where: {

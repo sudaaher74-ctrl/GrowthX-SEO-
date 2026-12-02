@@ -102,7 +102,9 @@ function BacklinkExplorer({ projectId, refreshing }: { projectId: string; refres
   const [filters, setFilters] = useState<BacklinkFilters>({ targetKind: 'OWN', status: 'VERIFIED', freshness: 'FRESH', sort: 'newest', offset: 0 });
   const [search, setSearch] = useState('');
   const [exportNote, setExportNote] = useState('');
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
   const links = useQuery({ queryKey: ['backlink-explorer', projectId, filters, refreshing], queryFn: () => api.backlinks.explore(projectId, filters), staleTime: 0, refetchInterval: refreshing ? 10000 : false });
+  const selectedLink = links.data?.links.find((item) => item.id === selectedLinkId) ?? null;
   const exportRows = useMutation({ mutationFn: () => api.backlinks.export(projectId, filters), onSuccess: (data) => {
     const url = URL.createObjectURL(new Blob([data.csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = data.filename; anchor.click(); URL.revokeObjectURL(url);
@@ -124,12 +126,32 @@ function BacklinkExplorer({ projectId, refreshing }: { projectId: string; refres
       {exportNote ? <div role="status"><StatusNote>{exportNote}</StatusNote></div> : null}{exportRows.error ? <StatusNote tone="bad">{exportRows.error.message}</StatusNote> : null}
     </div>
     <QueryState isLoading={links.isLoading} error={links.error} isEmpty={!links.data?.links.length} emptyTitle="No backlinks match these filters" emptyBody="Try another status or freshness setting, or add and verify more referring pages.">
-      <Table minWidth={1100}><thead><tr><Th>Source / referring domain</Th><Th>Destination / anchor</Th><Th>Status / follow</Th><Th>Type / placement</Th><Th>First observed / last verified</Th><Th>Destination readiness</Th></tr></thead><tbody>{links.data?.links.map((link) => <Tr key={link.id}>
+      <Table minWidth={1100}><thead><tr><Th>Source / referring domain</Th><Th>Destination / anchor</Th><Th>Status / follow</Th><Th>Type / placement</Th><Th>First observed / last verified</Th><Th>Destination readiness</Th><Th>Evidence</Th></tr></thead><tbody>{links.data?.links.map((link) => <Tr key={link.id}>
         <Td className="max-w-xs"><Url value={link.source.sourceUrl} /><p className="mt-1 text-xs text-brand-500">{link.referringDomain}</p></Td><Td className="max-w-xs"><Url value={link.targetUrl} /><p className="mt-1 text-xs text-brand-600">{link.anchorText || '(empty anchor)'} · {link.targetKind}</p></Td>
         <Td><Pill tone={link.status === 'VERIFIED' && link.fresh ? 'good' : link.status === 'LOST' ? 'bad' : 'default'}>{link.status}{link.status === 'VERIFIED' && !link.fresh ? ' · stale' : ''}</Pill><p className="mt-1 text-xs text-brand-600">{link.followState}</p><p className="text-xs text-brand-400">{link.rel.join(', ') || 'No rel recorded'}</p></Td>
         <Td className="text-xs text-brand-600">{link.linkTypes.join(', ') || 'Not measured'}<br />{link.placements.join(', ') || 'Not measured'}</Td><Td className="text-xs text-brand-500">{when(link.firstObservedAt)}<br />{when(link.lastVerifiedAt)}</Td><Td className="max-w-xs text-xs text-brand-600">{link.readiness?.reason ?? 'Competitor destination · not audited as your website'}</Td>
+        <Td><ActionButton onClick={() => setSelectedLinkId((prev) => (prev === link.id ? null : link.id))}>{selectedLinkId === link.id ? 'Close' : 'Inspect'}</ActionButton></Td>
       </Tr>)}</tbody></Table>
-      <Pagination offset={links.data?.offset ?? 0} total={links.data?.total ?? 0} pageSize={50} onChange={(offset) => setFilters((previous) => ({ ...previous, offset }))} />
+      {selectedLink && (
+        <div className="border-t border-brand-200 bg-surface-2/60 p-4 text-xs space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-brand-950">Backlink Evidence Detail</span>
+            <ActionButton onClick={() => setSelectedLinkId(null)}>Close</ActionButton>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div><span className="text-brand-500">Source URL:</span> <Url value={selectedLink.source.sourceUrl} /></div>
+            <div><span className="text-brand-500">Target URL:</span> <Url value={selectedLink.targetUrl} /></div>
+            <div><span className="text-brand-500">Referring Domain:</span> <span className="font-mono text-brand-900">{selectedLink.referringDomain}</span></div>
+            <div><span className="text-brand-500">Anchor Text:</span> <span className="text-brand-900">{selectedLink.anchorText || '(empty anchor)'}</span></div>
+            <div><span className="text-brand-500">Discovery Source:</span> <span className="font-mono text-brand-900">{selectedLink.source.discovery}</span></div>
+            <div><span className="text-brand-500">Attributes / Rel:</span> <span className="font-mono text-brand-900">{selectedLink.followState} ({selectedLink.rel.join(', ') || 'none'})</span></div>
+            <div><span className="text-brand-500">Link Types / Placement:</span> <span className="text-brand-900">{selectedLink.linkTypes.join(', ') || 'n/a'} · {selectedLink.placements.join(', ') || 'n/a'}</span></div>
+            <div><span className="text-brand-500">First Observed / Verified:</span> <span className="text-brand-900">{when(selectedLink.firstObservedAt)} / {when(selectedLink.lastVerifiedAt)}</span></div>
+            <div><span className="text-brand-500">Destination Readiness:</span> <span className="text-brand-900">{selectedLink.readiness?.reason ?? 'Not audited as own site'}</span></div>
+          </div>
+        </div>
+      )}
+      <Pagination offset={links.data?.offset ?? 0} total={links.data?.total ?? 0} pageSize={links.data?.pageSize} onChange={(offset) => setFilters((previous) => ({ ...previous, offset }))} />
     </QueryState>
   </Panel>;
 }
@@ -140,11 +162,11 @@ function Changes({ projectId, refreshing }: { projectId: string; refreshing: boo
   return <Panel title="Observed backlink changes" subtitle="First discovery, confirmed loss, recovery, and attribute changes. Blocked requests never manufacture a loss event.">
     <QueryState isLoading={changes.isLoading} error={changes.error} isEmpty={!changes.data?.events.length} emptyTitle="No retained backlink changes yet" emptyBody="Events are recorded as sources are verified. No history is invented for dates before observation.">
       <Table><thead><tr><Th>Observed at</Th><Th>Change</Th><Th>Source</Th><Th>Destination / evidence</Th></tr></thead><tbody>{changes.data?.events.map((event) => <Tr key={event.id}><Td>{when(event.occurredAt)}</Td><Td><Pill tone={event.kind === 'LOST' ? 'bad' : event.kind === 'FOUND' || event.kind === 'RECOVERED' ? 'good' : 'default'}>{event.kind}</Pill></Td><Td className="max-w-xs"><Url value={event.backlink.source.sourceUrl} /></Td><Td className="max-w-md"><Url value={event.backlink.targetUrl} /><details className="mt-1 text-xs text-brand-600"><summary className="cursor-pointer">Before / after evidence</summary><pre className="mt-1 max-w-xs overflow-auto whitespace-pre-wrap break-all">{JSON.stringify({ before: event.before, after: event.after }, null, 2)}</pre></details></Td></Tr>)}</tbody></Table>
-      <Pagination offset={offset} total={changes.data?.total ?? 0} pageSize={50} onChange={setOffset} />
+      <Pagination offset={offset} total={changes.data?.total ?? 0} pageSize={changes.data?.pageSize} onChange={setOffset} />
     </QueryState>
   </Panel>;
 }
 
-function Pagination({ offset, total, pageSize, onChange }: { offset: number; total: number; pageSize: number; onChange: (offset: number) => void }) {
+function Pagination({ offset, total, pageSize = 50, onChange }: { offset: number; total: number; pageSize?: number; onChange: (offset: number) => void }) {
   return <div className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-xs text-brand-500"><span>{total ? offset + 1 : 0}–{Math.min(offset + pageSize, total)} of {total}</span><div className="flex gap-2"><ActionButton disabled={!offset} onClick={() => onChange(Math.max(0, offset - pageSize))}>Previous</ActionButton><ActionButton disabled={offset + pageSize >= total} onClick={() => onChange(offset + pageSize)}>Next</ActionButton></div></div>;
 }

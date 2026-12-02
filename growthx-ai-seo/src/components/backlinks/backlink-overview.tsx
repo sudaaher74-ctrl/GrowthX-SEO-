@@ -47,6 +47,7 @@ export function BacklinkOverview({
   const [stagedDisavow, setStagedDisavow] = useState(false);
   const [customDomainInput, setCustomDomainInput] = useState("");
   const [stagedAnchors, setStagedAnchors] = useState<Record<string, boolean>>({});
+  const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
 
   const client = useQueryClient();
   const overview = useQuery({
@@ -54,10 +55,16 @@ export function BacklinkOverview({
     queryFn: () => api.backlinks.intelligenceOverview(projectId),
     retry: false,
   });
+  const usage = useQuery({
+    queryKey: ["backlink-usage", projectId],
+    queryFn: () => api.backlinks.usage(projectId),
+    retry: false,
+  });
   const sync = useMutation({
     mutationFn: () => api.backlinks.syncIntelligence(projectId),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["backlink-intelligence", projectId] });
+      await client.invalidateQueries({ queryKey: ["backlink-usage", projectId] });
     },
   });
   const snapshot = overview.data as BacklinkOverviewResponse | null | undefined;
@@ -246,6 +253,12 @@ export function BacklinkOverview({
           <span>{snapshot ? `Updated ${time(snapshot.checkedAt)}` : "No provider snapshot yet"}</span>
           {snapshot?.isStale ? <Pill tone="warn">Older than 24 hours</Pill> : null}
           {snapshot?.costUsd != null ? <span>Last sync cost: ${snapshot.costUsd.toFixed(4)}</span> : null}
+          {usage.data ? (
+            <Pill tone={usage.data.budgetExceeded ? "bad" : "default"}>
+              Monthly API budget: ${usage.data.totalCostUsd.toFixed(2)} / ${usage.data.monthlyBudgetUsd.toFixed(2)}
+              {usage.data.totalRequests > 0 ? ` · ${usage.data.cacheHitRate}% cache` : ""}
+            </Pill>
+          ) : null}
           <span>Refresh makes up to four billable provider requests.</span>
         </div>
         {snapshot?.warning ? <StatusNote tone="warn">{snapshot.warning}</StatusNote> : null}
@@ -395,7 +408,14 @@ export function BacklinkOverview({
                     <Tr key={item.domain}>
                       <Td>
                         <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-brand-950 font-mono text-xs">{item.domain}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDomain((prev) => (prev === item.domain ? null : item.domain))}
+                            className="font-semibold text-brand-950 font-mono text-xs hover:text-primary-700 underline-offset-2 hover:underline text-left"
+                            title="Inspect reported links from this domain"
+                          >
+                            {item.domain}
+                          </button>
                           <a
                             href={`https://${item.domain}`}
                             target="_blank"
@@ -488,6 +508,46 @@ export function BacklinkOverview({
                 })}
               </tbody>
             </Table>
+            {selectedDomain && (
+              <div className="mt-3 rounded-xl border border-brand-200 bg-surface-2/60 p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-brand-950">
+                    Reported Links from <span className="font-mono">{selectedDomain}</span>
+                  </span>
+                  <ActionButton onClick={() => setSelectedDomain(null)}>Close</ActionButton>
+                </div>
+                {(() => {
+                  const matched = (snapshot.recentBacklinks || []).filter(
+                    (b) => b.domainFrom?.toLowerCase().replace(/^www\./, "") === selectedDomain.toLowerCase().replace(/^www\./, ""),
+                  );
+                  if (!matched.length) {
+                    return (
+                      <p className="text-brand-600">
+                        No individual link rows from {selectedDomain} were included in the latest 100-row snapshot. Use the Profile &amp; Reports explorer to inspect live-verified links.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                      {matched.slice(0, 15).map((b, idx) => (
+                        <div key={`${b.urlFrom}-${b.urlTo}-${idx}`} className="rounded-lg border border-brand-200/70 bg-surface-1 p-2">
+                          <div className="font-mono text-[11px] text-brand-800 break-all">{b.urlFrom}</div>
+                          <div className="mt-0.5 text-brand-600">
+                            → <span className="font-mono text-[11px]">{b.urlTo}</span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-2 text-[10.5px] text-brand-500">
+                            <span>Anchor: <strong className="text-brand-800">{b.anchor || "(empty)"}</strong></span>
+                            <span>{b.dofollow ? "Dofollow" : "Nofollow"}</span>
+                            {b.firstSeen ? <span>First seen: {b.firstSeen.slice(0, 10)}</span> : null}
+                            {b.isBroken ? <span className="text-error-700 font-semibold">Broken</span> : null}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
           </QueryState>
         </Panel>
       ) : null}

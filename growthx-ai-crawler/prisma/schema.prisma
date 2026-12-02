@@ -628,6 +628,7 @@ model Project {
   webhookConfig             ProjectWebhookConfig?
   webhookDeliveryLogs       WebhookDeliveryLog[]
   backlinkOutreachItems     BacklinkOutreachItem[]
+  backlinkApiUsage          BacklinkApiUsageLedger[]
 
   @@index([organizationId])
 }
@@ -670,9 +671,17 @@ model Backlink {
   followState       String   @default("UNKNOWN")
   linkTypes         String[] @default([])
   placements        String[] @default([])
-  lostConfirmedAt   DateTime?
-  lastChangedAt     DateTime?
-  changes           BacklinkChange[]
+  lostConfirmedAt      DateTime?
+  lastChangedAt        DateTime?
+  surroundingText      String?
+  sourceCanonical      String?
+  destinationCanonical String?
+  redirectChain        Json?
+  providerRank         Int?
+  providerSpamScore    Float?
+  providerFirstSeenAt  DateTime?
+  confidenceScore      Int?
+  changes              BacklinkChange[]
   source            BacklinkSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
   @@unique([sourceId, targetUrl])
@@ -4273,6 +4282,30 @@ model BacklinkDomainSnapshot {
   @@index([projectId, domain, checkedAt])
   @@index([domain, checkedAt])
   @@index([projectId, checkedAt])
+}
+
+/// Append-only ledger of external backlink API requests (e.g. DataForSEO) for
+/// cost accounting, cache-hit monitoring, and per-project monthly budget enforcement.
+model BacklinkApiUsageLedger {
+  id             String   @id @default(uuid())
+  projectId      String
+  organizationId String?
+  provider       String   @default("dataforseo")
+  endpoint       String
+  target         String
+  rowsReturned   Int      @default(0)
+  costUsd        Float    @default(0)
+  cacheHit       Boolean  @default(false)
+  status         String   @default("SUCCESS") // SUCCESS | FAILED | BUDGET_BLOCKED
+  errorCode      String?
+  durationMs     Int?
+  createdAt      DateTime @default(now())
+
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([provider, endpoint, createdAt])
 }
 
 /// Keywords one competitor ranks for that the customer does not, as fetched.
