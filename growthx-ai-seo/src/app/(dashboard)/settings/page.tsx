@@ -28,6 +28,7 @@ import {
   Globe,
   HelpCircle,
   Loader2,
+  Lock,
   Play,
   Plug,
   Radar,
@@ -78,6 +79,7 @@ import { stagingEngine } from "@/lib/staging-engine";
 import {
   useSubscription,
   subscriptionEngine,
+  isSelfServiceFreeTier,
   SUBSCRIPTION_PLANS,
   DEFAULT_SUBSCRIPTION_LIMITS,
   type SubscriptionTierId,
@@ -3316,8 +3318,10 @@ function DevicesView() {
 
 function SubscriptionView() {
   const queryClient = useQueryClient();
-  const { orgId } = useWorkspace();
+  const { orgId, organizations } = useWorkspace();
   const { subscription, plan, allPlans } = useSubscription(orgId);
+  const activeOrg = organizations.find((o) => o.id === orgId);
+  const planClaimLocked = Boolean(activeOrg?.planClaimLocked);
 
   const websiteCap = subscription ? subscription.limits.websites : DEFAULT_SUBSCRIPTION_LIMITS.websites;
   const crawlCap = subscription ? subscription.limits.crawlPages : DEFAULT_SUBSCRIPTION_LIMITS.crawlPages;
@@ -3334,7 +3338,7 @@ function SubscriptionView() {
   const activePlanDef = plan ?? allPlans[0];
 
   const getTierPriceString = (tierId: SubscriptionTierId) => {
-    if (tierId === "founder_free") {
+    if (isSelfServiceFreeTier(tierId)) {
       return currency === "INR" ? "₹0" : "$0";
     }
     return planPrice(tierId as PlanId, currency, cycle);
@@ -3346,19 +3350,34 @@ function SubscriptionView() {
     setSwitchSuccessNote(null);
     setSwitchErrorNote(null);
     try {
-      await api.updateAdminTenant(orgId, { subscriptionTier: tierId });
-      subscriptionEngine.syncFromServer(orgId, tierId, { cycle, currency, forceClaim: true });
-      await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+      // First-time free plan activation for non-admin accounts (founder_free / starter only, one-time per account)
+      if (!planClaimLocked && isSelfServiceFreeTier(tierId)) {
+        const res = await api.claimFreeSubscription(orgId, tierId);
+        subscriptionEngine.syncFromServer(orgId, res.subscriptionTier, { cycle, currency, forceClaim: true });
+      } else {
+        // Locked/paid tiers or already-claimed accounts require platform admin entitlement
+        await api.updateAdminTenant(orgId, { subscriptionTier: tierId });
+        subscriptionEngine.syncFromServer(orgId, tierId, { cycle, currency, forceClaim: true });
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["organizations"] }),
+        queryClient.invalidateQueries({ queryKey: ["tokens"] }),
+      ]);
       const targetPlan = allPlans.find((p) => p.id === tierId);
+      const creditsText = targetPlan
+        ? `, ${(targetPlan.creditsMonthly / 1000).toLocaleString()}K credits/mo`
+        : "";
       setSwitchSuccessNote(
-        `Switched to ${targetPlan?.name || "plan"} (${targetPlan?.websiteLimit ?? 1} ${targetPlan?.websiteLimit === 1 ? "website" : "websites"}). Server limits updated.`
+        `Switched to ${targetPlan?.name || "plan"} (${targetPlan?.websiteLimit ?? DEFAULT_SUBSCRIPTION_LIMITS.websites} ${targetPlan?.websiteLimit === 1 ? "website" : "websites"}${creditsText}). Server limits & tokens updated.`
       );
       setTimeout(() => setSwitchSuccessNote(null), 5000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (/403|forbidden|admin/i.test(msg)) {
         setSwitchErrorNote(
-          "Self-service billing upgrades are coming soon. Ask your workspace admin to activate this plan from the Admin Console."
+          tierId === "agency"
+            ? "The Agency plan is currently locked. Contact support or your workspace admin to request access."
+            : "Your plan is locked to this account and cannot be converted directly. Contact support to upgrade."
         );
       } else {
         setSwitchErrorNote(msg || "Could not update your workspace plan on the server.");
@@ -3504,6 +3523,9 @@ function SubscriptionView() {
             {allPlans.map((p) => {
               const isCurrent = subscription?.tierId === p.id;
               const isSwitching = switchingTierId === p.id;
+              const isAgency = p.id === "agency";
+              const isFreeTier = isSelfServiceFreeTier(p.id);
+              const isLockedForSelfService = !isCurrent && (isAgency || !isFreeTier || planClaimLocked);
               const priceDisplay = getTierPriceString(p.id);
 
               return (
@@ -3513,13 +3535,15 @@ function SubscriptionView() {
                     "rounded-2xl border p-4 flex flex-col justify-between transition-all",
                     isCurrent
                       ? "border-primary-500 bg-surface-1 ring-2 ring-primary-500/20 shadow-xs"
-                      : "border-brand-200 bg-surface-1 hover:border-brand-300"
+                      : isAgency
+                        ? "border-brand-200/70 bg-surface-2/50 opacity-75"
+                        : "border-brand-200 bg-surface-1 hover:border-brand-300"
                   )}
                 >
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1.5">
                       <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold text-brand-700">
-                        {p.badge}
+                        {isFreeTier ? "Free Access" : isAgency ? "Blocked" : p.badge}
                       </span>
                       {isCurrent && (
                         <span className="rounded-full bg-primary-100 px-2 py-0.5 text-[10px] font-bold text-primary-800">
@@ -3533,7 +3557,7 @@ function SubscriptionView() {
                       <div className="mt-1 flex items-baseline gap-1">
                         <span className="text-xl font-black text-brand-950">{priceDisplay}</span>
                         <span className="text-[11px] text-brand-500">
-                          {p.id === "founder_free" ? "" : "/mo"}
+                          {isFreeTier ? "free" : "/mo"}
                         </span>
                       </div>
                     </div>
@@ -3549,7 +3573,7 @@ function SubscriptionView() {
                       </li>
                       <li className="flex items-center gap-1.5">
                         <Check size={12} className="text-success-600 shrink-0" />
-                        <span>{p.aiCyclesMonthly} AI Visibility cycles</span>
+                        <span>{(p.creditsMonthly / 1_000).toLocaleString()}K credits / mo</span>
                       </li>
                       <li className="flex items-center gap-1.5">
                         <Check size={12} className="text-success-600 shrink-0" />
@@ -3564,6 +3588,11 @@ function SubscriptionView() {
                         <CheckCircle2 size={13} className="text-success-600" />
                         <span>Current Plan</span>
                       </div>
+                    ) : isLockedForSelfService ? (
+                      <div className="flex items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-surface-2 py-1.5 text-xs font-semibold text-brand-500">
+                        <Lock size={12} />
+                        <span>{isAgency ? "Agency Blocked" : planClaimLocked ? "Locked to Account" : "Admin Only"}</span>
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -3577,7 +3606,7 @@ function SubscriptionView() {
                             <span>Updating…</span>
                           </>
                         ) : (
-                          <span>Select Plan</span>
+                          <span>Activate Free Plan</span>
                         )}
                       </button>
                     )}

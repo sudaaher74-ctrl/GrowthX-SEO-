@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, Optional, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { Organization, Role } from '@prisma/client';
-import { SubscriptionTier } from './subscription-quota.service';
+import { PLAN_LIMITS, SELF_SERVICE_FREE_TIERS, SubscriptionTier } from './subscription-quota.service';
 import { CrawlerGateway } from '../socket/crawler.gateway';
+import { TokensService } from '../tokens/tokens.service';
 
 export interface WhiteLabelSettings {
   whiteLabelEnabled: boolean;
@@ -30,6 +31,7 @@ export class OrganizationsService {
   constructor(
     private prisma: PrismaService,
     @Optional() private readonly crawlerGateway?: CrawlerGateway,
+    @Optional() @Inject(forwardRef(() => TokensService)) private readonly tokens?: TokensService,
   ) {}
 
   /**
@@ -63,14 +65,124 @@ export class OrganizationsService {
     });
   }
 
-  async getOrganizationsForUser(userId: string): Promise<Organization[]> {
-    return this.prisma.organization.findMany({
+  async getOrganizationsForUser(userId: string): Promise<Array<Organization & { planClaimLocked?: boolean }>> {
+    const orgs = await this.prisma.organization.findMany({
       where: {
         members: {
           some: { userId },
         },
       },
     });
+    if (orgs.length === 0 || !this.prisma.auditLog?.findMany) {
+      return orgs;
+    }
+
+    const orgIds = orgs.map((o) => o.id);
+    const claims = await this.prisma.auditLog
+      .findMany({
+        where: {
+          action: 'SUBSCRIPTION_PLAN_CLAIMED',
+          OR: [{ userId }, { organizationId: { in: orgIds } }],
+        },
+        select: { organizationId: true, userId: true },
+      })
+      .catch(() => [] as Array<{ organizationId: string | null; userId: string | null }>);
+
+    const userClaimedAny = claims.some((c) => c.userId === userId);
+    const claimedOrgIds = new Set(claims.map((c) => c.organizationId).filter(Boolean));
+
+    return orgs.map((org) => ({
+      ...org,
+      planClaimLocked:
+        userClaimedAny ||
+        claimedOrgIds.has(org.id) ||
+        org.subscriptionTier === 'growth' ||
+        org.subscriptionTier === 'agency',
+    }));
+  }
+
+  /**
+   * One-time self-service free plan activation (`founder_free` or `starter` only).
+   * - Blocks `growth` and `agency` plans from self-service activation.
+   * - Locks the account & organization after first claim so the same user ID
+   *   cannot convert or switch plans again without admin/billing approval.
+   * - Immediately synchronizes the organization's token wallet allowance.
+   */
+  async claimFreePlan(organizationId: string, userId: string, rawTier: unknown) {
+    const member = await this.prisma.organizationMember.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { role: true },
+    });
+    if (!member) throw new NotFoundException('Organization not found');
+    if (!MANAGER_ROLES.has(member.role)) {
+      throw new ForbiddenException('Only organization owners or admins can select a workspace plan.');
+    }
+
+    const normalized = typeof rawTier === 'string' ? rawTier.toLowerCase().trim() : '';
+    if (!SELF_SERVICE_FREE_TIERS.has(normalized as SubscriptionTier)) {
+      throw new ForbiddenException(
+        'Only the first two free plans (Founder Early Access and Starter) are available for self-service activation. Growth and Agency plans are currently locked.',
+      );
+    }
+    const tier = normalized as SubscriptionTier;
+
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, subscriptionTier: true },
+    });
+    if (!org) throw new NotFoundException('Organization not found');
+
+    if (org.subscriptionTier === 'growth' || org.subscriptionTier === 'agency') {
+      throw new ConflictException(
+        'This workspace is already on a managed plan and cannot be switched via self-service.',
+      );
+    }
+
+    if (this.prisma.auditLog?.findFirst) {
+      const priorClaim = await this.prisma.auditLog.findFirst({
+        where: {
+          action: 'SUBSCRIPTION_PLAN_CLAIMED',
+          OR: [{ organizationId }, { userId }],
+        },
+        select: { id: true, details: true },
+      });
+      if (priorClaim) {
+        throw new ConflictException(
+          'Your account has already activated a free plan and cannot switch or convert plans again with the same account.',
+        );
+      }
+    }
+
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { subscriptionTier: tier },
+    });
+
+    if (this.prisma.auditLog?.create) {
+      await this.prisma.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUBSCRIPTION_PLAN_CLAIMED',
+          resource: `organization:${organizationId}`,
+          details: {
+            tier,
+            creditsMonthly: PLAN_LIMITS[tier].creditsMonthly,
+          },
+        },
+      });
+    }
+
+    if (this.tokens?.syncPlanAllowance) {
+      await this.tokens.syncPlanAllowance(organizationId, tier, userId);
+    }
+
+    return {
+      organizationId,
+      subscriptionTier: tier,
+      planClaimLocked: true,
+      limits: PLAN_LIMITS[tier],
+    };
   }
 
   /** Members only: this lists every member's email address. */

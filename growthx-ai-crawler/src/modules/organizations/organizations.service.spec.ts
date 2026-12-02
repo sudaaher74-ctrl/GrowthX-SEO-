@@ -184,4 +184,49 @@ describe('OrganizationsService', () => {
       ).rejects.toThrow('Brand color must be a valid hex color code');
     });
   });
+
+  describe('claimFreePlan', () => {
+    it('blocks Agency and Growth from self-service activation', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue({ role: Role.OWNER });
+
+      await expect(service.claimFreePlan('org_1', 'u1', 'agency')).rejects.toThrow(
+        /first two free plans/i,
+      );
+      await expect(service.claimFreePlan('org_1', 'u1', 'growth')).rejects.toThrow(
+        /first two free plans/i,
+      );
+    });
+
+    it('activates a free plan once, syncs tokens, and locks subsequent switches with the same user ID', async () => {
+      const tokensMock: any = { syncPlanAllowance: jest.fn().mockResolvedValue({}) };
+      const svcWithTokens = new OrganizationsService(prisma, undefined, tokensMock);
+
+      prisma.organizationMember.findUnique.mockResolvedValue({ role: Role.OWNER });
+      prisma.organization.findUnique.mockResolvedValue({ id: 'org_1', subscriptionTier: 'founder_free' });
+      prisma.organization.update = jest.fn().mockResolvedValue({ id: 'org_1', subscriptionTier: 'starter' });
+      prisma.auditLog = {
+        findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'log_1' }),
+        create: jest.fn().mockResolvedValue({ id: 'log_1' }),
+      };
+
+      const first = await svcWithTokens.claimFreePlan('org_1', 'u1', 'starter');
+      expect(first.subscriptionTier).toBe('starter');
+      expect(first.planClaimLocked).toBe(true);
+      expect(tokensMock.syncPlanAllowance).toHaveBeenCalledWith('org_1', 'starter', 'u1');
+      expect(prisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'SUBSCRIPTION_PLAN_CLAIMED',
+            organizationId: 'org_1',
+            userId: 'u1',
+          }),
+        }),
+      );
+
+      // Second attempt with same user ID or org ID is permanently rejected
+      await expect(svcWithTokens.claimFreePlan('org_1', 'u1', 'founder_free')).rejects.toThrow(
+        /already activated a free plan/i,
+      );
+    });
+  });
 });

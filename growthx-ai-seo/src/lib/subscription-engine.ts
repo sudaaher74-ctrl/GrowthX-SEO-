@@ -5,6 +5,13 @@ import type { Currency, BillingCycle } from "./pricing";
 
 export type SubscriptionTierId = "founder_free" | "starter" | "growth" | "agency";
 
+/** Only the first 2 plans can be self-claimed for free (once per account). */
+export const SELF_SERVICE_FREE_TIERS: readonly SubscriptionTierId[] = ["founder_free", "starter"] as const;
+
+export function isSelfServiceFreeTier(tierId: SubscriptionTierId | null | undefined): tierId is "founder_free" | "starter" {
+  return tierId === "founder_free" || tierId === "starter";
+}
+
 export function normalizeSubscriptionTier(raw: unknown): SubscriptionTierId {
   const normalized = typeof raw === "string" ? raw.toLowerCase().trim() : "";
   if (normalized === "agency") return "agency";

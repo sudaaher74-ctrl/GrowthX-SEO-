@@ -53,6 +53,15 @@ export class OrganizationsController {
     return { success: true };
   }
 
+  @Post(':id/subscription/claim')
+  async claimFreePlan(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { tier?: string },
+  ) {
+    return this.organizationsService.claimFreePlan(id, req.user.userId, body?.tier);
+  }
+
   @Get(':id/white-label')
   async getWhiteLabel(@Request() req: any, @Param('id') id: string) {
     return this.organizationsService.getWhiteLabel(id, req.user.userId);

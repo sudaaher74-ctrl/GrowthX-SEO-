@@ -4,19 +4,26 @@ import { OWN_SCOPE, claimScope } from '../crawler/website-scope';
 
 export type SubscriptionTier = 'founder_free' | 'starter' | 'growth' | 'agency';
 
+/** Only the first 2 plans can be self-claimed for free (once per account/org). */
+export const SELF_SERVICE_FREE_TIERS: ReadonlySet<SubscriptionTier> = new Set([
+  'founder_free',
+  'starter',
+]);
+
 export interface PlanLimits {
   websites: number;
   crawlPages: number;
   aiCyclesMonthly: number;
   competitors: number;
   promptsQuota: number;
+  creditsMonthly: number;
 }
 
 export const PLAN_LIMITS: Record<SubscriptionTier, PlanLimits> = {
-  founder_free: { websites: 1, crawlPages: 5000, aiCyclesMonthly: 2, competitors: 5, promptsQuota: 10 },
-  starter: { websites: 1, crawlPages: 5000, aiCyclesMonthly: 2, competitors: 5, promptsQuota: 10 },
-  growth: { websites: 5, crawlPages: 25000, aiCyclesMonthly: 10, competitors: 15, promptsQuota: 25 },
-  agency: { websites: 20, crawlPages: 100000, aiCyclesMonthly: 50, competitors: 50, promptsQuota: 100 },
+  founder_free: { websites: 1, crawlPages: 5000, aiCyclesMonthly: 2, competitors: 5, promptsQuota: 10, creditsMonthly: 500_000 },
+  starter: { websites: 1, crawlPages: 5000, aiCyclesMonthly: 2, competitors: 5, promptsQuota: 10, creditsMonthly: 500_000 },
+  growth: { websites: 5, crawlPages: 25000, aiCyclesMonthly: 10, competitors: 15, promptsQuota: 25, creditsMonthly: 2_000_000 },
+  agency: { websites: 20, crawlPages: 100000, aiCyclesMonthly: 50, competitors: 50, promptsQuota: 100, creditsMonthly: 10_000_000 },
 };
 
 @Injectable()

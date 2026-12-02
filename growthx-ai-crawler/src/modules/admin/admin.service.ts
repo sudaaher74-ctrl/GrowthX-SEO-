@@ -1393,6 +1393,16 @@ export class AdminService {
       },
     });
 
+    if (
+      dto.subscriptionTier !== undefined &&
+      dto.subscriptionTier !== existing.subscriptionTier &&
+      typeof this.tokens?.syncPlanAllowance === 'function'
+    ) {
+      await this.tokens
+        .syncPlanAllowance(orgId, dto.subscriptionTier, actorUserId)
+        .catch(() => {});
+    }
+
     if (this.prisma.auditLog?.create) {
       await this.prisma.auditLog
         .create({

@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, TokenTransaction, TokenTransactionKind, TokenWallet } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { PLAN_LIMITS, type SubscriptionTier } from '../organizations/subscription-quota.service';
 import { InsufficientTokensException } from './insufficient-tokens.exception';
 import {
   MAX_BUCKET_BALANCE,
@@ -586,6 +587,52 @@ export class TokensService implements OnModuleInit {
     }
     await this.underLock(organizationId, async (tx, wallet) => {
       await tx.tokenWallet.update({ where: { id: wallet.id }, data: { monthlyAllowance } });
+    });
+    return this.getBalance(organizationId);
+  }
+
+  /**
+   * Aligns an organization's token wallet allowance with its active subscription
+   * plan (`founder_free` / `starter` = 500k, `growth` = 2M, `agency` = 10M),
+   * accounting for credits already spent in the current billing period so
+   * upgrading or claiming a plan immediately reflects real plan credits without
+   * double-granting spent tokens.
+   */
+  async syncPlanAllowance(
+    organizationId: string,
+    tier: SubscriptionTier,
+    actorUserId?: string,
+  ): Promise<TokenBalance> {
+    const targetAllowance = (PLAN_LIMITS[tier] ?? PLAN_LIMITS.founder_free).creditsMonthly;
+    await this.underLock(organizationId, async (tx, wallet) => {
+      const spentThisPeriod = Math.max(0, wallet.periodAllowance - wallet.allowanceBalance);
+      const nextBalance = Math.max(0, targetAllowance - spentThisPeriod);
+      const delta = nextBalance - wallet.allowanceBalance;
+
+      const after = await tx.tokenWallet.update({
+        where: { id: wallet.id },
+        data: {
+          monthlyAllowance: targetAllowance,
+          periodAllowance: targetAllowance,
+          allowanceBalance: nextBalance,
+        },
+      });
+
+      if (delta !== 0) {
+        await tx.tokenTransaction.create({
+          data: {
+            organizationId,
+            kind: 'ALLOWANCE',
+            action: 'PLAN_TIER_SYNC',
+            allowanceDelta: delta,
+            bonusDelta: 0,
+            allowanceAfter: after.allowanceBalance,
+            bonusAfter: after.bonusBalance,
+            userId: actorUserId ?? null,
+            detail: { tier, targetAllowance },
+          },
+        });
+      }
     });
     return this.getBalance(organizationId);
   }
