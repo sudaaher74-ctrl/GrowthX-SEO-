@@ -17,6 +17,7 @@ import { RecommendationDiscovery } from './recommendation-discovery';
 import { BacklinkOverview } from './backlink-overview';
 import { CompetitorLinkGap } from './competitor-link-gap';
 import { BacklinkOutreachRecovery } from './backlink-outreach-recovery';
+import { BacklinkIntelligenceV2 } from './backlink-intelligence-v2';
 
 const date = (value: string | null) => (value ? new Date(value).toLocaleString() : 'Not checked');
 const inputClass = 'w-full rounded-lg border border-brand-200 bg-surface-2 p-2 text-sm text-brand-950 focus:outline-primary-600';
@@ -49,7 +50,7 @@ function ProjectBacklinks({ projectId }: { projectId: string }) {
   const [historySource, setHistorySource] = useState<string | null>(null);
 
   const searchParams = useSearchParams();
-  const VALID_TABS = ['overview', 'link-gap', 'outreach', 'recommendations', 'explorer', 'evidence'] as const;
+  const VALID_TABS = ['overview', 'intelligence-v2', 'link-gap', 'outreach', 'recommendations', 'explorer', 'evidence'] as const;
   type BacklinkTab = (typeof VALID_TABS)[number];
   const rawTab = searchParams.get('tab');
   const initialTab: BacklinkTab =
@@ -221,11 +222,12 @@ function ProjectBacklinks({ projectId }: { projectId: string }) {
       {/* Primary Navigation Tabs */}
       <nav
         aria-label="Backlink intelligence navigation"
-        className="grid w-full grid-cols-2 gap-1.5 rounded-xl border border-brand-200/80 bg-surface-1 p-1.5 shadow-2xs sm:grid-cols-3 lg:grid-cols-6"
+        className="grid w-full grid-cols-2 gap-1.5 rounded-xl border border-brand-200/80 bg-surface-1 p-1.5 shadow-2xs sm:grid-cols-4 lg:grid-cols-7"
       >
         {(
           [
             { id: 'overview', label: 'Overview' },
+            { id: 'intelligence-v2', label: 'Intelligence 2.0' },
             { id: 'link-gap', label: 'Link Gap' },
             { id: 'outreach', label: 'Recovery & Outreach' },
             { id: 'recommendations', label: 'Opportunities' },
@@ -254,6 +256,7 @@ function ProjectBacklinks({ projectId }: { projectId: string }) {
       </nav>
 
       {tab === 'overview' ? <BacklinkOverview projectId={projectId} report={data} onSources={() => setTab('evidence')} onOpportunities={() => setTab('recommendations')} /> : null}
+      {tab === 'intelligence-v2' ? <BacklinkIntelligenceV2 projectId={projectId} /> : null}
       {tab === 'outreach' ? <BacklinkOutreachRecovery projectId={projectId} /> : null}
 
       {tab === 'link-gap' ? (

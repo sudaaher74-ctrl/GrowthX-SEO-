@@ -692,6 +692,12 @@ export const api = {
         rowsReturned: number;
         byEndpoint: Array<{ endpoint: string; requests: number; cacheHits: number; rowsReturned: number; costUsd: number }>;
       }>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/usage`),
+    v2PageAuthority: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/page-authority`),
+    v2PolicyAndScores: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/policy-and-scores`),
+    v2Opportunities: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/opportunities`),
     linkGap: async (
       projectId: string,
       competitorDomain?: string,

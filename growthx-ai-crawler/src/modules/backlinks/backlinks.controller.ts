@@ -33,6 +33,7 @@ import { RecommendationService } from "./recommendation.service";
 import { BacklinkIntelligenceService } from "./backlink-intelligence.service";
 import { BacklinkOutreachService, OutreachKind, OutreachStatus } from "./backlink-outreach.service";
 import { BacklinkBudgetService } from "./backlink-budget.service";
+import { BacklinkIntelligenceV2Service } from "./backlink-intelligence-v2.service";
 import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class CreateOutreachDraftDto {
@@ -104,11 +105,34 @@ export class BacklinksController {
     private readonly intelligence: BacklinkIntelligenceService,
     private readonly outreach: BacklinkOutreachService,
     private readonly budget: BacklinkBudgetService,
+    private readonly v2: BacklinkIntelligenceV2Service,
   ) {}
 
   @Get("usage")
   getUsageSummary(@Param("projectId") projectId: string) {
     return this.budget.getUsageSummary(projectId);
+  }
+
+  // ── Backlink Intelligence 2.0 (Engines 1, 3, 5, 6, 7)
+
+  @Get("v2/business-dna")
+  getBusinessDna(@Param("projectId") projectId: string) {
+    return this.v2.getBusinessDna(projectId);
+  }
+
+  @Get("v2/page-authority")
+  getPageAuthority(@Param("projectId") projectId: string) {
+    return this.v2.getPageLevelAuthority(projectId);
+  }
+
+  @Get("v2/policy-and-scores")
+  getPolicyAndScores(@Param("projectId") projectId: string) {
+    return this.v2.getPolicyAndScores(projectId);
+  }
+
+  @Get("v2/opportunities")
+  getSmartOpportunities(@Param("projectId") projectId: string) {
+    return this.v2.getSmartOpportunities(projectId);
   }
 
   private assertCanForceRefresh(req: any, forceRefresh: boolean) {
