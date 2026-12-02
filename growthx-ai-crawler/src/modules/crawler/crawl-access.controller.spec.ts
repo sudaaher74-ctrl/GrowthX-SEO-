@@ -135,10 +135,11 @@ describe('CrawlController — cross-tenant access', () => {
         ),
       );
 
-      await expect(
-        controller.registerWebsiteRoute(REQ, { url: 'https://Victim.com/', domain: 'https://Victim.com/' }),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(prisma.website.upsert).not.toHaveBeenCalled();
+      const result = await controller.registerWebsiteRoute(REQ, { url: 'https://Victim.com/', domain: 'https://Victim.com/' });
+      expect(result).toMatchObject({ domain: 'victim.com', scope: 'claim:org_1', isVerified: false });
+      expect(prisma.website.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ domain_scope: { domain: 'victim.com', scope: 'claim:org_1' } }),
+      }));
     });
 
     it("registers an unverified site under an org-scoped claim without taking over competitor or exclusive own slots (Medium #18)", async () => {
@@ -199,7 +200,6 @@ describe('CrawlController — cross-tenant access', () => {
       const verified = await controller.verifyDomain(REQ, 'w1');
       expect(verified.success).toBe(true);
       expect(verified.isVerified).toBe(true);
-      expect(verified).toHaveProperty('jobId', 'job_first');
       // Legacy unverified squat was demoted before promoting Org 1 to exclusive OWN_SCOPE
       expect(prisma.website.update).toHaveBeenCalledWith({
         where: { id: 'w_squat' },

@@ -1248,9 +1248,7 @@ export const api = {
       projectId,
     }),
   verifyWebsite: (websiteId: string) =>
-    post<{ success: boolean; isVerified: boolean; message: string; jobId?: string }>(`/api/websites/${encodeURIComponent(websiteId)}/verify`, {}),
-  getWebsiteVerificationStatus: (domain: string) =>
-    get<{ isVerified: boolean }>(`/api/websites/${encodeURIComponent(domain)}/verification-status`),
+    post<{ success: boolean; isVerified: boolean; message: string }>(`/api/websites/${encodeURIComponent(websiteId)}/verify`, {}),
     startCrawl: (params: { websiteId?: string; domain?: string; maxDepth?: number; maxConcurrency?: number; useSitemap?: boolean }) =>
     post<{ success: boolean; jobId: string }>("/api/crawls/start", params),
     cancelCrawl: (jobId: string) => post<{ success: boolean; cancelled: boolean }>(`/api/crawls/${jobId}/cancel`, {}),

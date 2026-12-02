@@ -32,7 +32,6 @@ import { api, auth, subscribeToAuthChange, type AutopilotRun } from "@/lib/api-c
 import type { CrawlPage } from "@/lib/api-types";
 import { setActiveProject, useWorkspace } from "@/hooks/use-growthx";
 import { useTheme } from "@/hooks/use-theme";
-import { DomainVerificationCard } from "@/components/website/domain-verification-card";
 import { cn } from "@/lib/utils";
 
 function cleanDomainInput(raw: string): string {
@@ -294,15 +293,6 @@ function AnalyzeOnboardingInner() {
   });
 
   const autopilotData = autopilotQuery.data ?? initialRun;
-  const needsDomainVerification = Boolean(
-    phase === "crawling" &&
-      !crawlId &&
-      !isCompleted &&
-      !isFailed &&
-      activeDomain &&
-      autopilotData &&
-      (autopilotData.log ?? []).some((item) => /verify ownership/i.test(item.message ?? "")),
-  );
 
   const crawledPages = pagesQuery.data?.data ?? [];
   const totalPagesRecorded = Math.max(
@@ -1177,30 +1167,6 @@ function AnalyzeOnboardingInner() {
           </div>
         )}
 
-        {needsDomainVerification && activeDomain && (
-          <div className="mb-5">
-            <DomainVerificationCard
-              domain={activeDomain}
-              projectId={activeProjectId}
-              onDismiss={() => finishAndOpen("/website")}
-              onVerified={async () => {
-                try {
-                  await api.startCrawl({
-                    domain: activeDomain,
-                    maxDepth: 20,
-                    maxConcurrency: 10,
-                    useSitemap: true,
-                  });
-                } catch {
-                  // Crawl may already be queued; refetch below picks up current state.
-                }
-                void crawlQuery.refetch();
-                void autopilotQuery.refetch();
-              }}
-            />
-          </div>
-        )}
-
         {needsBusinessConfirm && (
           <div className="mb-5 rounded-2xl border border-signal-400/50 bg-surface-1/95 p-5 shadow-card backdrop-blur-md">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1947,9 +1913,7 @@ function AnalyzeOnboardingInner() {
                 <p className="text-sm font-extrabold tracking-tight text-brand-950 sm:text-base">
                   {isFailed
                     ? "Crawl could not complete — retry or continue to Dashboard"
-                    : needsDomainVerification
-                      ? `Confirm you own ${displayDomain} above to start your audit`
-                      : needsBusinessConfirm
+                    : needsBusinessConfirm
                         ? "Audit Complete — Confirm your products & areas above"
                         : waitingForBusinessProfile
                           ? "Audit Complete — Reading your products & service areas..."

@@ -100,7 +100,7 @@ describe('crawl capacity', () => {
       expect(prisma.crawlJob.findMany.mock.calls[0][0].where.website).toEqual({ scope: { in: ['own', 'claim:org_1'] }, project: { organizationId: 'org_1' } });
     });
 
-    it('allows the bounded first public audit and rejects a repeat for an unverified claim', async () => {
+    it('allows manual and repeat public audits within the plan limits', async () => {
       prisma.website.findUnique.mockResolvedValue({
         id: 'w_unverified',
         domain: 'unverified.in',
@@ -110,12 +110,9 @@ describe('crawl capacity', () => {
       });
 
       await expect(controller.startCrawlJob(REQ, { websiteId: 'w_unverified', pageLimit: 10000 })).resolves.toMatchObject({ jobId: 'job_1' });
-      expect(crawler.startCrawlJob).toHaveBeenCalledWith('w_unverified', { firstAudit: true });
-      prisma.crawlJob.findFirst.mockResolvedValue({ id: 'job_1', status: 'COMPLETED' });
-      await expect(controller.startCrawlJob(REQ, { websiteId: 'w_unverified' })).rejects.toThrow(
-        /must be verified/i,
-      );
-      expect(crawler.startCrawlJob).toHaveBeenCalledTimes(1);
+      expect(crawler.startCrawlJob).toHaveBeenCalledWith('w_unverified', expect.objectContaining({ pageLimit: 5000 }));
+      await expect(controller.startCrawlJob(REQ, { websiteId: 'w_unverified', pageLimit: 200 })).resolves.toMatchObject({ jobId: 'job_1' });
+      expect(crawler.startCrawlJob).toHaveBeenLastCalledWith('w_unverified', expect.objectContaining({ pageLimit: 200 }));
     });
 
     it('clamps crawl pageLimit using server-owned org tier even when x-subscription-tier header claims agency (Medium #15)', async () => {
@@ -175,23 +172,25 @@ describe('crawl capacity', () => {
       return { self, created, start: (opts: any = {}) => (CrawlerService.prototype.startCrawlJob as any).call(self, 'w1', opts) };
     }
 
-    it('caps the first public audit, then reuses its reservation', async () => {
+    it('uses the public site origin, reuses the initial audit reservation, and allows a repeat', async () => {
       const { start, created, self } = fakeService(null, {
         scope: 'claim:org_1', isVerified: false, projectId: 'project_1', url: 'https://other.example/untrusted',
       });
-      await expect(start({ firstAudit: true, pageLimit: 5000, maxDepth: 20, maxConcurrency: 10 })).resolves.toBe('job_new');
-      expect(created[0]).toMatchObject({ pageLimit: 10, depthLimit: 2, concurrency: 2 });
+      await expect(start({ firstAudit: true, pageLimit: 200 })).resolves.toBe('job_new');
+      expect(created[0]).toMatchObject({ pageLimit: 200 });
       expect(self.queue.addCrawlJob).toHaveBeenCalledWith(expect.objectContaining({
-        startUrl: 'https://shop.in/', renderBudget: 0, useSitemap: false, rateLimitDelayMs: 1000,
+        startUrl: 'https://shop.in/', useSitemap: true, rateLimitDelayMs: 1000,
       }));
       self.prisma.crawlJob.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'job_new' });
       await expect(start({ firstAudit: true })).resolves.toBe('job_new');
       expect(self.queue.addCrawlJob).toHaveBeenCalledTimes(1);
+      await expect(start({ pageLimit: 200 })).resolves.toBe('job_new');
+      expect(self.queue.addCrawlJob).toHaveBeenCalledTimes(2);
     });
 
-    it('refuses to queue an own-site or claim crawl when domain ownership is unverified (Medium #18)', async () => {
+    it('refuses to queue an unassigned domain claim', async () => {
       const { start, created, self } = fakeService(null, { scope: 'claim:org_1', isVerified: false });
-      await expect(start()).rejects.toThrow(/must be verified/i);
+      await expect(start()).rejects.toThrow(/attached to its workspace/i);
       expect(created).toEqual([]);
       expect(self.queue.addCrawlJob).not.toHaveBeenCalled();
     });

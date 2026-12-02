@@ -1,6 +1,6 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { claimScope, isClaimScope, isCompetitorScope, OWN_SCOPE } from './website-scope';
+import { claimScope, isClaimScope, isCompetitorScope, isOwnOrClaimScope, OWN_SCOPE } from './website-scope';
 import { StorageService } from '../../storage/storage.service';
 import * as cheerio from 'cheerio';
 import { QueueService, CrawlJobPayload, PageFetchPayload } from '../queue/queue.service';
@@ -320,18 +320,14 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException(`Website with ID ${websiteId} not found`);
     }
 
-    // Separate public competitor audits (bounded by pageLimit and project-scoped)
-    // from own-site crawls, which require proven domain ownership.
     const allowUnverifiedDev =
       process.env.NODE_ENV !== 'production' && process.env.ALLOW_UNVERIFIED_DOMAINS === 'true';
-    const publicFirstAudit = Boolean(options.firstAudit && !website.isVerified && website.projectId && isClaimScope(website.scope));
-    if (publicFirstAudit && (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(website.domain) || blockedHostname(website.domain))) {
-      throw new ForbiddenException('The first audit requires a public website domain.');
+    const publicAudit = Boolean(!website.isVerified && website.projectId && isOwnOrClaimScope(website.scope));
+    if (publicAudit && (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(website.domain) || blockedHostname(website.domain))) {
+      throw new ForbiddenException('Website Audit requires a public website domain.');
     }
-    if (!isCompetitorScope(website.scope) && !website.isVerified && !allowUnverifiedDev && !publicFirstAudit) {
-      throw new ForbiddenException(
-        `Domain ${website.domain} must be verified before starting an own-site crawl.`,
-      );
+    if (!isCompetitorScope(website.scope) && !website.isVerified && !allowUnverifiedDev && !publicAudit) {
+      throw new ForbiddenException('This website must be attached to its workspace before it can be audited.');
     }
 
     // One crawl of a site at a time. Pressing "Run audit" again while one is
@@ -357,32 +353,34 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const data = {
       websiteId: website.id,
       status: 'PENDING' as const,
-      concurrency: clamp(options.maxConcurrency || website.maxConcurrency || 5, 1, publicFirstAudit ? Math.min(2, limits.maxConcurrency) : limits.maxConcurrency),
-      depthLimit: clamp(options.maxDepth || website.maxDepth || 10, 1, publicFirstAudit ? Math.min(2, limits.maxDepth) : limits.maxDepth),
-      // A public first audit stays bounded even when the full crawl is unlimited.
-      pageLimit: !publicFirstAudit && limits.unlimitedPages && options.pageLimit === undefined
+      concurrency: clamp(options.maxConcurrency || website.maxConcurrency || 5, 1, limits.maxConcurrency),
+      depthLimit: clamp(options.maxDepth || website.maxDepth || 10, 1, limits.maxDepth),
+      pageLimit: !publicAudit && limits.unlimitedPages && options.pageLimit === undefined
         ? null
-        : clamp(options.pageLimit ?? limits.defaultPageLimit, 1, publicFirstAudit ? Math.min(10, limits.maxPageLimit) : limits.maxPageLimit),
+        : clamp(options.pageLimit ?? limits.defaultPageLimit, 1, limits.maxPageLimit),
       startedAt: new Date(),
     };
     // Serialize initial audit requests for this site. Keep queue I/O
     // outside the transaction so a worker can load the committed job immediately.
-    const reservation = options.firstAudit
+    const reservation = options.firstAudit || publicAudit
       ? await this.prisma.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'first-audit:site:' + websiteId}, 0))`;
-          const existing = await tx.crawlJob.findFirst({ where: { websiteId }, select: { id: true } });
+          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'audit:site:' + websiteId}, 0))`;
+          const existing = await tx.crawlJob.findFirst({
+            where: { websiteId, ...(options.firstAudit ? {} : { status: { in: ['PENDING', 'RUNNING'] }, updatedAt: { gte: new Date(Date.now() - CrawlerService.IN_FLIGHT_WINDOW_MS) } }) },
+            select: { id: true },
+          });
           if (existing) return { existing };
-          if (publicFirstAudit) {
+          if (publicAudit) {
             const project = await tx.project.findUnique({ where: { id: website.projectId! }, select: { organizationId: true } });
-            if (!project || claimScope(project.organizationId) !== website.scope) {
+            if (!project || (isClaimScope(website.scope) && claimScope(project.organizationId) !== website.scope)) {
               throw new ForbiddenException('The website claim must belong to its project’s workspace.');
             }
-            await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'first-audit:organization:' + project.organizationId}, 0))`;
+            await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'audit:organization:' + project.organizationId}, 0))`;
             const active = await tx.crawlJob.findMany({
               where: {
                 status: { in: ['PENDING', 'RUNNING'] },
                 updatedAt: { gte: new Date(Date.now() - CrawlerService.IN_FLIGHT_WINDOW_MS) },
-                website: { scope: { in: [OWN_SCOPE, website.scope] }, project: { organizationId: project.organizationId } },
+                website: { scope: { in: [OWN_SCOPE, claimScope(project.organizationId)] }, project: { organizationId: project.organizationId } },
               },
               select: { websiteId: true },
             });
@@ -397,7 +395,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     if (reservation.existing) return reservation.existing.id;
     const job = reservation.job!;
 
-    let startUrl = publicFirstAudit ? `https://${website.domain}/` : website.url.trim();
+    let startUrl = publicAudit ? `https://${website.domain}/` : website.url.trim();
     if (!startUrl.startsWith('http://') && !startUrl.startsWith('https://')) {
       startUrl = `https://${startUrl}`;
     }
@@ -409,11 +407,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       startUrl,
       maxConcurrency: job.concurrency,
       maxDepth: job.depthLimit,
-      rateLimitDelayMs: Math.max(website.rateLimitDelayMs || 500, options.rateLimitDelayMs ?? 0, publicFirstAudit ? 1000 : 0),
-      useSitemap: !publicFirstAudit && options.useSitemap !== false,
+      rateLimitDelayMs: Math.max(website.rateLimitDelayMs || 500, options.rateLimitDelayMs ?? 0, publicAudit ? 1000 : 0),
+      useSitemap: options.useSitemap !== false,
       pageLimit: job.pageLimit ?? undefined,
-      timeBudgetMs: publicFirstAudit ? 120_000 : options.timeBudgetMs,
-      renderBudget: publicFirstAudit ? 0 : options.renderBudget,
+      timeBudgetMs: options.timeBudgetMs,
+      renderBudget: options.renderBudget,
     };
 
     this.logger.log(`Created crawl job ${job.id} for ${website.domain}. Dispatching to queue...`);

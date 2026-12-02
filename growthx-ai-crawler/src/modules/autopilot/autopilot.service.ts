@@ -171,7 +171,7 @@ export class AutopilotService {
       await quota.assertWebsiteQuota(targetOrganizationId, tier, domain);
     }
 
-    const { projectId, websiteId, isVerified } = await this.resolveProject(
+    const { projectId, websiteId } = await this.resolveProject(
       targetOrganizationId,
       input.userId,
       domain,
@@ -183,8 +183,8 @@ export class AutopilotService {
       orderBy: { startedAt: 'desc' },
     });
     if (active) {
-      if (!isVerified && !active.ownCrawlJobId) {
-        const jobId = await this.ensureOwnCrawl(websiteId, isVerified, tier);
+      if (!active.ownCrawlJobId) {
+        const jobId = await this.ensureOwnCrawl(websiteId, tier);
         if (jobId) {
           return this.view(await this.prisma.autopilotRun.update({ where: { id: active.id }, data: { ownCrawlJobId: jobId } }));
         }
@@ -194,7 +194,6 @@ export class AutopilotService {
 
     const ownCrawlJobId = await this.ensureOwnCrawl(
       websiteId,
-      isVerified,
       tier,
       Boolean(input.forceRefresh),
     );
@@ -214,9 +213,7 @@ export class AutopilotService {
           `Started full workspace pipeline for ${domain}.`,
           ownCrawlJobId
             ? `Started reading ${domain}.`
-            : isVerified
-              ? `Using the recent read of ${domain}.`
-              : `Verify ownership of ${domain} to start a full own-site crawl.`,
+            : `Using any available audit data for ${domain}.`,
         ];
 
         for (const rival of tracked) {
@@ -268,9 +265,7 @@ export class AutopilotService {
           entry(
             ownCrawlJobId
               ? `Started reading ${domain}.`
-              : isVerified
-                ? `Using the recent read of ${domain}.`
-                : `Verify ownership of ${domain} to start a full own-site crawl.`,
+              : `Using any available audit data for ${domain}.`,
           ),
           entry('Looking for your competitors.'),
         ],
@@ -295,30 +290,24 @@ export class AutopilotService {
   private async resolveProject(organizationId: string, userId: string, domain: string, projectId?: string | null) {
     const existingOwn = await this.prisma.website.findUnique({
       where: websiteKey(domain, OWN_SCOPE),
-      select: { id: true, isVerified: true, projectId: true, project: { select: { organizationId: true } } },
+      select: { id: true, projectId: true, project: { select: { organizationId: true } } },
     });
-    if (existingOwn?.project && existingOwn.project.organizationId !== organizationId) {
-      if (existingOwn.isVerified) {
-        throw new ForbiddenException(`${domain} is already registered to another account.`);
-      }
-    } else if (existingOwn?.projectId) {
+    if (existingOwn?.projectId && existingOwn.project?.organizationId === organizationId) {
       return {
         projectId: existingOwn.projectId,
         websiteId: existingOwn.id,
-        isVerified: Boolean(existingOwn.isVerified),
       };
     }
 
     const orgClaimScope = claimScope(organizationId);
     const existingClaim = await this.prisma.website.findUnique({
       where: websiteKey(domain, orgClaimScope),
-      select: { id: true, isVerified: true, projectId: true, project: { select: { organizationId: true } } },
+      select: { id: true, projectId: true, project: { select: { organizationId: true } } },
     });
     if (existingClaim?.projectId && existingClaim.project?.organizationId === organizationId) {
       return {
         projectId: existingClaim.projectId,
         websiteId: existingClaim.id,
-        isVerified: Boolean(existingClaim.isVerified),
       };
     }
 
@@ -357,12 +346,11 @@ export class AutopilotService {
       }
       throw err;
     }
-    return { projectId: target, websiteId: website.id, isVerified: Boolean(website.isVerified) };
+    return { projectId: target, websiteId: website.id };
   }
 
   private async ensureOwnCrawl(
     websiteId: string,
-    isVerified: boolean,
     tier: 'founder_free' | 'starter' | 'growth' | 'agency',
     forceRefresh = false,
   ): Promise<string | null> {
@@ -372,25 +360,22 @@ export class AutopilotService {
       select: { id: true, status: true, finishedAt: true, createdAt: true },
     });
     if (latest && (latest.status === 'RUNNING' || latest.status === 'PENDING')) return latest.id;
-    if (!isVerified) {
-      if (latest) return null;
-      try {
-        return await this.crawler.startCrawlJob(websiteId, { firstAudit: true });
-      } catch {
-        this.logger.warn(`Initial public audit could not be queued for website ${websiteId}`);
-        return null;
-      }
-    }
     const freshnessWindow = forceRefresh ? FORCE_REFRESH_DEBOUNCE_MS : FRESH_OWN_CRAWL_MS;
     if (latest?.status === 'COMPLETED' && latest.finishedAt && Date.now() - latest.finishedAt.getTime() < freshnessWindow) {
       return null;
     }
     const quota = this.resolveOptional(this.quotaService, SubscriptionQuotaService);
     const pageLimit = quota ? quota.clampCrawlPageLimit(undefined, tier) : undefined;
-    return this.crawler.startCrawlJob(websiteId, {
-      ...OWN_SITE_CRAWL,
-      ...(pageLimit !== undefined ? { pageLimit } : {}),
-    });
+    try {
+      return await this.crawler.startCrawlJob(websiteId, {
+        ...OWN_SITE_CRAWL,
+        ...(pageLimit !== undefined ? { pageLimit } : {}),
+        ...(!latest ? { firstAudit: true } : {}),
+      });
+    } catch {
+      this.logger.warn(`Public audit could not be queued for website ${websiteId}`);
+      return null;
+    }
   }
 
   /**
