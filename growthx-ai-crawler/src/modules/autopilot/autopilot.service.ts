@@ -366,16 +366,11 @@ export class AutopilotService {
     }
     const quota = this.resolveOptional(this.quotaService, SubscriptionQuotaService);
     const pageLimit = quota ? quota.clampCrawlPageLimit(undefined, tier) : undefined;
-    try {
-      return await this.crawler.startCrawlJob(websiteId, {
-        ...OWN_SITE_CRAWL,
-        ...(pageLimit !== undefined ? { pageLimit } : {}),
-        ...(!latest ? { firstAudit: true } : {}),
-      });
-    } catch {
-      this.logger.warn(`Public audit could not be queued for website ${websiteId}`);
-      return null;
-    }
+    return this.crawler.startCrawlJob(websiteId, {
+      ...OWN_SITE_CRAWL,
+      ...(pageLimit !== undefined ? { pageLimit } : {}),
+      ...(!latest ? { firstAudit: true } : {}),
+    });
   }
 
   /**
