@@ -629,6 +629,7 @@ model Project {
   webhookDeliveryLogs       WebhookDeliveryLog[]
   backlinkOutreachItems     BacklinkOutreachItem[]
   backlinkApiUsage          BacklinkApiUsageLedger[]
+  backlinkExecutionOpps     BacklinkExecutionOpportunity[]
 
   @@index([organizationId])
 }
@@ -4306,6 +4307,57 @@ model BacklinkApiUsageLedger {
   @@index([projectId, createdAt])
   @@index([organizationId, createdAt])
   @@index([provider, endpoint, createdAt])
+}
+
+/// Phase 3 Opportunity-to-Outcome Execution Graph record (17-state auditable lifecycle).
+model BacklinkExecutionOpportunity {
+  id                 String                   @id @default(uuid())
+  projectId          String
+  fingerprint        String
+  sourceDomain       String
+  sourcePage         String?
+  targetPage         String?
+  opportunityType    String
+  state              String                   @default("DISCOVERED")
+  fitScore           Int                      @default(0)
+  policyRisk         String                   @default("LOW")
+  confidence         Int                      @default(0)
+  effort             String                   @default("MEDIUM")
+  businessRelevance  String
+  evidence           Json                     @default("[]")
+  recommendedAction  String
+  readinessState     String                   @default("UNKNOWN") // READY | NEEDS_FIX | UNKNOWN
+  readinessReason    String?
+  fixOpportunityId   String?
+  outreachItemId     String?
+  approvedByUserId   String?
+  approvedAt         DateTime?
+  verifiedBacklinkId String?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  project            Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  events             BacklinkLifecycleEvent[]
+
+  @@unique([projectId, fingerprint])
+  @@index([projectId, state, updatedAt])
+}
+
+/// Immutable append-only audit log of every BacklinkExecutionOpportunity state transition.
+model BacklinkLifecycleEvent {
+  id            String                       @id @default(uuid())
+  opportunityId String
+  fromState     String?
+  toState       String
+  actorType     String                       @default("SYSTEM") // SYSTEM | USER
+  actorId       String?
+  reason        String
+  metadata      Json                         @default("{}")
+  createdAt     DateTime                     @default(now())
+
+  opportunity   BacklinkExecutionOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([opportunityId, createdAt])
 }
 
 /// Keywords one competitor ranks for that the customer does not, as fetched.

@@ -698,6 +698,18 @@ export const api = {
       get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/policy-and-scores`),
     v2Opportunities: (projectId: string) =>
       get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/opportunities`),
+    v2ExecutionGraph: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/execution-graph`),
+    v2TrackOpportunity: (projectId: string, body: any) =>
+      post<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/execution-graph/track`, body),
+    v2TransitionOpportunity: (projectId: string, opportunityId: string, body: { toState: string; reason?: string }) =>
+      post<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/execution-graph/${encodeURIComponent(opportunityId)}/transition`, body),
+    v2CreateFixTask: (projectId: string, opportunityId: string) =>
+      post<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/execution-graph/${encodeURIComponent(opportunityId)}/fix-task`, {}),
+    v2ContentOpportunities: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/content-opportunities`),
+    v2ProofOfImpact: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/proof-of-impact`),
     linkGap: async (
       projectId: string,
       competitorDomain?: string,

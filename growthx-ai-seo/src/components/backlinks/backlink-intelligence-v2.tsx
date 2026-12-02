@@ -1,14 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, ShieldCheck, Sparkles, Layers } from "lucide-react";
-import { Kpi, Panel, Pill, Table, Td, Th, Tr } from "@/components/ui/console";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink, ShieldCheck, Sparkles, Layers, GitBranch, FileText, TrendingUp } from "lucide-react";
+import { ActionButton, Kpi, Panel, Pill, StatusNote, Table, Td, Th, Tr } from "@/components/ui/console";
 import { QueryState } from "@/components/ui/query-state";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
-type V2SubTab = "opportunities" | "page-authority" | "policy-scores";
+type V2SubTab =
+  | "opportunities"
+  | "execution-graph"
+  | "page-authority"
+  | "policy-scores"
+  | "content-assets"
+  | "proof-of-impact";
 
 const oppTypeLabel: Record<string, string> = {
   BROKEN_DESTINATION_RECOVERY: "Broken Target Recovery",
@@ -41,11 +47,19 @@ const riskTone = (level: string): "bad" | "warn" | "good" | "default" => {
 
 export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
   const [subTab, setSubTab] = useState<V2SubTab>("opportunities");
+  const [actionNotice, setActionNotice] = useState<string>("");
+  const queryClient = useQueryClient();
 
   const opportunities = useQuery({
     queryKey: ["backlinks-v2-opportunities", projectId],
     queryFn: () => api.backlinks.v2Opportunities(projectId),
     enabled: subTab === "opportunities",
+  });
+
+  const executionGraph = useQuery({
+    queryKey: ["backlinks-v2-execution-graph", projectId],
+    queryFn: () => api.backlinks.v2ExecutionGraph(projectId),
+    enabled: subTab === "execution-graph",
   });
 
   const pageAuthority = useQuery({
@@ -60,10 +74,66 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
     enabled: subTab === "policy-scores",
   });
 
+  const contentOpps = useQuery({
+    queryKey: ["backlinks-v2-content-opportunities", projectId],
+    queryFn: () => api.backlinks.v2ContentOpportunities(projectId),
+    enabled: subTab === "content-assets",
+  });
+
+  const proofOfImpact = useQuery({
+    queryKey: ["backlinks-v2-proof-of-impact", projectId],
+    queryFn: () => api.backlinks.v2ProofOfImpact(projectId),
+    enabled: subTab === "proof-of-impact",
+  });
+
+  const trackMutation = useMutation({
+    mutationFn: (opp: any) =>
+      api.backlinks.v2TrackOpportunity(projectId, {
+        fingerprint: opp.id,
+        sourceDomain: opp.sourceDomain,
+        sourcePage: opp.sourcePage,
+        targetPage: opp.recommendedTargetPage,
+        opportunityType: opp.opportunityType,
+        fitScore: opp.fitScore,
+        policyRisk: opp.policyRisk,
+        confidence: opp.confidence,
+        effort: opp.effort,
+        businessRelevance: opp.businessRelevanceReason,
+        evidence: opp.discoveryEvidence,
+        recommendedAction: opp.recommendedNextAction,
+      }),
+    onSuccess: async () => {
+      setActionNotice("Opportunity tracked in the 17-state Execution Graph with pre-outreach readiness check.");
+      await queryClient.invalidateQueries({ queryKey: ["backlinks-v2-execution-graph", projectId] });
+      setSubTab("execution-graph");
+    },
+  });
+
+  const transitionMutation = useMutation({
+    mutationFn: ({ id, toState }: { id: string; toState: string }) =>
+      api.backlinks.v2TransitionOpportunity(projectId, id, { toState }),
+    onSuccess: async () => {
+      setActionNotice("Lifecycle state updated and recorded in audit trail.");
+      await queryClient.invalidateQueries({ queryKey: ["backlinks-v2-execution-graph", projectId] });
+      await queryClient.invalidateQueries({ queryKey: ["backlinks-v2-proof-of-impact", projectId] });
+    },
+  });
+
+  const fixTaskMutation = useMutation({
+    mutationFn: (id: string) => api.backlinks.v2CreateFixTask(projectId, id),
+    onSuccess: async () => {
+      setActionNotice("Created linked Fix Engine remediation task for destination page repair.");
+      await queryClient.invalidateQueries({ queryKey: ["backlinks-v2-execution-graph", projectId] });
+    },
+  });
+
   const subTabs: Array<{ id: V2SubTab; label: string; icon: typeof Sparkles }> = [
-    { id: "opportunities", label: "Business DNA & Smart Opportunities", icon: Sparkles },
-    { id: "page-authority", label: "Page-Level Authority", icon: Layers },
-    { id: "policy-scores", label: "Google Policy & 3-Axis Scores", icon: ShieldCheck },
+    { id: "opportunities", label: "Smart Opportunities", icon: Sparkles },
+    { id: "execution-graph", label: "Execution Graph", icon: GitBranch },
+    { id: "page-authority", label: "Page Authority", icon: Layers },
+    { id: "policy-scores", label: "Google Policy & Scores", icon: ShieldCheck },
+    { id: "content-assets", label: "Content Assets", icon: FileText },
+    { id: "proof-of-impact", label: "Proof of Impact", icon: TrendingUp },
   ];
 
   return (
@@ -191,6 +261,15 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
                       <Td className="max-w-xs text-xs text-brand-700">
                         <p>{opp.recommendedNextAction}</p>
                         <p className="mt-1 text-[11px] text-brand-400">Verify: {opp.verificationMethod}</p>
+                        <div className="mt-2">
+                          <ActionButton
+                            variant="secondary"
+                            disabled={trackMutation.isPending}
+                            onClick={() => trackMutation.mutate(opp)}
+                          >
+                            Track in Graph
+                          </ActionButton>
+                        </div>
                       </Td>
                     </Tr>
                   ))}
@@ -396,6 +475,226 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
               </div>
             </QueryState>
           </Panel>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 4: EXECUTION GRAPH (17-STATE LIFECYCLE) ── */}
+      {subTab === "execution-graph" && (
+        <div className="space-y-4">
+          {actionNotice ? <StatusNote>{actionNotice}</StatusNote> : null}
+          {transitionMutation.error ? (
+            <StatusNote tone="bad">
+              {transitionMutation.error instanceof Error ? transitionMutation.error.message : "Transition failed"}
+            </StatusNote>
+          ) : null}
+          <Panel
+            title="Opportunity-to-Outcome Execution Graph (17-State Lifecycle)"
+            subtitle="Every opportunity maintains validated state transitions, mandatory human approval gates, pre-outreach readiness checks, and an immutable audit log."
+            padded
+          >
+            <QueryState
+              isLoading={executionGraph.isLoading}
+              error={executionGraph.error}
+              isEmpty={!executionGraph.data?.items?.length}
+              emptyTitle="No opportunities tracked in the Execution Graph yet"
+              emptyBody="Go to Smart Opportunities and click Track in Graph on any candidate to start its auditable lifecycle."
+            >
+              <div className="space-y-3">
+                {(executionGraph.data?.items || []).map((item: any) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 text-xs space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Pill tone={item.state === "BACKLINK_VERIFIED" || item.state === "IMPACT_MEASURED" ? "good" : item.state === "BLOCKED_BY_POLICY" || item.state === "NEEDS_PAGE_IMPROVEMENT" ? "bad" : "info"}>
+                          {item.state}
+                        </Pill>
+                        <span className="font-mono font-semibold text-brand-950">{item.sourceDomain}</span>
+                        <Pill tone="default">{oppTypeLabel[item.opportunityType] || item.opportunityType}</Pill>
+                        <Pill tone={riskTone(item.policyRisk)}>{item.policyRisk} risk</Pill>
+                      </div>
+                      <span className="font-mono text-[11px] text-brand-500">
+                        Fit {item.fitScore}/100 · Readiness: {item.readinessState}
+                      </span>
+                    </div>
+                    <p className="text-brand-700">{item.businessRelevance}</p>
+                    {item.readinessReason && (
+                      <p className="text-[11px] text-brand-600">
+                        <strong>Readiness Gate:</strong> {item.readinessReason}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {(item.allowedNextStates || []).slice(0, 4).map((nextState: string) => (
+                        <ActionButton
+                          key={nextState}
+                          variant={nextState === "APPROVED" || nextState === "BACKLINK_VERIFIED" ? "primary" : "secondary"}
+                          disabled={transitionMutation.isPending}
+                          onClick={() => transitionMutation.mutate({ id: item.id, toState: nextState })}
+                        >
+                          → {nextState.replace(/_/g, " ")}
+                        </ActionButton>
+                      ))}
+                      {(item.state === "NEEDS_PAGE_IMPROVEMENT" || item.readinessState === "NEEDS_FIX") && !item.fixOpportunityId && (
+                        <ActionButton
+                          variant="primary"
+                          disabled={fixTaskMutation.isPending}
+                          onClick={() => fixTaskMutation.mutate(item.id)}
+                        >
+                          Create Fix Engine Task
+                        </ActionButton>
+                      )}
+                      {item.fixOpportunityId && <Pill tone="good">Linked to Fix Engine</Pill>}
+                    </div>
+                    {item.events?.length > 0 && (
+                      <details className="pt-1 text-[11px] text-brand-500">
+                        <summary className="cursor-pointer font-medium text-brand-700">
+                          Audit trail ({item.events.length} events)
+                        </summary>
+                        <ul className="mt-1.5 space-y-1 border-l-2 border-brand-200 pl-3">
+                          {item.events.map((ev: any) => (
+                            <li key={ev.id}>
+                              <span className="font-mono text-brand-800">{ev.fromState ? `${ev.fromState} → ` : ""}{ev.toState}</span>{" "}
+                              ({ev.actorType}) — {ev.reason}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </QueryState>
+          </Panel>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 5: LINK-WORTHY CONTENT ASSETS (ENGINE 9) ── */}
+      {subTab === "content-assets" && (
+        <Panel
+          title="Link-Worthy Content Intelligence"
+          subtitle="Evidence-grounded editorial assets tailored to your Business DNA. Never fabricates research, statistics, or testimonials."
+          padded
+        >
+          <QueryState
+            isLoading={contentOpps.isLoading}
+            error={contentOpps.error}
+            isEmpty={!contentOpps.data?.proposals?.length}
+            emptyTitle="No content proposals generated yet"
+            emptyBody="Confirm your Business DNA profile and run a crawl to generate link-worthy content briefs."
+          >
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {(contentOpps.data?.proposals || []).map((p: any) => (
+                <div key={p.id} className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 text-xs space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Pill tone="info">{String(p.assetType).replace(/_/g, " ")}</Pill>
+                    <span className="font-mono text-[11px] text-brand-500">{p.estimatedEffort} effort</span>
+                  </div>
+                  <h4 className="font-semibold text-sm text-brand-950">{p.topic}</h4>
+                  <p className="text-brand-700">{p.businessRelevance}</p>
+                  <div className="rounded-lg bg-surface-2/60 p-2.5 space-y-1">
+                    <div className="font-semibold text-brand-900">Proposed Outline</div>
+                    <ul className="list-disc pl-4 text-brand-600 space-y-0.5">
+                      {(p.outline || []).map((step: string, idx: number) => (
+                        <li key={idx}>{step}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p className="text-[11px] text-brand-500">
+                    <strong>Distribution:</strong> {p.distributionStrategy}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </QueryState>
+        </Panel>
+      )}
+
+      {/* ── SUB-TAB 6: PROOF OF IMPACT (ENGINE 14) ── */}
+      {subTab === "proof-of-impact" && (
+        <div className="space-y-4">
+          {proofOfImpact.data?.summary && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Kpi
+                label="Verified Active Links"
+                value={String(proofOfImpact.data.summary.verifiedActiveBacklinks)}
+                sub={`${proofOfImpact.data.summary.referringDomains} referring domains`}
+              />
+              <Kpi
+                label="Recovered Backlinks"
+                value={String(proofOfImpact.data.summary.recoveredBacklinks)}
+                sub="Confirmed live after recovery"
+              />
+              <Kpi
+                label="GA4 Referral Sessions (28d)"
+                value={
+                  proofOfImpact.data.directReferralAttribution.available
+                    ? String(proofOfImpact.data.directReferralAttribution.totalReferralSessions)
+                    : "—"
+                }
+                sub={
+                  proofOfImpact.data.directReferralAttribution.totalReferralKeyEvents !== null
+                    ? `${proofOfImpact.data.directReferralAttribution.totalReferralKeyEvents} key events`
+                    : "Direct referral attribution"
+                }
+              />
+              <Kpi
+                label="GSC Organic Clicks (28d)"
+                value={
+                  proofOfImpact.data.observedOrganicCorrelation.gscClicks28d !== null
+                    ? String(proofOfImpact.data.observedOrganicCorrelation.gscClicks28d)
+                    : "—"
+                }
+                sub="Observed correlation only"
+              />
+            </div>
+          )}
+
+          <Panel
+            title="Direct Referral Attribution (GA4, Last 28 Days)"
+            subtitle={proofOfImpact.data?.directReferralAttribution?.note || "Direct referral traffic separated from organic search correlation."}
+          >
+            <QueryState
+              isLoading={proofOfImpact.isLoading}
+              error={proofOfImpact.error}
+              isEmpty={!proofOfImpact.data?.directReferralAttribution?.topReferrers?.length}
+              emptyTitle="No GA4 referral traffic recorded yet"
+              emptyBody="Connect Google Analytics 4 and sync the 28-day snapshot to attribute direct referral sessions and key events."
+            >
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Referring Source</Th>
+                    <Th align="right">Sessions</Th>
+                    <Th align="right">Users</Th>
+                    <Th align="right">Key Events</Th>
+                    <Th>Backlink Match</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(proofOfImpact.data?.directReferralAttribution?.topReferrers || []).map((r: any) => (
+                    <Tr key={`${r.source}-${r.medium}`}>
+                      <Td className="font-mono text-xs font-semibold text-brand-950">{r.source}</Td>
+                      <Td align="right" className="font-mono text-xs">{r.sessions}</Td>
+                      <Td align="right" className="font-mono text-xs">{r.users}</Td>
+                      <Td align="right" className="font-mono text-xs">{r.keyEvents ?? "—"}</Td>
+                      <Td>
+                        <Pill tone={r.matchedKnownBacklink ? "good" : "default"}>
+                          {r.matchedKnownBacklink ? "Verified backlink" : "Referral only"}
+                        </Pill>
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            </QueryState>
+          </Panel>
+
+          {proofOfImpact.data?.observedOrganicCorrelation && (
+            <StatusNote>
+              <strong>Organic Search Context:</strong> {proofOfImpact.data.observedOrganicCorrelation.note}
+            </StatusNote>
+          )}
         </div>
       )}
     </div>

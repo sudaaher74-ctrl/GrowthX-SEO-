@@ -15,6 +15,7 @@ import { BacklinkIntelligenceService } from "./backlink-intelligence.service";
 import { BacklinkOutreachService } from "./backlink-outreach.service";
 import { BacklinkBudgetService } from "./backlink-budget.service";
 import { BacklinkIntelligenceV2Service } from "./backlink-intelligence-v2.service";
+import { BacklinkExecutionService } from "./backlink-execution.service";
 
 @Module({
   imports: [DatabaseModule, QueueModule],
@@ -33,6 +34,7 @@ import { BacklinkIntelligenceV2Service } from "./backlink-intelligence-v2.servic
     BacklinkOutreachService,
     BacklinkBudgetService,
     BacklinkIntelligenceV2Service,
+    BacklinkExecutionService,
   ],
   exports: [
     BacklinksService,
@@ -43,6 +45,7 @@ import { BacklinkIntelligenceV2Service } from "./backlink-intelligence-v2.servic
     BacklinkOutreachService,
     BacklinkBudgetService,
     BacklinkIntelligenceV2Service,
+    BacklinkExecutionService,
   ],
 })
 export class BacklinksModule {}

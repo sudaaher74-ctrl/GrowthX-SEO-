@@ -34,6 +34,7 @@ import { BacklinkIntelligenceService } from "./backlink-intelligence.service";
 import { BacklinkOutreachService, OutreachKind, OutreachStatus } from "./backlink-outreach.service";
 import { BacklinkBudgetService } from "./backlink-budget.service";
 import { BacklinkIntelligenceV2Service } from "./backlink-intelligence-v2.service";
+import { BacklinkExecutionService } from "./backlink-execution.service";
 import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class CreateOutreachDraftDto {
@@ -106,6 +107,7 @@ export class BacklinksController {
     private readonly outreach: BacklinkOutreachService,
     private readonly budget: BacklinkBudgetService,
     private readonly v2: BacklinkIntelligenceV2Service,
+    private readonly execution: BacklinkExecutionService,
   ) {}
 
   @Get("usage")
@@ -133,6 +135,57 @@ export class BacklinksController {
   @Get("v2/opportunities")
   getSmartOpportunities(@Param("projectId") projectId: string) {
     return this.v2.getSmartOpportunities(projectId);
+  }
+
+  // ── Phase 3: Opportunity-to-Outcome Execution Graph, Content Intelligence & Proof of Impact
+
+  @Get("v2/execution-graph")
+  listExecutionGraph(@Param("projectId") projectId: string) {
+    return this.execution.listExecutionGraph(projectId);
+  }
+
+  @Post("v2/execution-graph/track")
+  trackExecutionOpportunity(
+    @Param("projectId") projectId: string,
+    @Body() body: any,
+    @Req() req?: any,
+  ) {
+    return this.execution.trackOpportunity(projectId, body, req?.user?.userId ?? null);
+  }
+
+  @Post("v2/execution-graph/:opportunityId/transition")
+  transitionExecutionOpportunity(
+    @Param("projectId") projectId: string,
+    @Param("opportunityId") opportunityId: string,
+    @Body() body: { toState: string; reason?: string },
+    @Req() req?: any,
+  ) {
+    return this.execution.transitionOpportunity(
+      projectId,
+      opportunityId,
+      body?.toState,
+      req?.user?.userId ?? null,
+      body?.reason,
+    );
+  }
+
+  @Post("v2/execution-graph/:opportunityId/fix-task")
+  createExecutionFixTask(
+    @Param("projectId") projectId: string,
+    @Param("opportunityId") opportunityId: string,
+    @Req() req?: any,
+  ) {
+    return this.execution.createFixEngineTask(projectId, opportunityId, req?.user?.userId ?? null);
+  }
+
+  @Get("v2/content-opportunities")
+  getContentOpportunities(@Param("projectId") projectId: string) {
+    return this.execution.getContentOpportunities(projectId);
+  }
+
+  @Get("v2/proof-of-impact")
+  getProofOfImpact(@Param("projectId") projectId: string) {
+    return this.execution.getProofOfImpact(projectId);
   }
 
   private assertCanForceRefresh(req: any, forceRefresh: boolean) {
