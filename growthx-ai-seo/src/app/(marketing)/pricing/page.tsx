@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Headphones,
   ArrowRight,
+  Lock,
 } from "lucide-react";
 import { PLANS, planPrice, YEARLY_DISCOUNT, type PlanId } from "@/lib/pricing";
 import { LandingHeader } from "@/components/marketing/landing-header";
@@ -60,8 +61,8 @@ const PRICING_FAQS = [
     a: "Your account will not be automatically billed. In January 2027, you can choose whether you wish to stay on the standard single-site free tier or upgrade to Growth or Agency plans if you require multi-domain support.",
   },
   {
-    q: "Can I change or cancel my plan at any time?",
-    a: "Yes. You can upgrade, downgrade, or cancel from your billing settings at any time, with zero cancellation fees.",
+    q: "Can I switch free plans later with the same account?",
+    a: "Each account can activate one free plan once (Founder Early Access or Starter) with 500,000 monthly credits. Paid upgrades (Growth and Agency) are managed through billing or admin activation.",
   },
   {
     q: "How does the Fix Engine ship changes?",
@@ -254,17 +255,27 @@ export default function PricingPage() {
                   </div>
 
                   {/* CTA Button */}
-                  <Link
-                    href={`/login?plan=${tier.id}&cycle=${billingCycle}`}
-                    className={`w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full text-xs sm:text-sm font-bold transition-all mb-6 cursor-pointer ${
-                      tier.popular
-                        ? "bg-signal-400 hover:bg-signal-500 text-signal-ink shadow-xs"
-                        : "bg-surface-2 hover:bg-surface-3 hover:text-brand-950 text-brand-900 border border-brand-200"
-                    }`}
-                  >
-                    <span>Get Started with {tier.name}</span>
-                    <ArrowRight size={14} />
-                  </Link>
+                  {tier.id === "agency" ? (
+                    <div
+                      aria-disabled="true"
+                      className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full text-xs sm:text-sm font-bold mb-6 bg-surface-2 text-brand-500 border border-brand-200 cursor-not-allowed"
+                    >
+                      <Lock size={14} />
+                      <span>Agency Temporarily Locked</span>
+                    </div>
+                  ) : (
+                    <Link
+                      href={`/login?plan=${tier.id === "starter" ? "starter" : "founder_free"}&cycle=${billingCycle}`}
+                      className={`w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full text-xs sm:text-sm font-bold transition-all mb-6 cursor-pointer ${
+                        tier.popular
+                          ? "bg-signal-400 hover:bg-signal-500 text-signal-ink shadow-xs"
+                          : "bg-surface-2 hover:bg-surface-3 hover:text-brand-950 text-brand-900 border border-brand-200"
+                      }`}
+                    >
+                      <span>{tier.id === "starter" ? "Start Free with Starter" : "Start Free Early Access"}</span>
+                      <ArrowRight size={14} />
+                    </Link>
+                  )}
 
                   {/* Feature Checklist */}
                   <div className="space-y-2.5">

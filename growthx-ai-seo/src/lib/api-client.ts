@@ -212,6 +212,16 @@ export const auth = {
       window.localStorage.removeItem(SESSION_FLAG_KEY);
       window.localStorage.removeItem(ORG_KEY);
       window.localStorage.removeItem(PROJECT_KEY);
+      try {
+        const subKeys: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (k && k.startsWith("growthx_subscription_claim_")) subKeys.push(k);
+        }
+        for (const k of subKeys) window.localStorage.removeItem(k);
+      } catch {
+        // Ignore storage access errors in restricted browser contexts.
+      }
       // Also clear the server-side HttpOnly GitHub OAuth session cookie so a
       // subsequent user signing in within the same tab cannot inherit it.
       void fetch("/api/github/oauth", {

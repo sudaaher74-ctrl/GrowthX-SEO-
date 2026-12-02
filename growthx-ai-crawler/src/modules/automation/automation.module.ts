@@ -6,6 +6,7 @@ import { SecurityModule } from '../security/security.module';
 import { StrategyModule } from '../strategy/strategy.module';
 import { ImpactModule } from '../impact/impact.module';
 import { OpportunitiesModule } from '../opportunities/opportunities.module';
+import { OrganizationsModule } from '../organizations/organizations.module';
 import { AutomationController } from './automation.controller';
 import { AutomationService } from './automation.service';
 import { EngineerAgentService } from './engineer-agent.service';
@@ -19,7 +20,7 @@ import { WordPressCmsService } from './wordpress-cms.service';
 import { GitHubWebhookController } from './github-webhook.controller';
 
 @Module({
-  imports: [DatabaseModule, AiSearchModule, AutonomousEngineerModule, SecurityModule, StrategyModule, ImpactModule, forwardRef(() => OpportunitiesModule)],
+  imports: [DatabaseModule, AiSearchModule, AutonomousEngineerModule, SecurityModule, StrategyModule, ImpactModule, OrganizationsModule, forwardRef(() => OpportunitiesModule)],
   controllers: [AutomationController, ContentAgentController, GitHubWebhookController],
   providers: [AutomationService, EngineerAgentService, EngineerQueueService, ContentGenerationService, ContentAgentService, ProofOfImpactService, WordPressCmsService],
   exports: [AutomationService, ContentGenerationService, ContentAgentService, ProofOfImpactService, WordPressCmsService],

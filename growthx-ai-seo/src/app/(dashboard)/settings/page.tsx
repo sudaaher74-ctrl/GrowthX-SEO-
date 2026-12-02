@@ -3286,24 +3286,58 @@ function AccountSecurityView() {
    9. DEVICES VIEW
    ========================================================================= */
 
+function detectCurrentDeviceLabel(): string {
+  if (typeof navigator === "undefined") return "Current browser session";
+  const ua = navigator.userAgent || "";
+  const browser = /Edg\//.test(ua)
+    ? "Microsoft Edge"
+    : /Chrome\//.test(ua) && !/Edg\//.test(ua)
+      ? "Chrome"
+      : /Safari\//.test(ua) && !/Chrome\//.test(ua)
+        ? "Safari"
+        : /Firefox\//.test(ua)
+          ? "Firefox"
+          : "Web Browser";
+  const os = /Mac OS X|Macintosh/.test(ua)
+    ? "macOS"
+    : /Windows/.test(ua)
+      ? "Windows"
+      : /Android/.test(ua)
+        ? "Android"
+        : /iPhone|iPad|iPod/.test(ua)
+          ? "iOS"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "Desktop";
+  return `${browser} on ${os} (Current device)`;
+}
+
 function DevicesView() {
+  const deviceLabel = detectCurrentDeviceLabel();
+  const timeZone =
+    typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null;
+
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-base font-bold text-brand-950">Devices & Active Sessions</h2>
-        <p className="text-xs text-brand-500">Browsers and devices currently authorized to access this workspace</p>
+        <h2 className="text-base font-bold text-brand-950">Devices &amp; Active Sessions</h2>
+        <p className="text-xs text-brand-500">
+          Your current authenticated browser session for this workspace
+        </p>
       </div>
 
       <div className="rounded-2xl border border-brand-200 bg-surface-1 p-6 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between py-2 border-b">
+        <div className="flex items-center justify-between gap-3 py-2">
           <div className="flex items-center gap-3">
-            <Smartphone size={18} className="text-brand-500" />
+            <Smartphone size={18} className="text-brand-500 shrink-0" />
             <div>
-              <p className="text-xs font-bold text-brand-950">Chrome on macOS (Current device)</p>
-              <p className="text-[11px] text-brand-400">IP: 49.36.182.20 · Mumbai, India</p>
+              <p className="text-xs font-bold text-brand-950">{deviceLabel}</p>
+              <p className="text-[11px] text-brand-400">
+                Secured via HttpOnly session cookie{timeZone ? ` · ${timeZone}` : ""}
+              </p>
             </div>
           </div>
-          <span className="rounded-full bg-success-50 px-2 py-0.5 text-[10.5px] font-semibold text-success-700">
+          <span className="rounded-full bg-success-50 px-2 py-0.5 text-[10.5px] font-semibold text-success-700 shrink-0">
             Active Now
           </span>
         </div>

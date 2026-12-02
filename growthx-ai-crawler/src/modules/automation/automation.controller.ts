@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Optional, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpException, HttpStatus, Optional, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AutomationService } from './automation.service';
@@ -6,6 +6,7 @@ import { ContentGenerationService } from './content-generation.service';
 import { EngineerAgentService } from './engineer-agent.service';
 import { ProofOfImpactService } from './proof-of-impact.service';
 import { WordPressCmsService } from './wordpress-cms.service';
+import { SubscriptionQuotaService } from '../organizations/subscription-quota.service';
 import { IsString, IsOptional, IsEnum, IsBoolean, MaxLength, MinLength, IsArray, ArrayMaxSize, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -176,7 +177,29 @@ export class AutomationController {
     private readonly engineer: EngineerAgentService,
     private readonly proofOfImpact: ProofOfImpactService,
     @Optional() private readonly wordpress?: WordPressCmsService,
+    @Optional() private readonly quotaService?: SubscriptionQuotaService,
   ) {}
+
+  /**
+   * Enforces server-side Agency entitlement for automated Fix Engine actions
+   * (GitHub PR creation, direct CMS auto-apply, and batch pushes).
+   */
+  private async assertAutomatedFixEngineAccess(projectId: string): Promise<void> {
+    if (!this.quotaService) return;
+    const tier = await this.quotaService.resolveTierForProject(projectId);
+    if (tier !== 'agency') {
+      throw new HttpException(
+        {
+          error: 'PLAN_REQUIRED',
+          requiredTier: 'agency',
+          currentTier: tier,
+          message:
+            'Automated Fix Engine (GitHub PRs, direct CMS auto-apply, and batch pushes) is exclusive to the Agency plan.',
+        },
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+  }
 
   // ── repository
 
@@ -265,7 +288,8 @@ export class AutomationController {
   @ApiOperation({ summary: 'Apply approved SEO fixes to the repo and open a PR' })
   @ApiParam({ name: 'projectId' })
   @ApiBody({ required: false, schema: { type: 'object', properties: { issueIds: { type: 'array', items: { type: 'string' } } } } })
-  runFixes(@Req() req: any, @Param('projectId') projectId: string, @Body() body?: RunSelectionsDto) {
+  async runFixes(@Req() req: any, @Param('projectId') projectId: string, @Body() body?: RunSelectionsDto) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.engineer.startApprovedFixes(projectId, req.organizationId, body?.issueIds, req.user?.userId).then(r => r.run);
   }
 
@@ -273,7 +297,8 @@ export class AutomationController {
   @ApiOperation({ summary: 'Describe a change in words; the engineer edits the repo and opens a pull request' })
   @ApiParam({ name: 'projectId' })
   @ApiBody({ schema: { type: 'object', required: ['instruction'], properties: { instruction: { type: 'string', example: 'Change the homepage title to "Fresh A2 milk delivered in Pune"' } } } })
-  runEngineer(@Req() req: any, @Param('projectId') projectId: string, @Body() body: EngineerRunDto) {
+  async runEngineer(@Req() req: any, @Param('projectId') projectId: string, @Body() body: EngineerRunDto) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     // Returns at once with the run (RUNNING); it finishes in the background and shows in GET runs.
     return this.engineer.start(projectId, req.organizationId, body.instruction, [], undefined, req.user?.userId).then((r) => r.run);
   }
@@ -291,11 +316,12 @@ export class AutomationController {
       },
     },
   })
-  runPlanFixes(
+  async runPlanFixes(
     @Req() req: any,
     @Param('projectId') projectId: string,
     @Body() body?: PlanFixesDto,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.engineer.startForFindings(projectId, req.organizationId, body, req.user?.userId).then((r) => r.run);
   }
 
@@ -303,7 +329,8 @@ export class AutomationController {
   @ApiOperation({ summary: 'Commit drafted pages to the repo and open a PR' })
   @ApiParam({ name: 'projectId' })
   @ApiBody({ required: false, schema: { type: 'object', properties: { pieceIds: { type: 'array', items: { type: 'string' } } } } })
-  runContent(@Req() req: any, @Param('projectId') projectId: string, @Body() body?: RunSelectionsDto) {
+  async runContent(@Req() req: any, @Param('projectId') projectId: string, @Body() body?: RunSelectionsDto) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.engineer.startContent(projectId, req.organizationId, body?.pieceIds, req.user?.userId).then(r => r.run);
   }
 
@@ -456,10 +483,11 @@ export class AutomationController {
   @Post('wordpress/apply')
   @ApiOperation({ summary: 'Stage a draft locally or explicitly publish an SEO fix via WordPress REST API' })
   @ApiParam({ name: 'projectId' })
-  stageWordPressFix(
+  async stageWordPressFix(
     @Param('projectId') projectId: string,
     @Body() body: StageWordPressFixDto,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.wordpress!.stageWordPressFix(projectId, body);
   }
 
@@ -467,10 +495,11 @@ export class AutomationController {
   @ApiOperation({ summary: 'Explicitly publish a previously locally staged WordPress draft fix to the live site' })
   @ApiParam({ name: 'projectId' })
   @ApiParam({ name: 'runId' })
-  publishStagedWordPressFix(
+  async publishStagedWordPressFix(
     @Param('projectId') projectId: string,
     @Param('runId') runId: string,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.wordpress!.publishStagedWordPressFix(projectId, runId);
   }
 
@@ -520,10 +549,11 @@ export class AutomationController {
   @Post('shopify/apply')
   @ApiOperation({ summary: 'Stage locally or explicitly publish an SEO fix via Shopify Admin API' })
   @ApiParam({ name: 'projectId' })
-  stageShopifyFix(
+  async stageShopifyFix(
     @Param('projectId') projectId: string,
     @Body() body: StageWordPressFixDto,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.wordpress!.stageShopifyFix(projectId, body);
   }
 
@@ -531,10 +561,11 @@ export class AutomationController {
   @ApiOperation({ summary: 'Explicitly publish a previously locally staged Shopify draft fix to the live store' })
   @ApiParam({ name: 'projectId' })
   @ApiParam({ name: 'runId' })
-  publishStagedShopifyFix(
+  async publishStagedShopifyFix(
     @Param('projectId') projectId: string,
     @Param('runId') runId: string,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.wordpress!.publishStagedShopifyFix(projectId, runId);
   }
 
@@ -567,10 +598,11 @@ export class AutomationController {
   @Post('webflow/apply')
   @ApiOperation({ summary: 'Stage locally or explicitly publish an SEO fix via Webflow Data API v2' })
   @ApiParam({ name: 'projectId' })
-  stageWebflowFix(
+  async stageWebflowFix(
     @Param('projectId') projectId: string,
     @Body() body: StageWordPressFixDto,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.wordpress!.stageWebflowFix(projectId, body);
   }
 
@@ -578,20 +610,22 @@ export class AutomationController {
   @ApiOperation({ summary: 'Explicitly publish a previously locally staged Webflow draft fix via Webflow Data API v2' })
   @ApiParam({ name: 'projectId' })
   @ApiParam({ name: 'runId' })
-  publishStagedWebflowFix(
+  async publishStagedWebflowFix(
     @Param('projectId') projectId: string,
     @Param('runId') runId: string,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.wordpress!.publishStagedWebflowFix(projectId, runId);
   }
 
   @Post('cms/batch-apply')
   @ApiOperation({ summary: 'Apply a batch of up to 15 safe SEO fixes to WordPress, Shopify, or Webflow with per-fix rollback snapshots' })
   @ApiParam({ name: 'projectId' })
-  stageBatchCmsFixes(
+  async stageBatchCmsFixes(
     @Param('projectId') projectId: string,
     @Body() body: BatchCmsFixesDto,
   ) {
+    await this.assertAutomatedFixEngineAccess(projectId);
     return this.wordpress!.stageBatchCmsFixes(projectId, body);
   }
 }
