@@ -182,7 +182,15 @@ export class AutopilotService {
       where: { projectId, status: { in: ACTIVE } },
       orderBy: { startedAt: 'desc' },
     });
-    if (active) return this.view(active);
+    if (active) {
+      if (!isVerified && !active.ownCrawlJobId) {
+        const jobId = await this.ensureOwnCrawl(websiteId, isVerified, tier);
+        if (jobId) {
+          return this.view(await this.prisma.autopilotRun.update({ where: { id: active.id }, data: { ownCrawlJobId: jobId } }));
+        }
+      }
+      return this.view(active);
+    }
 
     const ownCrawlJobId = await this.ensureOwnCrawl(
       websiteId,
@@ -358,17 +366,21 @@ export class AutopilotService {
     tier: 'founder_free' | 'starter' | 'growth' | 'agency',
     forceRefresh = false,
   ): Promise<string | null> {
-    const allowUnverifiedDev =
-      process.env.NODE_ENV !== 'production' && process.env.ALLOW_UNVERIFIED_DOMAINS === 'true';
-    if (!isVerified && !allowUnverifiedDev) {
-      return null;
-    }
     const latest = await this.prisma.crawlJob.findFirst({
       where: { websiteId },
       orderBy: { createdAt: 'desc' },
       select: { id: true, status: true, finishedAt: true, createdAt: true },
     });
     if (latest && (latest.status === 'RUNNING' || latest.status === 'PENDING')) return latest.id;
+    if (!isVerified) {
+      if (latest) return null;
+      try {
+        return await this.crawler.startCrawlJob(websiteId, { firstAudit: true });
+      } catch {
+        this.logger.warn(`Initial public audit could not be queued for website ${websiteId}`);
+        return null;
+      }
+    }
     const freshnessWindow = forceRefresh ? FORCE_REFRESH_DEBOUNCE_MS : FRESH_OWN_CRAWL_MS;
     if (latest?.status === 'COMPLETED' && latest.finishedAt && Date.now() - latest.finishedAt.getTime() < freshnessWindow) {
       return null;

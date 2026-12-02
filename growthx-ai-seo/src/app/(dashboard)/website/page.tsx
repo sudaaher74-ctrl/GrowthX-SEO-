@@ -8,7 +8,7 @@ import Link from "next/link";
 import { ArrowRight, ChevronRight, Gauge, Home, Loader2, RefreshCw, Square, X, Zap } from "lucide-react";
 
 import { cn, formatRelativeTime } from "@/lib/utils";
-import { api, type CrawlPage } from "@/lib/api-client";
+import { api, ApiError, type CrawlPage } from "@/lib/api-client";
 import { crawlPageTotal } from "@/lib/crawl-page-total";
 import { useSubscription, DEFAULT_SUBSCRIPTION_LIMITS } from "@/lib/subscription-engine";
 import {
@@ -58,6 +58,19 @@ function WebsiteAuditClient() {
   const auditDomain = queryDomain ?? activeProject?.name ?? client?.domain ?? null;
 
   const crawl = useLatestCrawl(auditDomain);
+  const ownership = useQuery({
+    queryKey: ["audit-ownership", auditProjectId, auditDomain],
+    queryFn: async () => {
+      try {
+        return await api.getWebsiteVerificationStatus(auditDomain!);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return { isVerified: false };
+        throw error;
+      }
+    },
+    enabled: Boolean(auditProjectId && auditDomain && crawl.data?.website?.isVerified === undefined),
+    retry: false,
+  });
   const crawlInProgress = crawl.data?.status === "PENDING" || crawl.data?.status === "RUNNING";
   const cancelCrawl = useCancelCrawl(auditDomain);
   const issues = useQuery({queryKey:["audit-all-issues",crawl.data?.id],queryFn:()=>allCrawlRows((page)=>api.getCrawlIssues(crawl.data!.id,{page,limit:200})),enabled:!!crawl.data?.id,refetchInterval:crawlInProgress?4000:false});
@@ -96,6 +109,9 @@ function WebsiteAuditClient() {
   const [crawling, setCrawling] = useState(false);
   const [crawlActionError, setCrawlActionError] = useState<string | null>(null);
   const [crawlActionMessage, setCrawlActionMessage] = useState<string | null>(null);
+  const isVerified = crawl.data?.website?.isVerified ?? ownership.data?.isVerified;
+  const needsVerification = Boolean(crawlActionError && /must be verified/i.test(crawlActionError)) ||
+    Boolean(crawl.data && !crawlInProgress && isVerified === false);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [xrayPage, setXrayPage] = useState<CrawlPage | null>(null);
 
@@ -308,11 +324,11 @@ function WebsiteAuditClient() {
               <button
                 type="button"
                 onClick={handleReCrawl}
-                disabled={crawling || !auditDomain}
+                disabled={crawling || !auditDomain || needsVerification}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-signal-400 px-3.5 py-1.5 text-xs font-bold text-signal-ink shadow-sm hover:bg-signal-500 active:scale-95 disabled:opacity-50 transition-all cursor-pointer"
               >
                 <RefreshCw size={13} className={cn(crawling && "animate-spin")} />
-                <span>{crawling ? "Starting…" : "Re-audit website"}</span>
+                <span>{crawling ? "Starting…" : needsVerification ? "Verify to re-audit" : crawl.data ? "Re-audit website" : "Start first audit"}</span>
               </button>
             )}
           </div>
@@ -390,15 +406,15 @@ function WebsiteAuditClient() {
       </div>
 
       {/* A re-audit that failed: the API returns the last good audit and says so. */}
-      {crawlActionError && auditDomain && /must be verified/i.test(crawlActionError) ? (
+      {needsVerification && auditDomain ? (
         <DomainVerificationCard
+          key={`${auditProjectId}:${auditDomain}`}
           domain={auditDomain}
           projectId={auditProjectId}
-          onDismiss={() => setCrawlActionError(null)}
-          onVerified={() => {
+          onVerified={(result) => {
             setCrawlActionError(null);
-            setCrawlActionMessage(`${auditDomain} is verified. Starting your audit…`);
-            void handleReCrawl();
+            setCrawlActionMessage(result.message);
+            void Promise.all([ownership.refetch(), crawl.refetch()]);
           }}
         />
       ) : crawlActionError ? (

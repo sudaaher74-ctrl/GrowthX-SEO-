@@ -128,7 +128,7 @@ describe('AutopilotService', () => {
     else process.env.ALLOW_UNVERIFIED_DOMAINS = previousAllowUnverified;
   });
 
-  it('sets up a new customer under an org-scoped claim, defers unverified own-site crawl, and offers only real competitors', async () => {
+  it('sets up a new customer under an org-scoped claim, starts a public first audit, and offers only real competitors', async () => {
     const { service, prisma, crawler, router } = setup(MODEL);
     const view = await service.start({ userId: 'u1', organizationId: 'o1', domain: 'https://BrandKettle.co.in/' });
 
@@ -142,8 +142,8 @@ describe('AutopilotService', () => {
       },
       create: { domain: 'brandkettle.co.in', scope: 'claim:o1', projectId: 'p-new', isVerified: false },
     });
-    // Unverified domain claim must NOT start an own-site crawl until ownership is proven (Medium #18).
-    expect(crawler.startCrawlJob).not.toHaveBeenCalled();
+    expect(crawler.startCrawlJob).toHaveBeenCalledTimes(1);
+    expect(crawler.startCrawlJob).toHaveBeenCalledWith(expect.any(String), { firstAudit: true });
     expect(view).toMatchObject({ projectId: 'p-new', domain: 'brandkettle.co.in', status: 'DISCOVERING' });
 
     await service.discover(view.id);

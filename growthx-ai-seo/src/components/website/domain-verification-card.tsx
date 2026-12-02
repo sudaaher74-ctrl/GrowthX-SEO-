@@ -8,10 +8,8 @@ import { cn } from "@/lib/utils";
 type Method = "meta" | "dns";
 
 /**
- * Inline ownership check shown when an audit is blocked because the domain is
- * not yet verified for this workspace. Every customer must prove they own a
- * site before Reigel crawls it, so one account can never audit someone else's
- * website. Two plain options: paste a meta tag, or add a DNS TXT record.
+ * Ownership check for upgrading a public first audit to full site auditing.
+ * The customer can publish a meta tag or a DNS TXT record.
  */
 export function DomainVerificationCard({
   domain,
@@ -21,7 +19,7 @@ export function DomainVerificationCard({
 }: {
   domain: string;
   projectId?: string | null;
-  onVerified: () => void;
+  onVerified: (result: { message: string; jobId?: string }) => void;
   onDismiss?: () => void;
 }) {
   const [websiteId, setWebsiteId] = useState<string | null>(null);
@@ -68,7 +66,7 @@ export function DomainVerificationCard({
     try {
       const res = await api.verifyWebsite(websiteId);
       if (res.isVerified) {
-        onVerified();
+        onVerified(res);
       } else {
         setCheckMessage(
           method === "dns"
@@ -93,8 +91,7 @@ export function DomainVerificationCard({
           <div>
             <h3 className="text-sm font-bold text-brand-950">Confirm you own {domain}</h3>
             <p className="mt-0.5 text-xs text-brand-500">
-              For security, every workspace must prove ownership once before we audit a website. Pick one option below — it
-              takes about 2 minutes.
+              Your first audit checks public pages. Verify ownership to unlock full and repeat audits.
             </p>
           </div>
         </div>

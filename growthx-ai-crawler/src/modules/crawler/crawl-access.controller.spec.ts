@@ -4,6 +4,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { CrawlController } from './crawl.controller';
 import { UrlInventoryService } from './inventory/url-inventory.service';
 import { CrawlerService } from './crawler.service';
+import { FetcherService } from './fetcher.service';
 import { SecurityService } from '../security/security.service';
 import { HistoryService } from '../history/history.service';
 import { GraphService } from '../graph/graph.service';
@@ -35,6 +36,8 @@ describe('CrawlController — cross-tenant access', () => {
       issue: { findUnique: jest.fn().mockResolvedValue({ crawlJobId: 'job_other' }) },
       crawlJob: {
         findUnique: jest.fn().mockResolvedValue({ id: 'job_other', website: { project: { organizationId: 'org_other' } } }),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       project: { findUnique: jest.fn().mockResolvedValue({ organizationId: 'org_other' }) },
       website: {
@@ -59,7 +62,7 @@ describe('CrawlController — cross-tenant access', () => {
       controllers: [CrawlController],
       providers: [
         { provide: PrismaService, useValue: prisma },
-        { provide: CrawlerService, useValue: {} },
+        { provide: CrawlerService, useValue: { startCrawlJob: jest.fn().mockResolvedValue('job_first') } },
         { provide: SecurityService, useValue: { generateVerificationToken: () => 'token' } },
         { provide: HistoryService, useValue: {} },
         { provide: GraphService, useValue: {} },
@@ -78,6 +81,7 @@ describe('CrawlController — cross-tenant access', () => {
         },
         { provide: FixPreviewService, useValue: fixPreview },
         { provide: UrlInventoryService, useValue: {} },
+        { provide: FetcherService, useValue: {} },
       ],
     }).compile();
 
@@ -195,6 +199,7 @@ describe('CrawlController — cross-tenant access', () => {
       const verified = await controller.verifyDomain(REQ, 'w1');
       expect(verified.success).toBe(true);
       expect(verified.isVerified).toBe(true);
+      expect(verified).toHaveProperty('jobId', 'job_first');
       // Legacy unverified squat was demoted before promoting Org 1 to exclusive OWN_SCOPE
       expect(prisma.website.update).toHaveBeenCalledWith({
         where: { id: 'w_squat' },

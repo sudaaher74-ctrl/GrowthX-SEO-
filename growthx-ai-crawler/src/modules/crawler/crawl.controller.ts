@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, Query, Req, UseGuards, BadRequestException, ForbiddenException, UnauthorizedException, NotFoundException, HttpException, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, Query, Req, UseGuards, BadRequestException, ForbiddenException, UnauthorizedException, NotFoundException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { JobStatus, } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
@@ -69,6 +69,8 @@ function stripWebsiteSecrets<T extends { website?: Record<string, any> | null } 
 @ApiBearerAuth()
 @Controller('api')
 export class CrawlController {
+  private readonly logger = new Logger(CrawlController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly crawlerService: CrawlerService,
@@ -160,7 +162,7 @@ export class CrawlController {
       where: {
         status: { in: ['PENDING', 'RUNNING'] },
         updatedAt: { gte: new Date(Date.now() - CrawlerService.IN_FLIGHT_WINDOW_MS) },
-        website: { scope: OWN_SCOPE, project: { organizationId } },
+        website: { scope: { in: [OWN_SCOPE, claimScope(organizationId)] }, project: { organizationId } },
       },
       select: { websiteId: true },
     });
@@ -252,7 +254,22 @@ export class CrawlController {
         ? OWN_SCOPE
         : claimScope(targetOrganizationId);
 
-    return this.registerWebsite({ ...body, domain }, targetOrganizationId, scope);
+    const registered = await this.registerWebsite({ ...body, domain }, targetOrganizationId, scope);
+    if (!registered.isVerified && body.projectId && scope === claimScope(targetOrganizationId)) {
+      await this.startInitialPublicAudit(registered.id);
+    }
+    return registered;
+  }
+
+  private async startInitialPublicAudit(websiteId: string) {
+    try {
+      return await this.crawlerService.startCrawlJob(websiteId, { firstAudit: true });
+    } catch (error) {
+      if (!(error instanceof HttpException) || error.getStatus() !== HttpStatus.TOO_MANY_REQUESTS) {
+        this.logger.warn(`Initial public audit could not be queued for website ${websiteId}`);
+      }
+      return null;
+    }
   }
 
   /** Shared helper for registering an org-scoped website claim or updating an owned website. */
@@ -313,6 +330,9 @@ export class CrawlController {
   async verifyDomain(@Req() req: any, @Param('id') id: string) {
     const website = await this.websiteForCaller(req, { id }, 'write');
     const organizationId = website.project!.organizationId;
+    if (website.isVerified && website.scope === OWN_SCOPE) {
+      return this.startFirstAuditAfterVerification(website, organizationId);
+    }
 
     const isVerified = await this.securityService.verifyDomainOwnership(website.domain, website.verificationToken || 'verified');
 
@@ -353,9 +373,40 @@ export class CrawlController {
         ? await this.prisma.$transaction((tx: any) => promote(tx))
         : await promote(this.prisma);
 
-      return { success: true, isVerified: updated.isVerified, message: `Domain ${updated.domain} verified successfully.` };
+      return this.startFirstAuditAfterVerification(updated, organizationId);
     }
     return { success: false, isVerified: false, message: 'DNS TXT verification record not found yet. Please allow DNS propagation.' };
+  }
+
+  private async startFirstAuditAfterVerification(website: { id: string; domain: string }, organizationId: string) {
+    const verified = { success: true, isVerified: true };
+    try {
+      const existing = await this.prisma.crawlJob.findFirst({
+        where: { websiteId: website.id }, orderBy: { createdAt: 'desc' }, select: { id: true },
+      });
+      if (existing) return { ...verified, message: `Domain ${website.domain} is verified.` };
+
+      await this.assertCrawlCapacity(website.id, organizationId);
+      const tier = await this.quotaService.resolveTierForOrganization(organizationId);
+      const jobId = await this.crawlerService.startCrawlJob(website.id, {
+        pageLimit: this.quotaService.clampCrawlPageLimit(undefined, tier),
+        firstAudit: true,
+      });
+      return { ...verified, jobId, message: `Domain ${website.domain} is verified and its first audit is queued.` };
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) {
+        return { ...verified, message: `Domain ${website.domain} is verified. ${error.message}` };
+      }
+      this.logger.warn(`First audit could not be queued for verified website ${website.id}`);
+      return { ...verified, message: `Domain ${website.domain} is verified. The audit could not be queued. Try starting the audit again.` };
+    }
+  }
+
+  @Get('websites/:domain/verification-status')
+  @UseGuards(JwtAuthGuard)
+  async getWebsiteVerificationStatus(@Req() req: any, @Param('domain') domain: string) {
+    const website = await this.websiteForCaller(req, { domain });
+    return { isVerified: website.isVerified && website.scope === OWN_SCOPE };
   }
 
   @Post('crawls/start')
@@ -369,12 +420,22 @@ export class CrawlController {
       ? await this.websiteForCaller(req, { id: body.websiteId }, 'write')
       : await this.websiteForCaller(req, { domain: body.domain as string }, 'write');
 
-    // Require proven domain ownership before queuing an own-site crawl.
+    // The first public audit is capped in CrawlerService. Subsequent or full
+    // audits continue to require a verified own-site record.
     const allowUnverifiedDev =
       process.env.NODE_ENV !== 'production' && process.env.ALLOW_UNVERIFIED_DOMAINS === 'true';
     if (!website.isVerified && !allowUnverifiedDev) {
+      if (website.scope === claimScope(website.project!.organizationId)) {
+        const existing = await this.prisma.crawlJob.findFirst({
+          where: { websiteId: website.id }, select: { id: true, status: true },
+        });
+        if (!existing || existing.status === 'PENDING' || existing.status === 'RUNNING') {
+          const jobId = existing?.id ?? await this.crawlerService.startCrawlJob(website.id, { firstAudit: true });
+          return { success: true, jobId, message: 'Initial public audit queued.' };
+        }
+      }
       throw new ForbiddenException(
-        `Domain ${website.domain} must be verified before starting an audit. Complete DNS TXT or meta-tag verification first.`,
+        `Domain ${website.domain} must be verified before starting a full or repeat audit. Complete DNS TXT or meta-tag verification first.`,
       );
     }
 

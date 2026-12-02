@@ -751,7 +751,7 @@ export interface CrawlJob {
   qualityDiagnostics?: CrawlQualityDiagnostics | null;
   startedAt: string | null;
   finishedAt: string | null;
-  website?: { domain: string; url: string };
+  website?: { domain: string; url: string; isVerified?: boolean };
   /**
    * Set when the newest attempt failed and this (older, successful) crawl is
    * returned instead, so the screen can say the re-audit did not finish.
