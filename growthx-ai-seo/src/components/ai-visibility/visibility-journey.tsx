@@ -547,7 +547,22 @@ function Journey({ projectId }: { projectId: string }) {
             </div>
           </Panel>
         )}
-        {run.status === "FAILED" && <StatusNote tone="bad">This analysis did not complete. Start a new analysis to try again.</StatusNote>}
+        {run.status === "FAILED" && (
+          <StatusNote tone="bad">
+            <div className="space-y-1.5">
+              <div className="font-semibold">This analysis did not complete.</div>
+              {Array.isArray(run.errors) && run.errors.length > 0 ? (
+                <ul className="list-disc pl-4 space-y-0.5 text-xs">
+                  {run.errors.map((errMsg, idx) => (
+                    <li key={idx}>{errMsg}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs">Start a new analysis to try again, or verify that a Website Audit has completed for this domain.</p>
+              )}
+            </div>
+          </StatusNote>
+        )}
 
         {/* ── INDIA-AWARE LOCALIZATION DOCK & LANGUAGE SPLIT ── */}
         <IndiaLocalizationDock projectId={projectId} />

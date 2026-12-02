@@ -62,7 +62,14 @@ const PROVIDER_NAMES: Partial<Record<AiProvider, string>> = {
   [AiProvider.SARVAM]: "Sarvam",
   [AiProvider.ANTHROPIC]: "Claude",
   [AiProvider.PERPLEXITY]: "Perplexity",
+  [AiProvider.OPENROUTER]: "OpenRouter",
+  [AiProvider.OPENAI]: "OpenAI",
 };
+const FALLBACK_ANALYSTS = [
+  AiProvider.OPENROUTER,
+  AiProvider.ANTHROPIC,
+  AiProvider.OPENAI,
+];
 const json = (v: unknown) =>
   JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 type JobData = { id: string; phase: "PREPARE" | "CHECK" };
@@ -143,7 +150,9 @@ export class VisibilityWorkflowService
 
   private analysts() {
     const configured = this.router.configuredProviders();
-    return ANALYSTS.filter((provider) => configured.includes(provider));
+    const primary = ANALYSTS.filter((provider) => configured.includes(provider));
+    if (primary.length > 0) return primary;
+    return FALLBACK_ANALYSTS.filter((provider) => configured.includes(provider));
   }
 
   async read(projectId: string) {
@@ -428,6 +437,9 @@ export class VisibilityWorkflowService
           data: { brief: json(brief), errors: json(errors) },
         });
       } catch (err) {
+        this.logger.warn(
+          `AI Visibility ${id} PREPARE failed on ${provider}: ${redactSecretsForAi(str((err as Error)?.message))}`,
+        );
         // Never put a raw provider response (which can contain credentials or
         // request data) into a customer-visible error. Validation messages are ours.
         const reason =
@@ -435,8 +447,43 @@ export class VisibilityWorkflowService
             ? err.message
             : "The provider request did not complete. Check its access, quota and availability before retrying.";
         errors.push(
-          `${PROVIDER_NAMES[provider]} could not prepare the buyer questions. ${redactSecretsForAi(reason)}`,
+          `${PROVIDER_NAMES[provider] ?? provider} could not prepare the buyer questions. ${redactSecretsForAi(reason)}`,
         );
+      }
+    }
+    // If all primary analysts (Gemini/Sarvam) failed to produce a brief, try one configured fallback provider (e.g. OpenRouter/Claude/OpenAI).
+    if (!brief) {
+      const configuredAll = this.router.configuredProviders();
+      const fallback = FALLBACK_ANALYSTS.find(
+        (p) => configuredAll.includes(p) && !ANALYSTS.includes(p),
+      );
+      if (fallback) {
+        try {
+          const result = await this.ask(
+            projectId,
+            fallback,
+            briefPrompt(ctx),
+            briefSchema,
+          );
+          const candidate = normalizeBrief(
+            replaceRepeatedBuyerQuestions(result.parsed),
+            ctx,
+          );
+          brief = candidate;
+          analysts.push({
+            provider: fallback,
+            model: result.model,
+            summary: `${candidate.summary}\nOfferings: ${candidate.offerings.join(", ")}. Areas: ${candidate.locations.join(", ") || "No local service area identified"}.`,
+          });
+          brief.analysts = analysts;
+        } catch (err) {
+          this.logger.warn(
+            `AI Visibility ${id} PREPARE fallback failed on ${fallback}: ${redactSecretsForAi(str((err as Error)?.message))}`,
+          );
+          errors.push(
+            `${PROVIDER_NAMES[fallback] ?? fallback} fallback could not prepare the buyer questions. Check provider access, quota and availability before retrying.`,
+          );
+        }
       }
     }
     if (!brief) {
