@@ -856,10 +856,19 @@ export class EngineerAgentService {
         if (box.changed.size === 0 && zeroChangeChallenges < 2 && turn <= MAX_TURNS - 2) {
           const proposedSummary = String(action.summary ?? '').trim();
           const unreadMatches = recon.matchedFiles.filter((f) => !everReadPaths.has(f)).slice(0, 6);
+          const isGrowthTask =
+            findingsContext.some((f) =>
+              ['SEARCH_CONSOLE', 'ANALYTICS', 'AI_VISIBILITY', 'COMPETITORS', 'BACKLINKS'].includes(
+                String((f as any).source || '').toUpperCase(),
+              ),
+            ) ||
+            /\b(grow|capture|improve|boost|strengthen|optimize|expand|click quality|visibility|traffic)\b/i.test(
+              instruction,
+            );
           const claimsEdited = /\b(fixed|updated|added|changed|modified|replaced|differentiated|implemented|created|removed|repaired|corrected)\b/i.test(
             proposedSummary,
           );
-          const claimsAlreadyFixed = /\b(already|dynamically|resolving|resolved|present|no change|ensures|configured)\b/i.test(
+          const claimsAlreadyFixed = /\b(verified|already|dynamically|resolving|resolved|present|no change|ensures|configured)\b/i.test(
             proposedSummary,
           );
           if (claimsEdited) {
@@ -867,6 +876,13 @@ export class EngineerAgentService {
             const editHint = `You wrote "${clip(proposedSummary, 160)}" in finish, but 0 files have been modified in this run. Describing a fix in finish does NOT change the repository. Call {"tool":"edit",...} or {"tool":"replace_lines",...} now to apply the actual code change to the target file(s), then call finish.`;
             history.push({ call: 'zero-change edit check', result: editHint });
             steps.push(this.step('review_check', clip(editHint, 300), false));
+            continue;
+          }
+          if (isGrowthTask) {
+            zeroChangeChallenges += 1;
+            const growthHint = `This is an active SEO growth/CTR optimization task ("${clip(instruction, 120)}"). Even when baseline schema or tags exist, do NOT stop with 0 changes if you can ship a safe, factual, high-ROI on-page SEO improvement. Inspect the primary route metadata, landing page, or schema files you read and apply at least one concrete improvement using {"tool":"edit",...} or {"tool":"replace_lines",...} (for example: sharpening <title> or <meta description> click-through appeal within 50-60 / 130-155 chars using ONLY verified business/location facts already in the codebase, adding valid FAQPage JSON-LD for real customer questions on the page, or improving internal anchor text/headings). Never invent unverified claims. Apply the edit now, then call finish.`;
+            history.push({ call: 'growth-task edit check', result: growthHint });
+            steps.push(this.step('review_check', clip(growthHint, 300), false));
             continue;
           }
           if (unreadMatches.length > 0 || claimsAlreadyFixed) {

@@ -111,7 +111,8 @@ function resolveRunContext(run: AutomationRun, allFindings: GrowthOpportunity[])
   const isRepoDomainMismatch =
     /unrelated to this repository|external to this repository/i.test(errorText) ||
     Boolean(detectedRepoDomain);
-  const isNoChangesNeeded = /finished without changing any files/i.test(errorText);
+  const isVerifiedInRepo = /^No repository change needed:/i.test(errorText);
+  const isNoChangesNeeded = isVerifiedInRepo || /finished without changing any files/i.test(errorText);
   const hasMetadataToolFailure = run.steps.some((s) => s.step === "metadata" && !s.ok);
   const hasEditFailure = run.steps.some(
     (s) =>
@@ -171,6 +172,7 @@ function resolveRunContext(run: AutomationRun, allFindings: GrowthOpportunity[])
     summaryAfter,
     detectedRepoDomain,
     isRepoDomainMismatch,
+    isVerifiedInRepo,
     isNoChangesNeeded,
     hasMetadataToolFailure,
     hasEditFailure,
@@ -2303,7 +2305,11 @@ export function GitHubFixesLogView({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Pill tone="bad">Failed</Pill>
+                        {ctx.isVerifiedInRepo ? (
+                          <Pill tone="good">Verified in Code</Pill>
+                        ) : (
+                          <Pill tone="bad">Failed</Pill>
+                        )}
                         <Pill tone="info">{ctx.moduleLabel}</Pill>
                         {ctx.isRepoDomainMismatch && (
                           <Pill tone="warn">Repository / Domain Mismatch</Pill>
@@ -2317,11 +2323,17 @@ export function GitHubFixesLogView({
                     </span>
                   </div>
 
-                  <p className="rounded-lg border border-error-200/70 bg-error-50/50 px-3 py-2 text-sm leading-5 text-error-700">
+                  <p
+                    className={
+                      ctx.isVerifiedInRepo
+                        ? "rounded-lg border border-success-200 bg-success-50/60 px-3 py-2 text-sm leading-5 text-success-800"
+                        : "rounded-lg border border-error-200/70 bg-error-50/50 px-3 py-2 text-sm leading-5 text-error-700"
+                    }
+                  >
                     {run.error || "This run ended before it created a reviewable pull request."}
                   </p>
 
-                  {runRecoveryGuidance && (
+                  {runRecoveryGuidance && !ctx.isVerifiedInRepo && (
                     <div
                       role="status"
                       className="rounded-lg border border-warning-200 bg-warning-50/70 px-3.5 py-2.5 text-xs leading-5 text-warning-800"
@@ -2331,7 +2343,7 @@ export function GitHubFixesLogView({
                     </div>
                   )}
 
-                  {(ctx.isRepoDomainMismatch || ctx.isNoChangesNeeded || ctx.hasMetadataToolFailure) && (
+                  {(ctx.isRepoDomainMismatch || (ctx.isNoChangesNeeded && !ctx.isVerifiedInRepo) || ctx.hasMetadataToolFailure) && (
                     <div className="rounded-lg border border-warning-200 bg-warning-50/60 px-3.5 py-2.5 text-xs leading-5 text-warning-700">
                       <strong className="font-bold">Why this happened &amp; how to fix it: </strong>
                       {ctx.isRepoDomainMismatch ? (
