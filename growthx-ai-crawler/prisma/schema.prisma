@@ -630,6 +630,8 @@ model Project {
   backlinkOutreachItems     BacklinkOutreachItem[]
   backlinkApiUsage          BacklinkApiUsageLedger[]
   backlinkExecutionOpps     BacklinkExecutionOpportunity[]
+  backlinkDecisionFeedback  BacklinkDecisionFeedback[]
+  backlinkAutopilotSettings BacklinkAutopilotSettings?
 
   @@index([organizationId])
 }
@@ -4358,6 +4360,38 @@ model BacklinkLifecycleEvent {
   opportunity   BacklinkExecutionOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
 
   @@index([opportunityId, createdAt])
+}
+
+/// Engine 16 — Records operator accept/reject/completed feedback on Next Best Actions.
+model BacklinkDecisionFeedback {
+  id         String   @id @default(uuid())
+  projectId  String
+  decisionId String
+  status     String   // ACCEPTED | REJECTED | COMPLETED
+  note       String?
+  actorId    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, decisionId])
+  @@index([projectId, status])
+}
+
+/// Engine 15 — Per-project Backlink Growth Autopilot schedule & budget settings.
+model BacklinkAutopilotSettings {
+  id                                 String   @id @default(uuid())
+  projectId                          String   @unique
+  dailyVerificationEnabled           Boolean  @default(true)
+  weeklyCompetitorRefreshEnabled     Boolean  @default(true)
+  tenDayRecommendationRefreshEnabled Boolean  @default(true)
+  monthlyImpactReportEnabled         Boolean  @default(true)
+  maxDailyVerifications              Int      @default(25)
+  monthlyBudgetCapUsd                Float?
+  updatedAt                          DateTime @updatedAt
+
+  project                            Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 }
 
 /// Keywords one competitor ranks for that the customer does not, as fetched.

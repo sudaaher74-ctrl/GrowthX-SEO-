@@ -710,6 +710,18 @@ export const api = {
       get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/content-opportunities`),
     v2ProofOfImpact: (projectId: string) =>
       get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/proof-of-impact`),
+    v2RelationshipGraph: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/relationship-graph`),
+    v2NextBestActions: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/next-best-actions`),
+    v2RecordDecisionFeedback: (projectId: string, decisionId: string, body: { status: string; note?: string }) =>
+      post<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/next-best-actions/${encodeURIComponent(decisionId)}/feedback`, body),
+    v2Autopilot: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/autopilot`),
+    v2UpdateAutopilot: (projectId: string, body: any) =>
+      patch<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/autopilot`, body),
+    v2CostDashboard: (projectId: string) =>
+      get<any>(`/api/projects/${encodeURIComponent(projectId)}/backlinks/v2/cost-dashboard`),
     linkGap: async (
       projectId: string,
       competitorDomain?: string,

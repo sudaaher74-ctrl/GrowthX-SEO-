@@ -2,19 +2,22 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, ShieldCheck, Sparkles, Layers, GitBranch, FileText, TrendingUp } from "lucide-react";
+import { ExternalLink, ShieldCheck, Sparkles, Layers, GitBranch, FileText, TrendingUp, Compass, Network, SlidersHorizontal } from "lucide-react";
 import { ActionButton, Kpi, Panel, Pill, StatusNote, Table, Td, Th, Tr } from "@/components/ui/console";
 import { QueryState } from "@/components/ui/query-state";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 type V2SubTab =
+  | "action-center"
   | "opportunities"
   | "execution-graph"
   | "page-authority"
   | "policy-scores"
   | "content-assets"
-  | "proof-of-impact";
+  | "relationship-graph"
+  | "proof-of-impact"
+  | "autopilot-costs";
 
 const oppTypeLabel: Record<string, string> = {
   BROKEN_DESTINATION_RECOVERY: "Broken Target Recovery",
@@ -46,9 +49,50 @@ const riskTone = (level: string): "bad" | "warn" | "good" | "default" => {
 };
 
 export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
-  const [subTab, setSubTab] = useState<V2SubTab>("opportunities");
+  const [subTab, setSubTab] = useState<V2SubTab>("action-center");
   const [actionNotice, setActionNotice] = useState<string>("");
   const queryClient = useQueryClient();
+
+  const nextBestActions = useQuery({
+    queryKey: ["backlinks-v2-nba", projectId],
+    queryFn: () => api.backlinks.v2NextBestActions(projectId),
+    enabled: subTab === "action-center",
+  });
+
+  const relationshipGraph = useQuery({
+    queryKey: ["backlinks-v2-relationship-graph", projectId],
+    queryFn: () => api.backlinks.v2RelationshipGraph(projectId),
+    enabled: subTab === "relationship-graph",
+  });
+
+  const autopilot = useQuery({
+    queryKey: ["backlinks-v2-autopilot", projectId],
+    queryFn: () => api.backlinks.v2Autopilot(projectId),
+    enabled: subTab === "autopilot-costs",
+  });
+
+  const costDashboard = useQuery({
+    queryKey: ["backlinks-v2-cost-dashboard", projectId],
+    queryFn: () => api.backlinks.v2CostDashboard(projectId),
+    enabled: subTab === "autopilot-costs",
+  });
+
+  const feedbackMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.backlinks.v2RecordDecisionFeedback(projectId, id, { status }),
+    onSuccess: async () => {
+      setActionNotice("Decision feedback saved.");
+      await queryClient.invalidateQueries({ queryKey: ["backlinks-v2-nba", projectId] });
+    },
+  });
+
+  const autopilotMutation = useMutation({
+    mutationFn: (patchBody: any) => api.backlinks.v2UpdateAutopilot(projectId, patchBody),
+    onSuccess: async () => {
+      setActionNotice("Autopilot settings updated.");
+      await queryClient.invalidateQueries({ queryKey: ["backlinks-v2-autopilot", projectId] });
+    },
+  });
 
   const opportunities = useQuery({
     queryKey: ["backlinks-v2-opportunities", projectId],
@@ -128,12 +172,15 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
   });
 
   const subTabs: Array<{ id: V2SubTab; label: string; icon: typeof Sparkles }> = [
+    { id: "action-center", label: "Action Center", icon: Compass },
     { id: "opportunities", label: "Smart Opportunities", icon: Sparkles },
     { id: "execution-graph", label: "Execution Graph", icon: GitBranch },
     { id: "page-authority", label: "Page Authority", icon: Layers },
     { id: "policy-scores", label: "Google Policy & Scores", icon: ShieldCheck },
     { id: "content-assets", label: "Content Assets", icon: FileText },
+    { id: "relationship-graph", label: "Relationship Graph", icon: Network },
     { id: "proof-of-impact", label: "Proof of Impact", icon: TrendingUp },
+    { id: "autopilot-costs", label: "Autopilot & Costs", icon: SlidersHorizontal },
   ];
 
   return (
@@ -695,6 +742,236 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
               <strong>Organic Search Context:</strong> {proofOfImpact.data.observedOrganicCorrelation.note}
             </StatusNote>
           )}
+        </div>
+      )}
+
+      {/* ── SUB-TAB 7: ACTION CENTER (ENGINE 16 — NEXT BEST ACTION) ── */}
+      {subTab === "action-center" && (
+        <div className="space-y-4">
+          {actionNotice ? <StatusNote>{actionNotice}</StatusNote> : null}
+          <Panel
+            title="AI Backlink Decision & Next Best Action"
+            subtitle="Plain-English, evidence-backed decisions connecting Page Authority, Google Policy, Execution Graph, and Smart Opportunities."
+            padded
+          >
+            <QueryState
+              isLoading={nextBestActions.isLoading}
+              error={nextBestActions.error}
+              isEmpty={!nextBestActions.data?.decisions?.length}
+              emptyTitle="No immediate backlink decisions queued"
+              emptyBody="Run Backlink Discovery, Website Audit, or AI Visibility scans to generate prioritized next-best-action decisions."
+            >
+              <div className="space-y-3">
+                {(nextBestActions.data?.decisions || []).map((d: any) => (
+                  <div key={d.id} className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Pill tone={riskTone(d.policyRisk)}>{d.policyRisk} risk</Pill>
+                        <Pill tone={d.feedbackStatus === "COMPLETED" ? "good" : d.feedbackStatus === "REJECTED" ? "bad" : "info"}>
+                          {d.feedbackStatus}
+                        </Pill>
+                        <span className="font-semibold text-brand-950">{d.title}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-brand-500">
+                        Priority {d.priority} · {d.confidence}% conf. · {d.effort} effort
+                      </span>
+                    </div>
+                    <p className="text-brand-700"><strong>What happened:</strong> {d.whatHappened}</p>
+                    <p className="text-brand-700"><strong>Why it matters:</strong> {d.whyItMatters}</p>
+                    <p className="text-brand-800"><strong>Recommended action:</strong> {d.recommendedAction}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-brand-500">Verify: {d.verificationCriteria}</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        <ActionButton
+                          variant="primary"
+                          disabled={feedbackMutation.isPending}
+                          onClick={() => feedbackMutation.mutate({ id: d.id, status: "ACCEPTED" })}
+                        >
+                          Accept
+                        </ActionButton>
+                        <ActionButton
+                          variant="secondary"
+                          disabled={feedbackMutation.isPending}
+                          onClick={() => feedbackMutation.mutate({ id: d.id, status: "COMPLETED" })}
+                        >
+                          Mark Done
+                        </ActionButton>
+                        <ActionButton
+                          variant="secondary"
+                          disabled={feedbackMutation.isPending}
+                          onClick={() => feedbackMutation.mutate({ id: d.id, status: "REJECTED" })}
+                        >
+                          Reject
+                        </ActionButton>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </QueryState>
+          </Panel>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 8: BUSINESS RELATIONSHIP GRAPH (ENGINE 10) ── */}
+      {subTab === "relationship-graph" && (
+        <div className="space-y-4">
+          {relationshipGraph.data?.summary && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Kpi label="Total Entities" value={String(relationshipGraph.data.summary.totalNodes)} sub="Business, competitors, referrers & AI publications" />
+              <Kpi label="Total Relationships" value={String(relationshipGraph.data.summary.totalEdges)} sub="Evidence-backed edges" />
+              <Kpi label="Verified Edges" value={String(relationshipGraph.data.summary.verifiedEdges)} sub="Confirmed live links & competitors" />
+              <Kpi label="Inferred Opportunities" value={String(relationshipGraph.data.summary.inferredEdges)} sub="AI-cited publications & gaps" />
+            </div>
+          )}
+
+          <Panel
+            title="Business Relationship Graph"
+            subtitle="PostgreSQL-backed relationship layer strictly distinguishing verified links from inferred opportunities."
+          >
+            <QueryState
+              isLoading={relationshipGraph.isLoading}
+              error={relationshipGraph.error}
+              isEmpty={!relationshipGraph.data?.edges?.length}
+              emptyTitle="No entity relationships mapped yet"
+              emptyBody="Add competitors, verify backlink sources, or run AI Visibility scans to populate the relationship graph."
+            >
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Source Entity</Th>
+                    <Th>Relationship</Th>
+                    <Th>Target Entity</Th>
+                    <Th>Verification</Th>
+                    <Th>Supporting Evidence</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(relationshipGraph.data?.edges || []).slice(0, 60).map((e: any) => {
+                    const src = (relationshipGraph.data?.nodes || []).find((n: any) => n.id === e.sourceId);
+                    const dst = (relationshipGraph.data?.nodes || []).find((n: any) => n.id === e.targetId);
+                    return (
+                      <Tr key={e.id}>
+                        <Td className="font-mono text-xs font-semibold text-brand-950">{src?.label || e.sourceId}</Td>
+                        <Td><Pill tone="info">{String(e.relation).replace(/_/g, " ")}</Pill></Td>
+                        <Td className="font-mono text-xs text-brand-800">{dst?.label || e.targetId}</Td>
+                        <Td><Pill tone={e.verified ? "good" : "warn"}>{e.verified ? "VERIFIED" : "INFERRED"}</Pill></Td>
+                        <Td className="max-w-sm text-xs text-brand-600">{e.evidence}</Td>
+                      </Tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            </QueryState>
+          </Panel>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 9: GROWTH AUTOPILOT & INTERNAL COST DASHBOARD (ENGINE 15 + SECTION 25) ── */}
+      {subTab === "autopilot-costs" && (
+        <div className="space-y-4">
+          {actionNotice ? <StatusNote>{actionNotice}</StatusNote> : null}
+          {costDashboard.data?.usage && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Kpi
+                label="Monthly API Spend"
+                value={`$${costDashboard.data.usage.totalCostUsd.toFixed(2)}`}
+                sub={`Budget cap: $${costDashboard.data.usage.monthlyBudgetUsd.toFixed(2)}`}
+              />
+              <Kpi
+                label="Cache Hit Rate"
+                value={`${costDashboard.data.usage.cacheHitRate}%`}
+                sub={`${costDashboard.data.usage.cacheHits} of ${costDashboard.data.usage.totalRequests} requests`}
+              />
+              <Kpi
+                label="API Rows Consumed"
+                value={String(costDashboard.data.usage.rowsReturned)}
+                sub="Current calendar month (UTC)"
+              />
+              <Kpi
+                label="Provider Balance"
+                value={
+                  costDashboard.data.providerBalance?.balanceUsd != null
+                    ? `$${costDashboard.data.providerBalance.balanceUsd.toFixed(2)}`
+                    : "—"
+                }
+                sub={costDashboard.data.providerConfigured ? "DataForSEO connected" : "Provider not configured"}
+              />
+            </div>
+          )}
+
+          <Panel
+            title="Backlink Growth Autopilot Settings"
+            subtitle="Configure recurring verification and discovery cadences. External outreach and website code changes always require explicit human approval."
+            padded
+          >
+            <QueryState isLoading={autopilot.isLoading} error={autopilot.error} isEmpty={!autopilot.data}>
+              {autopilot.data && (
+                <div className="space-y-3 text-xs">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {[
+                      { key: "dailyVerificationEnabled", label: "Daily: Priority backlink & destination health checks" },
+                      { key: "weeklyCompetitorRefreshEnabled", label: "Weekly: Competitor link-gap & opportunity discovery" },
+                      { key: "tenDayRecommendationRefreshEnabled", label: "Every 10 days: AI recommendation & priority refresh" },
+                      { key: "monthlyImpactReportEnabled", label: "Monthly: Impact report & API cost review" },
+                    ].map((row) => (
+                      <label
+                        key={row.key}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-brand-200/80 bg-surface-1 p-3 cursor-pointer"
+                      >
+                        <span className="font-medium text-brand-900">{row.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(autopilot.data[row.key])}
+                          disabled={autopilotMutation.isPending}
+                          onChange={(e) => autopilotMutation.mutate({ [row.key]: e.target.checked })}
+                          className="h-4 w-4 accent-primary-600"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Pill tone="good">Human approval enforced for all outreach</Pill>
+                    <Pill tone="good">Human approval enforced for all Fix Engine PRs</Pill>
+                    <Pill tone="info">Max daily verifications: {autopilot.data.maxDailyVerifications}</Pill>
+                  </div>
+                </div>
+              )}
+            </QueryState>
+          </Panel>
+
+          <Panel title="API Usage by Endpoint (Current Month)" subtitle="Per-endpoint DataForSEO spend, rows returned, and cache hits.">
+            <QueryState
+              isLoading={costDashboard.isLoading}
+              error={costDashboard.error}
+              isEmpty={!costDashboard.data?.usage?.byEndpoint?.length}
+              emptyTitle="No paid backlink API calls recorded this month"
+              emptyBody="When DataForSEO syncs run, every request and its exact cost are logged here."
+            >
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Endpoint</Th>
+                    <Th align="right">Requests</Th>
+                    <Th align="right">Cache Hits</Th>
+                    <Th align="right">Rows</Th>
+                    <Th align="right">Cost (USD)</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(costDashboard.data?.usage?.byEndpoint || []).map((row: any) => (
+                    <Tr key={row.endpoint}>
+                      <Td className="font-mono text-xs font-semibold text-brand-950">{row.endpoint}</Td>
+                      <Td align="right" className="font-mono text-xs">{row.requests}</Td>
+                      <Td align="right" className="font-mono text-xs">{row.cacheHits}</Td>
+                      <Td align="right" className="font-mono text-xs">{row.rowsReturned}</Td>
+                      <Td align="right" className="font-mono text-xs">${row.costUsd.toFixed(4)}</Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            </QueryState>
+          </Panel>
         </div>
       )}
     </div>

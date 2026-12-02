@@ -35,6 +35,7 @@ import { BacklinkOutreachService, OutreachKind, OutreachStatus } from "./backlin
 import { BacklinkBudgetService } from "./backlink-budget.service";
 import { BacklinkIntelligenceV2Service } from "./backlink-intelligence-v2.service";
 import { BacklinkExecutionService } from "./backlink-execution.service";
+import { BacklinkAdvancedService } from "./backlink-advanced.service";
 import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class CreateOutreachDraftDto {
@@ -108,6 +109,7 @@ export class BacklinksController {
     private readonly budget: BacklinkBudgetService,
     private readonly v2: BacklinkIntelligenceV2Service,
     private readonly execution: BacklinkExecutionService,
+    private readonly advanced: BacklinkAdvancedService,
   ) {}
 
   @Get("usage")
@@ -186,6 +188,49 @@ export class BacklinksController {
   @Get("v2/proof-of-impact")
   getProofOfImpact(@Param("projectId") projectId: string) {
     return this.execution.getProofOfImpact(projectId);
+  }
+
+  // ── Phase 4: Relationship Graph, Next Best Action, Growth Autopilot & Cost Dashboard
+
+  @Get("v2/relationship-graph")
+  getRelationshipGraph(@Param("projectId") projectId: string) {
+    return this.advanced.getRelationshipGraph(projectId);
+  }
+
+  @Get("v2/next-best-actions")
+  getNextBestActions(@Param("projectId") projectId: string) {
+    return this.advanced.getNextBestActions(projectId);
+  }
+
+  @Post("v2/next-best-actions/:decisionId/feedback")
+  recordDecisionFeedback(
+    @Param("projectId") projectId: string,
+    @Param("decisionId") decisionId: string,
+    @Body() body: { status: string; note?: string },
+    @Req() req?: any,
+  ) {
+    return this.advanced.recordDecisionFeedback(
+      projectId,
+      decisionId,
+      body?.status,
+      body?.note,
+      req?.user?.userId ?? null,
+    );
+  }
+
+  @Get("v2/autopilot")
+  getAutopilotSettings(@Param("projectId") projectId: string) {
+    return this.advanced.getAutopilotSettings(projectId);
+  }
+
+  @Patch("v2/autopilot")
+  updateAutopilotSettings(@Param("projectId") projectId: string, @Body() body: any) {
+    return this.advanced.updateAutopilotSettings(projectId, body || {});
+  }
+
+  @Get("v2/cost-dashboard")
+  getCostDashboard(@Param("projectId") projectId: string) {
+    return this.advanced.getCostDashboard(projectId);
   }
 
   private assertCanForceRefresh(req: any, forceRefresh: boolean) {
