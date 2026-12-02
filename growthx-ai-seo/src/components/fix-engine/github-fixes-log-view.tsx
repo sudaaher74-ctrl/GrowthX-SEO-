@@ -79,6 +79,116 @@ function groupOf(source?: string | null) {
   return GROUPS.find((g) => g.sources.some((s) => s.toUpperCase() === norm)) ?? null;
 }
 
+interface ExternalExecutionRoute {
+  label: string;
+  href: string;
+  badge: string;
+  reason: string;
+}
+
+interface FindingExecutionMode {
+  canGitHubPr: boolean;
+  canCms: boolean;
+  externalRoute: ExternalExecutionRoute | null;
+}
+
+function classifyFindingExecution(finding: GrowthOpportunity): FindingExecutionMode {
+  const detailType = (finding.detailType || "").toUpperCase().trim();
+  const detailRef = (finding.detailRef || "").toUpperCase().trim();
+  const source = (finding.source || "").toUpperCase().trim();
+  const hay = `${finding.title} ${finding.recommendedAction}`.toLowerCase();
+
+  if (
+    detailType === "INTEGRATION" ||
+    /\b(connect|refresh|authorize|re-?connect)\s+google\s+(search\s+console|analytics)\b/i.test(finding.title)
+  ) {
+    const isRefresh = /\brefresh\b/i.test(finding.title);
+    return {
+      canGitHubPr: false,
+      canCms: false,
+      externalRoute: {
+        label: isRefresh ? "Open Organic Search" : "Connect Integration",
+        href: isRefresh ? "/organic-search" : "/integrations",
+        badge: "Integration Action",
+        reason: isRefresh
+          ? "Refresh Search Console query data directly in Organic Search — no code change needed."
+          : "Connect your Google property in Integrations — this does not modify website repository files.",
+      },
+    };
+  }
+
+  if (
+    detailType === "COMPETITOR_ONBOARDING" ||
+    /\bidentify and track your top \d+ industry competitors\b/i.test(finding.title)
+  ) {
+    return {
+      canGitHubPr: false,
+      canCms: false,
+      externalRoute: {
+        label: "Add Competitors",
+        href: "/competitor-intelligence",
+        badge: "Workspace Setup",
+        reason: "Add rival domains in Competitor Intelligence to unlock automated gap tracking.",
+      },
+    };
+  }
+
+  if (
+    detailType === "BACKLINK_OPPORTUNITY" ||
+    detailType === "LOST_BACKLINK" ||
+    (source === "BACKLINKS" &&
+      detailType !== "BACKLINK_READINESS" &&
+      /\b(editorial opportunity|links to competitors|pitch your business|reclaim lost backlink|disavow)\b/i.test(hay))
+  ) {
+    return {
+      canGitHubPr: false,
+      canCms: false,
+      externalRoute: {
+        label: "Open Backlinks",
+        href: "/backlinks",
+        badge: "Off-Page Outreach",
+        reason: "External publisher outreach is managed in Backlink Intelligence rather than your GitHub repo.",
+      },
+    };
+  }
+
+  if (
+    source === "LOCAL" &&
+    /\b(google business profile|\bgbp\b|maps reviews?|respond to .*review|verify .*profile|upload .*photos?)\b/i.test(hay) &&
+    !/\b(schema|json-ld|title|meta|h1|landing page|website)\b/i.test(hay)
+  ) {
+    return {
+      canGitHubPr: false,
+      canCms: false,
+      externalRoute: {
+        label: "Open Local & Maps",
+        href: "/local-seo",
+        badge: "Google Profile Action",
+        reason: "Complete this action in Google Business Profile / Local & Maps SEO.",
+      },
+    };
+  }
+
+  if (detailRef === "SERVER_ERROR_5XX" || detailRef === "HTTPS_ISSUE") {
+    return {
+      canGitHubPr: false,
+      canCms: false,
+      externalRoute: {
+        label: "Inspect Pages",
+        href: "/website",
+        badge: "Server / Hosting Config",
+        reason: "Upstream HTTP 5xx or TLS certificate errors require hosting, CDN, or DNS configuration.",
+      },
+    };
+  }
+
+  return {
+    canGitHubPr: true,
+    canCms: true,
+    externalRoute: null,
+  };
+}
+
 function resolveRunContext(run: AutomationRun, allFindings: GrowthOpportunity[]) {
   const instructionStep = run.steps.find((s) => s.step === "instruction");
   const finishStep = run.steps.find((s) => s.step === "finish");
@@ -420,12 +530,30 @@ export function GitHubFixesLogView({
     return list.slice(0, 4);
   }, [runs, allFindings, moduleFilter, trackedRunId]);
 
+  const verifiedRepoRuns = useMemo(
+    () =>
+      runs
+        .filter((run) => run.status === "FAILED")
+        .map((run) => ({ run, ctx: resolveRunContext(run, allFindings) }))
+        .filter(({ run, ctx }) => {
+          if (!ctx.isVerifiedInRepo) return false;
+          return (
+            (moduleFilter === "ALL" || ctx.moduleId === moduleFilter) &&
+            (!searchQuery.trim() ||
+              ctx.headline.toLowerCase().includes(searchQuery.toLowerCase()) ||
+              (run.error || "").toLowerCase().includes(searchQuery.toLowerCase()))
+          );
+        }),
+    [runs, allFindings, moduleFilter, searchQuery],
+  );
+
   const failedTaskRuns = useMemo(
     () =>
       runs
         .filter((run) => run.status === "FAILED")
         .map((run) => ({ run, ctx: resolveRunContext(run, allFindings) }))
         .filter(({ run, ctx }) => {
+          if (ctx.isVerifiedInRepo) return false;
           if (
             ctx.matchedFindings.length > 0 &&
             ctx.matchedFindings.every((f) =>
@@ -672,13 +800,19 @@ export function GitHubFixesLogView({
 
   const runPlanFixesMutation = useMutation({
     mutationFn: async (payload: { findingIds?: string[]; sourceModule?: string }) => {
-      const candidates =
+      const rawCandidates =
         payload.findingIds && payload.findingIds.length > 0
           ? allFindings.filter((f) => payload.findingIds!.includes(f.id))
-          : filteredFindings.slice(0, 6);
+          : filteredFindings.filter((f) => classifyFindingExecution(f).canGitHubPr).slice(0, 6);
+      const candidates = rawCandidates.filter((f) => classifyFindingExecution(f).canGitHubPr);
 
       if (candidates.length === 0) {
-        throw new Error("Select at least one finding in Fix Engine to apply via GitHub.");
+        const externalMatch = rawCandidates[0] ? classifyFindingExecution(rawCandidates[0]).externalRoute : null;
+        throw new Error(
+          externalMatch
+            ? `${externalMatch.reason} Use "${externalMatch.label}" instead of opening a GitHub PR.`
+            : "Select at least one code-fixable finding in Fix Engine to apply via GitHub.",
+        );
       }
       // Create the run first. If the request is rejected, findings must remain in
       // their current lifecycle state instead of getting stranded in the Fix Plan.
@@ -821,7 +955,10 @@ export function GitHubFixesLogView({
   };
 
   const selectAllFiltered = () => {
-    const ids = filteredFindings.slice(0, 8).map((f) => f.id);
+    const ids = filteredFindings
+      .filter((f) => classifyFindingExecution(f).canGitHubPr)
+      .slice(0, 8)
+      .map((f) => f.id);
     setSelectedFindingIds(ids);
   };
 
@@ -1584,6 +1721,7 @@ export function GitHubFixesLogView({
               <div className="divide-y rounded-xl border border-brand-200 bg-surface-1">
                 {filteredFindings.slice(0, 12).map((f) => {
                   const group = groupOf(f.source);
+                  const execMode = classifyFindingExecution(f);
                   const checked = selectedFindingIds.includes(f.id);
                   const lc = f.lifecycle ?? "DETECTED";
                   const fRun = findingRunMap.get(f.id);
@@ -1592,12 +1730,15 @@ export function GitHubFixesLogView({
                       c.findingTitle === f.title,
                   );
                   const prUrl = fRun?.pullRequestUrl || matchedPr?.pullRequestUrl || null;
+                  const isVerifiedInRepoRun = Boolean(
+                    fRun && fRun.status === "FAILED" && /^No repository change needed:/i.test(fRun.error || ""),
+                  );
                   const isTaskComplete = matchedPr?.verification === "MATCHED";
                   const isConfirmedByWorkflow = ["VERIFIED", "MEASURED", "RESOLVED"].includes(lc);
                   const isPrMerged = matchedPr?.reviewState === "MERGED";
                   const isPrAwaitingMerge = Boolean(prUrl) && !isPrMerged && !isTaskComplete;
                   const isTaskRunning = ["PENDING", "RUNNING"].includes(fRun?.status ?? "");
-                  const isTaskFailed = fRun?.status === "FAILED" && !isTaskComplete;
+                  const isTaskFailed = fRun?.status === "FAILED" && !isTaskComplete && !isVerifiedInRepoRun;
                   const isThisRowTransitioning =
                     transition.isPending && transition.variables?.id === f.id;
                   const isThisRowStarting =
@@ -1612,17 +1753,21 @@ export function GitHubFixesLogView({
                         "flex flex-col gap-2 px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between",
                         checked
                           ? "bg-primary-50/40"
-                            : isTaskComplete || isConfirmedByWorkflow
+                            : isTaskComplete || isConfirmedByWorkflow || isVerifiedInRepoRun
                             ? "bg-success-50/20 hover:bg-success-50/40"
                             : "hover:bg-brand-50/40",
                       )}
                     >
-                      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                      <label className={cn("flex min-w-0 flex-1 items-start gap-3", execMode.canGitHubPr ? "cursor-pointer" : "cursor-default")}>
                         <input
                           type="checkbox"
                           checked={checked}
-                          disabled={!checked && selectedFindingIds.length >= 8}
-                          onChange={() => toggleSelectFinding(f.id)}
+                          disabled={!execMode.canGitHubPr || (!checked && selectedFindingIds.length >= 8)}
+                          title={execMode.externalRoute?.reason || "Select for GitHub PR batch"}
+                          onChange={() => {
+                            if (!execMode.canGitHubPr) return;
+                            toggleSelectFinding(f.id);
+                          }}
                           className="mt-1 h-4 w-4 rounded border-brand-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-40"
                         />
                         <div className="min-w-0 flex-1 space-y-1">
@@ -1633,12 +1778,16 @@ export function GitHubFixesLogView({
                             {group && <Pill tone="info">{group.label}</Pill>}
                             <Pill tone={BAND[f.potential]}>{f.potential.toLowerCase()} impact</Pill>
                             <Pill tone={EFFORT[f.effort]}>{f.effort.toLowerCase()} effort</Pill>
-                            {isTaskRunning ? (
+                            {execMode.externalRoute ? (
+                              <Pill tone="default">{execMode.externalRoute.badge}</Pill>
+                            ) : isTaskRunning ? (
                               <Pill tone="warn">⟳ Task Running…</Pill>
                             ) : isTaskComplete || isConfirmedByWorkflow ? (
                               <Pill tone="good">
                                 ✓ {isTaskComplete ? "Verified Live" : "Confirmed Fixed"}
                               </Pill>
+                            ) : isVerifiedInRepoRun ? (
+                              <Pill tone="good">✓ Verified in Code</Pill>
                             ) : isPrMerged ? (
                               <Pill tone={matchedPr?.verification === "UNSUPPORTED" ? "warn" : "warn"}>
                                 {matchedPr?.verification === "UNSUPPORTED" ? "Merged · Manual Check Needed" : "Merged · Checking Live Site"}
@@ -1663,6 +1812,11 @@ export function GitHubFixesLogView({
                             <strong className="text-brand-800">Fix: </strong>
                             {f.recommendedAction}
                           </p>
+                          {execMode.externalRoute && (
+                            <p className="text-[11px] text-brand-500">
+                              {execMode.externalRoute.reason}
+                            </p>
+                          )}
                           {f.affectedPages && f.affectedPages.length > 0 && (
                             <p className="truncate font-mono text-[10.5px] text-brand-400">
                               Target: {f.affectedPages.slice(0, 2).join(", ")}
@@ -1683,7 +1837,7 @@ export function GitHubFixesLogView({
                             <GitPullRequest size={12} /> View GitHub PR <ExternalLink size={10} />
                           </a>
                         )}
-                        {lc === "DETECTED" && !isTaskComplete && (
+                        {lc === "DETECTED" && !isTaskComplete && !isVerifiedInRepoRun && execMode.canGitHubPr && (
                           <ActionButton
                             disabled={isThisRowTransitioning}
                             onClick={() => transition.mutate({ id: f.id, to: "QUEUED" })}
@@ -1692,7 +1846,10 @@ export function GitHubFixesLogView({
                           </ActionButton>
                         )}
                         {!["VERIFIED", "RESOLVED"].includes(lc) &&
-                          (isTaskComplete || ["QUEUED", "APPROVED", "VERIFYING"].includes(lc)) && (
+                          (isTaskComplete ||
+                            isVerifiedInRepoRun ||
+                            Boolean(execMode.externalRoute) ||
+                            ["QUEUED", "APPROVED", "VERIFYING"].includes(lc)) && (
                             <ActionButton
                               disabled={isThisRowTransitioning}
                               icon={<CheckCircle2 size={12} />}
@@ -1707,34 +1864,45 @@ export function GitHubFixesLogView({
                               Confirm Fixed
                             </ActionButton>
                           )}
-                        <ActionButton
-                          variant="secondary"
-                          icon={<Globe size={12} />}
-                          onClick={() => setCmsFinding(f)}
-                        >
-                          Apply via CMS
-                        </ActionButton>
-                        {(!prUrl || isTaskComplete || isConfirmedByWorkflow) && (
-                          <ActionButton
-                            variant={isTaskComplete || isConfirmedByWorkflow ? "secondary" : "primary"}
-                            disabled={isThisRowBusy}
-                            icon={
-                              isThisRowBusy ? (
-                                <Loader2 size={12} className="animate-spin" />
-                              ) : (
-                                <GitPullRequest size={12} />
-                              )
-                            }
-                            onClick={() => handleFixFindingWithGitHub(f)}
+                        {execMode.externalRoute ? (
+                          <Link
+                            href={execMode.externalRoute.href}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-2xs transition hover:bg-primary-700"
                           >
-                            {isThisRowBusy
-                              ? "Fixing on GitHub…"
-                              : isTaskComplete || isConfirmedByWorkflow
-                                ? "Re-run on GitHub"
-                                : isTaskFailed
-                                  ? "Retry on GitHub"
-                                  : "GitHub PR"}
-                          </ActionButton>
+                            <Compass size={12} /> {execMode.externalRoute.label} <ExternalLink size={10} />
+                          </Link>
+                        ) : (
+                          <>
+                            <ActionButton
+                              variant="secondary"
+                              icon={<Globe size={12} />}
+                              onClick={() => setCmsFinding(f)}
+                            >
+                              Apply via CMS
+                            </ActionButton>
+                            {(!prUrl || isTaskComplete || isConfirmedByWorkflow || isVerifiedInRepoRun) && (
+                              <ActionButton
+                                variant={isTaskComplete || isConfirmedByWorkflow || isVerifiedInRepoRun ? "secondary" : "primary"}
+                                disabled={isThisRowBusy}
+                                icon={
+                                  isThisRowBusy ? (
+                                    <Loader2 size={12} className="animate-spin" />
+                                  ) : (
+                                    <GitPullRequest size={12} />
+                                  )
+                                }
+                                onClick={() => handleFixFindingWithGitHub(f)}
+                              >
+                                {isThisRowBusy
+                                  ? "Fixing on GitHub…"
+                                  : isTaskComplete || isConfirmedByWorkflow || isVerifiedInRepoRun
+                                    ? "Re-run on GitHub"
+                                    : isTaskFailed
+                                      ? "Retry on GitHub"
+                                      : "GitHub PR"}
+                              </ActionButton>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -2181,8 +2349,64 @@ export function GitHubFixesLogView({
               </div>
             )}
 
+            {/* Repository Verification Checks (Already Implemented in Code) */}
+            {verifiedRepoRuns.length > 0 && (
+              <div className="space-y-2.5">
+                <h3 className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-brand-500">
+                  Repository Verification Checks ({count(verifiedRepoRuns.length)})
+                </h3>
+                {verifiedRepoRuns.map(({ run, ctx }) => (
+                  <article key={run.id} className="space-y-2 rounded-xl border border-success-200 bg-success-50/40 p-4 shadow-2xs">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Pill tone="info">{ctx.moduleLabel}</Pill>
+                          <Pill tone="good">✓ Verified in Code</Pill>
+                          <span className="font-mono text-[11px] text-brand-500">
+                            Run #{run.id.slice(0, 8)} · {relativeTime(run.finishedAt || run.startedAt)}
+                          </span>
+                        </div>
+                        <h4 className="text-[13px] font-bold text-brand-950">{ctx.headline}</h4>
+                        <p className="text-[12px] text-success-800">{run.error}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {ctx.matchedFindings.some((mf) => !["VERIFIED", "RESOLVED"].includes(mf.lifecycle ?? "")) && (
+                          <ActionButton
+                            icon={<CheckCircle2 size={12} />}
+                            onClick={() => {
+                              for (const mf of ctx.matchedFindings) {
+                                transition.mutate({
+                                  id: mf.id,
+                                  to: "RESOLVED",
+                                  reason: `Verified in repository by Run #${run.id.slice(0, 8)}`,
+                                });
+                              }
+                              dismissRunMutation.mutate(run.id);
+                              setActionBanner({
+                                tone: "good",
+                                text: `Confirmed "${ctx.headline}" fixed and archived verification check.`,
+                              });
+                            }}
+                          >
+                            Confirm Fixed
+                          </ActionButton>
+                        )}
+                        <ActionButton
+                          icon={<CircleX size={12} />}
+                          disabled={dismissRunMutation.isPending}
+                          onClick={() => dismissRunMutation.mutate(run.id)}
+                        >
+                          Dismiss
+                        </ActionButton>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
             {/* GitHub Pull Requests */}
-            {pullRequestLog.length === 0 && ledgerEvents.length === 0 ? (
+            {pullRequestLog.length === 0 && ledgerEvents.length === 0 && verifiedRepoRuns.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-[12px] text-brand-500">
                 No applied improvements recorded yet. Apply a finding under <strong>Issues &amp; Fix Plan</strong> via CMS (WordPress / Shopify / Webflow / Manual) or GitHub PR.
               </div>

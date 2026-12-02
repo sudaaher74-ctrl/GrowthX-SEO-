@@ -603,6 +603,30 @@ export class RepoSandbox {
           oldForFile = matchedBlock;
         } else if (matchStarts.length > 1) {
           throw new SandboxError(`That text appears more than once in ${p}. Include more surrounding text so it is unique.`);
+        } else if (needleLines.some((l) => l.length >= 6)) {
+          const normWs = (s: string) => s.replace(/\s+/g, ' ').trim();
+          const normNeedles = needleLines.map(normWs);
+          const wsMatches: number[] = [];
+          for (let i = 0; i <= fileLines.length - normNeedles.length; i++) {
+            let allMatch = true;
+            for (let j = 0; j < normNeedles.length; j++) {
+              if (normWs(fileLines[i + j]) !== normNeedles[j]) {
+                allMatch = false;
+                break;
+              }
+            }
+            if (allMatch) wsMatches.push(i);
+          }
+          if (wsMatches.length === 1) {
+            const lineIdx = wsMatches[0];
+            const matchedBlock = fileLines.slice(lineIdx, lineIdx + normNeedles.length).join(eol);
+            const prefix = lineIdx === 0 ? '' : fileLines.slice(0, lineIdx).join(eol) + eol;
+            first = prefix.length;
+            matchLength = matchedBlock.length;
+            oldForFile = matchedBlock;
+          } else if (wsMatches.length > 1) {
+            throw new SandboxError(`That text appears more than once in ${p}. Include more surrounding text so it is unique.`);
+          }
         }
       }
     }

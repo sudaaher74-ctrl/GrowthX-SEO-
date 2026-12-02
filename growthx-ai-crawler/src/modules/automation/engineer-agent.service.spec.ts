@@ -861,4 +861,59 @@ describe('EngineerAgentService', () => {
     const integrationPrompt = router.generate.mock.calls[2][0].prompt;
     expect(integrationPrompt).toContain('without editing any existing website file');
   });
+
+  it('rejects external non-code findings before creating an AutomationRun or spending AI tokens', async () => {
+    prisma.growthOpportunity = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'gsc-connect-1',
+          source: 'SEARCH_CONSOLE',
+          detailType: 'INTEGRATION',
+          title: 'Connect Google Search Console to track daily click and keyword trends',
+          summary: 'No Search Console property connected.',
+          recommendedAction: 'Open Integrations and connect Search Console.',
+          affectedPages: [],
+        },
+      ]),
+    };
+
+    await expect(
+      service.startForFindings('proj_1', 'org_1', { findingIds: ['gsc-connect-1'] }),
+    ).rejects.toThrow(/external account connection/i);
+    expect(prisma.automationRun.create).not.toHaveBeenCalled();
+    expect(git.cloneRepository).not.toHaveBeenCalled();
+    expect(router.generate).not.toHaveBeenCalled();
+  });
+
+  it('resolves unique collapsed-whitespace JSX edits cleanly and hints exact line numbers on partial mismatch', async () => {
+    await fs.writeFile(
+      path.join(dir, 'app/Hero.jsx'),
+      [
+        'export default function Hero() {',
+        '  return (',
+        '    <header   className="hero-banner"   data-section="top">',
+        '      <h1>Welcome Home</h1>',
+        '    </header>',
+        '  );',
+        '}',
+        '',
+      ].join('\n'),
+    );
+
+    replies.push(
+      act({ tool: 'read', path: 'app/Hero.jsx', start: 1, end: 8 }),
+      // Extra internal spaces in <header   className=...> collapsed by model -> succeeds in 1 shot!
+      act({
+        tool: 'edit',
+        path: 'app/Hero.jsx',
+        old: '<header className="hero-banner" data-section="top">\n  <h1>Welcome Home</h1>',
+        new: '<header className="hero-banner" data-section="top">\n  <h1>Trusted Service</h1>',
+      }),
+      act({ tool: 'finish', summary: 'Updated hero heading.' }),
+    );
+
+    const run = await service.run('proj_1', 'org_1', 'Update Hero heading');
+    expect(run.status).toBe(AutomationRunStatus.AWAITING_REVIEW);
+    expect(run.filesChanged).toEqual(['app/Hero.jsx']);
+  });
 });

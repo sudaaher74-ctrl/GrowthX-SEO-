@@ -287,6 +287,80 @@ const isStandalonePublicSeoAsset = (file: string) =>
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
+export function classifyNonRepoFinding(row: {
+  source?: string | null;
+  detailType?: string | null;
+  detailRef?: string | null;
+  title?: string | null;
+  recommendedAction?: string | null;
+}): string | null {
+  const detailType = String(row.detailType ?? '').toUpperCase().trim();
+  const detailRef = String(row.detailRef ?? '').toUpperCase().trim();
+  const source = String(row.source ?? '').toUpperCase().trim();
+  const title = String(row.title ?? '');
+  const hay = `${title} ${row.recommendedAction ?? ''}`.toLowerCase();
+
+  if (
+    detailType === 'INTEGRATION' ||
+    /\b(connect|refresh|authorize|re-?connect)\s+google\s+(search\s+console|analytics)\b/i.test(title)
+  ) {
+    return /\brefresh\b/i.test(title)
+      ? `"${clip(title, 90)}" is a Search Console data sync action, not a website code change. Open Organic Search and click Refresh instead of opening a GitHub PR.`
+      : `"${clip(title, 90)}" is an external account connection, not a website code change. Connect it in Integrations instead of opening a GitHub PR.`;
+  }
+
+  if (
+    detailType === 'COMPETITOR_ONBOARDING' ||
+    /\bidentify and track your top \d+ industry competitors\b/i.test(title)
+  ) {
+    return `"${clip(title, 90)}" is a workspace setup step. Add your rival domains in Competitor Intelligence instead of opening a GitHub PR.`;
+  }
+
+  if (
+    detailType === 'BACKLINK_OPPORTUNITY' ||
+    detailType === 'LOST_BACKLINK' ||
+    (source === 'BACKLINKS' &&
+      detailType !== 'BACKLINK_READINESS' &&
+      /\b(editorial opportunity|links to competitors|pitch your business|reclaim lost backlink|disavow)\b/i.test(hay))
+  ) {
+    return `"${clip(title, 90)}" is an external publisher outreach action. Complete it in Backlink Intelligence instead of opening a GitHub PR.`;
+  }
+
+  if (
+    source === 'LOCAL' &&
+    /\b(google business profile|\bgbp\b|maps reviews?|respond to .*review|verify .*profile|upload .*photos?)\b/i.test(hay) &&
+    !/\b(schema|json-ld|title|meta|h1|landing page|website)\b/i.test(hay)
+  ) {
+    return `"${clip(title, 90)}" is a Google Business Profile action. Complete it in Local & Maps SEO instead of opening a GitHub PR.`;
+  }
+
+  if (detailRef === 'SERVER_ERROR_5XX' || detailRef === 'HTTPS_ISSUE') {
+    return `"${clip(title, 90)}" requires server, hosting, or SSL certificate configuration outside application source files.`;
+  }
+
+  return null;
+}
+
+function findApproximateLineRange(fileContent: string, failedOld: string): { start: number; end: number } | null {
+  const lines = fileContent.split(/\r?\n/);
+  if (lines.length === 0) return null;
+  const candidates = failedOld
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\d+:\s*/, '').trim())
+    .filter((l) => l.length >= 6)
+    .sort((a, b) => b.length - a.length);
+  for (const probe of candidates.slice(0, 4)) {
+    const lower = probe.toLowerCase();
+    const idx = lines.findIndex((line) => line.toLowerCase().includes(lower));
+    if (idx !== -1) {
+      const start = Math.max(1, idx + 1 - 6);
+      const end = Math.min(lines.length, idx + 1 + Math.max(failedOld.split(/\r?\n/).length, 4) + 6);
+      return { start, end };
+    }
+  }
+  return null;
+}
+
 /** Require complete, usable tool arguments; never repair a truncated code edit. */
 export function isUsableAction(text: string): boolean {
   const action = parseAction(text);
@@ -348,6 +422,16 @@ export class EngineerAgentService {
     const instruction = (instructionInput ?? '').trim();
     if (instruction.length < MIN_INSTRUCTION) throw new BadRequestException('Describe the change you want in a sentence or two.');
     if (instruction.length > MAX_INSTRUCTION) throw new BadRequestException(`Keep the instruction under ${MAX_INSTRUCTION} characters.`);
+    if (
+      !operation &&
+      findingsContext.length === 0 &&
+      /\b(connect|refresh|authorize|re-?connect)\s+google\s+(search\s+console|analytics|business\s+profile)\b/i.test(instruction) &&
+      !/\b(tag|script|gtag|html|meta|schema|json-ld|file|page|component|head)\b/i.test(instruction)
+    ) {
+      throw new BadRequestException(
+        'Connecting or refreshing Google Search Console, Analytics, or Business Profile is an external account action. Complete it in Integrations instead of opening a GitHub PR.',
+      );
+    }
 
     if (this.prisma.project?.findUnique) {
       const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { organizationId: true } });
@@ -425,15 +509,23 @@ export class EngineerAgentService {
       }
     }
 
-    const rows =
+    const rawRows =
       (await this.prisma.growthOpportunity?.findMany({
         where: where as any,
         orderBy: { priority: 'desc' },
         take: 8,
       })) ?? [];
 
-    if (rows.length === 0) {
+    if (rawRows.length === 0) {
       throw new BadRequestException('No selected findings are open for GitHub fixes. Refresh your plan and select a current finding.');
+    }
+
+    const rows = rawRows.filter((row) => !classifyNonRepoFinding(row));
+    if (rows.length === 0) {
+      const reason = classifyNonRepoFinding(rawRows[0]);
+      throw new BadRequestException(
+        reason || 'Selected findings require an external integration or publisher action rather than a GitHub repository change.',
+      );
     }
 
     const auditGroups = rows.filter((row) => row.source === 'WEBSITE' && row.detailType === 'ISSUE_GROUP');
@@ -506,6 +598,10 @@ export class EngineerAgentService {
           (f.source || '').toUpperCase(),
         ),
       ) || /\b(ai models cite|citation|ai visibility|schema|json-ld|faq)\b/.test(combinedText);
+    const isTrafficGrowthFinding =
+      findingsContext.some((f) =>
+        ['SEARCH_CONSOLE', 'ANALYTICS'].includes((f.source || '').toUpperCase()),
+      ) || /\b(grow local search|click quality|capture missing traffic|striking distance|ctr|commercial-intent|internal links)\b/.test(combinedText);
 
     if (isCanonicalFinding) {
       lines.push(
@@ -515,13 +611,13 @@ export class EngineerAgentService {
       lines.push(
         `\nGuidance: Check the Repository Map for existing robots.txt, sitemap.xml, llms.txt, or framework sitemap/robots handlers (or create them under public/ if missing). Keep XML and robots.txt valid and reference the live site origin cleanly, then call finish.`,
       );
-    } else if (isMetadataOrTitleFinding && !isAiOrCompetitorFinding) {
+    } else if (isMetadataOrTitleFinding && !isAiOrCompetitorFinding && !isTrafficGrowthFinding) {
       lines.push(
         `\nGuidance: Use the Repository Map and Pre-Search Hits to open exact routed page components or shared SEO components matching the affected pages. Read 60-90 lines around the target section with explicit start and end, update unique <Helmet><title>...</title></Helmet> or metadata cleanly (keep titles <= 60 chars), and finish cleanly once 1-3 key pages are updated so a pull request can be opened.`,
       );
-    } else if (isAiOrCompetitorFinding) {
+    } else if (isAiOrCompetitorFinding || isTrafficGrowthFinding) {
       lines.push(
-        `\nGuidance: Use the Repository Map to focus ONLY on primary public landing, home, about/service pages, or shared SEO head/layout components (never cart, checkout, login, or account screens). Add grounded Organization/LocalBusiness/FAQPage JSON-LD structured data, clear factual offering summary, or comparison/FAQ copy using only real business details already present in the repository. When using replace_lines, replace ONLY 1-4 anchor lines (repeating those lines plus your addition) so surrounding JSX/braces stay intact. Finish cleanly once 1-2 primary public files are updated so a pull request can be opened.`,
+        `\nGuidance: Use the Repository Map to focus ONLY on primary public landing, home, about/service pages, or shared SEO head/route metadata files (never cart, checkout, login, or account screens). Even if baseline LocalBusiness schema or tags already exist, ship at least ONE concrete, factual, high-CTR improvement (sharpening <title> <= 60 chars or <meta description> <= 155 chars using ONLY verified business/city facts in the repo, adding valid FAQPage JSON-LD for real customer questions, or adding prominent contextual internal links to commercial pages). When using replace_lines, replace ONLY 1-4 anchor lines (repeating those lines plus your addition) so surrounding JSX/braces stay intact, then call finish so a pull request can be opened.`,
       );
     } else {
       lines.push(
@@ -645,6 +741,27 @@ export class EngineerAgentService {
         const msg = verifiedInRepo
           ? `No repository change needed: ${clip(outcome.summary, 280)} Re-audit your live website after deploying your latest branch to refresh this finding.`
           : 'The engineer finished without changing any files. No pull request was created.';
+        if (verifiedInRepo && findingsContext.length > 0) {
+          for (const f of findingsContext) {
+            const nextLifecycle = String(f.source || '').toUpperCase() === 'WEBSITE' ? 'VERIFYING' : 'VERIFIED';
+            await this.prisma.growthOpportunity?.update({
+              where: { id: f.id },
+              data: { lifecycle: nextLifecycle as any, lastTransitionAt: new Date() },
+            }).catch(() => undefined);
+          }
+          await this.prisma.fixImpactLedgerEvent?.create({
+            data: {
+              projectId,
+              automationRunId: runId,
+              eventType: 'CODE_VERIFIED',
+              title: `Verified in repository: ${clip(findingsContext[0].title, 90)}`,
+              description: clip(outcome.summary, 320),
+              actor: 'REIGEL_ENGINEER',
+              affectedUrl: findingsContext[0].affectedPages?.[0] || null,
+              verificationStatus: 'VERIFIED',
+            },
+          }).catch(() => undefined);
+        }
         return this.finish(runId, AutomationRunStatus.FAILED, steps, { error: msg });
       }
       const changed = [...box.changed];
@@ -1092,7 +1209,15 @@ export class EngineerAgentService {
           // Require a fresh read after failed edits
           readPaths.delete(actionPath);
           readAfterFailure.delete(actionPath);
-          result += ` Read the exact target lines in ${actionPath} with start/end, then use replace_lines with those line numbers and the new source text. Do not repeat the failed old-text replacement.`;
+          let rangeHint = '';
+          if (action.tool === 'edit' && typeof action.old === 'string' && actionPath) {
+            const src = await box.source(actionPath).catch(() => null);
+            const approx = src ? findApproximateLineRange(src, action.old) : null;
+            if (approx) {
+              rangeHint = ` (e.g. {"tool":"read","path":"${actionPath}","start":${approx.start},"end":${approx.end}})`;
+            }
+          }
+          result += ` Read the exact target lines in ${actionPath} with start/end${rangeHint}, then use replace_lines with those line numbers and the new source text. Do not repeat the failed old-text replacement.`;
           if (action.tool === 'edit' && typeof action.old === 'string') {
             failedEditSignatures.add(`${actionPath}:::${action.old}`);
           }

@@ -172,7 +172,7 @@ export const ANTHROPIC_RATES: Readonly<Record<string, Rate>> = {
 /** Which vendor each routing profile prefers, best first. */
 export const TASK_PREFERENCE: Readonly<Record<RoutingProfile, readonly AiProvider[]>> = {
   [RoutingProfile.REASONING]: [AiProvider.MAMMOUTH, AiProvider.ANTHROPIC, AiProvider.GEMINI, AiProvider.OPENAI, AiProvider.SARVAM, AiProvider.GROQ, AiProvider.OPENROUTER],
-  [RoutingProfile.CODE_GEN]: [AiProvider.MAMMOUTH, AiProvider.ANTHROPIC, AiProvider.OPENAI, AiProvider.GEMINI, AiProvider.SARVAM, AiProvider.GROQ, AiProvider.OPENROUTER],
+  [RoutingProfile.CODE_GEN]: [AiProvider.MAMMOUTH, AiProvider.ANTHROPIC, AiProvider.OPENAI, AiProvider.GEMINI, AiProvider.OPENROUTER, AiProvider.SARVAM, AiProvider.GROQ],
   [RoutingProfile.FAST]: [AiProvider.MAMMOUTH, AiProvider.SARVAM, AiProvider.GROQ, AiProvider.GEMINI, AiProvider.OPENAI, AiProvider.ANTHROPIC, AiProvider.OPENROUTER],
 };
 

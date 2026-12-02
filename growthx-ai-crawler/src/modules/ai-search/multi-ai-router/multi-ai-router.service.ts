@@ -138,7 +138,7 @@ export class MultiAiRouterService {
     this.groqTemperature = Number(this.config.get<string>('GROQ_TEMPERATURE') ?? '0.2');
     this.groqMaxTokens = Number(this.config.get<string>('GROQ_MAX_TOKENS') ?? '2000');
     this.openrouterModel = this.config.get<string>('OPENROUTER_MODEL') || 'openai/gpt-4o-mini';
-    this.openrouterCodeModel = this.config.get<string>('OPENROUTER_CODE_MODEL') || 'openai/gpt-4.1-mini';
+    this.openrouterCodeModel = this.config.get<string>('OPENROUTER_CODE_MODEL') || 'anthropic/claude-sonnet-4';
     this.openrouterTemperature = Number(this.config.get<string>('OPENROUTER_TEMPERATURE') ?? '0.2');
     this.openrouterMaxTokens = Number(this.config.get<string>('OPENROUTER_MAX_TOKENS') ?? '2000');
     this.mammouthModel = this.config.get<string>('MAMMOUTH_DEFAULT_MODEL') || 'mammouth-recommended';
