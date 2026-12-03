@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AiVisibilityService } from '../ai-visibility/ai-visibility.service';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { calculateHealthScore } from '../issues/health-score.util';
 import { IssueCountService } from '../issues/issue-count.service';
 import { MonthlyReportsService } from '../monthly-reports/monthly-reports.service';
@@ -87,7 +88,13 @@ export class PortfolioService {
       where: { id: organizationId },
       include: {
         projects: {
-          include: { websites: { select: { id: true, domain: true } } },
+          include: {
+            websites: {
+              where: OWN_OR_CLAIM_SCOPE_WHERE,
+              orderBy: { createdAt: 'asc' },
+              select: { id: true, domain: true },
+            },
+          },
           orderBy: { createdAt: 'asc' },
         },
       },
@@ -132,18 +139,25 @@ export class PortfolioService {
 
       const latestCrawl = websiteIds.length
         ? await this.prisma.crawlJob.findFirst({
-            where: { websiteId: { in: websiteIds }, status: 'COMPLETED' },
-            orderBy: { finishedAt: 'desc' },
+            where: { websiteId: { in: websiteIds }, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+            orderBy: [{ finishedAt: 'desc' }, { createdAt: 'desc' }],
             select: { id: true, finishedAt: true, pagesCrawled: true, healthScore: true },
           })
         : null;
 
       let criticalIssues = 0;
       let health: number | null = null;
+      let lastCrawledAt: string | null = latestCrawl?.finishedAt?.toISOString() ?? null;
 
       if (latestCrawl) {
-        criticalIssues = (await this.issueCounts.countsForProject(project.id)).bySeverity.CRITICAL;
-        if (latestCrawl.healthScore != null) {
+        const counts = await this.issueCounts.countsForProject(project.id);
+        criticalIssues = counts.bySeverity.CRITICAL;
+        if (counts.crawledAt) {
+          lastCrawledAt = counts.crawledAt;
+        }
+        if (counts.healthScore != null) {
+          health = counts.healthScore;
+        } else if (latestCrawl.healthScore != null) {
           health = latestCrawl.healthScore;
         } else {
           const issues = await this.prisma.issue.findMany({
@@ -216,7 +230,7 @@ export class PortfolioService {
           lockedAt: snap?.lockedAt?.toISOString() ?? null,
         },
         trend,
-        lastCrawledAt: latestCrawl?.finishedAt?.toISOString() ?? null,
+        lastCrawledAt,
       });
     }
 
@@ -244,7 +258,14 @@ export class PortfolioService {
     const targetMonth = month && /^\d{4}-\d{2}$/.test(month) ? month : currentMonthKey();
     const projects = await this.prisma.project.findMany({
       where: { organizationId },
-      include: { websites: { select: { domain: true }, take: 1 } },
+      include: {
+        websites: {
+          where: OWN_OR_CLAIM_SCOPE_WHERE,
+          orderBy: { createdAt: 'asc' },
+          select: { domain: true },
+          take: 1,
+        },
+      },
       orderBy: { createdAt: 'asc' },
     });
 

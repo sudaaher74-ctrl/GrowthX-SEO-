@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { SearchConsoleInsightsService } from '../integrations/google/search-console-insights.service';
 import { AnalyticsInsightsService } from '../integrations/google/analytics-insights.service';
 
@@ -146,7 +147,7 @@ export class ExecutiveSummaryService {
       }
   > {
     const job = await this.prisma.crawlJob.findFirst({
-      where: { status: 'COMPLETED', pagesCrawled: { gt: 0 }, website: { projectId } },
+      where: { status: 'COMPLETED', pagesCrawled: { gt: 0 }, website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE } },
       orderBy: [{ finishedAt: 'desc' }, { createdAt: 'desc' }],
       select: {
         id: true,

@@ -42,13 +42,24 @@ export class GoogleBreakdownService {
     const start = shift(end, -(days - 1));
     const grain = dimension.toUpperCase();
 
+    const integration =
+      typeof this.prisma.integration?.findUnique === 'function'
+        ? await this.prisma.integration.findUnique({
+            where: { projectId_provider: { projectId, provider: 'search_console' } },
+            select: { selectedResourceId: true },
+          })
+        : null;
+    const propertyClause = integration?.selectedResourceId
+      ? Prisma.sql`AND "propertyId" = ${integration.selectedResourceId}`
+      : Prisma.empty;
+
     const rows = await this.prisma.$queryRaw<{ key: string; clicks: bigint; impressions: bigint; position: number }[]>`
       SELECT ${Prisma.raw(dimension)} AS key,
              SUM(clicks)::bigint AS clicks,
              SUM(impressions)::bigint AS impressions,
              CASE WHEN SUM(impressions) > 0 THEN SUM(position * impressions) / SUM(impressions) ELSE 0 END AS position
         FROM "GscDailyMetric"
-       WHERE "projectId" = ${projectId} AND grain = ${grain} AND date >= ${start} AND date <= ${end}
+       WHERE "projectId" = ${projectId} AND grain = ${grain} AND date >= ${start} AND date <= ${end} ${propertyClause}
        GROUP BY 1
        ORDER BY clicks DESC, impressions DESC
        LIMIT 250`;

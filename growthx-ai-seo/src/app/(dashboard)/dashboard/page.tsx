@@ -166,8 +166,8 @@ export default function UnifiedDashboardPage() {
   });
 
   const aiReferralsQuery = useQuery({
-    queryKey: ["ai-referrals", projectId, "28d"],
-    queryFn: () => api.aiReferrals(projectId!, "28d"),
+    queryKey: ["ai-referrals", projectId, `${periodDays}d`],
+    queryFn: () => api.aiReferrals(projectId!, `${periodDays}d`),
     enabled: !!projectId,
     staleTime: 60_000,
     retry: false,

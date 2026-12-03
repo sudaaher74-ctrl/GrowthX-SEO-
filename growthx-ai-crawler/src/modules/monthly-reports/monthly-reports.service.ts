@@ -10,6 +10,7 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { scheduledJobsEnabled } from '../scheduler/scheduler.module';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
 import {
@@ -61,7 +62,12 @@ export class MonthlyReportsService {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, organizationId },
       include: {
-        websites: { select: { id: true, domain: true }, take: 1 },
+        websites: {
+          where: OWN_OR_CLAIM_SCOPE_WHERE,
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, domain: true },
+          take: 1,
+        },
         organization: {
           select: {
             whiteLabelEnabled: true,
@@ -410,8 +416,8 @@ export class MonthlyReportsService {
       websiteId && this.prisma.crawlJob?.findFirst
         ? this.prisma.crawlJob
             .findFirst({
-              where: { websiteId, status: 'COMPLETED', finishedAt: { lt: monthEnd } },
-              orderBy: { finishedAt: 'desc' },
+              where: { websiteId, status: 'COMPLETED', pagesCrawled: { gt: 0 }, finishedAt: { lt: monthEnd } },
+              orderBy: [{ finishedAt: 'desc' }, { createdAt: 'desc' }],
               select: { healthScore: true, pagesCrawled: true, finishedAt: true },
             })
             .catch(() => null)

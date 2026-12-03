@@ -10,7 +10,7 @@ import { VerificationEngineService } from '../crawler/verification-engine.servic
 import { FindingSyncService } from '../opportunities/finding-sync.service';
 import { inferCategoryFromField } from '../opportunities/roi-learning.service';
 import { scheduledJobsEnabled } from '../scheduler/scheduler.module';
-import { OWN_SCOPE } from '../crawler/website-scope';
+import { OWN_SCOPE, OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { WordPressCmsService } from './wordpress-cms.service';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
 import {
@@ -465,7 +465,7 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
   async getOverview(projectId: string) {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      include: { websites: { where: { scope: 'own' } } },
+      include: { websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' } } },
     });
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
 
@@ -1253,7 +1253,7 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
 
       const project = await this.prisma.project.findUnique({
         where: { id: projectId },
-        include: { websites: { where: { scope: 'own' } } },
+        include: { websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' } } },
       });
       if (!project) return;
       const domain = project.websites[0]?.domain || project.name;
@@ -1355,7 +1355,7 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
 
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      include: { websites: { where: { scope: 'own' } } },
+      include: { websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' } } },
     });
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
     const domain = project.websites[0]?.domain || project.name;
@@ -1513,7 +1513,7 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
   async evaluateAndTriggerLoop(projectId: string, runId?: string) {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      include: { websites: { where: { scope: 'own' } } },
+      include: { websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' } } },
     });
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
     const domain = project.websites[0]?.domain || project.name;
@@ -1804,7 +1804,7 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
   async generateImpactReport(projectId: string, runId?: string, type = 'SUMMARY') {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      include: { businessProfile: true, websites: { where: { scope: 'own' } } },
+      include: { businessProfile: true, websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' } } },
     });
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
 

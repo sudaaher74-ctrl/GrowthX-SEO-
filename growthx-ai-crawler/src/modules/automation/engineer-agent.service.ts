@@ -14,6 +14,7 @@ import { AutomationService } from './automation.service';
 import { measuredFinding } from '../opportunities/finding-evidence';
 import { assertActorCanUseRepository, assertRepositoryAuthorized } from './repository-auth';
 import { parseSitemapXml } from '../crawler/discovery/sitemap-parser';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { WebsiteAuditAdapter } from '../issues/website-audit.adapter';
 
 interface RunStep {
@@ -548,7 +549,7 @@ export class EngineerAgentService {
     const sampleUrls = [...new Set(websiteFindings.flatMap((finding) => finding.affectedPages))].slice(0, 40);
     if (sampleUrls.length) {
       const crawl = await this.prisma.crawlJob?.findFirst({
-        where: { status: 'COMPLETED', website: { projectId, scope: 'own' } },
+        where: { status: 'COMPLETED', website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE } },
         orderBy: { createdAt: 'desc' }, select: { id: true },
       });
       if (crawl) {
@@ -707,7 +708,7 @@ export class EngineerAgentService {
 
       const context = await this.repoUnderstanding.analyzeRepository(dir);
       const box = new RepoSandbox(dir);
-      const website = await this.prisma.website?.findFirst({ where: { projectId, scope: 'own' }, select: { domain: true } });
+      const website = await this.prisma.website?.findFirst({ where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE }, orderBy: { createdAt: 'asc' }, select: { domain: true } });
       let origin = '';
       if (website?.domain) { try { const url = new URL(website.domain.includes('://') ? website.domain : `https://${website.domain}`); if (['https:', 'http:'].includes(url.protocol)) origin = url.origin; } catch { /* No verified site origin for route evidence. */ } }
       if (origin && context.appRoot) {
@@ -1250,7 +1251,7 @@ export class EngineerAgentService {
           findingsContext[editIndex % Math.max(findingsContext.length, 1)] ?? findingsContext[0];
         editIndex += 1;
         const metadataUrl = action.tool === 'metadata' && siteOrigin && action.pattern?.startsWith('/') && !action.pattern.startsWith('//') ? new URL(action.pattern, siteOrigin).href : '';
-        const baseline = metadataUrl ? await this.prisma.page?.findFirst({ where: { url: metadataUrl, statusCode: 200, crawlJob: { website: { projectId, scope: 'own' }, status: 'COMPLETED' } }, orderBy: { crawledAt: 'desc' }, select: { title: true, crawledAt: true } }) : null;
+        const baseline = metadataUrl ? await this.prisma.page?.findFirst({ where: { url: metadataUrl, statusCode: 200, crawlJob: { website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE }, status: 'COMPLETED' } }, orderBy: { crawledAt: 'desc' }, select: { title: true, crawledAt: true } }) : null;
         stepEntry.change = {
           issueId: matchedFinding?.id ?? `engineer:${runId}:${action.path}:${editIndex}`,
           url: metadataUrl || matchedFinding?.affectedPages?.[0] || '',

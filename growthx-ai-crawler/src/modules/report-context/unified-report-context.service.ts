@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import {
   BusinessContextSummary,
   CatalogHighlight,
@@ -189,7 +190,8 @@ export class UnifiedReportContextService {
           name: true,
           businessProfile: true,
           websites: {
-            where: { scope: 'own' },
+            where: OWN_OR_CLAIM_SCOPE_WHERE,
+            orderBy: { createdAt: 'asc' },
             select: { id: true, domain: true },
             take: 1,
           },
@@ -220,8 +222,8 @@ export class UnifiedReportContextService {
         website && this.prisma.crawlJob?.findFirst
           ? this.prisma.crawlJob
               .findFirst({
-                where: { websiteId: website.id, status: 'COMPLETED' },
-                orderBy: { finishedAt: 'desc' },
+                where: { websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+                orderBy: [{ finishedAt: 'desc' }, { createdAt: 'desc' }],
                 select: { id: true, healthScore: true, pagesCrawled: true },
               })
               .catch(() => null)

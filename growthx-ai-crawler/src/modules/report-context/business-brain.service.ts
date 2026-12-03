@@ -3,6 +3,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { CrawlerService } from '../crawler/crawler.service';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { extractLocationsFromPages } from './unified-report-context.service';
 import { isUtilityOrGenericOffering, isUtilityPath } from '../search-intelligence/google-report';
 
@@ -156,7 +157,7 @@ export class BusinessBrainService implements OnModuleInit {
       this.prisma.projectBusinessProfile?.findUnique({ where: { projectId } }),
       this.prisma.project.findUnique({
         where: { id: projectId },
-        select: { name: true, websites: { where: { scope: 'own' }, select: { domain: true }, take: 1 } },
+        select: { name: true, websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' }, select: { domain: true }, take: 1 } },
       }),
     ]);
 
@@ -217,7 +218,7 @@ export class BusinessBrainService implements OnModuleInit {
         name: true,
         organizationId: true,
         businessProfile: true,
-        websites: { where: { scope: 'own' }, select: { id: true, domain: true }, take: 1 },
+        websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' }, select: { id: true, domain: true }, take: 1 },
       },
     });
     if (!project) return null;

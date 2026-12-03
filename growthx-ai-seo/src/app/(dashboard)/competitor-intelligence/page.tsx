@@ -338,9 +338,12 @@ function CompetitorIntelligenceClient() {
     mutationFn: (competitorId: string) => api.crawlCompetitorSite(projectId!, competitorId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["competitors", projectId] });
+      qc.invalidateQueries({ queryKey: ["tracked-competitors", projectId] });
       qc.invalidateQueries({ queryKey: ["competitor-websites", projectId] });
       qc.invalidateQueries({ queryKey: ["competitor-pages", projectId] });
       qc.invalidateQueries({ queryKey: ["rival-moves", projectId] });
+      qc.invalidateQueries({ queryKey: ["monthly-competitors", projectId] });
+      qc.invalidateQueries({ queryKey: ["findings", projectId] });
     },
   });
 
@@ -356,7 +359,9 @@ function CompetitorIntelligenceClient() {
       setCompetitorDomain("");
       setCompetitorName("");
       qc.invalidateQueries({ queryKey: ["competitors", projectId] });
+      qc.invalidateQueries({ queryKey: ["tracked-competitors", projectId] });
       qc.invalidateQueries({ queryKey: ["competitor-websites", projectId] });
+      qc.invalidateQueries({ queryKey: ["monthly-competitors", projectId] });
       if (newComp?.id) {
         crawlCompetitorMutation.mutate(newComp.id);
       }
@@ -373,7 +378,9 @@ function CompetitorIntelligenceClient() {
     mutationFn: (competitorId: string) => api.removeCompetitor(projectId!, competitorId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["competitors", projectId] });
+      qc.invalidateQueries({ queryKey: ["tracked-competitors", projectId] });
       qc.invalidateQueries({ queryKey: ["competitor-websites", projectId] });
+      qc.invalidateQueries({ queryKey: ["monthly-competitors", projectId] });
       setCompetitorToDelete(null);
     },
     onError: (err: Error) => {

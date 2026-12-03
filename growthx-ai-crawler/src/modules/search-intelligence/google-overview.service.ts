@@ -496,10 +496,11 @@ export class GoogleOverviewService {
     const gaOut = ga && { ...ga, engagementRate: ga.sessions > 0 ? ga.engagedSessions / ga.sessions : 0 };
 
     // Google's own answer for this page, and our crawl of it.
+    const propertyId = await this.activeSearchProperty(projectId);
     const urls = [gscNow?.url, ...(gscNow?.variants ?? [])].filter((u): u is string => Boolean(u));
     const inspection = urls.length
       ? await this.prisma.urlIndexInspection.findFirst({
-          where: { projectId, url: { in: urls } },
+          where: { projectId, ...(propertyId ? { propertyId } : {}), url: { in: urls } },
           orderBy: { inspectedAt: 'desc' },
         })
       : null;
@@ -583,8 +584,28 @@ export class GoogleOverviewService {
 
   // ── Queries ────────────────────────────────────────────────────────────
 
+  private async activeSearchProperty(projectId: string): Promise<string | null> {
+    if (typeof this.prisma.integration?.findUnique === 'function') {
+      const row = await this.prisma.integration.findUnique({
+        where: { projectId_provider: { projectId, provider: 'search_console' } },
+        select: { selectedResourceId: true },
+      });
+      return row?.selectedResourceId ?? null;
+    }
+    if (typeof this.prisma.integration?.findMany === 'function') {
+      const rows = await this.prisma.integration.findMany({
+        where: { projectId, provider: 'search_console' },
+        select: { selectedResourceId: true },
+      });
+      return rows[0]?.selectedResourceId ?? null;
+    }
+    return null;
+  }
+
   /** Search Console page totals for a window, folded onto one key per page. */
   private async gscPages(projectId: string, start: Date, end: Date): Promise<Map<string, GscPage>> {
+    const propertyId = await this.activeSearchProperty(projectId);
+    const propertyClause = propertyId ? Prisma.sql`AND "propertyId" = ${propertyId}` : Prisma.empty;
     const rows = await this.prisma.$queryRaw<
       { page: string; clicks: bigint; impressions: bigint; wpos: number }[]
     >`
@@ -594,7 +615,7 @@ export class GoogleOverviewService {
              SUM(position * impressions)    AS wpos
         FROM "GscDailyMetric"
        WHERE "projectId" = ${projectId} AND grain = 'PAGE'
-         AND date >= ${start} AND date <= ${end} AND page <> ''
+         AND date >= ${start} AND date <= ${end} AND page <> '' ${propertyClause}
        GROUP BY page`;
 
     const folded = new Map<string, GscPage & { wpos: number }>();
@@ -621,12 +642,14 @@ export class GoogleOverviewService {
   private async gscDailyClicks(projectId: string, start: Date, end: Date, pages: string[]): Promise<Map<string, number>> {
     const out = new Map<string, number>();
     if (pages.length === 0) return out;
+    const propertyId = await this.activeSearchProperty(projectId);
+    const propertyClause = propertyId ? Prisma.sql`AND "propertyId" = ${propertyId}` : Prisma.empty;
     const rows = await this.prisma.$queryRaw<{ page: string; date: Date; clicks: bigint }[]>`
       SELECT page, date, SUM(clicks)::bigint AS clicks
         FROM "GscDailyMetric"
        WHERE "projectId" = ${projectId} AND grain = 'PAGE'
          AND date >= ${start} AND date <= ${end}
-         AND page IN (${Prisma.join(pages)})
+         AND page IN (${Prisma.join(pages)}) ${propertyClause}
        GROUP BY page, date`;
     for (const row of rows) out.set(`${row.page}|${day(row.date)}`, Number(row.clicks));
     return out;
@@ -634,6 +657,8 @@ export class GoogleOverviewService {
 
   private async gscPageHistory(projectId: string, start: Date, end: Date, variants: string[]) {
     if (variants.length === 0) return [];
+    const propertyId = await this.activeSearchProperty(projectId);
+    const propertyClause = propertyId ? Prisma.sql`AND "propertyId" = ${propertyId}` : Prisma.empty;
     const rows = await this.prisma.$queryRaw<
       { date: Date; clicks: bigint; impressions: bigint; wpos: number }[]
     >`
@@ -644,7 +669,7 @@ export class GoogleOverviewService {
         FROM "GscDailyMetric"
        WHERE "projectId" = ${projectId} AND grain = 'PAGE'
          AND date >= ${start} AND date <= ${end}
-         AND page IN (${Prisma.join(variants)})
+         AND page IN (${Prisma.join(variants)}) ${propertyClause}
        GROUP BY date
        ORDER BY date`;
     return rows.map((r) => {
@@ -669,8 +694,9 @@ export class GoogleOverviewService {
     const risk = new Map<string, string>();
     if (urls.length === 0) return risk;
 
+    const propertyId = await this.activeSearchProperty(projectId);
     const inspections = await this.prisma.urlIndexInspection.findMany({
-      where: { projectId, url: { in: urls } },
+      where: { projectId, ...(propertyId ? { propertyId } : {}), url: { in: urls } },
       orderBy: { inspectedAt: 'desc' },
       select: { url: true, verdict: true, coverageState: true, error: true },
     });

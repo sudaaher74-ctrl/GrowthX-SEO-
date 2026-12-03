@@ -134,7 +134,10 @@ describe('EngineerAgentService', () => {
 
     await service.startForFindings('proj_1', 'org_1', { findingIds: ['audit-1'] });
     expect(prisma.crawlJob.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { status: 'COMPLETED', website: { projectId: 'proj_1', scope: 'own' } },
+      where: {
+        status: 'COMPLETED',
+        website: { projectId: 'proj_1', OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] },
+      },
     }));
     expect(prisma.page.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { crawlJobId: 'latest-own-audit', url: { in: [url] } },

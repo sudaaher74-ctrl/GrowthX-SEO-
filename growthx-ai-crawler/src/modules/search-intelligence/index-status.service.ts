@@ -86,6 +86,7 @@ export function urlBelongsToProperty(url: string, propertyId: string): boolean {
 @Injectable()
 export class IndexStatusService {
   private readonly logger = new Logger(IndexStatusService.name);
+  private readonly inFlightInspect = new Map<string, Promise<any>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -125,7 +126,7 @@ export class IndexStatusService {
     if (candidates.length === 0) return [];
 
     const latest = await this.prisma.urlIndexInspection.findMany({
-      where: { projectId, url: { in: candidates } },
+      where: { projectId, propertyId, url: { in: candidates } },
       orderBy: [{ url: 'asc' }, { inspectedAt: 'desc' }],
       distinct: ['url'],
       select: { url: true, inspectedAt: true },
@@ -141,6 +142,21 @@ export class IndexStatusService {
 
   async inspect(projectId: string, options: { urls?: string[]; limit?: number } = {}) {
     const propertyId = await this.propertyFor(projectId);
+    const requestedKey = options.urls?.length ? options.urls.slice(0, 5).join(',') : 'auto';
+    const flightKey = `${projectId}:${propertyId}:${requestedKey}`;
+    const active = this.inFlightInspect.get(flightKey);
+    if (active) return active;
+
+    const promise = this.performInspect(projectId, propertyId, options).finally(() => {
+      if (this.inFlightInspect.get(flightKey) === promise) {
+        this.inFlightInspect.delete(flightKey);
+      }
+    });
+    this.inFlightInspect.set(flightKey, promise);
+    return promise;
+  }
+
+  private async performInspect(projectId: string, propertyId: string, options: { urls?: string[]; limit?: number } = {}) {
     const quotaLeft = Math.max(0, INSPECTIONS_PER_DAY - (await this.usedToday(propertyId)));
     const limit = Math.min(Math.max(1, options.limit ?? DEFAULT_BATCH), MAX_BATCH, quotaLeft);
 
@@ -234,7 +250,7 @@ export class IndexStatusService {
     const propertyId = integration?.selectedResourceId ?? null;
 
     const latest = await this.prisma.urlIndexInspection.findMany({
-      where: { projectId },
+      where: { projectId, ...(propertyId ? { propertyId } : {}) },
       orderBy: [{ url: 'asc' }, { inspectedAt: 'desc' }],
       distinct: ['url'],
     });

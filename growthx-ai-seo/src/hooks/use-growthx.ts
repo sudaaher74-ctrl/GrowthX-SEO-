@@ -1,5 +1,5 @@
 "use client";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 import { api, ApiError, auth, getApiBase, type Role, type ProgrammaticMatrixResponse, type IssueGroupFilters, type UpdateWhiteLabelInput } from "@/lib/api-client";
@@ -10,6 +10,60 @@ const orgListeners = new Set<() => void>();
 const projectListeners = new Set<() => void>();
 const periodListeners = new Set<() => void>();
 const bootstrappedFindingsSync = new Set<string>();
+
+/**
+ * Invalidates all cross-screen workspace telemetry keys together whenever
+ * an audit, autopilot pipeline, or finding mutation completes so Dashboard,
+ * Clients, Website Audit, Fix Engine, and Monthly Report never show drifting counts.
+ */
+export function invalidateWorkspaceTelemetry(
+  qc: QueryClient,
+  projectId?: string | null,
+  domain?: string | null,
+) {
+  const keys: unknown[][] = [
+    ["portfolio"],
+    ["monthly-crawls"],
+  ];
+  if (projectId) {
+    keys.push(
+      ["executive-summary", projectId],
+      ["findings", projectId],
+      ["saved-plans", projectId],
+      ["issue-groups", projectId],
+      ["issue-counts", projectId],
+      ["visibility", projectId],
+      ["visibility-journey", projectId],
+      ["business-profile", projectId],
+      ["tracked-competitors", projectId],
+      ["monthly-changes", projectId],
+      ["monthly-proof-cards", projectId],
+      ["monthly-competitors", projectId],
+      ["monthly-findings", projectId],
+      ["monthly-backlinks", projectId],
+      ["monthly-ledger", projectId],
+      ["monthly-visibility", projectId],
+      ["monthly-snapshot", projectId],
+    );
+  } else {
+    keys.push(
+      ["executive-summary"],
+      ["findings"],
+      ["saved-plans"],
+      ["issue-groups"],
+      ["issue-counts"],
+      ["monthly-findings"],
+    );
+  }
+  if (domain) {
+    keys.push(
+      ["latest-crawl", domain],
+      ["crawl-history", domain],
+      ["monthly-crawls", domain],
+    );
+  }
+  return Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
 
 /**
  * The 7d / 28d / 90d window, shared by every query that has one.
@@ -345,15 +399,7 @@ export function useLatestCrawl(domain: string | null) {
     const isNewCompletedCrawl = Boolean(prev.id && crawlId && prev.id !== crawlId && isNowCompleted);
 
     if ((wasActive && isNowCompleted) || isNewCompletedCrawl) {
-      void Promise.all([
-        qc.invalidateQueries({ queryKey: ["findings"] }),
-        qc.invalidateQueries({ queryKey: ["issue-groups"] }),
-        qc.invalidateQueries({ queryKey: ["issue-counts"] }),
-        qc.invalidateQueries({ queryKey: ["saved-plans"] }),
-        qc.invalidateQueries({ queryKey: ["crawl-history", domain] }),
-        qc.invalidateQueries({ queryKey: ["monthly-crawls", domain] }),
-        qc.invalidateQueries({ queryKey: ["monthly-findings"] }),
-      ]);
+      void invalidateWorkspaceTelemetry(qc, null, domain);
     }
 
     prevRef.current = { id: crawlId, status: crawlStatus };
@@ -610,9 +656,7 @@ export function useTransitionFinding(projectId: string | null) {
       snoozeUntil?: string;
     }) => api.transitionFinding(projectId!, id, { to, reason, snoozeUntil }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["findings", projectId] });
-      qc.invalidateQueries({ queryKey: ["issue-groups", projectId] });
-      qc.invalidateQueries({ queryKey: ["issue-counts", projectId] });
+      void invalidateWorkspaceTelemetry(qc, projectId);
     },
   });
 }
@@ -631,14 +675,7 @@ export function useVerifyManualFinding(projectId: string | null) {
     }) => api.verifyManualFinding(projectId!, id, { url, note }),
     onSuccess: (res) => {
       if (res.verified) {
-        void Promise.all([
-          qc.invalidateQueries({ queryKey: ["findings", projectId] }),
-          qc.invalidateQueries({ queryKey: ["issue-groups", projectId] }),
-          qc.invalidateQueries({ queryKey: ["issue-counts", projectId] }),
-          qc.invalidateQueries({ queryKey: ["monthly-changes", projectId] }),
-          qc.invalidateQueries({ queryKey: ["monthly-proof-cards", projectId] }),
-          qc.invalidateQueries({ queryKey: ["monthly-ledger", projectId] }),
-        ]);
+        void invalidateWorkspaceTelemetry(qc, projectId);
       }
     },
   });
@@ -667,17 +704,8 @@ export function useProjectRealtimeSync(projectId: string | null, enabled = true)
 
     const handleFindingsUpdated = () => {
       void Promise.all([
-        qc.invalidateQueries({ queryKey: ["findings", projectId] }),
-        qc.invalidateQueries({ queryKey: ["saved-plans", projectId] }),
-        qc.invalidateQueries({ queryKey: ["issue-groups", projectId] }),
-        qc.invalidateQueries({ queryKey: ["issue-counts", projectId] }),
-        qc.invalidateQueries({ queryKey: ["monthly-changes", projectId] }),
-        qc.invalidateQueries({ queryKey: ["monthly-proof-cards", projectId] }),
-        qc.invalidateQueries({ queryKey: ["monthly-competitors", projectId] }),
-        qc.invalidateQueries({ queryKey: ["monthly-findings", projectId] }),
-        qc.invalidateQueries({ queryKey: ["monthly-backlinks", projectId] }),
-        qc.invalidateQueries({ queryKey: ["monthly-ledger", projectId] }),
-        qc.invalidateQueries({ queryKey: ["monthly-crawls"] }),
+        invalidateWorkspaceTelemetry(qc, projectId),
+        qc.invalidateQueries({ queryKey: ["latest-crawl"] }),
       ]);
       void stagingEngine.sync(projectId);
     };
@@ -720,10 +748,7 @@ export function useWorkspacePipeline(projectId: string | null) {
     const prev = prevStatusRef.current;
     if (prev && ACTIVE_PIPELINE_STATUSES.has(prev) && status === "DONE" && projectId) {
       void Promise.all([
-        qc.invalidateQueries({ queryKey: ["findings", projectId] }),
-        qc.invalidateQueries({ queryKey: ["saved-plans", projectId] }),
-        qc.invalidateQueries({ queryKey: ["issue-groups", projectId] }),
-        qc.invalidateQueries({ queryKey: ["issue-counts", projectId] }),
+        invalidateWorkspaceTelemetry(qc, projectId),
         qc.invalidateQueries({ queryKey: ["latest-crawl"] }),
       ]);
       void stagingEngine.sync(projectId);

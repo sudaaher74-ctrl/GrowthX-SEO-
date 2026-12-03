@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { fingerprintFor, fingerprintScope, issueGroupKey } from './fingerprint.util';
 import { fixClassFor } from './fix-class';
 
@@ -187,7 +188,7 @@ export class IssueCountService {
    */
   async latestCrawls(projectId: string): Promise<LatestCrawl[]> {
     const websites = await this.prisma.website.findMany({
-      where: { projectId },
+      where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE },
       select: { id: true },
     });
     if (websites.length === 0) return [];
@@ -222,7 +223,7 @@ export class IssueCountService {
   private async resolvedSince(projectId: string, since: Date): Promise<number> {
     const rows = await this.prisma.issue.findMany({
       where: {
-        crawlJob: { website: { projectId } },
+        crawlJob: { website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE } },
         status: 'RESOLVED',
         resolvedAt: { gte: since },
         fingerprint: { not: null },

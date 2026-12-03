@@ -143,9 +143,12 @@ export function LocalSeoWorkspace() {
     onSuccess: (location) => {
       if (location.projectId === projectId) setShowConnectForm(false);
       queryClient.setQueryData(["local-saved-listing", location.projectId], location);
+      queryClient.invalidateQueries({ queryKey: ["local-seo", location.projectId] });
       queryClient.invalidateQueries({ queryKey: ["local-profile-audit", location.projectId] });
       queryClient.invalidateQueries({ queryKey: ["local-saved-listing", location.projectId] });
       queryClient.invalidateQueries({ queryKey: ["local-citations-audit", location.projectId] });
+      queryClient.invalidateQueries({ queryKey: ["executive-summary", location.projectId] });
+      queryClient.invalidateQueries({ queryKey: ["business-profile", location.projectId] });
     },
   });
 

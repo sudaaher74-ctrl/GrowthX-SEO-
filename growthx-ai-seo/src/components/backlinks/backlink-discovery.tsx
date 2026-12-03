@@ -20,7 +20,7 @@ export function BacklinkDiscoveryPanel({projectId}:{projectId:string}) {
   useEffect(()=>{
     if(!fingerprint||previous.current===fingerprint) return;
     previous.current=fingerprint;
-    for(const key of ['backlinks','backlink-profile','backlink-explorer','backlink-changes']) void client.invalidateQueries({queryKey:[key,projectId]});
+    for(const key of ['backlinks','backlink-profile','backlink-explorer','backlink-changes','monthly-backlinks','findings','executive-summary']) void client.invalidateQueries({queryKey:[key,projectId]});
   },[fingerprint,client,projectId]);
   const start=useMutation({mutationFn:()=>api.backlinks.startDiscovery(projectId),onSuccess:async(result)=>{
     setMessage(result.message);await client.invalidateQueries({queryKey:['backlink-discovery',projectId]});

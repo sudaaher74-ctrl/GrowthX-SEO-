@@ -92,8 +92,14 @@ function Journey({ projectId }: { projectId: string }) {
     const prev = prevStatusRef.current;
     const next = run?.status;
     if (journeyRunning(prev) && (next === "COMPLETED" || next === "PARTIAL")) {
-      void qc.invalidateQueries({ queryKey: ["findings", projectId] });
-      void qc.invalidateQueries({ queryKey: ["saved-plans", projectId] });
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["findings", projectId] }),
+        qc.invalidateQueries({ queryKey: ["saved-plans", projectId] }),
+        qc.invalidateQueries({ queryKey: ["visibility", projectId] }),
+        qc.invalidateQueries({ queryKey: ["monthly-visibility", projectId] }),
+        qc.invalidateQueries({ queryKey: ["executive-summary", projectId] }),
+        qc.invalidateQueries({ queryKey: ["portfolio"] }),
+      ]);
     }
     prevStatusRef.current = next;
   }, [run?.status, projectId, qc]);
