@@ -12,6 +12,8 @@ export function ReviewQrKit({
   reviewUrl,
   manageProfileUrl,
   reviews,
+  totalReviewCount,
+  rating,
   copilot,
   onGenerateCopilot,
   generatingCopilot,
@@ -21,6 +23,8 @@ export function ReviewQrKit({
   reviewUrl: string | null;
   manageProfileUrl: string;
   reviews: PlacesListingReview[];
+  totalReviewCount?: number | null;
+  rating?: number | null;
   copilot: LocalCopilotPack | null;
   onGenerateCopilot: () => void;
   generatingCopilot: boolean;
@@ -259,7 +263,9 @@ export function ReviewQrKit({
 
         {reviews.length === 0 ? (
           <div className="px-5 py-8 text-center text-xs text-brand-500">
-            No Google reviews found yet. Once your listing is connected and receives reviews, they’ll appear here.
+            {totalReviewCount && totalReviewCount > 0
+              ? `${totalReviewCount.toLocaleString()} Google star ${totalReviewCount === 1 ? "rating" : "ratings"} recorded${rating != null ? ` (${rating.toFixed(1)}★)` : ""}, but Google Places returned 0 written review comments.`
+              : "No Google reviews found yet. Once your listing is connected and receives reviews, they’ll appear here."}
           </div>
         ) : (
           <div className="divide-y divide-brand-100">

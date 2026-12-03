@@ -97,7 +97,9 @@ export function GoogleReport() {
             empty="No channels recorded."
           />
         ) : (
-          <ReportGap>Google Analytics has no traffic for this period, or is not connected.</ReportGap>
+          <ReportGap>
+            {ga ? "Google Analytics recorded no channel traffic in this period." : "Google Analytics is not connected or has not synced yet."}
+          </ReportGap>
         )}
       </ReportSection>
 

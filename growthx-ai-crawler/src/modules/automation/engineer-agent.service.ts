@@ -404,7 +404,7 @@ export class EngineerAgentService {
     private readonly queue?: EngineerQueueService,
     private readonly automation?: AutomationService,
     private readonly websiteAudit?: WebsiteAuditAdapter,
-  ) {}
+  ) { }
 
   /**
    * Starts a run and returns straight away with the run record (status RUNNING);
@@ -451,8 +451,12 @@ export class EngineerAgentService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`engineer:${projectId}`}))`;
         const active = await tx.automationRun.findFirst({ where: { projectId, status: { in: ['PENDING', 'RUNNING'] } } });
         if (active) throw new ConflictException('A fix is already queued or running for this site.');
-        return tx.automationRun.create({ data: { repositoryId: repo.id, projectId, kind: operation?.type === 'content' ? AutomationRunKind.CONTENT : AutomationRunKind.FIXES, status: AutomationRunStatus.PENDING,
-          steps: [{ step: 'engineer_request', ok: true, at: new Date().toISOString(), request: { organizationId, actorUserId, repositoryId: repo.id, instruction, findingsContext, operation } }, { step: 'instruction', ok: true, at: new Date().toISOString(), detail: instruction }] as any } });
+        return tx.automationRun.create({
+          data: {
+            repositoryId: repo.id, projectId, kind: operation?.type === 'content' ? AutomationRunKind.CONTENT : AutomationRunKind.FIXES, status: AutomationRunStatus.PENDING,
+            steps: [{ step: 'engineer_request', ok: true, at: new Date().toISOString(), request: { organizationId, actorUserId, repositoryId: repo.id, instruction, findingsContext, operation } }, { step: 'instruction', ok: true, at: new Date().toISOString(), detail: instruction }] as any
+          }
+        });
       });
       try { await this.queue.enqueue(run.id); }
       catch (error) {
@@ -1371,7 +1375,7 @@ export class EngineerAgentService {
     if (sitemap.kind !== 'urlset' || !sitemap.entries.length) return;
     const pages = sitemap.entries.map(({ loc }) => URL.canParse(loc) ? new URL(loc) : null);
     if (!pages.every((page) => page && ['https:', 'http:'].includes(page.protocol) && host(page) === repositoryHost) ||
-        !pages.some((page) => page?.pathname === '/')) return;
+      !pages.some((page) => page?.pathname === '/')) return;
     throw new Error(`GitHub repository ${repository} declares ${repositoryHost} as its website, but this Fix Engine run targets ${projectHost}. Use Change repo to connect the repository for ${projectHost}.`);
   }
 

@@ -98,6 +98,7 @@ export interface VisibilityReport {
   summary: {
     checked: number;
     cited: number;
+    promptsCount?: number;
     citationSharePct: number;
     averagePosition: number | null;
     previousCitationSharePct: number | null;

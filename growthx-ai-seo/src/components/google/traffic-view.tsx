@@ -435,12 +435,21 @@ function TrafficViewClient() {
     () => citiesBreakdown.filter((c) => Boolean(c.botHubReason)).reduce((sum, c) => sum + c.count, 0),
     [citiesBreakdown],
   );
+  const botUsersCount = useMemo(() => {
+    const rawCities = reportData?.cities ?? [];
+    const targetCities = new Set(
+      (savedReportQuery.data?.facts.business?.targetCities ?? []).map((city) => city.trim().toLowerCase()),
+    );
+    return rawCities
+      .filter((c) => Boolean(detectDatacenterCity(c.city)) && !targetCities.has((c.city ?? "").trim().toLowerCase()))
+      .reduce((sum, c) => sum + (c.users ?? c.sessions ?? 0), 0);
+  }, [reportData?.cities, savedReportQuery.data?.facts.business?.targetCities]);
   const isFilteringBots = hideBotHubs && botSessionsCount > 0;
   const displayedVisitors =
     visitorsCount === null
       ? null
       : isFilteringBots
-        ? Math.max(0, visitorsCount - botSessionsCount)
+        ? Math.max(0, visitorsCount - botUsersCount)
         : visitorsCount;
   const displayedSessions =
     sessionsCount === null

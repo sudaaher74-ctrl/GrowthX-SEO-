@@ -343,6 +343,8 @@ function CompetitorIntelligenceClient() {
       qc.invalidateQueries({ queryKey: ["competitor-pages", projectId] });
       qc.invalidateQueries({ queryKey: ["rival-moves", projectId] });
       qc.invalidateQueries({ queryKey: ["monthly-competitors", projectId] });
+      qc.invalidateQueries({ queryKey: ["backlink-link-gap", projectId] });
+      qc.invalidateQueries({ queryKey: ["backlinks", projectId] });
       qc.invalidateQueries({ queryKey: ["findings", projectId] });
     },
   });
@@ -362,6 +364,7 @@ function CompetitorIntelligenceClient() {
       qc.invalidateQueries({ queryKey: ["tracked-competitors", projectId] });
       qc.invalidateQueries({ queryKey: ["competitor-websites", projectId] });
       qc.invalidateQueries({ queryKey: ["monthly-competitors", projectId] });
+      qc.invalidateQueries({ queryKey: ["backlink-link-gap", projectId] });
       if (newComp?.id) {
         crawlCompetitorMutation.mutate(newComp.id);
       }
@@ -381,6 +384,7 @@ function CompetitorIntelligenceClient() {
       qc.invalidateQueries({ queryKey: ["tracked-competitors", projectId] });
       qc.invalidateQueries({ queryKey: ["competitor-websites", projectId] });
       qc.invalidateQueries({ queryKey: ["monthly-competitors", projectId] });
+      qc.invalidateQueries({ queryKey: ["backlink-link-gap", projectId] });
       setCompetitorToDelete(null);
     },
     onError: (err: Error) => {

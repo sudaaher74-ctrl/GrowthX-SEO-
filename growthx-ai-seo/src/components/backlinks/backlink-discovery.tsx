@@ -40,7 +40,7 @@ export function BacklinkDiscoveryPanel({projectId}:{projectId:string}) {
         <div><dt className="text-brand-500">Verified own-site links</dt><dd data-testid="discovery-verified" className="font-semibold text-brand-950">{run.verified}</dd></div>
       </dl>
       {run.error?<StatusNote tone="bad">{run.error}</StatusNote>:null}
-      {run.finishedAt&&run.candidates===0?<StatusNote>No candidate pages were found within this run’s coverage. This does not mean your website has no backlinks. Import a Search Console Links export to add known referring pages.</StatusNote>:null}
+      {run.finishedAt&&run.candidates===0?<StatusNote>{run.status==='PARTIAL'?'Discovery finished with partial public-archive coverage (0 candidates found; 0 paid credits used). ':'No candidate pages were found within this run’s coverage. '}This does not mean your website has no backlinks. Import a Search Console Links export to add known referring pages.</StatusNote>:null}
       <details className="text-xs text-brand-600"><summary className="cursor-pointer">Discovery sources and coverage</summary>
         <ul className="mt-2 space-y-2">{run.details.map((detail,index)=><li key={`${detail.provider}:${index}`}><strong>{detail.provider}</strong>: {detail.status} · {detail.candidates} candidates. {detail.reason}</li>)}</ul>
       </details>

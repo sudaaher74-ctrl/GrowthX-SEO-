@@ -323,6 +323,7 @@ const KNOWN_DATACENTER_CITIES: Record<string, string> = {
   pryor: 'Google US datacenter traffic hub',
   coffeyville: 'Automated crawler / datacenter hub',
   'santa clara': 'Cloud infrastructure / monitoring traffic hub',
+  cheyenne: 'Microsoft Azure / cloud datacenter hub',
   'moncks corner': 'Google US cloud datacenter hub',
   'north charleston': 'Cloud datacenter / automated crawler hub',
   papillion: 'Cloud datacenter traffic hub',

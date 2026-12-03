@@ -151,11 +151,11 @@ export function AiVisibilityCharts({
     [assistants],
   );
 
-  const { donutSlices, totalMentions, yourSharePct, hasYourSlice } = useMemo(() => {
+  const { donutSlices, totalMentions, yourMentionsCount, rivalMentionsCount, yourSharePct, hasYourSlice } = useMemo(() => {
     const positive = shareOfVoice.filter((s) => s.mentions > 0);
     const total = positive.reduce((sum, s) => sum + s.mentions, 0);
     if (total === 0) {
-      return { donutSlices: [], totalMentions: 0, yourSharePct: 0, hasYourSlice: false };
+      return { donutSlices: [], totalMentions: 0, yourMentionsCount: 0, rivalMentionsCount: 0, yourSharePct: 0, hasYourSlice: false };
     }
 
     const normBrand = (yourBrandLabel || "").trim().toLowerCase();
@@ -200,10 +200,14 @@ export function AiVisibilityCharts({
       });
     }
 
+    const yourMentionsVal = youRow ? youRow.mentions : 0;
+    const rivalMentionsVal = Math.max(0, total - yourMentionsVal);
     const yourPct = youRow ? Math.round((youRow.mentions / total) * 100) : 0;
     return {
       donutSlices: slices,
       totalMentions: total,
+      yourMentionsCount: yourMentionsVal,
+      rivalMentionsCount: rivalMentionsVal,
       yourSharePct: yourPct,
       hasYourSlice: Boolean(youRow),
     };
@@ -232,7 +236,7 @@ export function AiVisibilityCharts({
             </h3>
             <p className="mt-0.5 text-[11.5px] text-brand-500">
               {totalMentions > 0
-                ? `${totalMentions.toLocaleString()} brand mentions across measured AI answers`
+                ? `${totalMentions.toLocaleString()} brand mentions (${yourMentionsCount.toLocaleString()} yours · ${rivalMentionsCount.toLocaleString()} competitors) across measured AI answers`
                 : "Your brand vs. competitors named by AI assistants"}
             </p>
           </div>

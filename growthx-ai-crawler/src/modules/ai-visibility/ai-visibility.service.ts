@@ -399,6 +399,7 @@ export class AiVisibilityService {
     let failedChecks = 0;
     let validChecked = 0;
     let validCited = 0;
+    const distinctPrompts = new Set<string>();
 
     for (const r of responses) {
       if (r.errorMessage || !r.rawResponse) {
@@ -407,6 +408,7 @@ export class AiVisibilityService {
       }
 
       validChecked++;
+      distinctPrompts.add(r.promptId || r.promptText || r.id);
       if (r.analysis?.brandMentioned) {
         validCited++;
       }
@@ -581,6 +583,7 @@ export class AiVisibilityService {
       summary: {
         checked: validChecked,
         cited: validCited,
+        promptsCount: distinctPrompts.size,
         citationSharePct: Math.round(latestMetrics.visibilityScore),
         deltaPt,
         previousCitationSharePct,
