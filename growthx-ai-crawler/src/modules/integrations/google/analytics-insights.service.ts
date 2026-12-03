@@ -18,15 +18,26 @@ import { PrismaService } from '../../../database/prisma.service';
 export class AnalyticsInsightsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async activePropertyFilter(projectId: string): Promise<{ propertyId?: string }> {
+    const findUnique = this.prisma.integration?.findUnique;
+    if (typeof findUnique !== 'function') return {};
+    const integration = await findUnique.call(this.prisma.integration, {
+      where: { projectId_provider: { projectId, provider: 'analytics' } },
+      select: { selectedResourceId: true },
+    });
+    return integration?.selectedResourceId ? { propertyId: integration.selectedResourceId } : {};
+  }
+
   async coverage(projectId: string) {
+    const prop = await this.activePropertyFilter(projectId);
     const [newest, oldest] = await Promise.all([
       this.prisma.ga4DailyMetric.findFirst({
-        where: { projectId, grain: 'TOTAL' },
+        where: { projectId, ...prop, grain: 'TOTAL' },
         orderBy: { date: 'desc' },
         select: { date: true },
       }),
       this.prisma.ga4DailyMetric.findFirst({
-        where: { projectId, grain: 'TOTAL' },
+        where: { projectId, ...prop, grain: 'TOTAL' },
         orderBy: { date: 'asc' },
         select: { date: true },
       }),
@@ -74,8 +85,9 @@ export class AnalyticsInsightsService {
   }
 
   private async totalsBetween(projectId: string, start: Date, end: Date) {
+    const prop = await this.activePropertyFilter(projectId);
     const rows = await this.prisma.ga4DailyMetric.findMany({
-      where: { projectId, grain: 'TOTAL', date: { gte: start, lte: end } },
+      where: { projectId, ...prop, grain: 'TOTAL', date: { gte: start, lte: end } },
       select: { users: true, sessions: true, engagementRate: true, conversions: true, revenue: true },
     });
 
@@ -103,10 +115,11 @@ export class AnalyticsInsightsService {
   async timeseries(projectId: string, days: number) {
     const coverage = await this.coverage(projectId);
     if (!coverage) return [];
+    const prop = await this.activePropertyFilter(projectId);
     const start = shift(coverage.newestDate, -(days - 1));
 
     return this.prisma.ga4DailyMetric.findMany({
-      where: { projectId, grain: 'TOTAL', date: { gte: start, lte: coverage.newestDate } },
+      where: { projectId, ...prop, grain: 'TOTAL', date: { gte: start, lte: coverage.newestDate } },
       orderBy: { date: 'asc' },
       select: { date: true, users: true, sessions: true, engagementRate: true, conversions: true, revenue: true },
     });

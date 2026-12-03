@@ -39,6 +39,8 @@ export class SearchConsoleService {
    * Console UI as Google restates them.
    */
   static readonly RESTATEMENT_WINDOW_DAYS = 4;
+  /** Coalesces concurrent sync calls for the same project so overlapping UI triggers never race. */
+  private readonly inFlight = new Map<string, Promise<{ status: string; rowsWritten: number; start: Date; end: Date; failedGrains: string[] }>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -105,6 +107,18 @@ export class SearchConsoleService {
    * data that has not changed.
    */
   async sync(projectId: string, options: { days?: number; full?: boolean } = {}) {
+    const flightKey = `${projectId}:${options.full ? 'full' : (options.days ?? 'default')}`;
+    const existingFlight = this.inFlight.get(flightKey);
+    if (existingFlight) return existingFlight;
+
+    const promise = this.runSync(projectId, options).finally(() => {
+      this.inFlight.delete(flightKey);
+    });
+    this.inFlight.set(flightKey, promise);
+    return promise;
+  }
+
+  private async runSync(projectId: string, options: { days?: number; full?: boolean } = {}) {
     const integration = await this.prisma.integration.findUnique({
       where: { projectId_provider: { projectId, provider: 'search_console' } },
       select: { selectedResourceId: true, status: true },
@@ -129,20 +143,11 @@ export class SearchConsoleService {
       let rowsWritten = 0;
       const failures: string[] = [];
 
-      // Each grain is a separate request because Google keys rows by the
-      // dimension tuple asked for. They are fetched in sequence rather than in
-      // parallel: the quota is per property, and three concurrent paginated
-      // pulls is the fastest way to hit it.
       const grains: { grain: string; dimensions: string[] }[] = [
         { grain: 'TOTAL', dimensions: ['date'] },
         { grain: 'QUERY', dimensions: ['date', 'query'] },
         { grain: 'PAGE', dimensions: ['date', 'page'] },
-        // The link between a search term and the page that answered it. This
-        // is what Keyword Intelligence needs, and what a GA4 conversion later
-        // joins to.
         { grain: 'QUERY_PAGE', dimensions: ['date', 'query', 'page'] },
-        // Where searchers are and what they search on. Small grains, and what
-        // the Google views' country and device filters read.
         { grain: 'COUNTRY', dimensions: ['date', 'country'] },
         { grain: 'DEVICE', dimensions: ['date', 'device'] },
       ];
@@ -151,9 +156,6 @@ export class SearchConsoleService {
         try {
           rowsWritten += await this.fetchGrain(api, { projectId, propertyId, grain, dimensions, start, end });
         } catch (error: any) {
-          // One grain failing is not a reason to discard the others. A sync
-          // that got totals and pages but not queries is worth keeping, and
-          // worth flagging as incomplete rather than recorded as success.
           this.logger.warn(`[GSC ${projectId}] ${grain} failed: ${error.message}`);
           failures.push(grain);
           await this.handleApiError(projectId, error);
@@ -172,6 +174,7 @@ export class SearchConsoleService {
       });
 
       if (status !== 'FAILED') {
+        await this.oauth.clearError?.(projectId, 'search_console');
         await this.prisma.integration.update({
           where: { projectId_provider: { projectId, provider: 'search_console' } },
           data: { lastSyncedAt: new Date() },
@@ -188,44 +191,43 @@ export class SearchConsoleService {
     }
   }
 
-  /**
-   * Which days to fetch.
-   *
-   * The end is not today: Search Console has no data for the last two to three
-   * days, and asking for it returns empty rows that would then look like a
-   * traffic collapse.
-   */
   private async windowFor(
     projectId: string,
     propertyId: string,
     options: { days?: number; full?: boolean },
   ): Promise<{ start: Date; end: Date }> {
-    // Search Console processes and records data in Pacific Time (America/Los_Angeles).
-    // Using current date in PT with dataState: 'all' lets us retrieve all available
-    // fresh data rather than artificially cutting off 3 days ago.
     const ptDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
     const end = new Date(`${ptDateStr}T00:00:00.000Z`);
 
     const requested = Math.min(options.days ?? 90, SearchConsoleService.MAX_HISTORY_DAYS);
+    const fullStart = new Date(end);
+    fullStart.setUTCDate(fullStart.getUTCDate() - requested);
 
     if (!options.full) {
-      const newest = await this.prisma.gscDailyMetric.findFirst({
-        where: { projectId, propertyId, grain: 'TOTAL' },
-        orderBy: { date: 'desc' },
-        select: { date: true },
-      });
-      if (newest) {
-        // Back up over the restatement window so days Google has since
-        // revised are corrected rather than left at their first value.
+      const [newest, oldest] = await Promise.all([
+        this.prisma.gscDailyMetric.findFirst({
+          where: { projectId, propertyId, grain: 'TOTAL' },
+          orderBy: { date: 'desc' },
+          select: { date: true },
+        }),
+        this.prisma.gscDailyMetric.findFirst({
+          where: { projectId, propertyId, grain: 'TOTAL' },
+          orderBy: { date: 'asc' },
+          select: { date: true },
+        }),
+      ]);
+      const backfillCutoff = new Date(fullStart);
+      backfillCutoff.setUTCDate(backfillCutoff.getUTCDate() + 5);
+      // Only perform a narrow incremental pull when 90-day history is already present;
+      // if an earlier sync truncated history to 28 days, backfill the full window once.
+      if (newest && oldest && oldest.date <= backfillCutoff) {
         const start = new Date(newest.date);
         start.setUTCDate(start.getUTCDate() - SearchConsoleService.RESTATEMENT_WINDOW_DAYS);
         if (start < end) return { start, end };
       }
     }
 
-    const start = new Date(end);
-    start.setUTCDate(start.getUTCDate() - requested);
-    return { start, end };
+    return { start: fullStart, end };
   }
 
   private async fetchGrain(
@@ -234,18 +236,8 @@ export class SearchConsoleService {
   ): Promise<number> {
     const { projectId, propertyId, grain, dimensions, start, end } = input;
 
-    // The window is cleared before it is rewritten. Google restates recent
-    // days as data finalises, and this window is re-fetched precisely to pick
-    // those corrections up — inserting over the top with skipDuplicates would
-    // keep the first, wrong value and make the re-fetch pointless. Scoped to
-    // one property, one grain and this date range, so history outside the
-    // window is untouched.
-    await this.prisma.gscDailyMetric.deleteMany({
-      where: { projectId, propertyId, grain, date: { gte: start, lte: end } },
-    });
-
     let startRow = 0;
-    let written = 0;
+    const allRows: any[] = [];
 
     for (;;) {
       const { data } = await api.searchanalytics.query({
@@ -256,10 +248,6 @@ export class SearchConsoleService {
           dimensions,
           rowLimit: SearchConsoleService.ROW_LIMIT,
           startRow,
-          // 'all' includes days Google has not finalised. Those are the most
-          // recent days and the ones a customer looks at first; excluding them
-          // makes the chart end three days early for no reason. They are
-          // re-fetched on the next sync anyway.
           dataState: 'all',
         },
       });
@@ -267,26 +255,59 @@ export class SearchConsoleService {
       const rows = data.rows ?? [];
       if (rows.length === 0) break;
 
-      await this.storeRows(projectId, propertyId, grain, dimensions, rows);
-      written += rows.length;
-
+      allRows.push(...rows);
       if (rows.length < SearchConsoleService.ROW_LIMIT) break;
       startRow += rows.length;
-      // Gentle pacing delay to prevent Search Console per-property QPM rate limits during paginated syncs
       await new Promise((res) => setTimeout(res, 250));
     }
 
-    return written;
+    const records = this.mapRows(projectId, propertyId, grain, dimensions, allRows);
+
+    // Search Console omits dates with 0 impressions. Zero-filling TOTAL up to the
+    // settled GSC boundary (PT today - 2 days, or the latest returned fresh day)
+    // ensures 28d/90d charts never stay frozen on months-old dates when recent
+    // days had 0 impressions.
+    if (grain === 'TOTAL') {
+      const settledEnd = new Date(end);
+      settledEnd.setUTCDate(settledEnd.getUTCDate() - 2);
+      let fillThrough = settledEnd < start ? start : settledEnd;
+      for (const rec of records) {
+        if (rec.date > fillThrough && rec.date <= end) fillThrough = rec.date;
+      }
+      const presentDates = new Set(records.map((r) => iso(r.date)));
+      for (let cursor = new Date(start); cursor <= fillThrough; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+        const key = iso(cursor);
+        if (!presentDates.has(key)) {
+          records.push({
+            projectId,
+            propertyId,
+            date: new Date(`${key}T00:00:00.000Z`),
+            grain: 'TOTAL',
+            query: '',
+            page: '',
+            country: '',
+            device: '',
+            clicks: 0,
+            impressions: 0,
+            ctr: 0,
+            position: 0,
+          });
+        }
+      }
+    }
+
+    await this.replaceGrainAtomically(projectId, propertyId, grain, start, end, records);
+    return records.length;
   }
 
-  private async storeRows(
+  private mapRows(
     projectId: string,
     propertyId: string,
     grain: string,
     dimensions: string[],
     rows: any[],
   ) {
-    const records = rows.map((row) => {
+    return rows.map((row) => {
       const keys: Record<string, string> = {};
       dimensions.forEach((dimension, index) => {
         keys[dimension] = row.keys?.[index] ?? '';
@@ -296,9 +317,6 @@ export class SearchConsoleService {
         propertyId,
         date: new Date(`${keys.date}T00:00:00.000Z`),
         grain,
-        // Empty string rather than null for absent dimensions: the unique
-        // constraint treats two NULLs as distinct in Postgres, so a null here
-        // would let the same row insert repeatedly on every re-sync.
         query: keys.query ?? '',
         page: keys.page ?? '',
         country: keys.country ?? '',
@@ -309,17 +327,38 @@ export class SearchConsoleService {
         position: row.position ?? 0,
       };
     });
+  }
 
-    // Chunked so a large property does not build one enormous statement.
+  private async replaceGrainAtomically(
+    projectId: string,
+    propertyId: string,
+    grain: string,
+    start: Date,
+    end: Date,
+    records: any[],
+  ) {
     const CHUNK = 1000;
+    const ops: any[] = [];
+    if (grain === 'TOTAL') {
+      ops.push(this.prisma.gscDailyMetric.deleteMany({ where: { projectId, propertyId: { not: propertyId } } }));
+    }
+    ops.push(
+      this.prisma.gscDailyMetric.deleteMany({
+        where: { projectId, propertyId, grain, date: { gte: start, lte: end } },
+      }),
+    );
     for (let i = 0; i < records.length; i += CHUNK) {
-      await this.prisma.gscDailyMetric.createMany({
-        data: records.slice(i, i + CHUNK),
-        // The window was cleared above, so this is a plain insert. The flag is
-        // belt and braces against a second sync overlapping the first — two
-        // concurrent runs should leave one copy, not fail the whole batch.
-        skipDuplicates: true,
-      });
+      ops.push(
+        this.prisma.gscDailyMetric.createMany({
+          data: records.slice(i, i + CHUNK),
+          skipDuplicates: true,
+        }),
+      );
+    }
+    if (typeof this.prisma.$transaction === 'function') {
+      await this.prisma.$transaction(ops);
+    } else {
+      await Promise.all(ops);
     }
   }
 
@@ -346,6 +385,11 @@ export class SearchConsoleService {
     if (status !== 401 && status !== 403) return;
 
     const message: string = error?.response?.data?.error?.message ?? error?.message ?? '';
+    const reasonCode: string = error?.response?.data?.error?.errors?.[0]?.reason ?? error?.response?.data?.error?.status ?? '';
+    if (/rateLimitExceeded|userRateLimitExceeded|quotaExceeded|RESOURCE_EXHAUSTED/i.test(`${message} ${reasonCode}`)) {
+      this.logger.warn(`[GSC ${projectId}] Temporary Google quota/rate limit encountered; preserving connection.`);
+      return;
+    }
     if (/has not been used in project|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(message)) {
       this.logger.error(
         `[GSC ${projectId}] The Search Console API is not enabled on this deployment's Google Cloud project. ` +

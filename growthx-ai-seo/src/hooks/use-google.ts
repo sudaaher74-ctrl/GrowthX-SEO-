@@ -1,8 +1,40 @@
 "use client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { errorMessage } from "@/lib/error-message";
 import { usePeriodDays } from "@/hooks/use-growthx";
+
+const ALL_GOOGLE_QUERY_PREFIXES = [
+  "executive-summary",
+  "google-connections",
+  "gsc-dash-series",
+  "ga4-dash-series",
+  "ga4-report",
+  "ga4-realtime",
+  "ai-referrals",
+  "google-overview",
+  "google-pages",
+  "google-page",
+  "google-gsc-summary",
+  "google-gsc-timeseries",
+  "google-gsc-queries",
+  "google-gsc-pages",
+  "google-gsc-declining",
+  "google-gsc-striking",
+  "google-gsc-ctr",
+  "google-keywords",
+  "google-alerts",
+  "google-breakdown",
+  "gsc-summary",
+  "ga4-summary",
+] as const;
+
+export function invalidateAllGoogleQueries(queryClient: QueryClient, projectId: string | null | undefined) {
+  if (!projectId) return;
+  for (const key of ALL_GOOGLE_QUERY_PREFIXES) {
+    void queryClient.invalidateQueries({ queryKey: [key, projectId] });
+  }
+}
 
 /**
  * The Google section's data, for the workspace and the 7d / 28d / 90d window
@@ -70,9 +102,7 @@ export function useGoogleRefresh(projectId: string | null | undefined) {
       if (failures.length > 0) throw new Error(failures.join(" "));
     },
     onSettled: () => {
-      for (const key of ["google-overview", "google-pages", "google-page", "ga4-report", "google-gsc-summary", "google-gsc-timeseries", "google-gsc-queries", "google-gsc-pages", "google-gsc-declining", "google-gsc-striking", "google-gsc-ctr", "google-keywords", "google-alerts", "google-breakdown"]) {
-        queryClient.invalidateQueries({ queryKey: [key, projectId] });
-      }
+      invalidateAllGoogleQueries(queryClient, projectId);
     },
   });
 }

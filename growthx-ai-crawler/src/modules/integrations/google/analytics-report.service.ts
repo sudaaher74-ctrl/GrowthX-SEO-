@@ -148,6 +148,7 @@ export class AnalyticsReportService {
   // Bound memory and coalesce concurrent viewers. Never reuse another project's
   // result, or a previous property after the workspace changes its selection.
   private readonly realtimeCache = new Map<string, { expires: number; result: Promise<Ga4RealtimeResponse> }>();
+  private readonly inFlightRefresh = new Map<string, Promise<{ syncedAt: string; property: string; endDate?: string }>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -308,7 +309,17 @@ export class AnalyticsReportService {
    * a 90d card from last week. On failure the previous snapshots stay in place
    * and the error is thrown in words the customer can act on.
    */
-  async refresh(projectId: string): Promise<{ syncedAt: string; property: string }> {
+  async refresh(projectId: string): Promise<{ syncedAt: string; property: string; endDate?: string }> {
+    const existing = this.inFlightRefresh.get(projectId);
+    if (existing) return existing;
+    const promise = this.runRefresh(projectId).finally(() => {
+      this.inFlightRefresh.delete(projectId);
+    });
+    this.inFlightRefresh.set(projectId, promise);
+    return promise;
+  }
+
+  private async runRefresh(projectId: string): Promise<{ syncedAt: string; property: string; endDate?: string }> {
     const integration = await this.prisma.integration.findUnique({
       where: { projectId_provider: { projectId, provider: 'analytics' } },
       select: { selectedResourceId: true, selectedResourceName: true },
@@ -351,7 +362,12 @@ export class AnalyticsReportService {
       }),
     ]);
 
-    return { syncedAt: syncedAt.toISOString(), property: integration.selectedResourceName ?? propertyId };
+    const endDate = reports[0]?.data?.endDate;
+    return {
+      syncedAt: syncedAt.toISOString(),
+      property: integration.selectedResourceName ?? propertyId,
+      ...(endDate ? { endDate } : {}),
+    };
   }
 
   /** Called when a workspace disconnects GA4 or picks a different property. */
@@ -883,6 +899,8 @@ export class AnalyticsReportService {
     const status = error?.response?.status ?? error?.code;
     if (status !== 401 && status !== 403) return;
     const message: string = error?.response?.data?.error?.message ?? error?.message ?? '';
+    const reasonCode: string = error?.response?.data?.error?.errors?.[0]?.reason ?? error?.response?.data?.error?.status ?? '';
+    if (/rateLimitExceeded|userRateLimitExceeded|quotaExceeded|RESOURCE_EXHAUSTED/i.test(`${message} ${reasonCode}`)) return;
     if (/has not been used in project|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(message)) return;
     await this.oauth.markNeedsReauth(projectId, 'analytics', `Google returned ${status} for Analytics.`);
   }

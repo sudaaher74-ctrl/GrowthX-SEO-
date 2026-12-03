@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Ga4RangeKey } from "@/lib/api-client";
 import { usePeriodDays } from "@/hooks/use-growthx";
+import { invalidateAllGoogleQueries } from "@/hooks/use-google";
 
 /**
  * Workspaces that have already had their first GA4 fetch started from this
@@ -49,10 +50,7 @@ export function useGa4Report(projectId: string | null | undefined) {
   const sync = useMutation({
     mutationFn: () => api.ga4Sync(projectId!),
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["ga4-report", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["ga4-dash-series", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["executive-summary", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["google-connections", projectId] });
+      invalidateAllGoogleQueries(queryClient, projectId);
     },
   });
 

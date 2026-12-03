@@ -261,10 +261,16 @@ export class GoogleOAuthService {
       const missing = prov.scopes.filter((scope) => granted.length > 0 && !granted.includes(scope));
       allMissingScopes.push(...missing);
 
+      const preserveExistingSelection =
+        authTarget === GOOGLE_SUITE_PROVIDER &&
+        existing?.status === 'CONNECTED' &&
+        Boolean(existing.selectedResourceId) &&
+        Boolean(accountEmail && existing.googleAccountEmail && accountEmail === existing.googleAccountEmail);
+
       const nextStatus =
         missing.length > 0
           ? 'ERROR'
-          : existing?.status === 'CONNECTED' && existing.selectedResourceId
+          : preserveExistingSelection
             ? 'CONNECTED'
             : 'NEEDS_SELECTION';
 
@@ -498,10 +504,13 @@ export class GoogleOAuthService {
         statusMessage: null,
       },
     });
-    // Cached GA4 figures belong to the property they were read from; a
-    // different choice must not keep showing the old property's numbers.
+    // Cached figures belong to the property they were read from; choosing a
+    // different property must immediately drop stale rows from previous properties.
     if (providerId === 'analytics') {
-      await this.prisma.ga4ReportSnapshot.deleteMany({ where: { projectId, propertyId: { not: resource.id } } });
+      await this.prisma.ga4ReportSnapshot?.deleteMany({ where: { projectId, propertyId: { not: resource.id } } });
+      await this.prisma.ga4DailyMetric?.deleteMany({ where: { projectId, propertyId: { not: resource.id } } });
+    } else if (providerId === 'search_console') {
+      await this.prisma.gscDailyMetric?.deleteMany({ where: { projectId, propertyId: { not: resource.id } } });
     }
     await this.record(integration.id, projectId, 'RESOURCE_SELECTED', resource.name);
     return updated;
@@ -541,9 +550,12 @@ export class GoogleOAuthService {
       actorUserId,
     );
 
-    // Disconnecting takes the cached GA4 report with it, not only the tokens.
+    // Disconnecting takes cached metrics with it, not only the tokens.
     if (providerId === 'analytics') {
-      await this.prisma.ga4ReportSnapshot.deleteMany({ where: { projectId } });
+      await this.prisma.ga4ReportSnapshot?.deleteMany({ where: { projectId } });
+      await this.prisma.ga4DailyMetric?.deleteMany({ where: { projectId } });
+    } else if (providerId === 'search_console') {
+      await this.prisma.gscDailyMetric?.deleteMany({ where: { projectId } });
     }
     await this.prisma.integration.delete({ where: { id: integration.id } });
     return { disconnected: true, revoked };

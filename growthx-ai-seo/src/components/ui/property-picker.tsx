@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, AlertTriangle, Check } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { errorMessage } from "@/lib/error-message";
+import { invalidateAllGoogleQueries } from "@/hooks/use-google";
 
 /**
  * Choosing which Google property to read, after authorizing.
@@ -66,15 +67,24 @@ export function PropertyPicker({
   });
 
   const choose = useMutation({
-    mutationFn: (property: { id: string; label: string }) =>
-      api.googleSelectResource(projectId, provider, property.id, property.label),
+    mutationFn: async (property: { id: string; label: string }) => {
+      const selectedRes = await api.googleSelectResource(projectId, provider, property.id, property.label);
+      try {
+        if (provider === "search_console") await api.gscSync(projectId);
+        else await api.ga4Sync(projectId);
+      } catch {
+        // Property selection succeeded; any initial sync issue will surface cleanly on the status card.
+      }
+      return selectedRes;
+    },
     onSuccess: () => {
       setError(null);
-      // The connection flips to CONNECTED, which is what every panel on the
-      // page is gated on.
-      qc.invalidateQueries({ queryKey: ["google-connections"] });
       qc.removeQueries({ queryKey: ["ga4-realtime", projectId] });
       qc.removeQueries({ queryKey: ["ga4-report", projectId] });
+      qc.removeQueries({ queryKey: ["gsc-dash-series", projectId] });
+      qc.removeQueries({ queryKey: ["ga4-dash-series", projectId] });
+      qc.invalidateQueries({ queryKey: ["google-connections"] });
+      invalidateAllGoogleQueries(qc, projectId);
     },
     onError: (err) => setError(errorMessage(err)),
   });

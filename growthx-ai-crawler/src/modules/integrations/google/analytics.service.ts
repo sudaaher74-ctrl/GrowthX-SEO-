@@ -32,6 +32,8 @@ export class AnalyticsService {
   private static readonly PROCESSING_LAG_DAYS = 1;
   /** GA4 finalises attribution/engagement over ~48–72 hours; re-read 3 days on incremental syncs. */
   private static readonly RESTATEMENT_WINDOW_DAYS = 3;
+  /** Coalesces concurrent GA4 sync requests per project so overlapping triggers never race. */
+  private readonly inFlight = new Map<string, Promise<any>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -74,6 +76,18 @@ export class AnalyticsService {
    * re-pull of a year on every run is quota spent on data that has not moved.
    */
   async sync(projectId: string, options: { days?: number; full?: boolean } = {}) {
+    const flightKey = `${projectId}:${options.full ? 'full' : (options.days ?? 'default')}`;
+    const existingFlight = this.inFlight.get(flightKey);
+    if (existingFlight) return existingFlight;
+
+    const promise = this.runSync(projectId, options).finally(() => {
+      this.inFlight.delete(flightKey);
+    });
+    this.inFlight.set(flightKey, promise);
+    return promise;
+  }
+
+  private async runSync(projectId: string, options: { days?: number; full?: boolean } = {}) {
     const integration = await this.prisma.integration.findUnique({
       where: { projectId_provider: { projectId, provider: 'analytics' } },
       select: { selectedResourceId: true },
@@ -87,25 +101,28 @@ export class AnalyticsService {
       data: { projectId, provider: 'analytics', status: 'RUNNING' },
     });
 
-    // Declared outside the try so the catch below can tell "the report failed"
-    // (already recorded on the job, possibly as PARTIAL) from a crash.
     let reportError: Error | null = null;
     try {
-      const { start, end } = await this.windowFor(projectId, propertyId, options);
+      // Refresh the authoritative 7d / 28d / 90d snapshots first so we anchor
+      // Ga4DailyMetric to the exact same property-timezone yesterday date.
+      let propertyEndDate: string | undefined;
+      try {
+        const refreshed = await this.report.refresh(projectId);
+        propertyEndDate = refreshed?.endDate;
+      } catch (error: any) {
+        reportError = error;
+      }
+
+      const { start, end } = await this.windowFor(projectId, propertyId, options, propertyEndDate);
       await this.prisma.dataSyncJob.update({ where: { id: job.id }, data: { rangeStart: start, rangeEnd: end } });
 
       const auth = await this.oauth.clientFor(projectId, 'analytics');
       const api = google.analyticsdata({ version: 'v1beta', auth });
 
-      // Which of the optional metrics this property actually reports. Asking
-      // for a metric a property does not have makes GA4 reject the whole
-      // request, so this is established once and the grains built around it.
       const available = await this.availableMetrics(api, propertyId);
 
       const grains: { grain: string; dimensions: string[] }[] = [
         { grain: 'TOTAL', dimensions: ['date'] },
-        // The join to Search Console. GA4's landing page is a path, GSC's is a
-        // full URL; the reconciliation happens at read time.
         { grain: 'LANDING_PAGE', dimensions: ['date', 'landingPagePlusQueryString'] },
         { grain: 'CHANNEL', dimensions: ['date', 'sessionDefaultChannelGroup'] },
       ];
@@ -131,15 +148,6 @@ export class AnalyticsService {
         }
       }
 
-      // The exact 7d / 28d / 90d report behind the Dashboard and Google Search
-      // pages. Its failure is kept and rethrown below so Sync Now says why,
-      // instead of reporting success over an unchanged screen.
-      try {
-        await this.report.refresh(projectId);
-      } catch (error: any) {
-        reportError = error;
-      }
-
       const grainStatus = failures.length === 0 ? 'SUCCEEDED' : failures.length === grains.length ? 'FAILED' : 'PARTIAL';
       const status = reportError && grainStatus === 'SUCCEEDED' ? 'PARTIAL' : grainStatus;
       const problems = [
@@ -158,6 +166,7 @@ export class AnalyticsService {
       if (reportError) throw reportError;
 
       if (status !== 'FAILED') {
+        await this.oauth.clearError?.(projectId, 'analytics');
         await this.prisma.integration.update({
           where: { projectId_provider: { projectId, provider: 'analytics' } },
           data: { lastSyncedAt: new Date() },
@@ -213,28 +222,44 @@ export class AnalyticsService {
     projectId: string,
     propertyId: string,
     options: { days?: number; full?: boolean },
+    propertyEndDate?: string,
   ): Promise<{ start: Date; end: Date }> {
-    const end = new Date();
-    end.setUTCDate(end.getUTCDate() - AnalyticsService.PROCESSING_LAG_DAYS);
-    end.setUTCHours(0, 0, 0, 0);
+    let end: Date;
+    if (propertyEndDate && /^\d{4}-\d{2}-\d{2}$/.test(propertyEndDate)) {
+      end = new Date(`${propertyEndDate}T00:00:00.000Z`);
+    } else {
+      end = new Date();
+      end.setUTCDate(end.getUTCDate() - AnalyticsService.PROCESSING_LAG_DAYS);
+      end.setUTCHours(0, 0, 0, 0);
+    }
+
+    const requested = options.days ?? 90;
+    const fullStart = new Date(end);
+    fullStart.setUTCDate(fullStart.getUTCDate() - (requested - 1));
 
     if (!options.full) {
-      const newest = await this.prisma.ga4DailyMetric.findFirst({
-        where: { projectId, propertyId, grain: 'TOTAL' },
-        orderBy: { date: 'desc' },
-        select: { date: true },
-      });
-      if (newest) {
+      const [newest, oldest] = await Promise.all([
+        this.prisma.ga4DailyMetric.findFirst({
+          where: { projectId, propertyId, grain: 'TOTAL' },
+          orderBy: { date: 'desc' },
+          select: { date: true },
+        }),
+        this.prisma.ga4DailyMetric.findFirst({
+          where: { projectId, propertyId, grain: 'TOTAL' },
+          orderBy: { date: 'asc' },
+          select: { date: true },
+        }),
+      ]);
+      const backfillCutoff = new Date(fullStart);
+      backfillCutoff.setUTCDate(backfillCutoff.getUTCDate() + 5);
+      if (newest && oldest && oldest.date <= backfillCutoff) {
         const start = new Date(newest.date);
-        // GA4 revises recent days as processing completes, same as GSC.
         start.setUTCDate(start.getUTCDate() - AnalyticsService.RESTATEMENT_WINDOW_DAYS);
         if (start < end) return { start, end };
       }
     }
 
-    const start = new Date(end);
-    start.setUTCDate(start.getUTCDate() - (options.days ?? 90));
-    return { start, end };
+    return { start: fullStart, end };
   }
 
   private async fetchGrain(
@@ -259,13 +284,8 @@ export class AnalyticsService {
       ...(available.revenue ? [{ name: 'totalRevenue' }] : []),
     ];
 
-    // Cleared before rewriting, so revised days replace rather than collide.
-    await this.prisma.ga4DailyMetric.deleteMany({
-      where: { projectId, propertyId, grain, date: { gte: start, lte: end } },
-    });
-
     let offset = 0;
-    let written = 0;
+    const allRecords: any[] = [];
 
     for (;;) {
       const { data } = await api.properties.runReport({
@@ -282,8 +302,6 @@ export class AnalyticsService {
       const rows = data.rows ?? [];
       if (rows.length === 0) break;
 
-      // Header order is authoritative; positional assumptions break the moment
-      // an optional metric is absent.
       const metricIndex = new Map<string, number>(
         (data.metricHeaders ?? []).map((header: any, index: number) => [header.name, index]),
       );
@@ -291,17 +309,61 @@ export class AnalyticsService {
         (data.dimensionHeaders ?? []).map((header: any, index: number) => [header.name, index]),
       );
 
-      await this.storeRows(projectId, propertyId, grain, rows, metricIndex, dimensionIndex, available);
-      written += rows.length;
+      allRecords.push(...this.mapRows(projectId, propertyId, grain, rows, metricIndex, dimensionIndex, available));
 
       if (rows.length < AnalyticsService.PAGE_SIZE) break;
       offset += rows.length;
     }
 
-    return written;
+    // Zero-fill 0-session days in TOTAL so Ga4DailyMetric's 7d/28d/90d window
+    // always ends on the exact same property-timezone yesterday as Ga4ReportSnapshot.
+    if (grain === 'TOTAL') {
+      const presentDates = new Set(allRecords.map((r) => iso(r.date)));
+      for (let cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+        const key = iso(cursor);
+        if (!presentDates.has(key)) {
+          allRecords.push({
+            projectId,
+            propertyId,
+            date: new Date(`${key}T00:00:00.000Z`),
+            grain: 'TOTAL',
+            landingPage: '',
+            channel: '',
+            country: '',
+            device: '',
+            users: 0,
+            sessions: 0,
+            engagementRate: 0,
+            conversions: available.conversions ? 0 : null,
+            revenue: available.revenue ? 0 : null,
+          });
+        }
+      }
+    }
+
+    const CHUNK = 1000;
+    const ops: any[] = [];
+    if (grain === 'TOTAL') {
+      ops.push(this.prisma.ga4DailyMetric.deleteMany({ where: { projectId, propertyId: { not: propertyId } } }));
+    }
+    ops.push(
+      this.prisma.ga4DailyMetric.deleteMany({
+        where: { projectId, propertyId, grain, date: { gte: start, lte: end } },
+      }),
+    );
+    for (let i = 0; i < allRecords.length; i += CHUNK) {
+      ops.push(this.prisma.ga4DailyMetric.createMany({ data: allRecords.slice(i, i + CHUNK), skipDuplicates: true }));
+    }
+    if (typeof this.prisma.$transaction === 'function') {
+      await this.prisma.$transaction(ops);
+    } else {
+      await Promise.all(ops);
+    }
+
+    return allRecords.length;
   }
 
-  private async storeRows(
+  private mapRows(
     projectId: string,
     propertyId: string,
     grain: string,
@@ -319,16 +381,13 @@ export class AnalyticsService {
       return index === undefined ? null : Number(row.metricValues?.[index]?.value ?? 0);
     };
 
-    const records = rows.map((row) => {
+    return rows.map((row) => {
       const raw = dimension(row, 'date'); // GA4 returns YYYYMMDD
       return {
         projectId,
         propertyId,
         date: new Date(`${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T00:00:00.000Z`),
         grain,
-        // Empty string rather than null, for the same reason as the Search
-        // Console table: Postgres treats NULLs as distinct in a unique index,
-        // so nulls here would let every re-sync insert duplicates.
         landingPage: dimension(row, 'landingPagePlusQueryString'),
         channel: dimension(row, 'sessionDefaultChannelGroup'),
         country: dimension(row, 'country'),
@@ -336,18 +395,10 @@ export class AnalyticsService {
         users: metric(row, 'activeUsers') ?? 0,
         sessions: metric(row, 'sessions') ?? 0,
         engagementRate: metric(row, 'engagementRate') ?? 0,
-        // Null, not zero, when the property does not report it at all. This is
-        // the difference between "nobody converted" and "conversions are not
-        // set up", and only one of those is a fact about the business.
         conversions: available.conversions ? (metric(row, 'keyEvents') ?? 0) : null,
         revenue: available.revenue ? (metric(row, 'totalRevenue') ?? 0) : null,
       };
     });
-
-    const CHUNK = 1000;
-    for (let i = 0; i < records.length; i += CHUNK) {
-      await this.prisma.ga4DailyMetric.createMany({ data: records.slice(i, i + CHUNK), skipDuplicates: true });
-    }
   }
 
   /** Same distinction as the Search Console connector — see the note there. */
@@ -356,6 +407,11 @@ export class AnalyticsService {
     if (status !== 401 && status !== 403) return;
 
     const message: string = error?.response?.data?.error?.message ?? error?.message ?? '';
+    const reasonCode: string = error?.response?.data?.error?.errors?.[0]?.reason ?? error?.response?.data?.error?.status ?? '';
+    if (/rateLimitExceeded|userRateLimitExceeded|quotaExceeded|RESOURCE_EXHAUSTED/i.test(`${message} ${reasonCode}`)) {
+      this.logger.warn(`[GA4 ${projectId}] Temporary Google quota/rate limit encountered; preserving connection.`);
+      return;
+    }
     if (/has not been used in project|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(message)) {
       this.logger.error(
         `[GA4 ${projectId}] The Analytics Data or Admin API is not enabled on this deployment's Google Cloud ` +

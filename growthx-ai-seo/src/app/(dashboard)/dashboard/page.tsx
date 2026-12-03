@@ -36,7 +36,9 @@ import {
 import { api, type IssueGroup, type IssueSeverity } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { SEVERITY_ORDER, SEVERITY_PLAIN } from "@/lib/plain-language";
+import { errorMessage } from "@/lib/error-message";
 import { useGa4Report } from "@/hooks/use-ga4-report";
+import { invalidateAllGoogleQueries } from "@/hooks/use-google";
 import {
   CardSkeletonShimmer,
   ChartSkeletonShimmer,
@@ -184,7 +186,7 @@ export default function UnifiedDashboardPage() {
   const googleConnections = useQuery({
     queryKey: ["google-connections", projectId],
     queryFn: () => api.googleConnections(projectId!),
-    enabled: !!projectId && (hasGsc || hasGa),
+    enabled: !!projectId,
     staleTime: 60_000,
     retry: false,
   });
@@ -192,15 +194,14 @@ export default function UnifiedDashboardPage() {
   const gscSyncMutation = useMutation({
     mutationFn: () => api.gscSync(projectId!),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["gsc-dash-series", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["executive-summary", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["google-connections", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["google-overview", projectId] });
+      invalidateAllGoogleQueries(queryClient, projectId);
     },
   });
 
   const gscProvider = googleConnections.data?.providers.find((p) => p.id === "search_console");
   const gaProvider = googleConnections.data?.providers.find((p) => p.id === "analytics");
+  const gscNeedsAttention = gscProvider?.status === "NEEDS_REAUTH" || gscProvider?.status === "ERROR";
+  const gaNeedsAttention = gaProvider?.status === "NEEDS_REAUTH" || gaProvider?.status === "ERROR";
   const gscLastSyncedAt = gscProvider?.lastSyncedAt ?? null;
   const gaLastSyncedAt = gaProvider?.lastSyncedAt ?? ga4.report.data?.lastSyncedAt ?? null;
 
@@ -220,22 +221,27 @@ export default function UnifiedDashboardPage() {
   const gscSeries = useQuery({
     queryKey: ["gsc-dash-series", projectId, periodDays],
     queryFn: () => api.gscTimeseries(projectId!, periodDays),
-    enabled: !!projectId && hasGsc,
+    enabled: !!projectId && (hasGsc || gscNeedsAttention),
     retry: false,
   });
 
   const gaSeries = useQuery({
     queryKey: ["ga4-dash-series", projectId, periodDays],
     queryFn: () => api.ga4Timeseries(projectId!, periodDays),
-    enabled: !!projectId && hasGa,
+    enabled: !!projectId && (hasGa || gaNeedsAttention),
     retry: false,
   });
 
   const isGoogleSyncing = gscSyncMutation.isPending || ga4.sync.isPending;
+  const syncErrorText = gscSyncMutation.isError
+    ? errorMessage(gscSyncMutation.error)
+    : ga4.sync.isError
+      ? errorMessage(ga4.sync.error)
+      : null;
   const syncDailyGoogleData = () => {
     if (!projectId || isGoogleSyncing) return;
-    if (hasGsc) gscSyncMutation.mutate();
-    if (hasGa) ga4.sync.mutate();
+    if (hasGsc || gscProvider?.status === "CONNECTED") gscSyncMutation.mutate();
+    if (hasGa || gaProvider?.status === "CONNECTED") ga4.sync.mutate();
   };
 
   const shownCrawl = crawl.data?.status === "COMPLETED" ? crawl.data : (crawl.data?.lastCompleted ?? null);
@@ -305,9 +311,29 @@ export default function UnifiedDashboardPage() {
   const clicksMeasure = headline?.searchClicks;
   const sessionsMeasure = headline?.sessions;
   const visitsDisplay =
-    sessionsMeasure?.state === "MEASURED"
-      ? sessionsMeasure.value
-      : ga4Totals?.sessions ?? null;
+    ga4Totals?.sessions != null
+      ? ga4Totals.sessions
+      : sessionsMeasure?.state === "MEASURED"
+        ? sessionsMeasure.value
+        : null;
+
+  const gscSeriesTotals = useMemo(() => {
+    if (!gscSeries.data || gscSeries.data.length === 0) return null;
+    return gscSeries.data.reduce(
+      (acc, p) => ({
+        clicks: acc.clicks + (p.clicks || 0),
+        impressions: acc.impressions + (p.impressions || 0),
+      }),
+      { clicks: 0, impressions: 0 },
+    );
+  }, [gscSeries.data]);
+
+  const clicksDisplay =
+    clicksMeasure?.state === "MEASURED"
+      ? clicksMeasure.value
+      : gscSeriesTotals
+        ? gscSeriesTotals.clicks
+        : null;
 
   const engagementPct = useMemo(() => {
     const raw = ga4Totals?.engagementRate;
@@ -316,9 +342,9 @@ export default function UnifiedDashboardPage() {
   }, [ga4Totals?.engagementRate]);
 
   // Smart default metric: if GSC has no clicks yet but GA4 has visits, display Visits automatically!
-  const gscClicksCount = clicksMeasure?.state === "MEASURED" ? clicksMeasure.value : 0;
+  const gscClicksCount = clicksDisplay || 0;
   const defaultMetricKey: MetricKey =
-    hasGsc && gscClicksCount > 0 ? "searchClicks" : hasGa ? "sessions" : "searchClicks";
+    (hasGsc || gscNeedsAttention) && gscClicksCount > 0 ? "searchClicks" : hasGa ? "sessions" : "searchClicks";
   const metricKey: MetricKey = selectedMetricKey ?? defaultMetricKey;
 
   const metrics: { key: MetricKey; short: string; label: string }[] = [
@@ -328,15 +354,23 @@ export default function UnifiedDashboardPage() {
     { key: "conversions", short: "Goals", label: "Key events" },
   ];
   const metric = metrics.find((m) => m.key === metricKey) ?? metrics[0];
-  const rangeDays = executive.data?.range?.days ? executive.data.range.days : DEFAULT_WINDOW_DAYS;
+  const rangeDays = periodDays || (executive.data?.range?.days ? executive.data.range.days : DEFAULT_WINDOW_DAYS);
 
   const gaDailyPoints = useMemo(() => {
-    if (gaSeries.data && gaSeries.data.length > 0) {
-      return gaSeries.data.map((p) => ({ date: p.date, sessions: p.sessions, conversions: p.conversions ?? 0 }));
+    const convByDate = new Map<string, number>();
+    for (const p of gaSeries.data ?? []) {
+      convByDate.set(p.date.slice(0, 10), p.conversions || 0);
     }
     const daily = ga4Data?.daily;
     if (daily && daily.length > 0) {
-      return daily.map((p) => ({ date: p.date, sessions: p.sessions, conversions: 0 }));
+      return daily.map((p) => ({
+        date: p.date,
+        sessions: p.sessions,
+        conversions: convByDate.get(p.date.slice(0, 10)) || 0,
+      }));
+    }
+    if (gaSeries.data && gaSeries.data.length > 0) {
+      return gaSeries.data.map((p) => ({ date: p.date, sessions: p.sessions, conversions: p.conversions || 0 }));
     }
     return [];
   }, [gaSeries.data, ga4Data]);
@@ -368,11 +402,15 @@ export default function UnifiedDashboardPage() {
 
   const activeMeasure = headline?.[metric.key];
   const activeHeadlineValue =
-    activeMeasure?.state === "MEASURED"
-      ? activeMeasure.value
-      : metricKey === "sessions"
-        ? visitsDisplay
-        : null;
+    metricKey === "sessions" && visitsDisplay != null
+      ? visitsDisplay
+      : activeMeasure?.state === "MEASURED"
+        ? activeMeasure.value
+        : metricKey === "searchClicks" && gscSeriesTotals
+          ? gscSeriesTotals.clicks
+          : metricKey === "impressions" && gscSeriesTotals
+            ? gscSeriesTotals.impressions
+            : null;
   const isGscMetric = metricKey === "searchClicks" || metricKey === "impressions";
   const activeLastSyncedAt = isGscMetric ? gscLastSyncedAt : gaLastSyncedAt;
   const latestChartDateLabel = useMemo(() => {
@@ -562,7 +600,7 @@ export default function UnifiedDashboardPage() {
             <div className="min-w-0">
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-[28px] font-bold leading-none tracking-tight text-brand-950 tabular-nums">
-                  {clicksMeasure?.state === "MEASURED" ? clicksMeasure.value.toLocaleString() : "—"}
+                  {clicksDisplay != null ? clicksDisplay.toLocaleString() : "—"}
                 </span>
                 {clicksMeasure?.state === "MEASURED" &&
                   clicksMeasure.changePct != null &&
@@ -579,7 +617,11 @@ export default function UnifiedDashboardPage() {
                   )}
               </div>
               <p className="mt-2 truncate text-[11.5px] text-brand-400">
-                {hasGsc ? `Last ${rangeDays}d · Search Console` : "Connect Search Console"}
+                {gscNeedsAttention
+                  ? "Reconnect Search Console"
+                  : hasGsc
+                    ? `Last ${rangeDays}d · Search Console`
+                    : "Connect Search Console"}
               </p>
             </div>
             <KpiSparkline values={clicksSparkValues} tone="success" />
@@ -744,9 +786,26 @@ export default function UnifiedDashboardPage() {
           </div>
 
           <div className="mt-5 flex-1">
+            {((isGscMetric && gscNeedsAttention) || (!isGscMetric && gaNeedsAttention) || Boolean(syncErrorText)) && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning-200 bg-warning-50/70 px-3.5 py-2 text-[11.5px] text-warning-900">
+                <span>
+                  {isGscMetric && gscNeedsAttention
+                    ? gscProvider?.statusMessage || "Search Console authorization needs attention. Stored history is shown below."
+                    : !isGscMetric && gaNeedsAttention
+                      ? gaProvider?.statusMessage || "Google Analytics authorization needs attention. Stored history is shown below."
+                      : syncErrorText}
+                </span>
+                <Link
+                  href="/integrations"
+                  className="shrink-0 font-bold text-warning-950 underline hover:no-underline"
+                >
+                  Open Integrations →
+                </Link>
+              </div>
+            )}
             {executive.isLoading && !ga4Data ? (
               <ChartSkeletonShimmer />
-            ) : !hasGsc && !hasGa ? (
+            ) : !hasGsc && !hasGa && !gscNeedsAttention && !gaNeedsAttention ? (
               <EmptyPrompt
                 icon={PlugZap}
                 title="Connect Google to see your traffic trend"

@@ -643,13 +643,27 @@ function IntegrationsView() {
   // Manual Sync Google Provider
   const syncGoogle = useMutation({
     mutationFn: async (provider: string) => {
-      if (provider === "search_console") return api.gscSync(projectId!, 28);
-      if (provider === "analytics") return api.ga4Sync(projectId!, 28);
+      if (provider === "search_console") return api.gscSync(projectId!);
+      if (provider === "analytics") return api.ga4Sync(projectId!);
     },
     onSuccess: () => {
-      setActionNotice({ type: "success", text: "Manual sync triggered successfully." });
-      qc.invalidateQueries({ queryKey: ["ga4-realtime", projectId] });
-      qc.invalidateQueries({ queryKey: ["google-connections", projectId] });
+      setActionNotice({ type: "success", text: "Manual sync completed across 7d, 28d, and 90d windows." });
+      for (const key of [
+        "executive-summary",
+        "google-connections",
+        "gsc-dash-series",
+        "ga4-dash-series",
+        "ga4-report",
+        "ga4-realtime",
+        "google-overview",
+        "google-pages",
+        "google-gsc-summary",
+        "google-gsc-timeseries",
+        "google-gsc-queries",
+        "google-gsc-pages",
+      ]) {
+        qc.invalidateQueries({ queryKey: [key, projectId] });
+      }
       qc.invalidateQueries({ queryKey: ["gsc-summary"] });
       qc.invalidateQueries({ queryKey: ["ga4-summary"] });
       qc.invalidateQueries({ queryKey: ["ga4-report"] });

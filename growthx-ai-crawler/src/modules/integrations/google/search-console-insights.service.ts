@@ -20,16 +20,27 @@ import { expectedCtr } from './expected-ctr';
 export class SearchConsoleInsightsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async activePropertyFilter(projectId: string): Promise<{ propertyId?: string }> {
+    const findUnique = this.prisma.integration?.findUnique;
+    if (typeof findUnique !== 'function') return {};
+    const integration = await findUnique.call(this.prisma.integration, {
+      where: { projectId_provider: { projectId, provider: 'search_console' } },
+      select: { selectedResourceId: true },
+    });
+    return integration?.selectedResourceId ? { propertyId: integration.selectedResourceId } : {};
+  }
+
   /** The freshest and oldest day held, so the UI can say what it actually has. */
   async coverage(projectId: string) {
+    const prop = await this.activePropertyFilter(projectId);
     const [newest, oldest] = await Promise.all([
       this.prisma.gscDailyMetric.findFirst({
-        where: { projectId, grain: 'TOTAL' },
+        where: { projectId, ...prop, grain: 'TOTAL' },
         orderBy: { date: 'desc' },
         select: { date: true },
       }),
       this.prisma.gscDailyMetric.findFirst({
-        where: { projectId, grain: 'TOTAL' },
+        where: { projectId, ...prop, grain: 'TOTAL' },
         orderBy: { date: 'asc' },
         select: { date: true },
       }),
@@ -77,8 +88,9 @@ export class SearchConsoleInsightsService {
   }
 
   private async totalsBetween(projectId: string, start: Date, end: Date) {
+    const prop = await this.activePropertyFilter(projectId);
     const rows = await this.prisma.gscDailyMetric.findMany({
-      where: { projectId, grain: 'TOTAL', date: { gte: start, lte: end } },
+      where: { projectId, ...prop, grain: 'TOTAL', date: { gte: start, lte: end } },
       select: { clicks: true, impressions: true, position: true },
     });
 
@@ -99,10 +111,11 @@ export class SearchConsoleInsightsService {
   async timeseries(projectId: string, days: number) {
     const coverage = await this.coverage(projectId);
     if (!coverage) return [];
+    const prop = await this.activePropertyFilter(projectId);
     const start = shift(coverage.newestDate, -(days - 1));
 
     const rows = await this.prisma.gscDailyMetric.findMany({
-      where: { projectId, grain: 'TOTAL', date: { gte: start, lte: coverage.newestDate } },
+      where: { projectId, ...prop, grain: 'TOTAL', date: { gte: start, lte: coverage.newestDate } },
       orderBy: { date: 'asc' },
       select: { date: true, clicks: true, impressions: true, ctr: true, position: true },
     });
@@ -123,8 +136,12 @@ export class SearchConsoleInsightsService {
   ) {
     const coverage = await this.coverage(projectId);
     if (!coverage) return [];
+    const prop = await this.activePropertyFilter(projectId);
     const start = shift(coverage.newestDate, -(options.days - 1));
     const field = grain === 'QUERY' ? 'query' : 'page';
+    const propSql = prop.propertyId ? ' AND "propertyId" = $6' : '';
+    const params: any[] = [projectId, grain, start, coverage.newestDate, Math.min(options.limit ?? 50, 500)];
+    if (prop.propertyId) params.push(prop.propertyId);
 
     const rows = await this.prisma.$queryRawUnsafe<
       { key: string; clicks: bigint; impressions: bigint; position: number }[]
@@ -136,15 +153,11 @@ export class SearchConsoleInsightsService {
                    THEN SUM(position * impressions) / SUM(impressions)
                    ELSE 0 END           AS position
          FROM "GscDailyMetric"
-        WHERE "projectId" = $1 AND grain = $2 AND date >= $3 AND date <= $4 AND "${field}" <> ''
+        WHERE "projectId" = $1 AND grain = $2 AND date >= $3 AND date <= $4 AND "${field}" <> ''${propSql}
         GROUP BY "${field}"
         ORDER BY clicks DESC, impressions DESC
         LIMIT $5`,
-      projectId,
-      grain,
-      start,
-      coverage.newestDate,
-      Math.min(options.limit ?? 50, 500),
+      ...params,
     );
 
     return rows.map((row) => ({
@@ -347,6 +360,10 @@ export class SearchConsoleInsightsService {
   }
 
   private async aggregateQueries(projectId: string, start: Date, end: Date) {
+    const prop = await this.activePropertyFilter(projectId);
+    const propSql = prop.propertyId ? ' AND "propertyId" = $4' : '';
+    const params: any[] = [projectId, start, end];
+    if (prop.propertyId) params.push(prop.propertyId);
     return this.prisma.$queryRawUnsafe<{ key: string; clicks: bigint; impressions: bigint; position: number }[]>(
       `SELECT query AS key,
               SUM(clicks)::bigint      AS clicks,
@@ -355,11 +372,9 @@ export class SearchConsoleInsightsService {
                    THEN SUM(position * impressions) / SUM(impressions)
                    ELSE 0 END          AS position
          FROM "GscDailyMetric"
-        WHERE "projectId" = $1 AND grain = 'QUERY' AND date >= $2 AND date <= $3 AND query <> ''
+        WHERE "projectId" = $1 AND grain = 'QUERY' AND date >= $2 AND date <= $3 AND query <> ''${propSql}
         GROUP BY query`,
-      projectId,
-      start,
-      end,
+      ...params,
     ).then((rows) =>
       rows.map((row) => ({
         key: row.key,
@@ -380,18 +395,19 @@ export class SearchConsoleInsightsService {
     if (queries.length === 0) return pages;
     const coverage = await this.coverage(projectId);
     if (!coverage) return pages;
+    const prop = await this.activePropertyFilter(projectId);
     const start = shift(coverage.newestDate, -(days - 1));
+    const propSql = prop.propertyId ? ' AND "propertyId" = $5' : '';
+    const params: any[] = [projectId, start, coverage.newestDate, queries];
+    if (prop.propertyId) params.push(prop.propertyId);
 
     const rows = await this.prisma.$queryRawUnsafe<{ query: string; page: string; impressions: bigint }[]>(
       `SELECT query, page, SUM(impressions)::bigint AS impressions
          FROM "GscDailyMetric"
         WHERE "projectId" = $1 AND grain = 'QUERY_PAGE' AND date >= $2 AND date <= $3
-          AND query = ANY($4::text[]) AND page <> ''
+          AND query = ANY($4::text[]) AND page <> ''${propSql}
         GROUP BY query, page`,
-      projectId,
-      start,
-      coverage.newestDate,
-      queries,
+      ...params,
     );
     const best = new Map<string, number>();
     for (const row of rows) {
@@ -414,7 +430,11 @@ export class SearchConsoleInsightsService {
     const { days = 28, limit = 25 } = options;
     const coverage = await this.coverage(projectId);
     if (!coverage) return [];
+    const prop = await this.activePropertyFilter(projectId);
     const start = shift(coverage.newestDate, -(days - 1));
+    const propSql = prop.propertyId ? ' AND "propertyId" = $6' : '';
+    const params: any[] = [projectId, page, start, coverage.newestDate, Math.min(limit, 200)];
+    if (prop.propertyId) params.push(prop.propertyId);
 
     const rows = await this.prisma.$queryRawUnsafe<
       { key: string; clicks: bigint; impressions: bigint; position: number }[]
@@ -427,15 +447,11 @@ export class SearchConsoleInsightsService {
                    ELSE 0 END          AS position
          FROM "GscDailyMetric"
         WHERE "projectId" = $1 AND grain = 'QUERY_PAGE' AND page = $2
-          AND date >= $3 AND date <= $4
+          AND date >= $3 AND date <= $4${propSql}
         GROUP BY query
         ORDER BY clicks DESC
         LIMIT $5`,
-      projectId,
-      page,
-      start,
-      coverage.newestDate,
-      Math.min(limit, 200),
+      ...params,
     );
 
     return rows.map((row) => ({
