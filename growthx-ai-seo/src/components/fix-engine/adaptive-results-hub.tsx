@@ -268,6 +268,7 @@ export function AdaptiveResultsHub({ initialFilter = "ALL", compact = false }: A
       {/* 1. Results Trajectory & Observation Chart */}
       <ResultsTrajectoryChart
         totalExperiments={allCards.length}
+        verifiedLiveCount={metrics.verifiedLive}
         evaluatingCount={metrics.evaluating}
         provenWinsCount={metrics.provenWins}
         pivotedCount={metrics.pivoted}

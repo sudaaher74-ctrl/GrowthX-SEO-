@@ -342,7 +342,7 @@ export function ImprovementReportView() {
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-brand-500">
-              Generated {relativeTime(data.generatedAt)} · last {data.facts.days} days
+              Snapshot generated {relativeTime(data.generatedAt)} ({new Date(data.generatedAt).toLocaleDateString()}) · last {data.facts.days} days — click Regenerate for latest synced GA4/GSC totals
               {whiteLabel?.whiteLabelEnabled && whiteLabel.agencyName
                 ? ` · White-label: ${whiteLabel.agencyName}`
                 : " · Reigel Growth Intelligence"}

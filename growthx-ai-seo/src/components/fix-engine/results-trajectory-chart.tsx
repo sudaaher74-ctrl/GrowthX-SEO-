@@ -57,14 +57,16 @@ export type ResultsPillar = "GSC" | "GA4" | "AI_VISIBILITY" | "WEBSITE_AUDIT" | 
 
 interface ResultsTrajectoryChartProps {
   totalExperiments?: number;
+  verifiedLiveCount?: number;
   evaluatingCount?: number;
   provenWinsCount?: number;
   pivotedCount?: number;
 }
 
 export function ResultsTrajectoryChart({
-  totalExperiments = 13,
-  evaluatingCount = 13,
+  totalExperiments = 0,
+  verifiedLiveCount = 0,
+  evaluatingCount = 0,
   provenWinsCount = 0,
   pivotedCount = 0,
 }: ResultsTrajectoryChartProps) {
@@ -714,7 +716,9 @@ export function ResultsTrajectoryChart({
 
           <div className="rounded-xl border border-brand-200 bg-surface-2/50 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
             <p className="text-brand-600">
-              Your 13 deployed on-page fixes directly feed generative crawlers. Stage LocalBusiness FAQ schema to expand citations in Perplexity and Gemini.
+              {totalExperiments > 0
+                ? `Your ${totalExperiments} deployed on-page ${totalExperiments === 1 ? "fix feeds" : "fixes feed"} generative crawlers. Stage LocalBusiness FAQ schema to expand citations in Perplexity and Gemini.`
+                : "No deployed on-page fixes yet. Apply fixes from the Action Plan or stage LocalBusiness FAQ schema to build citations in Perplexity and Gemini."}
             </p>
             <Link
               href="/ai-visibility"
@@ -761,9 +765,13 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Live Verified Fixes</p>
               <p className="mt-0.5 text-[16px] font-bold text-success-700">
-                {totalExperiments} of {totalExperiments}
+                {totalExperiments > 0 ? `${verifiedLiveCount} of ${totalExperiments}` : "0"}
               </p>
-              <p className="text-[10.5px] text-brand-500">100% confirmed in HTML</p>
+              <p className="text-[10.5px] text-brand-500">
+                {totalExperiments > 0
+                  ? `${Math.round((verifiedLiveCount / totalExperiments) * 100)}% confirmed in live HTML`
+                  : "No deployed HTML fixes yet"}
+              </p>
             </div>
 
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
@@ -787,7 +795,11 @@ export function ResultsTrajectoryChart({
           <div className="rounded-xl border border-brand-200/90 bg-surface-2/40 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold text-brand-950">Technical Verification &amp; Issue Distribution</span>
-              <span className="font-mono text-[11px] text-brand-500">13 / 13 Code Fixes Confirmed in HTML</span>
+              <span className="font-mono text-[11px] text-brand-500">
+                {totalExperiments > 0
+                  ? `${verifiedLiveCount} / ${totalExperiments} Code Fixes Confirmed in HTML`
+                  : "0 Code Fixes Confirmed in HTML"}
+              </span>
             </div>
 
             <div className="h-56 w-full">

@@ -1,7 +1,7 @@
 jest.mock('@octokit/rest', () => ({ Octokit: jest.fn() }));
 jest.mock('simple-git', () => ({ simpleGit: jest.fn() }));
-jest.mock('../security/security.service', () => ({ SecurityService: class {} }));
-jest.mock('./automation.service', () => ({ AutomationService: class {} }));
+jest.mock('../security/security.service', () => ({ SecurityService: class { } }));
+jest.mock('./automation.service', () => ({ AutomationService: class { } }));
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -122,14 +122,18 @@ describe('EngineerAgentService', () => {
   it('includes measured canonical and indexing evidence from the current project audit', async () => {
     const url = 'https://acme.in/app/cart';
     const measuredAt = '2026-12-01T10:01:16.953Z';
-    prisma.growthOpportunity = { findMany: jest.fn().mockResolvedValue([{
-      id: 'audit-1', source: 'WEBSITE', title: 'Missing canonical', summary: 'Canonical absent',
-      recommendedAction: 'Check canonical', affectedPages: [url],
-    }]) };
+    prisma.growthOpportunity = {
+      findMany: jest.fn().mockResolvedValue([{
+        id: 'audit-1', source: 'WEBSITE', title: 'Missing canonical', summary: 'Canonical absent',
+        recommendedAction: 'Check canonical', affectedPages: [url],
+      }])
+    };
     prisma.crawlJob = { findFirst: jest.fn().mockResolvedValue({ id: 'latest-own-audit' }) };
-    prisma.page = { findMany: jest.fn().mockResolvedValue([{
-      url, crawledAt: new Date(measuredAt), statusCode: 200, canonicalUrl: null, indexabilityReason: [],
-    }]) };
+    prisma.page = {
+      findMany: jest.fn().mockResolvedValue([{
+        url, crawledAt: new Date(measuredAt), statusCode: 200, canonicalUrl: null, indexabilityReason: [],
+      }])
+    };
     const start = jest.spyOn(service, 'start').mockImplementation(async () => ({ run: {} as any, done: Promise.resolve({} as any) }));
 
     await service.startForFindings('proj_1', 'org_1', { findingIds: ['audit-1'] });
@@ -149,9 +153,11 @@ describe('EngineerAgentService', () => {
   });
 
   it.each([false, true])('rejects a saved audit group before queuing when latest evidence is absent (detected: %s)', async (detected) => {
-    prisma.growthOpportunity = { findMany: jest.fn().mockResolvedValue(detected ? [{
-      id: 'orphan-finding', source: 'WEBSITE', detailType: 'ISSUE_GROUP', detailRef: 'ORPHAN_GROUP',
-    }] : []) };
+    prisma.growthOpportunity = {
+      findMany: jest.fn().mockResolvedValue(detected ? [{
+        id: 'orphan-finding', source: 'WEBSITE', detailType: 'ISSUE_GROUP', detailRef: 'ORPHAN_GROUP',
+      }] : [])
+    };
     const collect = jest.fn().mockResolvedValue([]);
     const engineer = new EngineerAgentService(prisma, router, git, repoUnderstanding, validation, {} as any,
       undefined, undefined, { collect } as any);

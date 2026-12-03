@@ -13,7 +13,7 @@ import { CrawlFrequency } from '@prisma/client';
 import { createHash, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { CrawlerService } from '../crawler/crawler.service';
-import { OWN_SCOPE } from '../crawler/website-scope';
+import { OWN_SCOPE, OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { AutopilotService } from '../autopilot/autopilot.service';
 
 export interface AgentAutonomyConfig {
@@ -342,7 +342,7 @@ export class SchedulerService {
     const [saved, primaryWebsite] = await Promise.all([
       this.prisma.projectAutomationSettings?.findUnique({ where: { projectId } }) ?? null,
       this.prisma.website.findFirst({
-        where: { projectId, scope: OWN_SCOPE },
+        where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE },
         orderBy: { createdAt: 'asc' },
         select: { id: true, crawlFrequency: true },
       }),
@@ -408,6 +408,15 @@ export class SchedulerService {
       .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
       .slice(0, 6);
 
+    const savedAutonomy: AgentAutonomyConfig =
+      saved?.agentAutonomy && typeof saved.agentAutonomy === 'object'
+        ? (saved.agentAutonomy as AgentAutonomyConfig)
+        : {};
+    const canonicalAgentFrequency =
+      crawlFrequency === CrawlFrequency.OFF
+        ? 'manual'
+        : crawlFrequency.toLowerCase();
+
     return {
       projectId,
       crawlFrequency,
@@ -416,10 +425,10 @@ export class SchedulerService {
       maxConcurrency: saved?.maxConcurrency ?? 5,
       useSitemap: saved?.useSitemap ?? true,
       autoStageLowRisk: saved?.autoStageLowRisk ?? false,
-      agentAutonomy:
-        saved?.agentAutonomy && typeof saved.agentAutonomy === 'object'
-          ? (saved.agentAutonomy as AgentAutonomyConfig)
-          : {},
+      agentAutonomy: {
+        ...savedAutonomy,
+        auditFrequency: canonicalAgentFrequency,
+      },
       nextScheduledRunAt: computeNextScheduledRun(crawlFrequency, new Date(), primaryWebsite?.id),
       lastScheduledRunAt: saved?.lastScheduledRunAt?.toISOString() ?? null,
       lastScheduledStatus: saved?.lastScheduledStatus ?? null,
@@ -444,8 +453,20 @@ export class SchedulerService {
       where: { projectId },
     });
 
+    const mappedAgentFrequency: CrawlFrequency | undefined = (() => {
+      const raw = typeof input.agentAutonomy?.auditFrequency === 'string'
+        ? input.agentAutonomy.auditFrequency.toLowerCase().trim()
+        : '';
+      if (raw === 'daily') return CrawlFrequency.DAILY;
+      if (raw === 'weekly') return CrawlFrequency.WEEKLY;
+      if (raw === 'biweekly') return CrawlFrequency.BIWEEKLY;
+      if (raw === 'monthly') return CrawlFrequency.MONTHLY;
+      if (raw === 'manual' || raw === 'off') return CrawlFrequency.OFF;
+      return undefined;
+    })();
+
     const nextFrequency =
-      input.crawlFrequency ?? existing?.crawlFrequency ?? CrawlFrequency.WEEKLY;
+      input.crawlFrequency ?? mappedAgentFrequency ?? existing?.crawlFrequency ?? CrawlFrequency.WEEKLY;
     const nextPipelineMode =
       input.pipelineMode === 'FULL_PIPELINE' || input.pipelineMode === 'CRAWL_ONLY'
         ? input.pipelineMode
@@ -497,9 +518,9 @@ export class SchedulerService {
     });
 
     // Keep Website.crawlFrequency synchronized for the cron dispatcher.
-    if (input.crawlFrequency !== undefined) {
+    if (input.crawlFrequency !== undefined || mappedAgentFrequency !== undefined) {
       await this.prisma.website.updateMany({
-        where: { projectId, scope: OWN_SCOPE },
+        where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE },
         data: { crawlFrequency: nextFrequency },
       });
     }

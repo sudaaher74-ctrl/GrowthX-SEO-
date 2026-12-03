@@ -573,14 +573,12 @@ export default function MonthlyReport() {
 
   const snapshotData = useMonthlyReportSnapshotData(snapshotContext);
 
-  const effectiveRivalBars =
-    snapshotData.useFrozen && snapshotData.activePayload?.competitors?.rivals?.length
-      ? snapshotData.activePayload.competitors.rivals
-      : rivalBars;
+  const effectiveRivalBars = snapshotData.useFrozen
+    ? snapshotData.activePayload?.competitors?.rivals ?? []
+    : rivalBars;
   const maxRivalPages = Math.max(1, ...effectiveRivalBars.map((row) => row.pages));
-  const effectiveAiAssistants =
-    snapshotData.useFrozen && snapshotData.activePayload?.aiVisibility?.byAssistant
-      ? snapshotData.activePayload.aiVisibility.byAssistant.map((m) => ({
+  const effectiveAiAssistants = snapshotData.useFrozen
+    ? (snapshotData.activePayload?.aiVisibility?.byAssistant ?? []).map((m) => ({
           assistant: m.assistant,
           model: null as string | null,
           cited: m.cited,
@@ -588,7 +586,7 @@ export default function MonthlyReport() {
           citationSharePct: m.citationSharePct,
           preFormatted: true,
         }))
-      : (visibility.data?.byAssistant ?? [])
+    : (visibility.data?.byAssistant ?? [])
           .filter((model) => model.checked > 0)
           .map((m) => ({ ...m, preFormatted: false }));
 
@@ -820,28 +818,52 @@ export default function MonthlyReport() {
                 <span className={cn("h-2 w-2 rounded-full", searchRows.length > 0 ? "bg-success-500" : "bg-brand-300")} />
                 <span className="text-brand-500 font-medium">Google Search:</span>
                 <span className="font-mono font-bold text-brand-950">
-                  {searchRows.length ? `${format(totalClicks)} clicks` : "Not connected"}
+                  {snapshotData.useFrozen
+                    ? snapshotData.activePayload?.kpis?.clicks != null
+                      ? `${format(snapshotData.activePayload.kpis.clicks)} clicks`
+                      : "Not captured"
+                    : searchRows.length
+                      ? `${format(totalClicks)} clicks`
+                      : "Not connected"}
                 </span>
               </div>
               <span className="text-brand-300">·</span>
               <div className="flex items-center gap-1.5">
                 <span className={cn("h-2 w-2 rounded-full", trafficRows.length > 0 ? "bg-success-500" : "bg-brand-300")} />
-                <span className="text-brand-500 font-medium">{isFilteringBots ? "Human visits:" : "Website visits:"}</span>
+                <span className="text-brand-500 font-medium">{snapshotData.useFrozen ? "Website visits:" : isFilteringBots ? "Human visits:" : "Website visits:"}</span>
                 <span className="font-mono font-bold text-brand-950">
-                  {trafficRows.length ? format(displayedSessions) : "Not connected"}
+                  {snapshotData.useFrozen
+                    ? snapshotData.activePayload?.kpis?.humanSessions != null
+                      ? format(snapshotData.activePayload.kpis.humanSessions)
+                      : snapshotData.activePayload?.kpis?.sessions != null
+                        ? format(snapshotData.activePayload.kpis.sessions)
+                        : "Not captured"
+                    : trafficRows.length
+                      ? format(displayedSessions)
+                      : "Not connected"}
                 </span>
               </div>
               <span className="text-brand-300">·</span>
               <div className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-signal-400" />
                 <span className="text-brand-500 font-medium">Fixes shipped:</span>
-                <span className="font-mono font-bold text-brand-950">{live.length} live</span>
+                <span className="font-mono font-bold text-brand-950">
+                  {snapshotData.useFrozen
+                    ? `${snapshotData.activePayload?.kpis?.verifiedFixes ?? "Not captured"} frozen`
+                    : `${live.length} live`}
+                </span>
               </div>
               <span className="text-brand-300">·</span>
               <div className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-brand-400" />
                 <span className="text-brand-500 font-medium">AI checks:</span>
-                <span className="font-mono text-brand-800">{displayedAiScans.length}</span>
+                <span className="font-mono text-brand-800">
+                  {snapshotData.useFrozen
+                    ? snapshotData.activePayload?.aiVisibility
+                      ? snapshotData.activePayload.aiVisibility.byAssistant.reduce((sum, model) => sum + model.checked, 0)
+                      : "Not captured"
+                    : displayedAiScans.length}
+                </span>
               </div>
             </div>
 
@@ -889,6 +911,29 @@ export default function MonthlyReport() {
             })}
           </div>
 
+          {snapshotData.useFrozen && (
+            <div className="rounded-2xl border border-brand-200 bg-surface-2/80 px-4 py-3 text-xs text-brand-700 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong className="text-brand-950">Locked Historical Snapshot ({title})</strong>
+                {snapshotData.snapshot?.lockedAt ? (
+                  <span>
+                    {" "}· Frozen {new Date(snapshotData.snapshot.lockedAt).toLocaleString("en-GB", {
+                      timeZone: "UTC",
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })} UTC
+                  </span>
+                ) : null}
+                <span> — All figures below are served strictly from this frozen snapshot so historical reports never mix with today&apos;s live data.</span>
+              </div>
+                  {snapshotData.activePayload?.kpis?.healthScore != null && (
+                <span className="font-mono font-semibold text-brand-950">
+                  Snapshot Health: {snapshotData.activePayload.kpis.healthScore}/100
+                </span>
+              )}
+            </div>
+          )}
+
           {snapshotContext && (
             <MonthlyReportExecutiveSummaryAndNotes ctx={snapshotContext} snapshotData={snapshotData} />
           )}
@@ -911,7 +956,13 @@ export default function MonthlyReport() {
                     <MousePointerClick size={14} />
                   </span>
                 </div>
-                {search.isLoading ? (
+                {snapshotData.useFrozen ? (
+                  <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-brand-950">
+                    {snapshotData.activePayload?.kpis?.clicks != null
+                      ? format(snapshotData.activePayload.kpis.clicks)
+                      : "—"}
+                  </p>
+                ) : search.isLoading ? (
                   <p className="mt-2 text-sm text-brand-500">Loading…</p>
                 ) : search.isError ? (
                   <p className="mt-2 text-xs text-error-700">Source unavailable</p>
@@ -922,32 +973,42 @@ export default function MonthlyReport() {
                 )}
               </div>
               <div className="mt-3 border-t border-brand-100 pt-3">
-                <div className="flex items-center justify-between text-[11px] text-brand-500">
-                  <span>
-                    {gscDays} of {expectedDays} days recorded
-                  </span>
-                  <span className="font-mono font-medium text-brand-700">{gscCoveragePct}%</span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
-                  <div
-                    className="h-full rounded-full bg-success-500 transition-all"
-                    style={{ width: `${gscCoveragePct}%` }}
-                  />
-                </div>
-                {clicksDiff !== null ? (
-                  <p
-                    className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${
-                      clicksDiff >= 0 ? "text-success-700" : "text-error-700"
-                    }`}
-                  >
-                    {clicksDiff >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                    {clicksDiff >= 0 ? "+" : ""}
-                    {format(clicksDiff)} vs previous month
+                {snapshotData.useFrozen ? (
+                  <p className="text-[11px] text-brand-500">
+                    {snapshotData.activePayload?.kpis?.clicks != null
+                      ? `Frozen snapshot · ${title}`
+                      : "Not captured when snapshot was locked"}
                   </p>
                 ) : (
-                  <p className="mt-2 text-[11px] text-brand-500">
-                    Month comparison pending full coverage
-                  </p>
+                  <>
+                    <div className="flex items-center justify-between text-[11px] text-brand-500">
+                      <span>
+                        {gscDays} of {expectedDays} days recorded
+                      </span>
+                      <span className="font-mono font-medium text-brand-700">{gscCoveragePct}%</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
+                      <div
+                        className="h-full rounded-full bg-success-500 transition-all"
+                        style={{ width: `${gscCoveragePct}%` }}
+                      />
+                    </div>
+                    {clicksDiff !== null ? (
+                      <p
+                        className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${
+                          clicksDiff >= 0 ? "text-success-700" : "text-error-700"
+                        }`}
+                      >
+                        {clicksDiff >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                        {clicksDiff >= 0 ? "+" : ""}
+                        {format(clicksDiff)} vs previous month
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-brand-500">
+                        Month comparison pending full coverage
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -963,7 +1024,13 @@ export default function MonthlyReport() {
                     <Eye size={14} />
                   </span>
                 </div>
-                {search.isLoading ? (
+                {snapshotData.useFrozen ? (
+                  <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-brand-950">
+                    {snapshotData.activePayload?.kpis?.impressions != null
+                      ? format(snapshotData.activePayload.kpis.impressions)
+                      : "—"}
+                  </p>
+                ) : search.isLoading ? (
                   <p className="mt-2 text-sm text-brand-500">Loading…</p>
                 ) : search.isError ? (
                   <p className="mt-2 text-xs text-error-700">Source unavailable</p>
@@ -974,32 +1041,42 @@ export default function MonthlyReport() {
                 )}
               </div>
               <div className="mt-3 border-t border-brand-100 pt-3">
-                <div className="flex items-center justify-between text-[11px] text-brand-500">
-                  <span>
-                    {gscDays} of {expectedDays} days recorded
-                  </span>
-                  <span className="font-mono font-medium text-brand-700">{gscCoveragePct}%</span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
-                  <div
-                    className="h-full rounded-full bg-accent-500 transition-all"
-                    style={{ width: `${gscCoveragePct}%` }}
-                  />
-                </div>
-                {impressionsDiff !== null ? (
-                  <p
-                    className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${
-                      impressionsDiff >= 0 ? "text-accent-700" : "text-error-700"
-                    }`}
-                  >
-                    {impressionsDiff >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                    {impressionsDiff >= 0 ? "+" : ""}
-                    {format(impressionsDiff)} vs previous month
+                {snapshotData.useFrozen ? (
+                  <p className="text-[11px] text-brand-500">
+                    {snapshotData.activePayload?.kpis?.impressions != null
+                      ? `Frozen snapshot · ${title}`
+                      : "Not captured when snapshot was locked"}
                   </p>
                 ) : (
-                  <p className="mt-2 text-[11px] text-brand-500">
-                    Month comparison pending full coverage
-                  </p>
+                  <>
+                    <div className="flex items-center justify-between text-[11px] text-brand-500">
+                      <span>
+                        {gscDays} of {expectedDays} days recorded
+                      </span>
+                      <span className="font-mono font-medium text-brand-700">{gscCoveragePct}%</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
+                      <div
+                        className="h-full rounded-full bg-accent-500 transition-all"
+                        style={{ width: `${gscCoveragePct}%` }}
+                      />
+                    </div>
+                    {impressionsDiff !== null ? (
+                      <p
+                        className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${
+                          impressionsDiff >= 0 ? "text-accent-700" : "text-error-700"
+                        }`}
+                      >
+                        {impressionsDiff >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                        {impressionsDiff >= 0 ? "+" : ""}
+                        {format(impressionsDiff)} vs previous month
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-brand-500">
+                        Month comparison pending full coverage
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -1009,13 +1086,25 @@ export default function MonthlyReport() {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-                    {isFilteringBots ? "Human visits" : "Website visits"}
+                    {snapshotData.useFrozen
+                      ? "Website visits"
+                      : isFilteringBots
+                        ? "Human visits"
+                        : "Website visits"}
                   </span>
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
                     <Globe size={14} />
                   </span>
                 </div>
-                {traffic.isLoading ? (
+                {snapshotData.useFrozen ? (
+                  <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-brand-950">
+                    {snapshotData.activePayload?.kpis?.humanSessions != null
+                      ? format(snapshotData.activePayload.kpis.humanSessions)
+                      : snapshotData.activePayload?.kpis?.sessions != null
+                        ? format(snapshotData.activePayload.kpis.sessions)
+                        : "—"}
+                  </p>
+                ) : traffic.isLoading ? (
                   <p className="mt-2 text-sm text-brand-500">Loading…</p>
                 ) : traffic.isError ? (
                   <p className="mt-2 text-xs text-error-700">Source unavailable</p>
@@ -1026,47 +1115,57 @@ export default function MonthlyReport() {
                 )}
               </div>
               <div className="mt-3 border-t border-brand-100 pt-3">
-                <div className="flex items-center justify-between text-[11px] text-brand-500">
-                  <span>
-                    {ga4Days} of {expectedDays} days recorded
-                  </span>
-                  <span className="font-mono font-medium text-brand-700">{ga4CoveragePct}%</span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
-                  <div
-                    className="h-full rounded-full bg-primary-500 transition-all"
-                    style={{ width: `${ga4CoveragePct}%` }}
-                  />
-                </div>
-                {botSessionsFiltered > 0 ? (
-                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
-                    <span className="truncate text-brand-500">
-                      {isFilteringBots
-                        ? `${format(botSessionsFiltered)} cloud bots hidden`
-                        : `${format(botSessionsFiltered)} cloud bots included`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setHideBotHubs((prev) => !prev)}
-                      className="no-print shrink-0 font-semibold text-primary-700 hover:underline cursor-pointer"
-                    >
-                      {hideBotHubs ? "Show raw" : "Hide bots"}
-                    </button>
-                  </div>
-                ) : sessionsDiff !== null ? (
-                  <p
-                    className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${
-                      sessionsDiff >= 0 ? "text-success-700" : "text-error-700"
-                    }`}
-                  >
-                    {sessionsDiff >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                    {sessionsDiff >= 0 ? "+" : ""}
-                    {format(sessionsDiff)} vs previous month
+                {snapshotData.useFrozen ? (
+                  <p className="text-[11px] text-brand-500">
+                    {snapshotData.activePayload?.kpis?.sessions != null
+                      ? `Frozen snapshot · ${title}`
+                      : "Not captured when snapshot was locked"}
                   </p>
                 ) : (
-                  <p className="mt-2 text-[11px] text-brand-500">
-                    Month comparison pending full coverage
-                  </p>
+                  <>
+                    <div className="flex items-center justify-between text-[11px] text-brand-500">
+                      <span>
+                        {ga4Days} of {expectedDays} days recorded
+                      </span>
+                      <span className="font-mono font-medium text-brand-700">{ga4CoveragePct}%</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
+                      <div
+                        className="h-full rounded-full bg-primary-500 transition-all"
+                        style={{ width: `${ga4CoveragePct}%` }}
+                      />
+                    </div>
+                    {botSessionsFiltered > 0 ? (
+                      <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="truncate text-brand-500">
+                          {isFilteringBots
+                            ? `${format(botSessionsFiltered)} cloud bots hidden`
+                            : `${format(botSessionsFiltered)} cloud bots included`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setHideBotHubs((prev) => !prev)}
+                          className="no-print shrink-0 font-semibold text-primary-700 hover:underline cursor-pointer"
+                        >
+                          {hideBotHubs ? "Show raw" : "Hide bots"}
+                        </button>
+                      </div>
+                    ) : sessionsDiff !== null ? (
+                      <p
+                        className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${
+                          sessionsDiff >= 0 ? "text-success-700" : "text-error-700"
+                        }`}
+                      >
+                        {sessionsDiff >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                        {sessionsDiff >= 0 ? "+" : ""}
+                        {format(sessionsDiff)} vs previous month
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-brand-500">
+                        Month comparison pending full coverage
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -1083,16 +1182,22 @@ export default function MonthlyReport() {
                   </span>
                 </div>
                 <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-brand-950">
-                  {traffic.isLoading
-                    ? "…"
-                    : traffic.isError || !trafficRows.length
-                      ? "—"
-                      : format(peakUsers)}
+                  {snapshotData.useFrozen
+                    ? snapshotData.activePayload?.kpis?.peakUsers != null
+                      ? format(snapshotData.activePayload.kpis.peakUsers)
+                      : "—"
+                    : traffic.isLoading
+                      ? "…"
+                      : traffic.isError || !trafficRows.length
+                        ? "—"
+                        : format(peakUsers)}
                 </p>
               </div>
               <div className="mt-3 border-t border-brand-100 pt-3">
                 <p className="text-[11px] text-brand-500">
-                  Highest recorded day · GA4 users cannot be added across days
+                  {snapshotData.useFrozen
+                    ? `Frozen snapshot · ${title}`
+                    : "Highest recorded day · GA4 users cannot be added across days"}
                 </p>
               </div>
             </div>
@@ -1109,12 +1214,22 @@ export default function MonthlyReport() {
                   </span>
                 </div>
                 <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-brand-950">
-                  {search.isLoading ? "…" : ctrPct ? `${ctrPct}%` : "—"}
+                  {snapshotData.useFrozen
+                    ? snapshotData.activePayload?.kpis?.ctrPct
+                      ? `${snapshotData.activePayload.kpis.ctrPct}%`
+                      : "—"
+                    : search.isLoading
+                      ? "…"
+                      : ctrPct
+                        ? `${ctrPct}%`
+                        : "—"}
                 </p>
               </div>
               <div className="mt-3 border-t border-brand-100 pt-3">
                 <p className="text-[11px] text-brand-500">
-                  Ratio of clicks to impressions in recorded GSC days
+                  {snapshotData.useFrozen
+                    ? `Frozen snapshot · ${title}`
+                    : "Ratio of clicks to impressions in recorded GSC days"}
                 </p>
               </div>
             </div>
@@ -1124,20 +1239,28 @@ export default function MonthlyReport() {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-                    Merged fixes
+                    {snapshotData.useFrozen ? "Verified fixes" : "Merged fixes"}
                   </span>
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-success-50 text-success-700">
                     <GitPullRequest size={14} />
                   </span>
                 </div>
                 <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-brand-950">
-                  {changes.isLoading ? "…" : changes.isError ? "—" : format(merged.length)}
+                  {snapshotData.useFrozen
+                    ? format(snapshotData.activePayload?.kpis?.verifiedFixes ?? 0)
+                    : changes.isLoading
+                      ? "…"
+                      : changes.isError
+                        ? "—"
+                        : format(merged.length)}
                 </p>
               </div>
               <div className="mt-3 border-t border-brand-100 pt-3">
                 <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-success-700">
                   <CheckCircle2 size={12} />
-                  {live.length} live checks matched
+                  {snapshotData.useFrozen
+                    ? `${snapshotData.activePayload?.kpis?.verifiedFixes ?? 0} verified in snapshot`
+                    : `${live.length} live checks matched`}
                 </p>
               </div>
             </div>
@@ -1148,12 +1271,30 @@ export default function MonthlyReport() {
              ===================================================================== */}
           {(activeTab === "ALL" || activeTab === "TRAFFIC") && (
             <MonthlyTrafficCharts
-              ga4Daily={ga4Daily}
-              gscDaily={gscDaily}
-              trafficLoading={traffic.isLoading}
-              trafficError={traffic.isError}
-              searchLoading={search.isLoading}
-              searchError={search.isError}
+              ga4Daily={
+                snapshotData.useFrozen
+                  ? (snapshotData.activePayload?.dailyTrend ?? []).map((r) => ({
+                      date: r.date,
+                      day: Number(r.date.slice(8, 10)),
+                      a: r.sessions,
+                      b: null,
+                    }))
+                  : ga4Daily
+              }
+              gscDaily={
+                snapshotData.useFrozen
+                  ? (snapshotData.activePayload?.dailyTrend ?? []).map((r) => ({
+                      date: r.date,
+                      day: Number(r.date.slice(8, 10)),
+                      a: r.clicks,
+                      b: null,
+                    }))
+                  : gscDaily
+              }
+              trafficLoading={!snapshotData.useFrozen && traffic.isLoading}
+              trafficError={!snapshotData.useFrozen && traffic.isError}
+              searchLoading={!snapshotData.useFrozen && search.isLoading}
+              searchError={!snapshotData.useFrozen && search.isError}
             />
           )}
 
@@ -1187,7 +1328,13 @@ export default function MonthlyReport() {
                     </div>
 
                     <div className="mt-4 h-56 w-full">
-                      {visibility.isLoading ? (
+                      {snapshotData.useFrozen ? (
+                        <div className="flex h-full items-center justify-center text-center text-xs text-brand-500">
+                          {snapshotData.activePayload?.aiVisibility
+                            ? `Frozen snapshot · ${snapshotData.activePayload.aiVisibility.citationSharePct ?? 0}% citation share`
+                            : "AI visibility was not captured in this snapshot."}
+                        </div>
+                      ) : visibility.isLoading ? (
                         <div className="flex h-full items-center justify-center text-xs text-brand-500">
                           Loading…
                         </div>
@@ -1289,7 +1436,11 @@ export default function MonthlyReport() {
                           : "No completed scan"}
                     </p>
 
-                    {!latestAiScan && !effectiveAiAssistants.length ? (
+                    {snapshotData.useFrozen && !snapshotData.activePayload?.aiVisibility ? (
+                      <div className="flex h-48 items-center justify-center text-center text-xs text-brand-500">
+                        AI visibility was not captured in this snapshot.
+                      </div>
+                    ) : !latestAiScan && !effectiveAiAssistants.length ? (
                       <div className="flex h-48 items-center justify-center text-xs text-brand-500">
                         No recommendation check saved yet.
                       </div>
@@ -1299,8 +1450,12 @@ export default function MonthlyReport() {
                           <p className="text-xs text-brand-700">
                             Your brand was named in{" "}
                             <strong className="text-brand-950">
-                              {visibility.data?.customerJourney?.recommendation.cited ?? 0} of{" "}
-                              {visibility.data?.customerJourney?.recommendation.checked ?? 0}
+                              {snapshotData.useFrozen
+                                ? (snapshotData.activePayload?.aiVisibility?.byAssistant ?? []).reduce((sum, model) => sum + model.cited, 0)
+                                : visibility.data?.customerJourney?.recommendation.cited ?? 0} of{" "}
+                              {snapshotData.useFrozen
+                                ? (snapshotData.activePayload?.aiVisibility?.byAssistant ?? []).reduce((sum, model) => sum + model.checked, 0)
+                                : visibility.data?.customerJourney?.recommendation.checked ?? 0}
                             </strong>{" "}
                             successful recommendation-stage answers.
                           </p>
@@ -1308,13 +1463,19 @@ export default function MonthlyReport() {
                             <div
                               className="h-full rounded-full bg-primary-600 transition-all"
                               style={{
-                                width: `${visibility.data?.customerJourney?.recommendation.citationSharePct ?? 0}%`,
+                                width: `${snapshotData.useFrozen
+                                  ? snapshotData.activePayload?.aiVisibility?.citationSharePct ?? 0
+                                  : visibility.data?.customerJourney?.recommendation.citationSharePct ?? 0}%`,
                               }}
                             />
                           </div>
                           <p className="mt-2 text-xs font-semibold text-brand-950">
-                            {visibility.data?.customerJourney?.recommendation.checked
-                              ? `${visibility.data.customerJourney.recommendation.citationSharePct}% of sampled answers`
+                            {(snapshotData.useFrozen
+                              ? snapshotData.activePayload?.aiVisibility?.byAssistant?.reduce((sum, model) => sum + model.checked, 0) ?? 0
+                              : visibility.data?.customerJourney?.recommendation.checked ?? 0)
+                              ? `${snapshotData.useFrozen
+                                  ? snapshotData.activePayload?.aiVisibility?.citationSharePct ?? 0
+                                  : visibility.data?.customerJourney?.recommendation.citationSharePct ?? 0}% of sampled answers`
                               : "No recommendation-stage answers measured"}
                           </p>
                         </div>
@@ -1351,7 +1512,8 @@ export default function MonthlyReport() {
               </div>
 
               {/* Share of Voice Donut + Multi-Engine Citation Bar + Buyer Funnel */}
-              {visibility.data &&
+              {!snapshotData.useFrozen &&
+                visibility.data &&
                 (visibility.data.shareOfVoice.length > 0 || effectiveAiAssistants.length > 0) && (
                   <AiVisibilityCharts
                     assistants={effectiveAiAssistants.map((m) => ({
@@ -1407,7 +1569,9 @@ export default function MonthlyReport() {
                     ) : !effectiveRivalBars.length ? (
                       <div className="flex h-48 flex-col items-center justify-center gap-1 text-xs text-brand-500">
                         <Globe size={24} className="text-brand-300" />
-                        Run a competitor crawl to see a comparison.
+                        {snapshotData.useFrozen
+                          ? "Competitor data was not captured in this snapshot."
+                          : "Run a competitor crawl to see a comparison."}
                       </div>
                     ) : (
                       <div
@@ -1522,12 +1686,18 @@ export default function MonthlyReport() {
                         </p>
                       </div>
                       <span className="rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-brand-700">
-                        {monthCrawls.length} crawl(s)
+                        {snapshotData.useFrozen
+                          ? `${snapshotData.activePayload?.kpis?.pagesCrawled ?? "No"} pages captured`
+                          : `${monthCrawls.length} crawl(s)`}
                       </span>
                     </div>
 
                     <div className="mt-4 h-48 w-full">
-                      {crawls.isLoading ? (
+                      {snapshotData.useFrozen ? (
+                        <div className="flex h-full items-center justify-center text-center text-xs text-brand-500">
+                          Crawl history was not captured in this snapshot.
+                        </div>
+                      ) : crawls.isLoading ? (
                         <p className="text-xs text-brand-500">Loading…</p>
                       ) : crawls.isError ? (
                         <p className="text-xs text-error-700">Crawl history unavailable.</p>

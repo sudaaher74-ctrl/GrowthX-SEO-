@@ -275,7 +275,13 @@ export function CompetitorLinkGap({
       >
         <div className="space-y-4">
           {/* Competitor Pills */}
-          {data?.trackedCompetitors && data.trackedCompetitors.length > 0 ? (
+          {gapQuery.isLoading ? (
+            <StatusNote>Loading tracked competitors and backlink gap…</StatusNote>
+          ) : gapQuery.isError ? (
+            <StatusNote tone="bad">
+              Could not load competitor link gap ({errorMessage(gapQuery.error)}).
+            </StatusNote>
+          ) : data?.trackedCompetitors && data.trackedCompetitors.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-brand-600">
                 Filter by Competitor:

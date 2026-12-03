@@ -22,17 +22,40 @@ interface ContentTabProps {
   issues: CrawlIssue[];
 }
 
-export function ContentTab({ pages, issues: _issues }: ContentTabProps) {
+export function ContentTab({ pages, issues }: ContentTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIssueType, setSelectedIssueType] = useState("ALL");
 
   // Content analysis from real crawled pages
   const thinPages = useMemo(() => pages.filter((p) => p.wordCount < 350), [pages]);
+  const veryThinPages = useMemo(() => pages.filter((p) => p.wordCount < 250), [pages]);
   const optimalPages = useMemo(
     () => pages.filter((p) => p.wordCount >= 350 && p.wordCount <= 2000),
     [pages]
   );
   const deepPages = useMemo(() => pages.filter((p) => p.wordCount > 2000), [pages]);
+
+  // Real issue counts from backend IssueEngineService so Content Audit never contradicts Problems to Fix
+  const multipleTitleCount = useMemo(
+    () => issues.filter((i) => i.issueType === "MULTIPLE_TITLE_TAGS").length,
+    [issues],
+  );
+  const duplicateTitleCount = useMemo(
+    () => issues.filter((i) => i.issueType === "DUPLICATE_TITLE").length,
+    [issues],
+  );
+  const multipleDescCount = useMemo(
+    () => issues.filter((i) => i.issueType === "MULTIPLE_META_DESCRIPTIONS").length,
+    [issues],
+  );
+  const duplicateDescCount = useMemo(
+    () => issues.filter((i) => i.issueType === "DUPLICATE_META_DESCRIPTION").length,
+    [issues],
+  );
+  const thinIssueCount = useMemo(
+    () => issues.filter((i) => i.issueType === "THIN_CONTENT").length,
+    [issues],
+  );
 
   const wordDepthDonut = useMemo(() => {
     return [
@@ -101,7 +124,7 @@ export function ContentTab({ pages, issues: _issues }: ContentTabProps) {
           <div className="flex items-center justify-between text-xs font-semibold text-brand-500 uppercase tracking-wider mb-2">
             <span>Word Depth</span>
             <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold", thinPages.length > 0 ? "bg-error-50 text-error-700 border-error-200" : "bg-success-50 text-success-700 border-success-200")}>
-              {thinPages.length > 0 ? `${thinPages.length} Thin` : "Balanced"}
+              {thinPages.length > 0 ? `${thinPages.length} < 350w` : "Balanced"}
             </span>
           </div>
           <div className="flex items-center justify-center py-1">
@@ -113,6 +136,9 @@ export function ContentTab({ pages, issues: _issues }: ContentTabProps) {
               thickness={14}
             />
           </div>
+          <p className="mt-1 text-[10.5px] text-brand-400">
+            {veryThinPages.length} under 250w · {thinIssueCount} flagged as SEO thin content
+          </p>
         </button>
 
         {/* 2. Title Tag Health */}
@@ -132,10 +158,20 @@ export function ContentTab({ pages, issues: _issues }: ContentTabProps) {
               <span
                 className={cn(
                   "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                  missingTitleCount === 0 ? "bg-success-50 text-success-700 border-success-200" : "bg-error-50 text-error-700 border-error-200"
+                  missingTitleCount === 0 && multipleTitleCount === 0 && duplicateTitleCount === 0
+                    ? "bg-success-50 text-success-700 border-success-200"
+                    : missingTitleCount > 0 || multipleTitleCount > 0
+                      ? "bg-error-50 text-error-700 border-error-200"
+                      : "bg-warning-50 text-warning-700 border-warning-200"
                 )}
               >
-                {missingTitleCount === 0 ? "100% Valid" : `${missingTitleCount} Missing`}
+                {missingTitleCount > 0
+                  ? `${missingTitleCount} Missing`
+                  : multipleTitleCount > 0
+                    ? `${multipleTitleCount} Multiple (JS)`
+                    : duplicateTitleCount > 0
+                      ? `${duplicateTitleCount} Duplicate`
+                      : "100% Valid"}
               </span>
             </div>
             <div className="flex items-baseline gap-2 mt-1">
@@ -144,13 +180,15 @@ export function ContentTab({ pages, issues: _issues }: ContentTabProps) {
               </span>
             </div>
             <p className="text-xs text-brand-500 mt-1">
-              {pages.length - missingTitleCount} with valid title tags
+              {pages.length - missingTitleCount} present in HTML
+              {multipleTitleCount > 0 ? ` · ${multipleTitleCount} have extra <title> tags after JS render` : ""}
+              {duplicateTitleCount > 0 ? ` · ${duplicateTitleCount} duplicate across URLs` : ""}
             </p>
           </div>
           <div className="mt-4">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
               <div
-                className="h-full bg-success-500 rounded-full"
+                className={cn("h-full rounded-full", multipleTitleCount > 0 ? "bg-warning-500" : "bg-success-500")}
                 style={{ width: `${pages.length > 0 ? ((pages.length - missingTitleCount) / pages.length) * 100 : 0}%` }}
               />
             </div>
@@ -174,10 +212,20 @@ export function ContentTab({ pages, issues: _issues }: ContentTabProps) {
               <span
                 className={cn(
                   "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                  missingMetaDescCount === 0 ? "bg-success-50 text-success-700 border-success-200" : "bg-warning-50 text-warning-700 border-warning-200"
+                  missingMetaDescCount === 0 && multipleDescCount === 0 && duplicateDescCount === 0
+                    ? "bg-success-50 text-success-700 border-success-200"
+                    : "bg-warning-50 text-warning-700 border-warning-200"
                 )}
               >
-                {missingMetaDescCount === 0 ? "All Configured" : `${missingMetaDescCount} Missing`}
+                {missingMetaDescCount > 0 && multipleDescCount > 0
+                  ? `${missingMetaDescCount} Missing · ${multipleDescCount} Multiple`
+                  : missingMetaDescCount > 0
+                    ? `${missingMetaDescCount} Missing`
+                    : multipleDescCount > 0
+                      ? `${multipleDescCount} Multiple (JS)`
+                      : duplicateDescCount > 0
+                        ? `${duplicateDescCount} Duplicate`
+                        : "All Configured"}
               </span>
             </div>
             <div className="flex items-baseline gap-2 mt-1">
@@ -186,7 +234,9 @@ export function ContentTab({ pages, issues: _issues }: ContentTabProps) {
               </span>
             </div>
             <p className="text-xs text-brand-500 mt-1">
-              {pages.length - missingMetaDescCount} pages with meta descriptions
+              {pages.length - missingMetaDescCount} present in HTML
+              {multipleDescCount > 0 ? ` · ${multipleDescCount} have multiple tags after JS render` : ""}
+              {duplicateDescCount > 0 ? ` · ${duplicateDescCount} duplicate across URLs` : ""}
             </p>
           </div>
           <div className="mt-4">

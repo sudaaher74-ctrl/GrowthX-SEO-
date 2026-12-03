@@ -470,6 +470,40 @@ export function LocalSeoWorkspace() {
       {/* ── TAB 1: OVERVIEW (3 Minimal Surfaces) ── */}
       {tab === "overview" && (
         <div className="space-y-4">
+          {listing &&
+            (() => {
+              const workspaceHost = (ctx?.domain || activeProject?.name || "")
+                .replace(/^https?:\/\//i, "")
+                .replace(/^www\./i, "")
+                .split("/")[0]
+                .toLowerCase();
+              const listingHost = (listing.website || "")
+                .replace(/^https?:\/\//i, "")
+                .replace(/^www\./i, "")
+                .split("/")[0]
+                .toLowerCase();
+              const hasMismatch =
+                Boolean(workspaceHost) &&
+                (!listingHost || (listingHost !== workspaceHost && !listingHost.endsWith(`.${workspaceHost}`)));
+              if (!hasMismatch) return null;
+              return (
+                <StatusNote tone="warn">
+                  Connected Google Maps listing &ldquo;{listing.name || "Unknown"}&rdquo;{" "}
+                  {listingHost
+                    ? `points to ${listingHost} instead of ${workspaceHost}.`
+                    : `has no website URL linked to ${workspaceHost}.`}{" "}
+                  Verify this is the right Google Business Profile or{" "}
+                  <button
+                    type="button"
+                    onClick={() => setShowConnectForm(true)}
+                    className="font-semibold underline cursor-pointer"
+                  >
+                    switch listing
+                  </button>
+                  .
+                </StatusNote>
+              );
+            })()}
           {listing && audit ? (
             <>
               {/* Surface 1: Compact Business & Score Strip */}
@@ -823,6 +857,8 @@ export function LocalSeoWorkspace() {
           }
           manageProfileUrl={manageProfileUrl}
           reviews={listing?.reviews ?? []}
+          totalReviewCount={listing?.userRatingCount ?? null}
+          rating={listing?.rating ?? null}
           copilot={copilotPack}
           onGenerateCopilot={() => generateCopilot.mutate(false)}
           generatingCopilot={generateCopilot.isPending}

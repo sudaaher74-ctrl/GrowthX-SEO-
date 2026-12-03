@@ -2444,7 +2444,7 @@ interface AgentConfig {
   fixEngineEnabled: boolean;
   fixEngineMode: "auto_pr" | "manual_review";
   auditAgentEnabled: boolean;
-  auditFrequency: "weekly" | "every_3_days" | "daily" | "manual";
+  auditFrequency: "daily" | "weekly" | "biweekly" | "monthly" | "manual";
   aiMonitorEnabled: boolean;
   aiMonitorCadence: "daily" | "weekly" | "manual";
 }
@@ -2501,12 +2501,23 @@ function AgentsView() {
   });
 
   const [configDraft, setConfigDraft] = useState<{ projectId: string; value: AgentConfig } | null>(null);
+  const serverAuditFrequency: AgentConfig["auditFrequency"] | undefined = (() => {
+    const freq = agentSettingsQuery.data?.crawlFrequency;
+    if (!freq) return undefined;
+    if (freq === "OFF") return "manual";
+    const lower = freq.toLowerCase();
+    if (lower === "daily" || lower === "weekly" || lower === "biweekly" || lower === "monthly") {
+      return lower;
+    }
+    return undefined;
+  })();
   const config: AgentConfig =
     configDraft && configDraft.projectId === (projectId ?? "")
       ? configDraft.value
       : {
         ...DEFAULT_AGENT_CONFIG,
         ...((agentSettingsQuery.data?.agentAutonomy ?? {}) as Partial<AgentConfig>),
+        ...(serverAuditFrequency ? { auditFrequency: serverAuditFrequency } : {}),
       };
 
   const updateConfig = async (key: keyof AgentConfig, value: unknown) => {
@@ -2514,7 +2525,16 @@ function AgentsView() {
     if (projectId) setConfigDraft({ projectId, value: next });
     if (!projectId) return;
     try {
+      const mappedCrawlFrequency =
+        key === "auditFrequency"
+          ? value === "manual"
+            ? "OFF"
+            : String(value).toUpperCase()
+          : undefined;
       const updated = await api.automationSettings.update(projectId, {
+        ...(mappedCrawlFrequency
+          ? { crawlFrequency: mappedCrawlFrequency as "OFF" | "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY" }
+          : {}),
         agentAutonomy: next as unknown as Record<string, unknown>,
       });
       qc.setQueryData(["automation-settings", projectId], updated);
@@ -2849,12 +2869,24 @@ function AgentsView() {
                   onChange={(e) => updateConfig("auditFrequency", e.target.value as AgentConfig["auditFrequency"])}
                   className="rounded-lg border border-brand-200 bg-surface-2 px-2 py-1 text-xs text-brand-900 focus:outline-none"
                 >
+                  <option value="daily">Daily (00:00 UTC)</option>
                   <option value="weekly">Weekly (Monday 01:00 UTC)</option>
-                  <option value="every_3_days">Every 3 Days</option>
-                  <option value="daily">Daily (Midnight UTC)</option>
+                  <option value="biweekly">Bi-weekly (1st &amp; 15th 02:00 UTC)</option>
+                  <option value="monthly">Monthly (1st 02:00 UTC)</option>
                   <option value="manual">Manual On-Demand Only</option>
                 </select>
               </label>
+              {agentSettingsQuery.data?.nextScheduledRunAt && (
+                <span className="text-[11px] text-brand-500">
+                  Next server cron:{" "}
+                  <strong className="font-mono text-brand-800">
+                    {new Date(agentSettingsQuery.data.nextScheduledRunAt).toLocaleString(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </strong>
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">

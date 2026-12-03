@@ -180,9 +180,6 @@ export default function UnifiedDashboardPage() {
     retry: false,
   });
 
-  const hasGsc = Boolean(executive.data?.connections?.searchConsole);
-  const hasGa = Boolean(executive.data?.connections?.analytics || ga4.report.data?.state === "READY");
-
   const googleConnections = useQuery({
     queryKey: ["google-connections", projectId],
     queryFn: () => api.googleConnections(projectId!),
@@ -191,6 +188,18 @@ export default function UnifiedDashboardPage() {
     retry: false,
   });
 
+  const gscProvider = googleConnections.data?.providers.find((p) => p.id === "search_console");
+  const gaProvider = googleConnections.data?.providers.find((p) => p.id === "analytics");
+  const hasGsc = Boolean(
+    executive.data?.connections?.searchConsole ||
+      (gscProvider?.status === "CONNECTED" && gscProvider?.selectedResourceId),
+  );
+  const hasGa = Boolean(
+    executive.data?.connections?.analytics ||
+      ga4.report.data?.state === "READY" ||
+      (gaProvider?.status === "CONNECTED" && gaProvider?.selectedResourceId),
+  );
+
   const gscSyncMutation = useMutation({
     mutationFn: () => api.gscSync(projectId!),
     onSettled: () => {
@@ -198,8 +207,6 @@ export default function UnifiedDashboardPage() {
     },
   });
 
-  const gscProvider = googleConnections.data?.providers.find((p) => p.id === "search_console");
-  const gaProvider = googleConnections.data?.providers.find((p) => p.id === "analytics");
   const gscNeedsAttention = gscProvider?.status === "NEEDS_REAUTH" || gscProvider?.status === "ERROR";
   const gaNeedsAttention = gaProvider?.status === "NEEDS_REAUTH" || gaProvider?.status === "ERROR";
   const gscLastSyncedAt = gscProvider?.lastSyncedAt ?? null;
@@ -429,6 +436,7 @@ export default function UnifiedDashboardPage() {
 
   const aiCited = visibility.data?.summary?.cited ?? 0;
   const aiChecked = visibility.data?.summary?.checked ?? 0;
+  const aiPromptsCount = visibility.data?.summary?.promptsCount ?? null;
   const aiSharePct = visibility.data?.summary?.citationSharePct ?? null;
   const aiSessions = aiReferralsQuery.data?.connected ? aiReferralsQuery.data.totalAiSessions : null;
   const hasShippedFixes = (fixChangesQuery.data?.length ?? 0) > 0;
@@ -577,7 +585,7 @@ export default function UnifiedDashboardPage() {
                 )}
               </div>
               <p className="mt-2 text-[11.5px] text-brand-400">
-                {counts ? `${counts.openGroups} issues · ${shownCrawl?.pagesCrawled ?? 0} pages` : "Run an audit to score"}
+                {counts ? `${counts.openGroups} problem types · ${counts.openFindings} findings · ${shownCrawl?.pagesCrawled ?? 0} pages` : "Run an audit to score"}
               </p>
             </div>
             <MiniHealthRing score={crawlCompleted ? healthScore : null} />
@@ -654,9 +662,9 @@ export default function UnifiedDashboardPage() {
               </div>
               <p className="mt-2 truncate text-[11.5px] text-brand-400">
                 {ga4Countries.length > 0
-                  ? `${ga4Countries.length} ${ga4Countries.length === 1 ? "country" : "countries"} · ${ga4Cities.length} cities`
+                  ? `Raw GA4 sessions · ${ga4Countries.length} ${ga4Countries.length === 1 ? "country" : "countries"} · ${ga4Cities.length} cities`
                   : hasGa
-                    ? "Open 3D Global Map"
+                    ? "Raw GA4 sessions · Open 3D Global Map"
                     : "Connect Google Analytics"}
               </p>
             </div>
@@ -683,7 +691,7 @@ export default function UnifiedDashboardPage() {
               </span>
               {aiChecked > 0 ? (
                 <span className="font-mono text-[11px] text-brand-400">
-                  {aiCited}/{aiChecked} prompts
+                  {aiCited}/{aiChecked} checks{aiPromptsCount ? ` (${aiPromptsCount} prompts)` : ""}
                 </span>
               ) : aiSessions != null ? (
                 <span className="rounded-md bg-success-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-success-700">

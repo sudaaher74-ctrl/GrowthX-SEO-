@@ -452,6 +452,13 @@ const KNOWN_DATACENTER_HUBS: Record<string, string> = {
   "santa clara": "Cloud infrastructure / monitoring hub",
   cheyenne: "Microsoft Azure / cloud datacenter hub",
   "flint hill": "Northern Virginia cloud / crawler hub",
+  "moncks corner": "Google US cloud datacenter hub",
+  "north charleston": "Cloud datacenter / automated crawler hub",
+  papillion: "Cloud datacenter traffic hub",
+  altoona: "Hyperscale cloud datacenter traffic hub",
+  "new albany": "Cloud datacenter traffic hub",
+  hillsboro: "Cloud infrastructure / datacenter hub",
+  prineville: "Cloud datacenter traffic hub",
 };
 
 export function detectDatacenterCity(city: string | null | undefined): string | null {

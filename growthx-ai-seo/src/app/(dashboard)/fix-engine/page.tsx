@@ -129,11 +129,15 @@ function FixEngineClient() {
       else if (g.difficulty === "developer") devCount += 1;
     }
     const highImpactCount = active.filter((i) => i.potential === "HIGH").length;
+    const auditOpenCount = active.filter((i) => (i.source || "").toUpperCase() === "WEBSITE").length;
+    const otherOpenCount = Math.max(0, active.length - auditOpenCount);
     const confirmedCount = items.filter((i) =>
       ["RESOLVED", "VERIFIED", "MEASURED"].includes(i.lifecycle ?? "DETECTED"),
     ).length;
     return {
       openCount: active.length,
+      auditOpenCount,
+      otherOpenCount,
       noCodeCount,
       devCount,
       highImpactCount,
@@ -187,7 +191,8 @@ function FixEngineClient() {
             {stats.highImpactCount}
           </p>
           <p className="mt-0.5 text-[11.5px] text-brand-500">
-            Of {stats.openCount} open {stats.openCount === 1 ? "issue" : "issues"}
+            Of {stats.openCount} open action {stats.openCount === 1 ? "item" : "items"}
+            {stats.auditOpenCount > 0 ? ` (${stats.auditOpenCount} audit · ${stats.otherOpenCount} other)` : ""}
           </p>
         </div>
 

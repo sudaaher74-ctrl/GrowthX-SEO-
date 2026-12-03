@@ -291,5 +291,43 @@ describe('SchedulerService', () => {
       await scheduler.handleStaggeredHourlyCrawls(dueTime);
       expect(crawledDomains()).toEqual(['a.test']);
     });
+
+    it('synchronizes agentAutonomy.auditFrequency with authoritative crawlFrequency', async () => {
+      prisma.project = {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'proj_1',
+          organizationId: 'org_1',
+          websites: [{ id: 'web_1', domain: 'example.com' }],
+          organization: { members: [{ userId: 'user_1', role: 'OWNER' }] },
+        }),
+      };
+      prisma.projectAutomationSettings = {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+      };
+      prisma.organizationMember = {
+        findUnique: jest.fn().mockResolvedValue({ role: 'OWNER' }),
+      };
+      prisma.website.findFirst.mockResolvedValue({ id: 'web_1', crawlFrequency: CrawlFrequency.MONTHLY });
+      prisma.website.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      prisma.crawlJob.findMany = jest.fn().mockResolvedValue([]);
+      prisma.autopilotRun = { findMany: jest.fn().mockResolvedValue([]) };
+
+      const read = await scheduler.getAutomationSettings('proj_1', 'user_1');
+      expect(read.crawlFrequency).toBe(CrawlFrequency.MONTHLY);
+      expect(read.agentAutonomy.auditFrequency).toBe('monthly');
+
+      await scheduler.updateAutomationSettings('proj_1', 'user_1', {
+        agentAutonomy: { auditFrequency: 'weekly' },
+      });
+      expect(prisma.projectAutomationSettings.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ crawlFrequency: CrawlFrequency.WEEKLY }),
+        }),
+      );
+      expect(prisma.website.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { crawlFrequency: CrawlFrequency.WEEKLY } }),
+      );
+    });
   });
 });
