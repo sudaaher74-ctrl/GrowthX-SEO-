@@ -93,6 +93,14 @@ const RULES = [
     pattern: /(Search Demand:\s*Moderate|Competitive Velocity:\s*High)/,
   },
   {
+    name: 'unconditional fix-observation success',
+    why:
+      'An empty fix ledger cannot be on day 1, 5% observed, or 100% verified. ' +
+      'Observation progress must be based on an actual live verification.',
+    files: /components\/fix-engine\/(adaptive-results-hub|milestone-stepper|results-trajectory-chart)\.tsx$/,
+    pattern: /(100% Live in HTML|13 Titles &amp; Meta Verified|100% Indexable Routes|All \{totalExperiments\} fixes are confirmed live|Rivals \(Market Avg\))/,
+  },
+  {
     name: 'another business as a default',
     why:
       'A real domain used as a fallback shows one customer another ' +

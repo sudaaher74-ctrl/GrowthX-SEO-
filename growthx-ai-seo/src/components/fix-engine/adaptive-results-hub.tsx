@@ -231,7 +231,8 @@ export function AdaptiveResultsHub({ initialFilter = "ALL", compact = false }: A
   const maxObservedDay = useMemo(() => {
     let maxDay = 0;
     for (const card of allCards) {
-      if (card.after?.verifiedAt) {
+      const isLiveVerified = card.after?.verificationStatus === "VERIFIED" || card.after?.verificationStatus === "VERIFIED_LIVE";
+      if (isLiveVerified && card.after?.verifiedAt) {
         const vDate = new Date(card.after.verifiedAt);
         const day = Math.max(1, Math.min(21, Math.floor((nowMs - vDate.getTime()) / 86400000)));
         if (day > maxDay) maxDay = day;
@@ -275,7 +276,13 @@ export function AdaptiveResultsHub({ initialFilter = "ALL", compact = false }: A
       />
 
       {/* 2. 21-Day Multi-Pillar Observation Pipeline Stepper */}
-      <MilestoneStepper day={maxObservedDay || 1} totalDays={21} />
+      <MilestoneStepper
+        day={maxObservedDay || 1}
+        totalDays={21}
+        hasObservations={maxObservedDay > 0}
+        verifiedLiveCount={metrics.verifiedLive}
+        totalFixes={allCards.length}
+      />
 
       {/* 3. Filter Ribbon with View Switcher */}
       <div className="flex flex-col gap-2.5 rounded-2xl border border-brand-200 bg-surface-1 p-3 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
@@ -385,7 +392,8 @@ export function AdaptiveResultsHub({ initialFilter = "ALL", compact = false }: A
               </thead>
               <tbody className="divide-y divide-brand-200/60">
                 {filteredCards.map((card) => {
-                  const verifiedDate = card.after?.verifiedAt ? new Date(card.after.verifiedAt) : null;
+                  const isLiveVerified = card.after?.verificationStatus === "VERIFIED" || card.after?.verificationStatus === "VERIFIED_LIVE";
+                  const verifiedDate = isLiveVerified && card.after?.verifiedAt ? new Date(card.after.verifiedAt) : null;
                   const daysObserved = verifiedDate
                     ? Math.max(1, Math.floor((nowMs - verifiedDate.getTime()) / 86400000))
                     : 1;
@@ -413,7 +421,7 @@ export function AdaptiveResultsHub({ initialFilter = "ALL", compact = false }: A
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <MilestoneStepper day={daysObserved} compact />
+                          <MilestoneStepper day={daysObserved} compact hasObservations={Boolean(verifiedDate)} />
                         </td>
                         <td className="px-4 py-3">
                           {(() => {

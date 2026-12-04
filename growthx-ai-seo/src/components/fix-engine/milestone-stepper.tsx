@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 interface MilestoneStepperProps {
   day?: number;
   totalDays?: number;
+  hasObservations?: boolean;
+  verifiedLiveCount?: number;
+  totalFixes?: number;
   compact?: boolean;
   className?: string;
 }
@@ -13,14 +16,25 @@ interface MilestoneStepperProps {
 export function MilestoneStepper({
   day = 1,
   totalDays = 21,
+  hasObservations = day > 0,
+  verifiedLiveCount = 0,
+  totalFixes = 0,
   compact = false,
   className,
 }: MilestoneStepperProps) {
-  const safeDay = Math.max(1, Math.min(day, totalDays));
-  const currentStage = safeDay < 7 ? 1 : safeDay < 18 ? 2 : 3;
-  const pct = Math.min(100, Math.round((safeDay / totalDays) * 100));
+  const safeDay = hasObservations ? Math.max(1, Math.min(day, totalDays)) : 0;
+  const currentStage = !hasObservations ? 0 : safeDay < 7 ? 1 : safeDay < 18 ? 2 : 3;
+  const pct = hasObservations ? Math.min(100, Math.round((safeDay / totalDays) * 100)) : 0;
 
   if (compact) {
+    if (!hasObservations) {
+      return (
+        <div className={cn("w-44 text-[10.5px] font-medium text-brand-500", className)}>
+          Awaiting live verification
+        </div>
+      );
+    }
+
     return (
       <div className={cn("space-y-1.5 w-44", className)}>
         <div className="flex items-center justify-between text-[10.5px]">
@@ -65,7 +79,7 @@ export function MilestoneStepper({
           <span className="font-bold text-brand-950">21-Day Multi-Pillar Observation Pipeline</span>
         </div>
         <div className="flex items-center gap-2 font-mono text-[11px] text-brand-600">
-          <span>Day {safeDay} of {totalDays}</span>
+          <span>{hasObservations ? `Day ${safeDay} of ${totalDays}` : "Observation not started"}</span>
           <span>·</span>
           <span className="text-brand-950 font-bold">{pct}% Observed</span>
         </div>
@@ -76,22 +90,24 @@ export function MilestoneStepper({
         {/* Step 1 */}
         <div className={cn(
           "rounded-xl p-3 border transition-colors",
-          currentStage >= 1
+          hasObservations
             ? "border-signal-400/60 bg-surface-1 shadow-2xs"
             : "border-brand-200/60 bg-surface-2/40 opacity-70",
         )}>
           <div className="flex items-center gap-2 mb-1">
             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-signal-400 text-signal-ink font-bold text-[10px]">
-              <CheckCircle2 size={12} />
+              {hasObservations ? <CheckCircle2 size={12} /> : "1"}
             </span>
             <span className="font-bold text-brand-950 text-xs">Stage 1: Live Deployment</span>
           </div>
           <p className="text-[11px] text-brand-500 leading-snug">
-            Code verified live in HTML DOM by Reigel crawler. Baseline metrics recorded.
+            Re-crawl after deployment to verify the change in live HTML and start observation.
           </p>
           <span className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold text-success-700 bg-success-50/80 px-2 py-0.5 rounded-md border border-success-200">
             <CheckCircle2 size={11} className="text-success-600" />
-            100% Live in HTML
+            {hasObservations
+              ? `${verifiedLiveCount} of ${totalFixes} fixes verified live`
+              : "Awaiting live verification"}
           </span>
         </div>
 
@@ -114,11 +130,10 @@ export function MilestoneStepper({
             <span className="font-bold text-brand-950 text-xs">Stage 2: Re-indexing</span>
           </div>
           <p className="text-[11px] text-brand-500 leading-snug">
-            Googlebot and generative AI assistants crawl fresh HTML tags. Daily signals tracked.
+            Compare Google indexing, traffic, and AI citations when those sources are connected and measured.
           </p>
-          <span className="mt-2 inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-signal-400 bg-surface-2 px-2 py-0.5 rounded-md border border-brand-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-signal-400 animate-ping" />
-            Active Observation
+          <span className="mt-2 inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-brand-600 bg-surface-2 px-2 py-0.5 rounded-md border border-brand-200">
+            {currentStage >= 2 ? "Active observation" : "Not started"}
           </span>
         </div>
 
@@ -139,10 +154,10 @@ export function MilestoneStepper({
             <span className="font-bold text-brand-950 text-xs">Stage 3: Lift Confirmation</span>
           </div>
           <p className="text-[11px] text-brand-500 leading-snug">
-            AI checks traffic delta. Wins locked in; flat results trigger follow-up schema PR.
+            Review observed search and traffic changes; distinguish measured results from unavailable data.
           </p>
           <span className="mt-2 inline-block font-mono text-[10px] font-bold text-brand-600 bg-surface-2 px-2 py-0.5 rounded-md border border-brand-200">
-            Day 21 Evaluation
+            {currentStage === 3 ? "Evaluation in progress" : "Starts after observation"}
           </span>
         </div>
       </div>

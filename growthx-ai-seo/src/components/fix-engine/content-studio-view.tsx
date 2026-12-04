@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { api, type GrowthOpportunity } from "@/lib/api-client";
+import { StatusNote } from "@/components/ui/console";
 import type { ContentStudioKind, ContentStudioPiece } from "@/lib/api-types";
 import { errorMessage } from "@/lib/error-message";
 import { useWorkspace } from "@/hooks/use-growthx";
@@ -363,7 +364,7 @@ export function ContentStudioView({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <p className="text-[11px] text-brand-400">
-            Zero invented statistics, prices, or testimonials — missing business facts are marked <code className="font-mono">[CONFIRM: ...]</code> for review.
+            Unsupported factual claims are marked <code className="font-mono">[CONFIRM: ...]</code>. Review business and product claims before approval.
           </p>
           <button
             type="button"
@@ -473,6 +474,9 @@ export function ContentStudioView({
             </div>
           ) : (
             <>
+              <StatusNote tone="warn">
+                AI claim checks are a review aid, not proof that a claim is true. Confirm product, health, quality, testing, logistics, and commercial statements with the business before approval or publishing.
+              </StatusNote>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-200/70 pb-3">
                 <div>
                   <span className="font-mono text-[10px] font-bold uppercase text-brand-500">
