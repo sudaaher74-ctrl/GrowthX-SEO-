@@ -259,6 +259,6 @@ test('manual findings stay out of batches and legacy GitHub connections require 
   await expect(dialog.getByText(automatic.title, { exact: true })).toBeVisible();
   await expect(dialog.getByText(manual.title, { exact: true })).toHaveCount(0);
   await expect(dialog.getByText('Reconnect required', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /Create 1 Unified PR/ })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: /Prepare draft PR/ })).toBeDisabled();
   await expect(dialog.getByRole('link', { name: 'Open GitHub setup' })).toHaveAttribute('href', '/fix-engine?tab=github-fixes');
 });
