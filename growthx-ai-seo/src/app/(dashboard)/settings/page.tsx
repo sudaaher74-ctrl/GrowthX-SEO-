@@ -87,6 +87,7 @@ import {
 import { resetTour } from "@/hooks/use-tour";
 import { formatTokens, formatTokensExact, isActive, refillDate, standingOf } from "@/lib/tokens";
 import { api, type GoogleProviderStatus, type Role } from "@/lib/api-client";
+import { requireSuccessfulSync } from "@/hooks/use-google";
 import type { AutomationRun } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/error-message";
@@ -642,31 +643,37 @@ function IntegrationsView() {
 
   // Manual Sync Google Provider
   const syncGoogle = useMutation({
-    mutationFn: async (provider: string) => {
-      if (provider === "search_console") return api.gscSync(projectId!);
-      if (provider === "analytics") return api.ga4Sync(projectId!);
+    mutationFn: async (provider: "search_console" | "analytics") => {
+      const result = provider === "search_console" ? await api.gscSync(projectId!) : await api.ga4Sync(projectId!);
+      return requireSuccessfulSync(provider === "search_console" ? "Search Console" : "Google Analytics", result);
     },
-    onSuccess: () => {
-      setActionNotice({ type: "success", text: "Manual sync completed across 7d, 28d, and 90d windows." });
-      for (const key of [
-        "executive-summary",
-        "google-connections",
-        "gsc-dash-series",
-        "ga4-dash-series",
-        "ga4-report",
-        "ga4-realtime",
-        "google-overview",
-        "google-pages",
-        "google-gsc-summary",
-        "google-gsc-timeseries",
-        "google-gsc-queries",
-        "google-gsc-pages",
-      ]) {
-        qc.invalidateQueries({ queryKey: [key, projectId] });
-      }
-      qc.invalidateQueries({ queryKey: ["gsc-summary"] });
-      qc.invalidateQueries({ queryKey: ["ga4-summary"] });
-      qc.invalidateQueries({ queryKey: ["ga4-report"] });
+    onSuccess: async (result, provider) => {
+      const source = provider === "search_console" ? "Search Console" : "Google Analytics";
+      setActionNotice({
+        type: "success",
+        text: `${source} sync completed. Google returned ${result.rowsWritten ?? 0} rows. This is the latest data the connected service has made available; Search Console figures can take a few days to appear.`,
+      });
+    },
+    onSettled: async () => {
+      await Promise.all([
+        ...[
+          "executive-summary",
+          "google-connections",
+          "gsc-dash-series",
+          "ga4-dash-series",
+          "ga4-report",
+          "ga4-realtime",
+          "google-overview",
+          "google-pages",
+          "google-gsc-summary",
+          "google-gsc-timeseries",
+          "google-gsc-queries",
+          "google-gsc-pages",
+        ].map((key) => qc.invalidateQueries({ queryKey: [key, projectId] })),
+        qc.invalidateQueries({ queryKey: ["gsc-summary"] }),
+        qc.invalidateQueries({ queryKey: ["ga4-summary"] }),
+        qc.invalidateQueries({ queryKey: ["ga4-report"] }),
+      ]);
     },
     onError: (err) => setActionNotice({ type: "error", text: errorMessage(err) }),
   });

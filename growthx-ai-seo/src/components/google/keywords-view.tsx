@@ -25,9 +25,9 @@ import { Caveat, Chip, EmptyNote, Gate, SearchRowsTable, detectSearchIntent, typ
 import { Table, Td, Th, Tr } from "@/components/ui/console";
 import { KeywordIdeasView } from "@/components/google/keyword-ideas-view";
 import { OrganicSearchCharts } from "@/components/google/organic-search-charts";
-import { useGoogleKeywords, useGscCtrOpportunities, useGscDeclining, useGscQueries, useGscStriking } from "@/hooks/use-google";
+import { useGoogleKeywords, useGoogleRefresh, useGscCtrOpportunities, useGscDeclining, useGscQueries, useGscStriking } from "@/hooks/use-google";
 import { useWorkspace } from "@/hooks/use-growthx";
-import { visibilityJourneyApi } from "@/lib/api-client";
+import { api, visibilityJourneyApi } from "@/lib/api-client";
 import { count, pathOf, percent, position } from "@/lib/google-format";
 import { stagingEngine } from "@/lib/staging-engine";
 import { cn } from "@/lib/utils";
@@ -59,6 +59,7 @@ export function KeywordsView() {
   }
 
   const [search, setSearch] = useState("");
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [positionRange, setPositionRange] = useState<"ALL" | "PAGE_1" | "PAGE_2" | "PAGE_3_PLUS">("ALL");
   const [intentFilter, setIntentFilter] = useState<"ALL" | SearchIntent>("ALL");
   const [sortBy, setSortBy] = useState<"clicks" | "impressions" | "position" | "ctr">("clicks");
@@ -67,6 +68,15 @@ export function KeywordsView() {
   const ctr = useGscCtrOpportunities(projectId);
   const declining = useGscDeclining(projectId);
   const movement = useGoogleKeywords(projectId);
+  const googleConnections = useQuery({
+    queryKey: ["google-connections", projectId],
+    queryFn: () => api.googleConnections(projectId!),
+    enabled: Boolean(projectId),
+    retry: false,
+  });
+  const searchConsole = googleConnections.data?.providers.find((provider) => provider.id === "search_console");
+  const searchConsoleConnected = searchConsole?.status === "CONNECTED" && Boolean(searchConsole.selectedResourceId);
+  const googleRefresh = useGoogleRefresh(projectId);
   const aiJourney = useQuery({
     queryKey: ["keywords-ai-journey", projectId],
     queryFn: () => visibilityJourneyApi.read(projectId!),
@@ -384,6 +394,25 @@ export function KeywordsView() {
   const newCount = movement.query.data?.new?.length ?? 0;
   const strikingCount = striking.query.data?.length ?? strikingQueries.length;
 
+  const syncSearchConsole = () => {
+    if (!projectId || !searchConsoleConnected || googleRefresh.isPending) return;
+    setSyncMessage(null);
+    googleRefresh.mutate(
+      { searchConsole: true, analytics: false },
+      {
+        onSuccess: (outcomes) => {
+          const synced = outcomes.find((outcome) => outcome.name === "Search Console");
+          setSyncMessage(
+            synced?.rowsWritten
+              ? `Search Console updated ${synced.rowsWritten.toLocaleString()} rows. This is the latest data Google has made available; recent traffic can take a few days to appear.`
+              : "Search Console sync completed. No new rows were returned, so your saved traffic data remains available. Google may take a few days to publish recent data.",
+          );
+        },
+        onError: (error) => setSyncMessage(`Search Console sync failed: ${error instanceof Error ? error.message : "Please try again."}`),
+      },
+    );
+  };
+
   return (
     <div className="space-y-5">
       {/* ── EXECUTIVE SEARCH PERFORMANCE BAROMETER ── */}
@@ -391,9 +420,6 @@ export function KeywordsView() {
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-signal-400 text-signal-ink font-bold shadow-2xs">
-                <Target size={18} />
-              </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-[14.5px] font-bold text-brand-950">
@@ -414,12 +440,35 @@ export function KeywordsView() {
                   )}
                 </div>
                 <p className="mt-0.5 text-[11.5px] text-brand-400">
-                  Search Console telemetry: ranking distribution, striking distance, and CTR lifts.
+                  Latest available Google Search Console data. Recent search figures can take a few days to appear.
+                </p>
+                <p className="mt-1 text-[11px] text-brand-500" aria-live="polite">
+                  {searchConsole?.lastSyncedAt
+                    ? `Last synced ${new Date(searchConsole.lastSyncedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`
+                    : searchConsoleConnected ? "Not synced yet" : "Connect Search Console to load your search traffic."}
+                  {syncMessage ? ` · ${syncMessage}` : ""}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {searchConsoleConnected ? (
+                <button
+                  type="button"
+                  onClick={syncSearchConsole}
+                  disabled={googleRefresh.isPending}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200/80 bg-surface-1 px-3 py-1.5 text-[11.5px] font-semibold text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-60 transition-colors shadow-2xs"
+                >
+                  <span>{googleRefresh.isPending ? "Syncing…" : "Sync Search Console"}</span>
+                </button>
+              ) : (
+                <Link
+                  href="/settings?tab=integrations"
+                  className="inline-flex items-center rounded-lg border border-brand-200/80 bg-surface-1 px-3 py-1.5 text-[11.5px] font-semibold text-brand-800 hover:bg-brand-50 transition-colors shadow-2xs"
+                >
+                  {searchConsole?.status === "NEEDS_REAUTH" ? "Reconnect Search Console" : "Connect Search Console"}
+                </Link>
+              )}
               <Link
                 href="/fix-engine"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-signal-400 px-3.5 py-1.5 text-[11.5px] font-bold text-signal-ink shadow-xs transition-all hover:bg-signal-500 active:scale-[0.98]"

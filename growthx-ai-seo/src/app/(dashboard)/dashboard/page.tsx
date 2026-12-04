@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
 import { SEVERITY_ORDER, SEVERITY_PLAIN } from "@/lib/plain-language";
 import { errorMessage } from "@/lib/error-message";
 import { useGa4Report } from "@/hooks/use-ga4-report";
-import { invalidateAllGoogleQueries } from "@/hooks/use-google";
+import { invalidateAllGoogleQueries, requireSuccessfulSync } from "@/hooks/use-google";
 import {
   CardSkeletonShimmer,
   ChartSkeletonShimmer,
@@ -201,7 +201,7 @@ export default function UnifiedDashboardPage() {
   );
 
   const gscSyncMutation = useMutation({
-    mutationFn: () => api.gscSync(projectId!),
+    mutationFn: async () => requireSuccessfulSync("Search Console", await api.gscSync(projectId!)),
     onSettled: () => {
       invalidateAllGoogleQueries(queryClient, projectId);
     },

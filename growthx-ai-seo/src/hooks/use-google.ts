@@ -30,10 +30,20 @@ const ALL_GOOGLE_QUERY_PREFIXES = [
 ] as const;
 
 export function invalidateAllGoogleQueries(queryClient: QueryClient, projectId: string | null | undefined) {
-  if (!projectId) return;
-  for (const key of ALL_GOOGLE_QUERY_PREFIXES) {
-    void queryClient.invalidateQueries({ queryKey: [key, projectId] });
-  }
+  if (!projectId) return Promise.resolve();
+  return Promise.all(
+    ALL_GOOGLE_QUERY_PREFIXES.map((key) =>
+      queryClient.invalidateQueries({ queryKey: [key, projectId] }),
+    ),
+  ).then(() => undefined);
+}
+
+export type GoogleSyncResult = { status: string; rowsWritten?: number; failedGrains?: string[] };
+
+export function requireSuccessfulSync(source: string, result: GoogleSyncResult): GoogleSyncResult {
+  if (result.status === "SUCCEEDED") return result;
+  const details = result.failedGrains?.length ? ` Failed data types: ${result.failedGrains.join(", ")}.` : "";
+  throw new Error(`${source} sync ${result.status.toLowerCase()}.${details}`);
 }
 
 /**
@@ -92,18 +102,23 @@ export function useGoogleRefresh(projectId: string | null | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (sources: { searchConsole: boolean; analytics: boolean }) => {
-      const jobs: { name: string; run: () => Promise<unknown> }[] = [];
+      const jobs: { name: string; run: () => Promise<GoogleSyncResult> }[] = [];
       if (sources.searchConsole) jobs.push({ name: "Search Console", run: () => api.gscSync(projectId!) });
       if (sources.analytics) jobs.push({ name: "Google Analytics", run: () => api.ga4Sync(projectId!) });
       const results = await Promise.allSettled(jobs.map((j) => j.run()));
-      const failures = results.flatMap((r, i) =>
-        r.status === "rejected" ? [`${jobs[i].name}: ${errorMessage(r.reason)}`] : [],
-      );
+      const failures = results.flatMap((r, i) => {
+        if (r.status === "rejected") return [`${jobs[i].name}: ${errorMessage(r.reason)}`];
+        try {
+          requireSuccessfulSync(jobs[i].name, r.value);
+          return [];
+        } catch (error) {
+          return [`${errorMessage(error)}`];
+        }
+      });
       if (failures.length > 0) throw new Error(failures.join(" "));
+      return results.flatMap((r, i) => r.status === "fulfilled" ? [{ name: jobs[i].name, ...r.value }] : []);
     },
-    onSettled: () => {
-      invalidateAllGoogleQueries(queryClient, projectId);
-    },
+    onSettled: () => invalidateAllGoogleQueries(queryClient, projectId),
   });
 }
 
