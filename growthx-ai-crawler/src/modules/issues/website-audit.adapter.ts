@@ -20,7 +20,7 @@ export class WebsiteAuditAdapter implements FindingAdapter {
 
     if (!project) return [];
 
-    const { groups } = await this.issueGroupService.groupsForProject(projectId, { status: 'OPEN' });
+    const { groups } = await this.issueGroupService.groupsForProject(projectId, { status: 'OPEN' }, 28, true);
 
     return groups.map((group) => {
       const category: NormalisedFinding['category'] =
@@ -60,7 +60,7 @@ export class WebsiteAuditAdapter implements FindingAdapter {
         confidence,
         impact: group.impact,
         fixClass: group.fixClass,
-        affectedPages: group.sampleUrls,
+        affectedPages: group.affectedUrls ?? group.sampleUrls,
         affectedCount: group.affectedCount,
         detailType: 'ISSUE_GROUP',
         detailRef: group.groupKey,

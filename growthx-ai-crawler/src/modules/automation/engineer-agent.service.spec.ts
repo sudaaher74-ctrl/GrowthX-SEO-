@@ -398,6 +398,20 @@ describe('EngineerAgentService', () => {
     await expect(fs.stat(dir)).rejects.toThrow();
   });
 
+  it.each(['already present', 'not verified', 'not correctly configured'])('preserves a review without promoting summary "%s" to live evidence', async summary => {
+    replies.push(act({ tool: 'read', path: 'app/page.tsx' }), act({
+      tool: 'finish', outcome: 'NO_CHANGE_REQUIRED', path: 'app/page.tsx',
+      old: 'Old title', summary, nextStep: 'Compare the deployed title with the intended title.',
+    }));
+    const run = await service.run('proj_1', 'org_1', 'Investigate the homepage title for a traffic opportunity.');
+    expect(run.status).toBe(AutomationRunStatus.AWAITING_REVIEW);
+    expect(run.steps).toEqual(expect.arrayContaining([expect.objectContaining({
+      step: 'repository_review', liveVerification: 'PENDING', inspectedFiles: ['app/page.tsx'],
+    })]));
+    expect(git.createPullRequest).not.toHaveBeenCalled();
+    expect(git.commitAndPush).not.toHaveBeenCalled();
+  });
+
   it('refuses to change package.json even when the model tries, and reports it back to the model', async () => {
     replies.push(
       act({ tool: 'read', path: 'package.json' }),
@@ -500,7 +514,7 @@ describe('EngineerAgentService', () => {
     };
     replies.push(
       act({ tool: 'read', path: 'app/page.tsx' }),
-      act({ tool: 'edit', path: 'app/page.tsx', old: 'Old title', new: 'Pune A2 Milk Delivery' }),
+      act({ tool: 'edit', path: 'app/page.tsx', findingId: 'finding_traffic_1', targetUrl: 'https://acme.in/', old: 'Old title', new: 'Pune A2 Milk Delivery' }),
       act({ tool: 'finish', summary: 'Added Pune title.' }),
     );
 
@@ -518,12 +532,7 @@ describe('EngineerAgentService', () => {
       after: 'Pune A2 Milk Delivery',
       file: 'app/page.tsx',
     });
-    expect(prisma.growthOpportunity.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'finding_traffic_1' },
-        data: expect.objectContaining({ lifecycle: 'VERIFYING' }),
-      }),
-    );
+    expect(prisma.growthOpportunity.update).not.toHaveBeenCalled();
   });
 
   it('requires a fresh read after a failed edit before allowing another edit', async () => {

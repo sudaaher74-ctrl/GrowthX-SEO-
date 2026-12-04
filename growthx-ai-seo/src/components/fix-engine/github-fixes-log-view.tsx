@@ -533,10 +533,10 @@ export function GitHubFixesLogView({
   const verifiedRepoRuns = useMemo(
     () =>
       runs
-        .filter((run) => run.status === "FAILED")
+        .filter((run) => run.status === "FAILED" || run.steps.some(s => s.step === "repository_review"))
         .map((run) => ({ run, ctx: resolveRunContext(run, allFindings) }))
         .filter(({ run, ctx }) => {
-          if (!ctx.isVerifiedInRepo) return false;
+          if (!ctx.isVerifiedInRepo && !run.steps.some(s => s.step === "repository_review")) return false;
           return (
             (moduleFilter === "ALL" || ctx.moduleId === moduleFilter) &&
             (!searchQuery.trim() ||
@@ -550,7 +550,7 @@ export function GitHubFixesLogView({
   const failedTaskRuns = useMemo(
     () =>
       runs
-        .filter((run) => run.status === "FAILED")
+        .filter((run) => run.status === "FAILED" || run.steps.some(s => s.step === "repository_review"))
         .map((run) => ({ run, ctx: resolveRunContext(run, allFindings) }))
         .filter(({ run, ctx }) => {
           if (ctx.isVerifiedInRepo) return false;
@@ -803,11 +803,12 @@ export function GitHubFixesLogView({
       const rawCandidates =
         payload.findingIds && payload.findingIds.length > 0
           ? allFindings.filter((f) => payload.findingIds!.includes(f.id))
-          : filteredFindings.filter((f) => classifyFindingExecution(f).canGitHubPr).slice(0, 6);
+          : filteredFindings.filter((f) => classifyFindingExecution(f).canGitHubPr).slice(0, 8);
+      if (payload.findingIds?.some(id => !rawCandidates.some(f => f.id === id))) throw new Error("A selected finding is unavailable. Refresh the plan.");
       const candidates = rawCandidates.filter((f) => classifyFindingExecution(f).canGitHubPr);
 
-      if (candidates.length === 0) {
-        const externalMatch = rawCandidates[0] ? classifyFindingExecution(rawCandidates[0]).externalRoute : null;
+      if (!candidates.length || (payload.findingIds?.length && candidates.length !== rawCandidates.length)) {
+        const externalMatch = rawCandidates.map(classifyFindingExecution).find(mode => !mode.canGitHubPr)?.externalRoute;
         throw new Error(
           externalMatch
             ? `${externalMatch.reason} Use "${externalMatch.label}" instead of opening a GitHub PR.`
@@ -833,7 +834,7 @@ export function GitHubFixesLogView({
       setTrackedRunId(run.id);
       setActionBanner({
         tone: "good",
-        text: `GitHub Fix Task started (Run #${run.id.slice(0, 8)}). Watch the live Task Status tracker below — it will turn green with your Pull Request link as soon as the task finishes.`,
+        text: `GitHub Fix Task started (Run #${run.id.slice(0, 8)}). Follow the run below for its review outcome or draft pull request.`,
       });
       invalidateAll();
     },
@@ -1654,7 +1655,7 @@ export function GitHubFixesLogView({
                 >
                   Apply via CMS (WP / Shopify / Webflow)
                 </ActionButton>
-                {readyLowRiskGroups.length > 0 && connectedRepo && (
+                {moduleFilter === "WEBSITE" && readyLowRiskGroups.length > 0 && connectedRepo && (
                   <ActionButton
                     disabled={!connectedRepo || runLowRiskFixesMutation.isPending}
                     icon={<Wrench size={12} />}
@@ -1671,7 +1672,7 @@ export function GitHubFixesLogView({
                   >
                     {runLowRiskFixesMutation.isPending
                       ? "Preparing Audit PR…"
-                      : `Quick-Fix ${count(readyLowRiskGroups.length)} Audit Groups`}
+                      : `Prepare audit draft (up to 25 issues)`}
                   </ActionButton>
                 )}
                 <ActionButton
@@ -1719,7 +1720,7 @@ export function GitHubFixesLogView({
               </div>
             ) : (
               <div className="divide-y rounded-xl border border-brand-200 bg-surface-1">
-                {filteredFindings.slice(0, 12).map((f) => {
+                {filteredFindings.map((f) => {
                   const group = groupOf(f.source);
                   const execMode = classifyFindingExecution(f);
                   const checked = selectedFindingIds.includes(f.id);
@@ -1727,13 +1728,13 @@ export function GitHubFixesLogView({
                   const fRun = findingRunMap.get(f.id);
                   const matchedPr = prChanges.find(
                     (c) =>
-                      c.findingTitle === f.title,
+                      c.issueId === f.id,
                   );
                   const prUrl = fRun?.pullRequestUrl || matchedPr?.pullRequestUrl || null;
                   const isVerifiedInRepoRun = Boolean(
                     fRun && fRun.status === "FAILED" && /^No repository change needed:/i.test(fRun.error || ""),
                   );
-                  const isTaskComplete = matchedPr?.verification === "MATCHED";
+                  const isTaskComplete = f.affectedPages.length === 1 && matchedPr?.url === f.affectedPages[0] && matchedPr.verification === "MATCHED";
                   const isConfirmedByWorkflow = ["VERIFIED", "MEASURED", "RESOLVED"].includes(lc);
                   const isPrMerged = matchedPr?.reviewState === "MERGED";
                   const isPrAwaitingMerge = Boolean(prUrl) && !isPrMerged && !isTaskComplete;
@@ -1787,7 +1788,7 @@ export function GitHubFixesLogView({
                                 ✓ {isTaskComplete ? "Verified Live" : "Confirmed Fixed"}
                               </Pill>
                             ) : isVerifiedInRepoRun ? (
-                              <Pill tone="good">✓ Verified in Code</Pill>
+                              <Pill tone="good">Repository review only</Pill>
                             ) : isPrMerged ? (
                               <Pill tone={matchedPr?.verification === "UNSUPPORTED" ? "warn" : "warn"}>
                                 {matchedPr?.verification === "UNSUPPORTED" ? "Merged · Manual Check Needed" : "Merged · Checking Live Site"}
@@ -2321,7 +2322,7 @@ export function GitHubFixesLogView({
                         <div className="flex flex-wrap items-center gap-2">
                           <Pill tone="info">{ev.actor || "CMS"}</Pill>
                           <Pill tone={ev.verificationStatus === "VERIFIED" ? "good" : "warn"}>
-                            {ev.verificationStatus === "VERIFIED" ? "Verified Live" : ev.eventType}
+                            {ev.eventType.replace(/_/g, " ")}
                           </Pill>
                           <span className="font-mono text-[11px] text-brand-400">
                             {new Date(ev.createdAt).toLocaleString()}
@@ -2349,11 +2350,11 @@ export function GitHubFixesLogView({
               </div>
             )}
 
-            {/* Repository Verification Checks (Already Implemented in Code) */}
+            {/* Repository reviews (Already Implemented in Code) */}
             {verifiedRepoRuns.length > 0 && (
               <div className="space-y-2.5">
                 <h3 className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-brand-500">
-                  Repository Verification Checks ({count(verifiedRepoRuns.length)})
+                  Repository reviews ({count(verifiedRepoRuns.length)})
                 </h3>
                 {verifiedRepoRuns.map(({ run, ctx }) => (
                   <article key={run.id} className="space-y-2 rounded-xl border border-success-200 bg-success-50/40 p-4 shadow-2xs">
@@ -2361,36 +2362,15 @@ export function GitHubFixesLogView({
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Pill tone="info">{ctx.moduleLabel}</Pill>
-                          <Pill tone="good">✓ Verified in Code</Pill>
+                          <Pill tone="good">Repository review only</Pill>
                           <span className="font-mono text-[11px] text-brand-500">
                             Run #{run.id.slice(0, 8)} · {relativeTime(run.finishedAt || run.startedAt)}
                           </span>
                         </div>
                         <h4 className="text-[13px] font-bold text-brand-950">{ctx.headline}</h4>
-                        <p className="text-[12px] text-success-800">{run.error}</p>
+                        <p className="text-[12px] text-success-800">{run.steps.find(s => s.step === "repository_review")?.detail || run.error}</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        {ctx.matchedFindings.some((mf) => !["VERIFIED", "RESOLVED"].includes(mf.lifecycle ?? "")) && (
-                          <ActionButton
-                            icon={<CheckCircle2 size={12} />}
-                            onClick={() => {
-                              for (const mf of ctx.matchedFindings) {
-                                transition.mutate({
-                                  id: mf.id,
-                                  to: "RESOLVED",
-                                  reason: `Verified in repository by Run #${run.id.slice(0, 8)}`,
-                                });
-                              }
-                              dismissRunMutation.mutate(run.id);
-                              setActionBanner({
-                                tone: "good",
-                                text: `Confirmed "${ctx.headline}" fixed and archived verification check.`,
-                              });
-                            }}
-                          >
-                            Confirm Fixed
-                          </ActionButton>
-                        )}
                         <ActionButton
                           icon={<CircleX size={12} />}
                           disabled={dismissRunMutation.isPending}
@@ -2530,7 +2510,7 @@ export function GitHubFixesLogView({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         {ctx.isVerifiedInRepo ? (
-                          <Pill tone="good">Verified in Code</Pill>
+                          <Pill tone="good">Repository review</Pill>
                         ) : (
                           <Pill tone="bad">Failed</Pill>
                         )}

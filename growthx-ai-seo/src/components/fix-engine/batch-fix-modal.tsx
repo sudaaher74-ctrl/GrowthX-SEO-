@@ -35,7 +35,7 @@ function defaultTargetUrl(finding: GrowthOpportunity, domain: string | null): st
     const cleanDomain = domain.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
     return `https://${cleanDomain}${first.startsWith("/") ? first : `/${first}`}`;
   }
-  return domain ? `https://${domain.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}/` : "";
+  return "";
 }
 
 export function BatchFixModal({
@@ -64,7 +64,7 @@ export function BatchFixModal({
       map[f.id] = {
         targetUrl: defaultTargetUrl(f, domain),
         field: inferField(f),
-        afterValue: f.recommendedAction.slice(0, 300),
+        afterValue: "",
       };
     }
     return map;
@@ -113,7 +113,7 @@ export function BatchFixModal({
         const draft = edits[f.id] ?? {
           targetUrl: defaultTargetUrl(f, domain),
           field: inferField(f),
-          afterValue: f.recommendedAction.slice(0, 300),
+          afterValue: "",
         };
         return {
           findingId: f.id,
@@ -124,6 +124,7 @@ export function BatchFixModal({
           publishMode,
         };
       });
+      if (items.some(item => !item.afterValue.trim() || !item.targetUrl.trim())) throw new Error("Enter approved replacement content and a destination URL for each finding.");
       return api.batchApplyCmsFixes(projectId, {
         platform,
         publishMode,
@@ -274,7 +275,7 @@ export function BatchFixModal({
                 const draft = edits[f.id] ?? {
                   targetUrl: defaultTargetUrl(f, domain),
                   field: inferField(f),
-                  afterValue: f.recommendedAction.slice(0, 300),
+                  afterValue: "",
                 };
                 return (
                   <div key={f.id} className="p-3 space-y-2 text-xs">
@@ -406,7 +407,7 @@ export function BatchFixModal({
           {target === "GITHUB" ? (
             <button
               type="button"
-              disabled={isBusy || !githubConnected}
+              disabled={isBusy || !githubConnected || !!githubDone || findings.length > 8}
               onClick={() => runGitHubBatch.mutate()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-4 py-2 text-xs font-bold text-signal-ink hover:bg-signal-500 transition cursor-pointer disabled:opacity-50"
             >
@@ -418,7 +419,7 @@ export function BatchFixModal({
               <span>
                 {runGitHubBatch.isPending
                   ? "Preparing Unified PR…"
-                  : `Create 1 Unified PR (${findings.length} Fixes)`}
+                  : findings.length > 8 ? "Select up to 8 findings per GitHub run" : `Prepare draft PR (${findings.length} findings)`}
               </span>
             </button>
           ) : (

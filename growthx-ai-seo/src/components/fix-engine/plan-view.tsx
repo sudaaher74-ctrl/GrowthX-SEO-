@@ -199,7 +199,7 @@ export function PlanView({
     const targetList =
       selectedFindings.length > 0
         ? selectedFindings
-        : visibleItems.slice(0, 15).map((x) => x.finding);
+        : visibleItems.map((x) => x.finding);
     if (targetList.length === 0) return;
     const md = formatSprintPackMarkdown(targetList, domain);
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });

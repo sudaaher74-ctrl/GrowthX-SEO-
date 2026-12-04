@@ -54,7 +54,13 @@ export interface FindingRunContext {
   }>;
 }
 
+const reviewOutcomes = ['NO_CHANGE_REQUIRED', 'ALREADY_RESOLVED_IN_REPOSITORY', 'EXTERNAL_ACTION_REQUIRED', 'CMS_ACTION_REQUIRED', 'APPROVAL_REQUIRED', 'INSUFFICIENT_EVIDENCE', 'PARTIALLY_RESOLVED'] as const;
+
 interface Action {
+  outcome?: string;
+  nextStep?: string;
+  findingId?: string;
+  targetUrl?: string;
   tool?: string;
   path?: string;
   start?: number;
@@ -111,6 +117,10 @@ const ACTION_SCHEMA = {
       type: 'string',
       description: 'Full new file contents (required for create ONLY).',
     },
+    outcome: { type: 'string', enum: [...reviewOutcomes] },
+    findingId: { type: 'string', description: 'Finding that this edit addresses.' },
+    targetUrl: { type: 'string', description: 'Original affected URL mapped to this file.' },
+    nextStep: { type: 'string' },
     summary: {
       type: 'string',
       description: 'One-sentence PR summary (required for finish ONLY; never set summary on edit or replace_lines).',
@@ -148,7 +158,7 @@ Rules:
 - For page titles, locate the routes and rendered page components and update their actual metadata.
 - For sitemap, robots.txt, or canonical domain issues, check both root files (public/sitemap.xml, public/robots.txt, src/app/sitemap.ts, src/app/robots.ts, src/lib/site.ts) and monorepo app workspaces (such as growthx-ai-seo/src/lib/site.ts or growthx-ai-seo/src/app/sitemap.ts).
 - Prefer the metadata tool for React page titles, or if the metadata tool reports that a component or route is unsupported, use the edit tool to add or update <Helmet><title>...</title></Helmet> directly in the rendered page component. A registry entry alone does not update client navigation unless the page mounts its metadata component. Reuse the existing unique title when possible. Keep titles at most 60 characters. Do not rewrite descriptions or policy text when only a title fix was requested.
-- Spend at most 10 turns discovering files. Then implement a small change and finish; if required context is unavailable, explain that limitation instead of repeatedly searching.
+- For a finish without edits provide outcome, summary, nextStep, an inspected path, and its exact supporting source excerpt in old. Explain the scope and unresolved questions. Request review when ownership, intent or deployment is uncertain.
 - A page title means the document <title> metadata, not its visible H1. Preserve visible headings and content unless the instruction explicitly asks to change them.
 - Use "summary" only with "finish", in one short sentence. Edit actions contain only tool, path, old and new; do not put reasoning or commentary in any field.
 - If a fix needs unavailable configuration or cannot be implemented safely, finish without changes and explain the limitation.
@@ -525,9 +535,12 @@ export class EngineerAgentService {
       throw new BadRequestException('No selected findings are open for GitHub fixes. Refresh your plan and select a current finding.');
     }
 
+    if (options?.findingIds?.some(id => !rawRows.some(row => row.id === id))) {
+      throw new BadRequestException('Some selected findings are unavailable. Refresh the selection before executing.');
+    }
     const rows = rawRows.filter((row) => !classifyNonRepoFinding(row));
-    if (rows.length === 0) {
-      const reason = classifyNonRepoFinding(rawRows[0]);
+    if (rows.length === 0 || (options?.findingIds?.length && rows.length !== rawRows.length)) {
+      const reason = rawRows.map(classifyNonRepoFinding).find(Boolean);
       throw new BadRequestException(
         reason || 'Selected findings require an external integration or publisher action rather than a GitHub repository change.',
       );
@@ -535,10 +548,11 @@ export class EngineerAgentService {
 
     const auditGroups = rows.filter((row) => row.source === 'WEBSITE' && row.detailType === 'ISSUE_GROUP');
     if (auditGroups.length && this.websiteAudit) {
-      const current = new Set((await this.websiteAudit.collect(projectId)).map((finding) => finding.fingerprint));
+      const current = new Map((await this.websiteAudit.collect(projectId)).map(finding => [finding.fingerprint, finding]));
       if (auditGroups.some((row) => !current.has(row.detailRef ?? row.fingerprint))) {
         throw new BadRequestException('A selected finding is absent from the latest completed Website Audit. Refresh your findings before starting another GitHub run.');
       }
+      for (const row of auditGroups) row.affectedPages = current.get(row.detailRef ?? row.fingerprint)!.affectedPages ?? [];
     }
 
     const findingsContext: FindingRunContext[] = rows.map(measuredFinding).map((r: any) => ({
@@ -550,7 +564,7 @@ export class EngineerAgentService {
       affectedPages: Array.isArray(r.affectedPages) ? r.affectedPages : [],
     }));
     const websiteFindings = findingsContext.filter((finding) => finding.source === 'WEBSITE');
-    const sampleUrls = [...new Set(websiteFindings.flatMap((finding) => finding.affectedPages))].slice(0, 40);
+    const sampleUrls = [...new Set(websiteFindings.flatMap((finding) => finding.affectedPages))];
     if (sampleUrls.length) {
       const crawl = await this.prisma.crawlJob?.findFirst({
         where: { status: 'COMPLETED', website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE } },
@@ -618,11 +632,11 @@ export class EngineerAgentService {
       );
     } else if (isMetadataOrTitleFinding && !isAiOrCompetitorFinding && !isTrafficGrowthFinding) {
       lines.push(
-        `\nGuidance: Use the Repository Map and Pre-Search Hits to open exact routed page components or shared SEO components matching the affected pages. Read 60-90 lines around the target section with explicit start and end, update unique <Helmet><title>...</title></Helmet> or metadata cleanly (keep titles <= 60 chars), and finish cleanly once 1-3 key pages are updated so a pull request can be opened.`,
+        `Investigate the metadata producers for every affected URL and record any outstanding targets. A shared template change needs verification on every affected route.`,
       );
     } else if (isAiOrCompetitorFinding || isTrafficGrowthFinding) {
       lines.push(
-        `\nGuidance: Use the Repository Map to focus ONLY on primary public landing, home, about/service pages, or shared SEO head/route metadata files (never cart, checkout, login, or account screens). Even if baseline LocalBusiness schema or tags already exist, ship at least ONE concrete, factual, high-CTR improvement (sharpening <title> <= 60 chars or <meta description> <= 155 chars using ONLY verified business/city facts in the repo, adding valid FAQPage JSON-LD for real customer questions, or adding prominent contextual internal links to commercial pages). When using replace_lines, replace ONLY 1-4 anchor lines (repeating those lines plus your addition) so surrounding JSX/braces stay intact, then call finish so a pull request can be opened.`,
+        `Inspect the primary public landing or shared template only if relevant to the finding. Investigate whether the opportunity requires an owned website change. Report external actions, missing evidence or approval needs without editing unrelated files.`,
       );
     } else {
       lines.push(
@@ -698,6 +712,7 @@ export class EngineerAgentService {
     findingsContext: FindingRunContext[] = [],
   ) {
     const steps: RunStep[] = [this.step('instruction', instruction, true)];
+    for (const f of findingsContext) steps.push({ ...this.step('requested_targets', f.title, true), findingId: f.id, affectedUrls: [...f.affectedPages] } as RunStep);
     let dir = '';
     let token = '';
 
@@ -742,32 +757,11 @@ export class EngineerAgentService {
 
       if (steps.some((step) => step.step === 'stopped')) throw new Error(`The engineer stopped before completing the change. Nothing was pushed. ${outcome.summary}`);
       if (box.changed.size === 0) {
-        const verifiedInRepo = /\b(verified|already|correctly|distinct|handled|configured|present)\b/i.test(outcome.summary || '');
-        const msg = verifiedInRepo
-          ? `No repository change needed: ${clip(outcome.summary, 280)} Re-audit your live website after deploying your latest branch to refresh this finding.`
-          : 'The engineer finished without changing any files. No pull request was created.';
-        if (verifiedInRepo && findingsContext.length > 0) {
-          for (const f of findingsContext) {
-            const nextLifecycle = String(f.source || '').toUpperCase() === 'WEBSITE' ? 'VERIFYING' : 'VERIFIED';
-            await this.prisma.growthOpportunity?.update({
-              where: { id: f.id },
-              data: { lifecycle: nextLifecycle as any, lastTransitionAt: new Date() },
-            }).catch(() => undefined);
-          }
-          await this.prisma.fixImpactLedgerEvent?.create({
-            data: {
-              projectId,
-              automationRunId: runId,
-              eventType: 'CODE_VERIFIED',
-              title: `Verified in repository: ${clip(findingsContext[0].title, 90)}`,
-              description: clip(outcome.summary, 320),
-              actor: 'REIGEL_ENGINEER',
-              affectedUrl: findingsContext[0].affectedPages?.[0] || null,
-              verificationStatus: 'VERIFIED',
-            },
-          }).catch(() => undefined);
+        if (!outcome.review) {
+          return this.finish(runId, AutomationRunStatus.FAILED, steps, { error: 'The engineer finished without changing any files or supplying a supported review outcome.' });
         }
-        return this.finish(runId, AutomationRunStatus.FAILED, steps, { error: msg });
+        steps.push({ ...this.step('repository_review', outcome.review.summary, true), ...outcome.review });
+        return this.finish(runId, AutomationRunStatus.AWAITING_REVIEW, steps);
       }
       const changed = [...box.changed];
       const hasExistingCodeEdit = steps.some(
@@ -790,10 +784,10 @@ export class EngineerAgentService {
       const title = `${clip(instruction.split('\n')[0], 60)}`;
       await this.git.commitAndPush(dir, branch, `chore(reigel): ${title}`, token);
       steps.push(this.step('push', branch, true));
-      const prUrl = await this.git.createPullRequest(token, repo.owner, repo.name, `Reigel engineer: ${title}`, branch, repo.defaultBranch, this.prBody(instruction, outcome.summary, changed, validated.output), true);
+      const prUrl = await this.git.createPullRequest(token, repo.owner, repo.name, `Reigel engineer: ${title}`, branch, repo.defaultBranch, this.prBody(instruction, outcome.summary, changed, validated.output, findingsContext), true);
       steps.push(this.step('pull_request', prUrl, true));
 
-      await this.recordProofAndTransitions(projectId, runId, prUrl, steps, findingsContext).catch(() => undefined);
+      await this.recordProofAndTransitions(projectId, runId, prUrl, steps).catch(() => { steps.push(this.step('ledger_pending', 'The draft exists. Its evidence ledger needs reconciliation.', false)); });
 
       return this.finish(runId, AutomationRunStatus.AWAITING_REVIEW, steps, { branch, pullRequestUrl: prUrl, filesChanged: changed });
     } catch (error: any) {
@@ -871,7 +865,7 @@ export class EngineerAgentService {
     runId: string,
     findingsContext: FindingRunContext[] = [],
     siteOrigin = '',
-  ): Promise<{ summary: string }> {
+  ): Promise<{ summary: string; review?: Record<string, unknown> & { summary: string } }> {
     const history: { call: string; result: string }[] = [];
     const rootListing = await box.list('');
     const recon = await this.buildInitialRecon(box, instruction, findingsContext);
@@ -918,7 +912,7 @@ export class EngineerAgentService {
           turnNotice = `URGENT: Turn ${turn} of ${MAX_TURNS} (${remainingTurns} turns left). If the requested change cannot be completed safely, call {"tool":"finish","summary":"..."} now explaining the limitation. Do not exhaust remaining turns on failing retries.`;
         }
       } else if (turn >= 10 && box.changed.size === 0) {
-        turnNotice = `Turn ${turn} of ${MAX_TURNS}. You have spent ${turn - 1} turns without editing any files. Locate the target file, read it, apply the change, and finish.`;
+        turnNotice = `Turn ${turn} of ${MAX_TURNS}. You have spent ${turn - 1} turns without editing any files. Compare the target and shared files with the detection evidence, then report the justified change or review outcome.`;
       }
 
       const prompt = [
@@ -978,36 +972,7 @@ export class EngineerAgentService {
         if (box.changed.size === 0 && zeroChangeChallenges < 2 && turn <= MAX_TURNS - 2) {
           const proposedSummary = String(action.summary ?? '').trim();
           const unreadMatches = recon.matchedFiles.filter((f) => !everReadPaths.has(f)).slice(0, 6);
-          const isGrowthTask =
-            findingsContext.some((f) =>
-              ['SEARCH_CONSOLE', 'ANALYTICS', 'AI_VISIBILITY', 'COMPETITORS', 'BACKLINKS'].includes(
-                String((f as any).source || '').toUpperCase(),
-              ),
-            ) ||
-            /\b(grow|capture|improve|boost|strengthen|optimize|expand|click quality|visibility|traffic)\b/i.test(
-              instruction,
-            );
-          const claimsEdited = /\b(fixed|updated|added|changed|modified|replaced|differentiated|implemented|created|removed|repaired|corrected)\b/i.test(
-            proposedSummary,
-          );
-          const claimsAlreadyFixed = /\b(verified|already|dynamically|resolving|resolved|present|no change|ensures|configured)\b/i.test(
-            proposedSummary,
-          );
-          if (claimsEdited) {
-            zeroChangeChallenges += 1;
-            const editHint = `You wrote "${clip(proposedSummary, 160)}" in finish, but 0 files have been modified in this run. Describing a fix in finish does NOT change the repository. Call {"tool":"edit",...} or {"tool":"replace_lines",...} now to apply the actual code change to the target file(s), then call finish.`;
-            history.push({ call: 'zero-change edit check', result: editHint });
-            steps.push(this.step('review_check', clip(editHint, 300), false));
-            continue;
-          }
-          if (isGrowthTask) {
-            zeroChangeChallenges += 1;
-            const growthHint = `This is an active SEO growth/CTR optimization task ("${clip(instruction, 120)}"). Even when baseline schema or tags exist, do NOT stop with 0 changes if you can ship a safe, factual, high-ROI on-page SEO improvement. Inspect the primary route metadata, landing page, or schema files you read and apply at least one concrete improvement using {"tool":"edit",...} or {"tool":"replace_lines",...} (for example: sharpening <title> or <meta description> click-through appeal within 50-60 / 130-155 chars using ONLY verified business/location facts already in the codebase, adding valid FAQPage JSON-LD for real customer questions on the page, or improving internal anchor text/headings). Never invent unverified claims. Apply the edit now, then call finish.`;
-            history.push({ call: 'growth-task edit check', result: growthHint });
-            steps.push(this.step('review_check', clip(growthHint, 300), false));
-            continue;
-          }
-          if (unreadMatches.length > 0 || claimsAlreadyFixed) {
+          if (unreadMatches.length > 0 || !action.outcome) {
             zeroChangeChallenges += 1;
             const filesHint = unreadMatches.length
               ? ` You have NOT inspected these matching files yet: ${unreadMatches.join(', ')}. Read them first (for example, a static <link rel="canonical"> or duplicate tag in index.html or a shared SEO component often conflicts with a page component).`
@@ -1068,6 +1033,22 @@ export class EngineerAgentService {
         }
         const summary = clip(String(action.summary ?? '').trim() || 'No summary was given.', 2000);
         if (box.changed.size === 0) {
+          const path = action.path ?? '';
+          const excerpt = typeof action.old === 'string' ? action.old.trim() : '';
+          const supported = everReadPaths.has(path) && excerpt.length >= 8 &&
+            (await box.source(path)).includes(excerpt) && recon.matchedFiles.every(file => everReadPaths.has(file));
+          const proposedOutcome = action.outcome;
+          const category = reviewOutcomes.find(value => value === proposedOutcome);
+          if (category && action.nextStep?.trim() && action.summary?.trim()) {
+            const review = {
+              outcome: supported ? category : 'INSUFFICIENT_EVIDENCE',
+              summary, nextStep: action.nextStep.trim(), inspectedFiles: [...everReadPaths],
+              evidence: supported ? { path, excerpt } : null,
+              findings: findingsContext.map(f => ({ id: f.id, affectedUrls: f.affectedPages, observation: f.summary })),
+              liveVerification: 'PENDING',
+            };
+            return { summary, review };
+          }
           steps.push(this.step('finish', 'The repository contains no changes from this run.', false));
         } else {
           steps.push(this.step('finish', clip(summary, 200), true));
@@ -1251,14 +1232,14 @@ export class EngineerAgentService {
 
       const stepEntry: RunStep = this.step(action.tool!, clip(ok ? label : `${label}: ${result}`, 240), ok);
       if (ok && (isEdit || action.tool === 'create' || action.tool === 'metadata') && action.path) {
-        const matchedFinding =
-          findingsContext[editIndex % Math.max(findingsContext.length, 1)] ?? findingsContext[0];
+        const { findingId, targetUrl } = action;
+        const matchedFinding = findingsContext.find(f => f.id === findingId && !!targetUrl && f.affectedPages.includes(targetUrl));
         editIndex += 1;
         const metadataUrl = action.tool === 'metadata' && siteOrigin && action.pattern?.startsWith('/') && !action.pattern.startsWith('//') ? new URL(action.pattern, siteOrigin).href : '';
         const baseline = metadataUrl ? await this.prisma.page?.findFirst({ where: { url: metadataUrl, statusCode: 200, crawlJob: { website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE }, status: 'COMPLETED' } }, orderBy: { crawledAt: 'desc' }, select: { title: true, crawledAt: true } }) : null;
         stepEntry.change = {
           issueId: matchedFinding?.id ?? `engineer:${runId}:${action.path}:${editIndex}`,
-          url: metadataUrl || matchedFinding?.affectedPages?.[0] || '',
+          url: metadataUrl || (matchedFinding ? targetUrl! : ''),
           field: metadataUrl ? 'META_TITLE' : action.tool === 'create' ? 'NEW_FILE_CREATED' : 'CODE_AND_SEO_UPDATE',
           before: metadataUrl ? baseline?.title ?? null : action.tool === 'replace_lines' ? clip(box.lastRangeEdits.get(actionPath)?.before ?? '', 1200) : action.tool === 'edit' ? clip(action.old ?? '', 1200) : action.tool === 'metadata' ? clip(box.originals.get(action.path) ?? '', 1200) : null,
           beforeSource: metadataUrl ? 'SAVED_AUDIT' : 'REPOSITORY',
@@ -1297,7 +1278,6 @@ export class EngineerAgentService {
     runId: string,
     pullRequestUrl: string,
     steps: RunStep[],
-    findingsContext: FindingRunContext[],
   ) {
     const changeSteps = steps.filter((s) => s.change);
     for (const s of changeSteps) {
@@ -1343,18 +1323,11 @@ export class EngineerAgentService {
             after: ch.after,
           } as any,
         },
-      }).catch(() => undefined);
+      });
     }
 
-    for (const f of findingsContext) {
-      await this.prisma.growthOpportunity?.update({
-        where: { id: f.id },
-        data: {
-          lifecycle: 'VERIFYING' as any,
-          lastTransitionAt: new Date(),
-        },
-      }).catch(() => undefined);
-    }
+    // A draft PR records a proposal. Deployment and live checks own later transitions.
+
   }
 
   private async verifyRepositorySite(box: RepoSandbox, appRoot: string, siteOrigin: string, repository: string): Promise<void> {
@@ -1400,12 +1373,15 @@ export class EngineerAgentService {
     }
   }
 
-  private prBody(instruction: string, summary: string, files: string[], validationOutput: string): string {
+  private prBody(instruction: string, summary: string, files: string[], validationOutput: string, findings: FindingRunContext[]): string {
     return [
       '## Change prepared by the Reigel engineer',
       '',
       '**Instruction**',
       `> ${instruction.replace(/\n/g, '\n> ')}`,
+      '',
+      '**Requested findings and targets awaiting live checks**',
+      ...findings.flatMap(f => [`- [${f.source}] ${f.id}: ${f.title}`, ...f.affectedPages.map(url => `  - ${url}`)]),
       '',
       '**What was changed**',
       'AI-generated proposal; the following summary is not a verified runtime result. This draft requires a successful preview check on direct visits and navigation before approval.',

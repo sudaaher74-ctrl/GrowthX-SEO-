@@ -24,6 +24,7 @@ export interface IssueGroup {
   affectedCount: number;
   /** The first five, for the collapsed row. */
   sampleUrls: string[];
+  affectedUrls?: string[];
   /** True only when every member can be auto-fixed. One exception makes it false. */
   aiFixAvailable: boolean;
   fixClass: FixClass;
@@ -91,6 +92,7 @@ export class IssueGroupService {
     projectId: string,
     filters: GroupFilters = {},
     periodDays = 28,
+    includeAllTargets = false,
   ): Promise<IssueGroupList> {
     // Findings in this module are all the website audit's. Asking for another
     // detector's findings gets an honest empty list, not the audit's findings
@@ -113,6 +115,7 @@ export class IssueGroupService {
     for (const [groupKey, findings] of members) {
       const group = summarise(groupKey, findings, reach.get(groupKey) ?? null, text.get(groupKey));
       if (filters.severity && group.severity !== filters.severity.toUpperCase()) continue;
+      if (includeAllTargets) group.affectedUrls = [...new Set(findings.map(f => f.affectedUrl))];
       groups.push(group);
     }
 
@@ -130,7 +133,7 @@ export class IssueGroupService {
       groups.flatMap((group) => (members.get(group.groupKey) ?? []).map((finding) => normaliseUrl(finding.affectedUrl))),
     ).size;
     return {
-      groups: groups.slice(0, limit),
+      groups: includeAllTargets ? groups : groups.slice(0, limit),
       uniqueAffectedPages,
       reachAvailable: groups.length > 0 ? groups.every((g) => g.reachAvailable) : reach.size > 0,
     };

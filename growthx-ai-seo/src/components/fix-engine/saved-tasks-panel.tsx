@@ -85,7 +85,7 @@ export function SavedTasksPanel({ projectId, onPrepare }: {
     const guard = "\n\nInspect the connected repository and verify all business claims before proposing edits. Preserve existing behaviour. Prepare a draft PR only when an actual connected change is justified; otherwise explain what evidence is missing.";
     const summary = tasks.map((t, i) => `${i + 1}. [${t.priority || "HIGH"}] ${t.title}\nCategory: ${t.category}\nDeliverable:\n${t.deliverable}`).join("\n\n---\n\n");
     const instruction = `Autonomous Batch SEO Remediation Plan (${tasks.length} tasks):\n\n${summary}`;
-    onPrepare(instruction.slice(0, 2500 - guard.length) + guard);
+    onPrepare(instruction + guard);
   };
 
   const stagedCount = tasks.filter(t => t.status === "STAGED").length;
@@ -207,7 +207,7 @@ export function SavedTasksPanel({ projectId, onPrepare }: {
                     onClick={() => {
                       const guard = "\n\nInspect the connected repository and verify all business claims before proposing edits. Preserve existing behaviour. Prepare a draft PR only when an actual connected change is justified; otherwise explain what evidence is missing.";
                       const context = `User-saved proposal: ${task.title}\n\n${task.deliverable}`;
-                      onPrepare(context.slice(0, 2000 - guard.length) + guard);
+                      onPrepare(context + guard);
                     }}
                   >
                     GitHub PR

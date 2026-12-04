@@ -44,6 +44,16 @@ describe('WebsiteAuditAdapter', () => {
     );
   });
 
+  it.each([41, 43, 101])('retains every target when %i URLs share a rule', async count => {
+    const affectedUrls = Array.from({ length: count }, (_, i) => `https://fixture.example/product/${i}`);
+    mockIssueGroupService.groupsForProject.mockResolvedValue({
+      groups: [{ ...mockGroups[0], affectedCount: count, affectedUrls, sampleUrls: affectedUrls.slice(0, 5) }],
+    });
+    const [finding] = await adapter.collect('proj-1');
+    expect(finding.affectedPages).toEqual(affectedUrls);
+    expect(mockIssueGroupService.groupsForProject).toHaveBeenCalledWith('proj-1', { status: 'OPEN' }, 28, true);
+  });
+
   it('produces stable fingerprints across two invocations with identical inputs', async () => {
     const run1 = await adapter.collect('proj-1');
     const run2 = await adapter.collect('proj-1');
