@@ -117,7 +117,7 @@ export class RivalMovesService {
 
   private async pagesOf(crawlJobId: string): Promise<Map<string, CrawlPage>> {
     const pages = await this.prisma.page.findMany({
-      where: { crawlJobId, statusCode: { gte: 200, lt: 300 } },
+      where: { crawlJobId, statusCode: { gte: 200, lt: 300 }, blockedSuspected: false },
       select: { url: true, title: true },
     });
     const byKey = new Map<string, CrawlPage>();

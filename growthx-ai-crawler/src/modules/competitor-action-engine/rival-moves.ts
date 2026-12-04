@@ -54,6 +54,9 @@ const EXPANDED_WORDS = 150;
 const ok = (status: number) => status >= 200 && status < 300;
 const headline = (s: Pick<SnapshotRow, 'title' | 'h1'>) => (s.title ?? s.h1 ?? '').trim();
 
+const errorHeadline = /^(?:(?:error|http)\s+)?(?:40[134]|429|50[0-4])(?:\s|$)|^(?:access denied|forbidden|bad gateway|service unavailable)$/i;
+const readable = (row: SnapshotRow) => ok(row.statusCode) && ![row.title, row.h1].some(value => errorHeadline.test(value?.trim() ?? ''));
+
 /**
  * Moves between consecutive snapshots of each page.
  *
@@ -92,30 +95,34 @@ export function movesFromSnapshots(
 
   for (const list of byUrl.values()) {
     const first = list[0];
-    if (first.capturedAt >= since && first.capturedAt.getTime() > baselineEnd && ok(first.statusCode)) {
+    if (first.capturedAt >= since && first.capturedAt.getTime() > baselineEnd && readable(first)) {
       moves.push(base('NEW_PAGE', first));
     }
-    for (let i = 1; i < list.length; i++) {
-      const prev = list[i - 1];
-      const cur = list[i];
+    let previous: SnapshotRow | undefined;
+    for (const cur of list) {
+      const prev = previous;
+      if (readable(cur)) previous = cur;
+      else if (cur.statusCode === 404 || cur.statusCode === 410) previous = undefined;
+      else continue;
+      if (!prev) continue;
       if (cur.capturedAt < since) continue;
 
-      if (ok(prev.statusCode) && !ok(cur.statusCode)) {
+      if (!previous) {
         moves.push({ ...base('PAGE_GONE', cur), title: headline(prev) || null });
         continue;
       }
-      if (!ok(cur.statusCode)) continue;
+
 
       const before = headline(prev);
       const after = headline(cur);
       if (before && after && before.toLowerCase() !== after.toLowerCase()) {
-        moves.push({ ...base('RETITLED', cur), from: before, to: after });
+        moves.push({ ...base('RETITLED', cur), comparedWith: prev.capturedAt.toISOString(), from: before, to: after });
       }
       const added = cur.schemaTypes.filter((t) => !prev.schemaTypes.includes(t));
-      if (added.length) moves.push({ ...base('SCHEMA_ADDED', cur), added });
+      if (added.length) moves.push({ ...base('SCHEMA_ADDED', cur), comparedWith: prev.capturedAt.toISOString(), added });
       const grew = cur.wordCount - prev.wordCount;
       if (grew >= EXPANDED_WORDS && grew >= prev.wordCount * EXPANDED_SHARE) {
-        moves.push({ ...base('EXPANDED', cur), words: { from: prev.wordCount, to: cur.wordCount } });
+        moves.push({ ...base('EXPANDED', cur), comparedWith: prev.capturedAt.toISOString(), words: { from: prev.wordCount, to: cur.wordCount } });
       }
     }
   }
@@ -155,23 +162,16 @@ export function movesFromCrawls(
   // site appears or disappears at once, that is the crawl reaching further or
   // less far, not the competitor publishing; only headline changes are kept.
   const added = [...latest.keys()].filter((k) => !previous.has(k)).length;
-  const removed = [...previous.keys()].filter((k) => !latest.has(k)).length;
   const churnLimit = Math.max(CRAWL_CHURN_MIN, Math.min(latest.size, previous.size) * CRAWL_CHURN_SHARE);
   const trustAdds = added <= churnLimit;
-  const trustRemovals = removed <= churnLimit;
 
   for (const [key, page] of latest) {
     const prev = previous.get(key);
     if (!prev) {
       if (trustAdds) moves.push(base('NEW_PAGE', page));
     }
-    else if (prev.title && page.title && prev.title.trim().toLowerCase() !== page.title.trim().toLowerCase()) {
+    else if (prev.title && page.title && ![prev.title, page.title].some(t => errorHeadline.test(t.trim())) && prev.title.trim().toLowerCase() !== page.title.trim().toLowerCase()) {
       moves.push({ ...base('RETITLED', page), from: prev.title, to: page.title });
-    }
-  }
-  if (trustRemovals) {
-    for (const [key, page] of previous) {
-      if (!latest.has(key)) moves.push(base('PAGE_GONE', page));
     }
   }
   return moves;

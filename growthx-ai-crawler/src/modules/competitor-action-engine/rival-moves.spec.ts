@@ -49,6 +49,14 @@ describe('movesFromSnapshots', () => {
     expect(moves.find((m) => m.kind === 'PAGE_GONE')?.title).toBe('Cow milk delivery in Pune');
   });
 
+  it.each([403, 200])('ignores a forbidden document served with HTTP %i', statusCode => {
+    const u = 'https://example.org/page';
+    const failed = snap(u, 3, { statusCode, title: '403 Forbidden', wordCount: 2 });
+    expect(movesFromSnapshots([failed, snap(u, 5)], rival, since)).toEqual([]);
+    expect(movesFromSnapshots([snap(u, 1), failed, snap(u, 5, { title: 'Updated' })], rival, since))
+      .toMatchObject([{ kind: 'RETITLED', from: 'Cow milk', comparedWith: day(1).toISOString() }]);
+  });
+
   it('ignores small edits and anything older than the window', () => {
     const u = 'https://countrydelight.in/a';
     expect(movesFromSnapshots([snap(u, 2), snap(u, 5, { wordCount: 450 })], rival, since)).toEqual([]);
@@ -61,10 +69,10 @@ describe('movesFromCrawls', () => {
   const map = (pages: CrawlPage[]) => new Map(pages.map((p) => [p.key, p]));
   const base = Array.from({ length: 40 }, (_, i) => page(`p${i}`));
 
-  it('reports added, removed and retitled pages', () => {
+  it('reports additions and retitles without inferring removal from absence', () => {
     const latest = map([...base.slice(1), page('p1', 'Renamed'), page('new')]);
     const moves = movesFromCrawls(latest, map(base), rival, day(10));
-    expect(moves.map((m) => `${m.kind}:${m.url?.split('/').pop()}`).sort()).toEqual(['NEW_PAGE:new', 'PAGE_GONE:p0', 'RETITLED:p1']);
+    expect(moves.map((m) => `${m.kind}:${m.url?.split('/').pop()}`).sort()).toEqual(['NEW_PAGE:new', 'RETITLED:p1']);
   });
 
   it('keeps quiet when a crawl simply reached many more pages', () => {
