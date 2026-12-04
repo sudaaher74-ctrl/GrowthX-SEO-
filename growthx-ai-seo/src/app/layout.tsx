@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { DM_Sans } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import { Providers } from "@/components/providers";
@@ -7,9 +7,9 @@ import { SITE_DESCRIPTION, SITE_URL } from "@/lib/site";
 
 const GA_MEASUREMENT_ID = "G-0ZZF8NS1YV";
 
-const inter = Inter({
+const dmSans = DM_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-dm-sans",
   display: "swap",
 });
 
@@ -69,7 +69,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
       </head>
-      <body className={inter.className}>
+      <body className={dmSans.className}>
         {/* Google Analytics (gtag.js), loaded after the page is interactive. */}
         <Script id="google-analytics" strategy="afterInteractive">
           {`(function () {

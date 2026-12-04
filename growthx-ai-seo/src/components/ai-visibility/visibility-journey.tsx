@@ -185,7 +185,12 @@ function Journey({ projectId }: { projectId: string }) {
 
   return <div className="space-y-5 pb-12">
     <PageHeader title="AI Visibility" subtitle="Monitor AI recommendations and brand citations across LLMs." actions={
-      run ? <ActionButton disabled={busy || !configured.length || query.isLoading} onClick={() => prepare.mutate()}>Run new analysis</ActionButton> : undefined
+      <>
+        <Link href="/reports/ai-visibility" className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-brand-200 bg-surface-1 px-3 text-[13px] font-medium tracking-[0.01em] text-brand-800 transition hover:bg-brand-50">
+          Generate report
+        </Link>
+        {run ? <ActionButton disabled={busy || !configured.length || query.isLoading} onClick={() => prepare.mutate()}>Run new analysis</ActionButton> : null}
+      </>
     } />
 
     {/* AI Visibility Summary Ribbon */}
@@ -1469,7 +1474,6 @@ function PromptsSection({
                     onClick={onOpenSimulator}
                     className="flex items-center gap-1.5 rounded-lg border border-signal-400 bg-signal-400/10 hover:bg-signal-400/20 px-3 py-1.5 text-xs font-bold text-brand-950 transition-colors shadow-2xs cursor-pointer"
                   >
-                    <Sparkles size={13} className="text-signal-500" />
                     <span>SERP Simulator</span>
                   </button>
                 )}
@@ -1853,9 +1857,6 @@ function PromptsSection({
       <div className="overflow-hidden rounded-xl border border-line bg-surface-1 shadow-card">
         <div className="flex flex-col justify-between gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-warning-500/25 bg-warning-500/10 text-warning-700 dark:border-warning-400/25 dark:bg-warning-400/10 dark:text-warning-300">
-              <Target size={16} />
-            </div>
             <div>
               <h3 className="text-sm font-bold text-brand-950">Gap tasks</h3>
               <p className="text-xs text-brand-500">
@@ -1958,7 +1959,6 @@ function PromptsSection({
 
                         <ActionButton
                           variant="secondary"
-                          icon={<Zap size={14} className="text-primary-600" />}
                           onClick={() => {
                             setActivePlanGap({
                               id: crypto.randomUUID(),

@@ -14,8 +14,8 @@
 }
 
 @theme {
-  --font-sans: "Inter", "system-ui", sans-serif;
-  --font-display: "Geist", "Inter", sans-serif;
+  --font-sans: "DM Sans", "Inter", "system-ui", sans-serif;
+  --font-display: "DM Sans", "Inter", sans-serif;
   --font-mono: "Geist Mono", "JetBrains Mono", monospace;
 
   /* Brand Palette (Premium Zinc/Slate mix) */
@@ -1454,3 +1454,7 @@ html {
 
 
 
+
+/* Text first controls. */
+body { letter-spacing: 0.005em; }
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.018em; }
