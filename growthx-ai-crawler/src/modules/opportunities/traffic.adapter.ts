@@ -10,6 +10,13 @@ function slug(str: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+function containsLocationPhrase(text: string, location: string): boolean {
+  const haystack = slug(text).split('-').filter(Boolean);
+  const needle = slug(location).split('-').filter(Boolean);
+  if (!needle.length || needle.length > haystack.length) return false;
+  return haystack.some((_, start) => needle.every((part, offset) => haystack[start + offset] === part));
+}
+
 @Injectable()
 export class TrafficAdapter implements FindingAdapter {
   private readonly logger = new Logger(TrafficAdapter.name);
@@ -46,6 +53,9 @@ export class TrafficAdapter implements FindingAdapter {
       const report = latestReportRow?.report as Record<string, any> | undefined;
       if (report) {
         const locationGaps = Array.isArray(report.facts?.locationGaps) ? report.facts.locationGaps : [];
+        const localGapLocations: string[] = locationGaps
+          .map((gap: any) => String(gap?.location ?? '').trim())
+          .filter(Boolean);
         const businessName = report.facts?.business?.businessName || project.businessProfile?.businessName || domain;
         const offerings = Array.isArray(report.facts?.business?.offerings) && report.facts.business.offerings.length > 0
           ? report.facts.business.offerings.slice(0, 3).join(', ')
@@ -98,6 +108,9 @@ export class TrafficAdapter implements FindingAdapter {
         const priorities = Array.isArray(report.analysis?.priorities) ? report.analysis.priorities : [];
         for (const p of priorities.slice(0, 6)) {
           if (!p?.title) continue;
+          const repeatsLocationGap = /local|city|traffic|click/i.test(String(p.title)) &&
+            localGapLocations.some((location) => containsLocationPhrase(String(p.title), location));
+          if (repeatsLocationGap) continue;
           const titleSlug = slug(String(p.title)).slice(0, 60);
           const fp = `traffic::report-priority::${projectId}::${titleSlug}`;
           if (seenFingerprints.has(fp)) continue;

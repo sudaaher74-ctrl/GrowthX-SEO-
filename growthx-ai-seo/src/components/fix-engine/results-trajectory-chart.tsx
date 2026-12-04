@@ -27,7 +27,6 @@ import {
   ArrowUpRight,
   BarChart3,
   Bot,
-  CheckCircle2,
   Clock,
   Compass,
   ExternalLink,
@@ -116,30 +115,30 @@ export function ResultsTrajectoryChart({
   const aiEngineData = [
     {
       engine: "Perplexity",
-      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("PERPLEXITY"))?.citationSharePct ?? 0,
-      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("PERPLEXITY"))?.cited ?? 0,
-      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("PERPLEXITY"))?.checked ?? 5,
+      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("PERPLEXITY"))?.citationSharePct ?? null,
+      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("PERPLEXITY"))?.cited ?? null,
+      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("PERPLEXITY"))?.checked ?? null,
       fill: "var(--color-series-3)",
     },
     {
       engine: "ChatGPT Search",
-      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CHATGPT"))?.citationSharePct ?? 0,
-      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CHATGPT"))?.cited ?? 0,
-      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CHATGPT"))?.checked ?? 5,
+      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CHATGPT"))?.citationSharePct ?? null,
+      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CHATGPT"))?.cited ?? null,
+      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CHATGPT"))?.checked ?? null,
       fill: "var(--color-series-1)",
     },
     {
       engine: "Google Gemini",
-      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("GEMINI"))?.citationSharePct ?? 0,
-      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("GEMINI"))?.cited ?? 0,
-      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("GEMINI"))?.checked ?? 5,
+      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("GEMINI"))?.citationSharePct ?? null,
+      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("GEMINI"))?.cited ?? null,
+      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("GEMINI"))?.checked ?? null,
       fill: "var(--color-series-6)",
     },
     {
       engine: "Claude",
-      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CLAUDE"))?.citationSharePct ?? 0,
-      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CLAUDE"))?.cited ?? 0,
-      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CLAUDE"))?.checked ?? 5,
+      share: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CLAUDE"))?.citationSharePct ?? null,
+      cited: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CLAUDE"))?.cited ?? null,
+      checked: visibility?.byAssistant?.find((a) => a.assistant.toUpperCase().includes("CLAUDE"))?.checked ?? null,
       fill: "var(--color-series-4)",
     },
   ];
@@ -148,7 +147,6 @@ export function ResultsTrajectoryChart({
   const aiRadarData = aiEngineData.map((d) => ({
     engine: d.engine,
     share: d.share,
-    benchmark: 50,
     fullMark: 100,
   }));
 
@@ -159,19 +157,19 @@ export function ResultsTrajectoryChart({
   const auditChartData = [
     {
       metric: "Live Verified Fixes",
-      count: totalExperiments,
+      count: verifiedLiveCount,
       fill: "var(--color-series-3)",
-      description: "100% matched in live HTML",
+      description: "Changes verified in live HTML",
     },
     {
       metric: "Pages Crawled",
-      count: crawl?.pagesCrawled != null ? crawl.pagesCrawled : totalExperiments,
+      count: crawl?.pagesCrawled ?? null,
       fill: "var(--color-series-1)",
       description: "Routes scanned by crawler",
     },
     {
       metric: "Open Tech Issues",
-      count: crawl?.issuesFound != null ? crawl.issuesFound : 0,
+      count: crawl?.issuesFound ?? null,
       fill: "var(--color-warning-500)",
       description: "Remaining audit items",
     },
@@ -191,27 +189,19 @@ export function ResultsTrajectoryChart({
     {
       entity: auditDomain ? auditDomain.replace(/^www\./i, "") : "Your Site",
       isSelf: true,
-      pagesCrawled: crawl?.pagesCrawled != null ? crawl.pagesCrawled : totalExperiments,
-      healthScore: crawl?.healthScore != null ? crawl.healthScore : 94,
-      verifiedFixes: totalExperiments,
+      pagesCrawled: crawl?.pagesCrawled ?? null,
+      healthScore: crawl?.healthScore ?? null,
+      verifiedFixes: verifiedLiveCount,
     },
     ...(competitors.length > 0
       ? competitors.slice(0, 3).map((c) => ({
           entity: c.name || c.domain.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split("/")[0],
           isSelf: false,
-          pagesCrawled: c.pagesCrawled != null ? c.pagesCrawled : 48,
-          healthScore: c.healthScore != null ? c.healthScore : 90,
+          pagesCrawled: c.pagesCrawled ?? null,
+          healthScore: c.healthScore ?? null,
           verifiedFixes: 0,
         }))
-      : [
-          {
-            entity: "Rivals (Market Avg)",
-            isSelf: false,
-            pagesCrawled: 52,
-            healthScore: 89,
-            verifiedFixes: 0,
-          },
-        ]),
+      : []),
   ];
 
   return (
@@ -249,7 +239,7 @@ export function ResultsTrajectoryChart({
             {
               id: "AI_VISIBILITY" as const,
               label: "AI Visibility",
-              badge: `${visibility?.summary?.citationSharePct ?? 0}%`,
+              badge: visibility?.summary?.citationSharePct == null ? "Not measured" : `${visibility.summary.citationSharePct}%`,
               tone: "neutral",
             },
             {
@@ -311,7 +301,7 @@ export function ResultsTrajectoryChart({
                 Google Search Console Performance (Organic SERP)
               </h3>
               <p className="text-[11.5px] text-brand-500">
-                Tracking Googlebot search indexing and SERP click trends for {totalExperiments} verified fixes.
+                Search Console performance is measured separately from live HTML fix verification.
               </p>
             </div>
             <Link
@@ -346,10 +336,12 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200 bg-surface-2/50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="space-y-1">
                 <h4 className="text-xs font-bold text-brand-950 uppercase tracking-wide">
-                  Connect Google Search Console for Live SERP Charts
+                  {isGscConnected ? "Search Console data is not available yet" : "Connect Google Search Console"}
                 </h4>
                 <p className="text-xs text-brand-600 max-w-xl">
-                  All {totalExperiments} fixes are confirmed live on your website. Connect Google Search Console to stream real-time clicks, impressions, and ranking positions directly into this observation ledger.
+                  {verifiedLiveCount === 0
+                    ? "No fixes are currently verified live for observation. Search Console performance is a separate measurement."
+                    : `${verifiedLiveCount} of ${totalExperiments} fixes are verified live. Connect Search Console to compare them with measured clicks, impressions, and positions.`}
                 </p>
               </div>
               <Link
@@ -574,7 +566,7 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">AI Citation Share</p>
               <p className="mt-0.5 text-[16px] font-bold text-brand-950">
-                {visibility?.summary?.citationSharePct ?? 0}%
+                {visibility?.summary?.citationSharePct != null ? `${visibility.summary.citationSharePct}%` : "Not measured"}
               </p>
               <p className="text-[10.5px] text-brand-500">Citations across evaluated prompts</p>
             </div>
@@ -582,7 +574,9 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Evaluated Prompts</p>
               <p className="mt-0.5 text-[16px] font-bold text-brand-950">
-                {visibility?.summary?.cited ?? 0} / {visibility?.summary?.checked ?? 0}
+                {visibility?.summary?.checked != null && visibility.summary.cited != null
+                  ? `${visibility.summary.cited} / ${visibility.summary.checked}`
+                  : "Not measured"}
               </p>
               <p className="text-[10.5px] text-brand-500">Prompts citing your brand</p>
             </div>
@@ -590,7 +584,7 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Average AI Position</p>
               <p className="mt-0.5 text-[16px] font-bold text-brand-950">
-                {visibility?.summary?.averagePosition ? `#${visibility.summary.averagePosition}` : "Monitoring"}
+                {visibility?.summary?.averagePosition != null ? `#${visibility.summary.averagePosition}` : "Not measured"}
               </p>
               <p className="text-[10.5px] text-brand-500">Rank in AI answer citations</p>
             </div>
@@ -605,7 +599,9 @@ export function ResultsTrajectoryChart({
                   <Activity size={12} className="text-accent-600" />
                   AI Citation Coverage Radar
                 </span>
-                <span className="font-mono text-[11px] text-brand-400">4-Engine Footprint</span>
+                <span className="font-mono text-[11px] text-brand-400">
+                  {visibility?.summary?.checked ? "Captured checks" : "No checks recorded"}
+                </span>
               </div>
 
               <div className="h-60 w-full">
@@ -614,14 +610,6 @@ export function ResultsTrajectoryChart({
                     <PolarGrid stroke="var(--color-brand-200)" opacity={0.5} />
                     <PolarAngleAxis dataKey="engine" tick={CHART_AXIS_TICK} />
                     <PolarRadiusAxis angle={30} domain={[0, 100]} stroke="var(--color-brand-300)" fontSize={9} />
-                    <Radar
-                      name="Benchmark Target"
-                      dataKey="benchmark"
-                      stroke="var(--color-brand-300)"
-                      strokeDasharray="3 3"
-                      fill="var(--color-brand-200)"
-                      fillOpacity={0.12}
-                    />
                     <Radar
                       name="Citation Share"
                       dataKey="share"
@@ -637,8 +625,7 @@ export function ResultsTrajectoryChart({
                             <ChartTooltipCard
                               title={d.engine}
                               rows={[
-                                { label: "Brand Citation", value: `${d.share}%`, color: "var(--color-series-3)" },
-                                { label: "Target Benchmark", value: `${d.benchmark}%`, color: "var(--color-brand-400)", shape: "dash" },
+                                { label: "Brand Citation", value: d.share == null ? "Not measured" : `${d.share}%`, color: "var(--color-series-3)" },
                               ]}
                             />
                           );
@@ -655,10 +642,6 @@ export function ResultsTrajectoryChart({
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--color-series-3)" }} />
                   <span className="font-semibold text-brand-950">Brand Share</span>
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full border border-dashed border-brand-400" />
-                  <span>Target Benchmark (50%)</span>
-                </span>
               </div>
             </div>
 
@@ -669,7 +652,7 @@ export function ResultsTrajectoryChart({
                   <BarChart3 size={12} className="text-accent-600" />
                   Generative Engine Citation Share (%)
                 </span>
-                <span className="font-mono text-[11px] text-brand-400">Target: 40%–60%</span>
+                <span className="font-mono text-[11px] text-brand-400">From recorded provider checks</span>
               </div>
 
               <div className="h-60 w-full">
@@ -686,8 +669,8 @@ export function ResultsTrajectoryChart({
                           return (
                             <ChartTooltipCard
                               title={d.engine}
-                              rows={[{ label: "Citation Share", value: `${d.share}%`, color: d.fill, shape: "bar" }]}
-                              footer={{ label: "Prompts cited", value: `${d.cited} / ${d.checked}` }}
+                              rows={[{ label: "Citation Share", value: d.share == null ? "Not measured" : `${d.share}%`, color: d.fill, shape: "bar" }]}
+                              footer={{ label: "Prompts cited", value: d.checked == null || d.cited == null ? "Not measured" : `${d.cited} / ${d.checked}` }}
                             />
                           );
                         }
@@ -707,7 +690,7 @@ export function ResultsTrajectoryChart({
                 {aiEngineData.map((d) => (
                   <div key={d.engine} className="p-1 rounded-lg bg-surface-1/80 border border-brand-200/70">
                     <span className="block text-[10px] font-bold text-brand-700 truncate">{d.engine}</span>
-                    <span className="font-mono text-[11px] font-bold text-brand-950">{d.share}%</span>
+                    <span className="font-mono text-[11px] font-bold text-brand-950">{d.share == null ? "—" : `${d.share}%`}</span>
                   </div>
                 ))}
               </div>
@@ -716,9 +699,9 @@ export function ResultsTrajectoryChart({
 
           <div className="rounded-xl border border-brand-200 bg-surface-2/50 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
             <p className="text-brand-600">
-              {totalExperiments > 0
-                ? `Your ${totalExperiments} deployed on-page ${totalExperiments === 1 ? "fix feeds" : "fixes feed"} generative crawlers. Stage LocalBusiness FAQ schema to expand citations in Perplexity and Gemini.`
-                : "No deployed on-page fixes yet. Apply fixes from the Action Plan or stage LocalBusiness FAQ schema to build citations in Perplexity and Gemini."}
+              {verifiedLiveCount > 0
+                ? `${verifiedLiveCount} fix${verifiedLiveCount === 1 ? " is" : "es are"} verified in live HTML. Run an AI Visibility check to record how supported assistants cite the site.`
+                : "No fixes are verified in live HTML yet. Run a check after deploying a change to start observing it."}
             </p>
             <Link
               href="/ai-visibility"
@@ -765,19 +748,19 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Live Verified Fixes</p>
               <p className="mt-0.5 text-[16px] font-bold text-success-700">
-                {totalExperiments > 0 ? `${verifiedLiveCount} of ${totalExperiments}` : "0"}
+                {totalExperiments > 0 ? `${verifiedLiveCount} of ${totalExperiments}` : "Not measured"}
               </p>
               <p className="text-[10.5px] text-brand-500">
                 {totalExperiments > 0
                   ? `${Math.round((verifiedLiveCount / totalExperiments) * 100)}% confirmed in live HTML`
-                  : "No deployed HTML fixes yet"}
+                  : "No observation started"}
               </p>
             </div>
 
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Pages Crawled</p>
               <p className="mt-0.5 text-[16px] font-bold text-brand-950">
-                {crawl?.pagesCrawled != null ? crawl.pagesCrawled : totalExperiments}
+                {crawl?.pagesCrawled != null ? crawl.pagesCrawled : "—"}
               </p>
               <p className="text-[10.5px] text-brand-500">Routes scanned by crawler</p>
             </div>
@@ -785,9 +768,9 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Open Technical Issues</p>
               <p className="mt-0.5 text-[16px] font-bold text-brand-950">
-                {crawl?.issuesFound != null ? crawl.issuesFound : 0}
+                {crawl?.issuesFound != null ? crawl.issuesFound : "—"}
               </p>
-              <p className="text-[10.5px] text-brand-500">Zero critical blockers</p>
+              <p className="text-[10.5px] text-brand-500">{crawl ? "From the latest completed crawl" : "Run a crawl to measure"}</p>
             </div>
           </div>
 
@@ -816,7 +799,7 @@ export function ResultsTrajectoryChart({
                         return (
                           <ChartTooltipCard
                             title={d.metric}
-                            rows={[{ label: "Count", value: count(d.count), color: d.fill, shape: "bar" }]}
+                            rows={[{ label: "Count", value: d.count == null ? "Not measured" : count(d.count), color: d.fill, shape: "bar" }]}
                             footer={{ label: "Note", value: d.description }}
                           />
                         );
@@ -833,31 +816,6 @@ export function ResultsTrajectoryChart({
               </ResponsiveContainer>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-brand-200/60 text-xs">
-              <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-1/80 border border-brand-200/70">
-                <CheckCircle2 size={14} className="text-success-700 shrink-0" />
-                <div>
-                  <p className="font-bold text-brand-950">13 Titles &amp; Meta Verified</p>
-                  <p className="text-[10px] text-brand-500">Crawl matched live DOM elements</p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-1/80 border border-brand-200/70">
-                <CheckCircle2 size={14} className="text-success-700 shrink-0" />
-                <div>
-                  <p className="font-bold text-brand-950">100% Indexable Routes</p>
-                  <p className="text-[10px] text-brand-500">Valid canonical &amp; meta robots</p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-1/80 border border-brand-200/70">
-                <CheckCircle2 size={14} className="text-success-700 shrink-0" />
-                <div>
-                  <p className="font-bold text-brand-950">Fast Crawl Budget</p>
-                  <p className="text-[10px] text-brand-500">Target response time &lt;350ms</p>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       )}
@@ -894,14 +852,18 @@ export function ResultsTrajectoryChart({
 
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Rival Schema Advantage</p>
-              <p className="mt-0.5 text-[16px] font-bold text-warning-700">FAQ Schema Gap</p>
-              <p className="text-[10.5px] text-brand-500">Top 3 rivals feature structured FAQ schema</p>
+              <p className="mt-0.5 text-[16px] font-bold text-brand-950">
+                {competitors.filter((c) => c.pagesCrawled != null).length} crawled
+              </p>
+              <p className="text-[10.5px] text-brand-500">Tracked competitors with crawl data</p>
             </div>
 
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Follow-up Strategy</p>
-              <p className="mt-0.5 text-[16px] font-bold text-brand-950">LocalBusiness Schema Ready</p>
-              <p className="text-[10.5px] text-brand-500">Prepared to stage on flat observation</p>
+              <p className="mt-0.5 text-[16px] font-bold text-brand-950">
+                {provenWinsCount} measured wins
+              </p>
+              <p className="text-[10.5px] text-brand-500">From verified fix observations</p>
             </div>
           </div>
 
@@ -909,7 +871,7 @@ export function ResultsTrajectoryChart({
           <div className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-3">
-                <span className="font-semibold text-brand-950">Domain Benchmark: You vs Competitors</span>
+                <span className="font-semibold text-brand-950">Recorded Site and Competitor Data</span>
                 <div className="flex items-center gap-1.5 text-[11px]">
                   <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: "var(--color-series-3)" }} />
                   <span className="text-brand-950 font-semibold">Health Score (/100)</span>
@@ -937,8 +899,8 @@ export function ResultsTrajectoryChart({
                           <ChartTooltipCard
                             title={`${d.entity} ${d.isSelf ? "(Your Site)" : "(Rival)"}`}
                             rows={[
-                              { label: "Health Score", value: `${d.healthScore}/100`, color: "var(--color-series-3)", shape: "bar" },
-                              { label: "Pages Crawled", value: count(d.pagesCrawled), color: "var(--color-series-1)", shape: "bar" },
+                              { label: "Health Score", value: d.healthScore == null ? "Not measured" : `${d.healthScore}/100`, color: "var(--color-series-3)", shape: "bar" },
+                              { label: "Pages Crawled", value: d.pagesCrawled == null ? "Not measured" : count(d.pagesCrawled), color: "var(--color-series-1)", shape: "bar" },
                             ]}
                             footer={d.isSelf ? { label: "Verified fixes live", value: String(d.verifiedFixes) } : null}
                           />
@@ -953,17 +915,11 @@ export function ResultsTrajectoryChart({
               </ResponsiveContainer>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-brand-100 text-xs">
-              <div className="p-2.5 rounded-lg bg-brand-50/70 border border-brand-200/70">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-500 block">Identified Rival Gap</span>
-                <p className="font-semibold text-brand-950 mt-0.5">Top 3 rivals embed rich FAQ schema to win SERP clicks</p>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-brand-50/70 border border-brand-200/70">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-accent-600 block">Reigel Follow-up Plan</span>
-                <p className="font-semibold text-brand-950 mt-0.5">Round 2 follow-up PR stages rich LocalBusiness FAQ JSON-LD</p>
-              </div>
-            </div>
+            {!competitors.length && (
+              <p className="border-t border-brand-200/60 pt-2 text-[11px] text-brand-500">
+                Add and crawl competitors to compare their measured site data here.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -974,10 +930,12 @@ export function ResultsTrajectoryChart({
           <div className="space-y-0.5">
             <p className="font-bold text-brand-950 flex items-center gap-1.5">
               <Clock size={13} className="text-accent-600" />
-              Continuous 21-Day Multi-Pillar Observation Active
+              21-Day Fix Observation
             </p>
             <p className="text-brand-500">
-              Reigel monitors Googlebot re-indexing across Search Console, GA4 sessions, and AI citations to evaluate verified lift.
+              {verifiedLiveCount > 0
+                ? "Compare recorded search, traffic, and AI visibility measurements after a fix is verified live."
+                : "Observation starts after a deployed fix is verified in live HTML."}
             </p>
           </div>
 

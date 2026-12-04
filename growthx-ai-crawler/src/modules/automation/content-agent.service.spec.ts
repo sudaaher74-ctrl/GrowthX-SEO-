@@ -8,11 +8,11 @@ import { ContentAgentController } from './content-agent.controller';
 import { computeContentRevisionHash, ContentAgentService } from './content-agent.service';
 import { WordPressCmsService } from './wordpress-cms.service';
 
-function completion(body: unknown, title = 'Draft') {
+function completion(body: unknown, title = 'Draft', claims: Array<{ text: string; evidenceQuote: string }> = []) {
   return {
     provider: AiProvider.ANTHROPIC,
     model: 'claude-opus-5',
-    text: JSON.stringify({ title, metaDescription: '', body }),
+    text: JSON.stringify({ title, metaDescription: '', body, claims }),
     usage: { inputTokens: 1, outputTokens: 1, estimatedCostUsd: null },
     refused: false,
   };
@@ -90,6 +90,59 @@ describe('ContentAgentService', () => {
 
     expect(agentRuns.recordEvidence).toHaveBeenCalled();
     expect(piece.sourceEvidenceId).toBe('ev_1');
+  });
+
+  it('marks a factual draft claim for confirmation when no exact evidence quote supports it', async () => {
+    const claim = 'Our A2 milk improves digestive health.';
+    router.generate.mockResolvedValue(completion(claim, 'A2 Milk', [{ text: claim, evidenceQuote: '' }]));
+
+    const piece = await service.generate('proj_1', 'org_1', { kind: ContentPieceKind.ARTICLE, topic: 'A2 milk' });
+
+    expect(piece.body).toContain(`[CONFIRM: ${claim}]`);
+  });
+
+  it('leaves a claim unmarked when its exact quote is in the crawled page evidence', async () => {
+    const claim = 'Our dairy is processed in cold-chain facilities with daily temperature logs.';
+    prisma.page.findMany.mockResolvedValue([{
+      url: 'https://northwindoutdoors.com/jackets',
+      title: 'Jackets',
+      metaDescription: null,
+      h1: [],
+      h2: [],
+      rawHtml: `<main>${claim}</main>`,
+      crawledAt: new Date('2026-08-01'),
+    }]);
+    router.generate.mockResolvedValue(completion(claim, 'Cold-chain handling', [{ text: claim, evidenceQuote: claim }]));
+
+    const piece = await service.generate('proj_1', 'org_1', { kind: ContentPieceKind.ARTICLE, topic: 'Shipping' });
+
+    expect(piece.body).toBe(claim);
+    expect(piece.body).not.toContain('[CONFIRM:');
+  });
+
+  it('rejects model output when its claim review cannot be matched back to the draft', async () => {
+    router.generate.mockResolvedValue(completion('A draft without the listed claim.', 'Draft', [
+      { text: 'The business has certified labs.', evidenceQuote: '' },
+    ]));
+
+    await expect(
+      service.generate('proj_1', 'org_1', { kind: ContentPieceKind.ARTICLE, topic: 'Company overview' }),
+    ).rejects.toThrow(ServiceUnavailableException);
+    expect(prisma.contentPiece.create).not.toHaveBeenCalled();
+  });
+
+  it('does not approve a draft while any claim still needs confirmation', async () => {
+    prisma.contentPiece.findFirst.mockResolvedValue({
+      id: 'piece_1',
+      projectId: 'proj_1',
+      status: ContentPieceStatus.DRAFTED,
+      title: 'A2 Milk',
+      metaDescription: null,
+      body: '[CONFIRM: Our A2 milk improves digestive health.]',
+    });
+
+    await expect(service.review('proj_1', 'piece_1', 'APPROVE')).rejects.toThrow(BadRequestException);
+    expect(prisma.contentPiece.update).not.toHaveBeenCalled();
   });
 
   it('refuses to draft for a project that has never been crawled', async () => {
