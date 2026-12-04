@@ -42,6 +42,8 @@ export interface IssueGroup {
   title: string;
   summary: string;
   action: string;
+  /** Representative crawl evidence for this finding, kept separate from impact copy. */
+  evidence: string | null;
 }
 
 export interface IssueGroupList {
@@ -222,7 +224,7 @@ export class IssueGroupService {
   private async representativeText(
     projectId: string,
     members: Map<string, OpenFinding[]>,
-  ): Promise<Map<string, { summary: string; action: string }>> {
+  ): Promise<Map<string, { summary: string; action: string; evidence: string | null }>> {
     const crawls = await this.counts.latestCrawls(projectId);
     if (crawls.length === 0 || members.size === 0) return new Map();
 
@@ -233,15 +235,15 @@ export class IssueGroupService {
         status: 'OPEN',
         issueType: { in: types },
       },
-      select: { issueType: true, description: true, recommendation: true },
+      select: { issueType: true, description: true, recommendation: true, evidence: true },
       distinct: ['issueType'],
     });
 
     const byType = new Map(rows.map((r) => [r.issueType, r]));
-    const text = new Map<string, { summary: string; action: string }>();
+    const text = new Map<string, { summary: string; action: string; evidence: string | null }>();
     for (const [groupKey, findings] of members) {
       const row = byType.get(findings[0].issueType);
-      if (row) text.set(groupKey, { summary: row.description, action: row.recommendation });
+      if (row) text.set(groupKey, { summary: row.description, action: row.recommendation, evidence: row.evidence });
     }
     return text;
   }
@@ -251,7 +253,7 @@ function summarise(
   groupKey: string,
   findings: OpenFinding[],
   reach: number | null,
-  text: { summary: string; action: string } | undefined,
+  text: { summary: string; action: string; evidence: string | null } | undefined,
 ): IssueGroup {
   const first = findings[0];
   let severity = first.severity;
@@ -291,6 +293,7 @@ function summarise(
     title: copy.title || readableType(first.issueType),
     summary: copy.cost || text?.summary || '',
     action: copy.action || text?.action || '',
+    evidence: text?.evidence ?? null,
   };
 }
 

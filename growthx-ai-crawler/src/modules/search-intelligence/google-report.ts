@@ -932,7 +932,7 @@ Return JSON exactly in this shape:
       "tier": "DEFEND | CAPTURE | EXPAND",
       "businessFit": "Why this specific city/market has strong commercial demand for THIS business model and its buyers.",
       "currentSignal": "Measured GA4/GSC signal for this area from the facts above (say '0 GA4 sessions / 0 clicks' or 'Not yet targeted' if absent — never invent numbers).",
-      "microLocalities": ["4-6 REAL high-value commercial hubs or residential neighborhoods inside this city where THIS business's buyers live or work (e.g. for Mumbai B2B/SaaS: BKC, Lower Parel, Andheri East, Powai, Malad Mindspace; for Navi Mumbai D2C: Kharghar, Vashi, Seawoods, Nerul, Panvel)"],
+  "microLocalities": ["Only neighborhoods explicitly listed as covered areas in supplied business context; otherwise an empty list. Never infer service coverage from competitor pages or incidental mentions."],
       "targetKeywords": ["4-5 natural, high-buyer-intent local search queries combining clean offerings + area/micro-locality — NEVER paste hero slogans!"],
       "landingPageBlueprint": {
         "urlSlug": "Clean SEO URL slug (e.g. /seo-platform-mumbai or /a2-milk-delivery-kharghar)",
@@ -942,7 +942,7 @@ Return JSON exactly in this shape:
         "mustIncludeProof": ["3-4 concrete local trust elements: local case studies/landmarks, INR pricing/SLA, Google reviews, LocalBusiness areaServed schema"]
       },
       "acquisitionChannels": ["3-4 area-specific channels tailored to this business (e.g. Google Business Profile Maps Pack, Hyper-Local SEO pages, LinkedIn/Agency outbound, WhatsApp/Society QR)"],
-      "firstActionThisWeek": "One concrete action to ship this week to start capturing buyers in this area."
+  "firstActionThisWeek": "For any unconfirmed expansion area, confirm the business can serve it before drafting or publishing local copy."
     }
   ],
   "whereWeAre": {
@@ -990,13 +990,18 @@ Return JSON exactly in this shape:
 
 Rules:
 - ALWAYS populate "businessStrategy" tailored to the exact business model (e.g. B2B SaaS, Local Agency, Hyper-Local D2C, Ecommerce, Clinic). Sanitize hero taglines into real, crisp commercial offerings — NEVER use taglines or sentences as product names or keywords!
-- ALWAYS populate 3 to 5 entries in "areaGrowthBlueprints": cover every configured target city/service area first (CAPTURE or DEFEND), then add 1–3 high-fit adjacent expansion cities or major business hubs in the same state/country (EXPAND) using your deep geographic knowledge of real commercial hubs and residential neighborhoods relevant to this business!
+- Populate blueprints only for configured service areas or cities explicitly present in measured traffic facts. Do not promote locations merely mentioned in page copy, URLs, postal addresses, or competitor pages into service areas.
+- Every non-configured area must be labeled as a proposed expansion. State that visitor demand does not establish fulfillment coverage; firstActionThisWeek must ask the owner to confirm coverage before creating a page, setting areaServed, or promising delivery.
+- Never claim delivery reliability, speed, timing, or availability without an exact supporting business fact. Never write local page copy as ready to publish for an unconfirmed area.
 - ALWAYS return ALL 4 WEEKS in "plan" (Week 1, Week 2, Week 3, Week 4) — never stop at Week 1!
 - Order "priorities" by highest impact & lowest effort first. Provide 5 to 7 DISTINCT priorities covering: (a) GA4 conversion tracking if key events = 0/missing, (b) datacenter/bot filtering & Direct UTM attribution if Direct > 50% or bot cities exist, (c) striking-distance queries (positions 4-20) naming the exact query & rank, (d) CTR opportunities naming exact URLs/missed clicks, (e) each target city with 0 clicks or low traffic, and (f) indexation or declining queries when present.
 - NEVER copy-paste identical strategies or bullets across different channels in marketingStrategy.channels. Every channel must have advice specific to how that channel actually works.
 - NEVER repeat a city name twice inside a keyword or title (e.g. write "service name in City", never "service name in City in City").
 - NEVER treat utility pages (/app, /account, /cart, /about-us, /legal/security, /legal/privacy) as commercial products.
-- Use ONLY the facts given for metrics. Never invent rankings, traffic, revenue, benchmarks or numbers. If something is "not measured", say so plainly. You MAY use your world knowledge of real city neighborhoods, commercial hubs, local search behavior, and industry best practices to build the strategic roadmap and area blueprints!
+- Use ONLY the facts given for metrics. Never invent rankings, traffic, revenue, benchmarks or numbers. If something is "not measured", say so plainly. Apply general SEO guidance only after keeping service-area claims within the confirmed areas supplied above.
+- Only configured profile areas and explicit areaServed values are confirmed service areas. Nearby areas from competitor research are expansion candidates only and must be labeled "proposed — confirm coverage". Do not assert that the business serves them.
+- Never invent prices or stock status. A listed catalog price belongs only to that named product and URL. If price or stock is missing, ask for confirmation; do not provide example values or default to In Stock.
+- Do not claim "most of the website is invisible/blocked" from a page count. Distinguish bot access, page-level noindex/robots rules, and Search Console indexing; cite the exact signal and URL.
 - Small numbers are small: when click counts are small, say the sample is early-stage and prioritize visibility & tracking foundations over micro-tuning.`;
 }
 
@@ -1707,23 +1712,23 @@ export function enrichAnalysisWithBusinessGaps(
             return {
               area: c.city,
               tier: 'EXPAND',
-              businessFit: `${c.city} is already sending organic/referral visitors (${n(c.sessions)} GA4 sessions) despite not being targeted with a dedicated page yet.`,
-              currentSignal: `${n(c.sessions)} GA4 sessions recorded from ${c.city} (${c.country}) in last ${facts.days} days.`,
+              businessFit: `${c.city} is a proposed expansion candidate because visits were recorded there. Visitor location does not confirm that ${brand} can serve this area.`,
+              currentSignal: `${n(c.sessions)} GA4 sessions recorded from ${c.city} (${c.country}) in last ${facts.days} days; service coverage is unconfirmed.`,
               microLocalities: [],
               targetKeywords: [`${offering} in ${c.city}`, `best ${offering} ${c.city}`],
               landingPageBlueprint: {
                 urlSlug: slug,
-                titleTag: `${offering} in ${c.city} | ${brand}`.slice(0, 60),
-                metaDescription: `${brand} brings ${offering} to ${c.city}. See coverage, proof, and get started today.`.slice(0, 155),
-                h1: `${offering} for ${c.city}`,
+                titleTag: `Draft only: confirm ${c.city} coverage before targeting`,
+                metaDescription: `Proposed expansion area. Confirm ${brand} serves ${c.city} before publishing local product or service copy.`,
+                h1: `Proposed expansion: ${c.city} (coverage confirmation required)`,
                 mustIncludeProof: [
-                  `Dedicated ${c.city} buyer FAQ & service availability`,
-                  'Customer reviews and clear call-to-action',
-                  `LocalBusiness JSON-LD referencing ${c.city}`,
+                  `Owner confirmation that ${c.city} is currently serviceable`,
+                  'Verified product/service availability and delivery terms for this area',
+                  `Only after confirmation: LocalBusiness areaServed value for ${c.city}`,
                 ],
               },
-              acquisitionChannels: ['Organic Search Expansion Page', 'Targeted Social/Search Retargeting'],
-              firstActionThisWeek: `Validate whether ${brand} can fulfill demand in ${c.city} and add it to Target Cities.`,
+              acquisitionChannels: ['Confirm coverage before selecting acquisition channels'],
+              firstActionThisWeek: `Ask the owner to confirm whether ${brand} can serve ${c.city}; do not publish an area page until confirmed.`,
             };
           }),
         ];
@@ -1897,13 +1902,71 @@ export function enrichAnalysisWithBusinessGaps(
     ],
   };
 
+  const confirmedAreas = business?.targetCities ?? [];
+  const coveredMicroAreas = facts.businessContext?.coveredAreas ?? [];
+  const observedExpansionAreas = diag.targetMarketFit.topUntappedCities;
+  const scopedBlueprints = areaGrowthBlueprints
+    .filter((blueprint) =>
+      confirmedAreas.some((area) => matchExactCity(area, blueprint.area)) ||
+      observedExpansionAreas.some((area) => matchExactCity(area.city, blueprint.area)),
+    )
+    .map((blueprint): AreaGrowthBlueprint => {
+      const isConfirmedServiceArea = confirmedAreas.some((area) => matchExactCity(area, blueprint.area));
+      if (isConfirmedServiceArea) {
+        return {
+          ...blueprint,
+          microLocalities: blueprint.microLocalities.filter((area) =>
+            coveredMicroAreas.some((covered) => covered.toLocaleLowerCase() === area.toLocaleLowerCase()),
+          ),
+        };
+      }
+      return {
+        ...blueprint,
+        tier: 'EXPAND',
+        businessFit: `${blueprint.area} is a proposed expansion candidate based on observed visits. This does not confirm that ${brand} can serve the area.`,
+        currentSignal: observedExpansionAreas.find((area) => matchExactCity(area.city, blueprint.area))
+          ? `${n(observedExpansionAreas.find((area) => matchExactCity(area.city, blueprint.area))!.sessions)} sessions were recorded from ${blueprint.area}; service coverage is unconfirmed.`
+          : 'Service coverage and local demand are not confirmed.',
+        microLocalities: [],
+        landingPageBlueprint: {
+          ...blueprint.landingPageBlueprint,
+          titleTag: `Draft only: confirm ${blueprint.area} coverage before targeting`,
+          metaDescription: `Proposed expansion area. Confirm service coverage in ${blueprint.area} before publishing local content.`,
+          h1: `Proposed expansion: ${blueprint.area} (confirm coverage first)`,
+          mustIncludeProof: [
+            `Owner confirmation that ${blueprint.area} is serviceable`,
+            'Confirmed products, availability, and delivery terms for this area',
+            `Only after confirmation: areaServed for ${blueprint.area}`,
+          ],
+        },
+        firstActionThisWeek: `Ask the owner to confirm whether ${brand} can serve ${blueprint.area}; do not publish a local page until confirmed.`,
+      };
+    });
+
+  const candidateAreas = facts.businessContext?.missingAreas ?? [];
+  const labelExpansionMentions = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      return candidateAreas.reduce((text, area) => {
+        const escapedArea = area.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const matcher = new RegExp(`\\b${escapedArea}\\b`, 'ig');
+        return text.replace(matcher, (match) => `${match} (proposed expansion only; confirm service coverage before publishing)`);
+      }, value);
+    }
+    if (Array.isArray(value)) return value.map(labelExpansionMentions);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, labelExpansionMentions(child)]));
+    }
+    return value;
+  };
+  const groundedBase = labelExpansionMentions({ ...base, plan: mergedPlan, playbook }) as GoogleReportAnalysis;
+
   return {
-    ...base,
+    ...groundedBase,
     businessStrategy,
-    areaGrowthBlueprints,
-    priorities: ranked,
-    quickWins,
-    plan: mergedPlan,
-    playbook,
+    areaGrowthBlueprints: scopedBlueprints,
+    priorities: labelExpansionMentions(ranked) as PriorityItem[],
+    quickWins: labelExpansionMentions(quickWins) as string[],
+    plan: groundedBase.plan,
+    playbook: groundedBase.playbook,
   };
 }

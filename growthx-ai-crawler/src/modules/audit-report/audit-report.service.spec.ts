@@ -2,7 +2,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AiProvider } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { AuditReportController } from './audit-report.controller';
-import { AuditReportService, buildAuditPrompt, normaliseAuditAnalysis } from './audit-report.service';
+import { AuditReportService, buildAuditPrompt, groundAuditAnalysis, normaliseAuditAnalysis } from './audit-report.service';
 
 const page = (over: Record<string, unknown> = {}) => ({
   statusCode: 200,
@@ -138,6 +138,64 @@ describe('normaliseAuditAnalysis', () => {
   it('never throws on odd model output', () => {
     expect(normaliseAuditAnalysis('nope')).toEqual({ summary: '', scoreExplained: '', fixes: [], quickWins: [], whatIsGood: [], plan: [], dataGaps: [] });
     expect(normaliseAuditAnalysis({ fixes: [{ pages: -3 }] }).fixes[0]).toMatchObject({ title: 'Untitled problem', pages: 0, whoCanFix: 'you', priority: 'medium' });
+  });
+});
+
+describe('groundAuditAnalysis', () => {
+  const analysis = {
+    summary: 'Most of your website is invisible or confusing to Google.',
+    scoreExplained: '',
+    fixes: [
+      {
+        title: 'Unblock Your Website from Google',
+        priority: 'high' as const,
+        whatIsWrong: 'Google cannot read /cart; update robots.txt to unblock the route.',
+        whyItMatters: '',
+        steps: ['Remove the Disallow rule from robots.txt.'],
+        whoCanFix: 'developer' as const,
+        effort: 'medium' as const,
+        pages: 1,
+      },
+      {
+        title: '8 product pages are missing price and stock details in search',
+        priority: 'high' as const,
+        whatIsWrong: 'Add ₹90 and set the stock status to In Stock for A2 milk.',
+        whyItMatters: '',
+        steps: ['Enter ₹90 and set availability to In Stock.'],
+        whoCanFix: 'developer' as const,
+        effort: 'medium' as const,
+        pages: 8,
+      },
+    ],
+    quickWins: ['Create a Juhu page with reliable morning delivery.'],
+    whatIsGood: [],
+    plan: [],
+    dataGaps: [],
+  };
+
+  it('uses crawl counts instead of a broad invisibility claim, and replaces unsupported price and stock claims', () => {
+    const result = groundAuditAnalysis(analysis, {
+      site: null,
+      pages: { read: 43, broken: 0, slow: 0, averageResponseMs: 300, thin: 0, medianWords: 400, missingTitle: 0, missingDescription: 0, missingHeadline: 0, hiddenFromGoogle: 7, withGoogleDetails: 36 },
+      problemsBySeverity: {},
+      problems: [
+        { title: '1 utility page excluded from search', severity: 'LOW', pages: 1, why: '', action: '', exampleUrls: ['https://milquufresh.in/cart'], issueType: 'NOINDEX_DETECTED', evidence: 'meta robots: noindex' },
+        { title: '8 product pages are missing price and stock details in search', severity: 'HIGH', pages: 8, why: '', action: '', exampleUrls: [], issueType: 'SCHEMA_PRODUCT_OFFERS', evidence: null },
+      ],
+      moreProblems: 0,
+      businessContext: { missingAreas: ['Juhu'], catalogHighlights: [] } as any,
+    });
+
+    const utilityFix = result.fixes.find((fix) => fix.title === 'Unblock Your Website from Google')!;
+    const productFix = result.fixes.find((fix) => fix.title.startsWith('8 product pages'))!;
+    expect(result.summary).toContain('successfully read 43 pages');
+    expect(result.summary).toContain('7 pages');
+    expect(utilityFix.steps.join(' ')).toContain('Keep https://milquufresh.in/cart excluded');
+    expect(utilityFix.steps.join(' ')).not.toContain('Remove the Disallow rule');
+    expect(productFix.steps.join(' ')).toContain('[CONFIRM current stock status]');
+    expect(JSON.stringify(result)).not.toContain('₹90');
+    expect(JSON.stringify(result)).toContain('PROPOSED EXPANSION ONLY');
+    expect(JSON.stringify(result)).toContain('confirm service coverage with the owner');
   });
 });
 

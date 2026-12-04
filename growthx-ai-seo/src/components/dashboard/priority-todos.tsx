@@ -70,6 +70,7 @@ export function TodoRow({
     issueType: group.issueType,
     summary: group.summary,
     recommendedAction: group.action,
+    evidence: group.evidence,
     affectedPages: group.sampleUrls,
     fixClass: group.fixClass,
   });
@@ -195,6 +196,7 @@ export function ProblemDetailDrawer({
         issueType: group.issueType,
         summary: group.summary,
         recommendedAction: group.action,
+        evidence: group.evidence,
         affectedPages: group.sampleUrls,
         fixClass: group.fixClass,
       })

@@ -110,6 +110,7 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
           issueType: issue.issueType,
           summary: issue.description,
           recommendedAction: issue.recommendation,
+          evidence: issue.evidence,
           affectedPages: issue.affectedUrl ? [issue.affectedUrl] : [],
         }),
       })),

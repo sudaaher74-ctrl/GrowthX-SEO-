@@ -143,6 +143,7 @@ export function TechnicalIssuesTable({
         issueType: issue.issueType,
         summary: issue.description,
         recommendedAction: issue.recommendation,
+        evidence: issue.evidence,
         affectedPages: issue.affectedUrl ? [issue.affectedUrl] : [],
       });
       return `${idx + 1}. ${formatIssueTitle(issue.issueType)} (${issue.affectedUrl})\nWhat's wrong: ${g.whatIsWrong}\nSteps:\n${g.platformSteps.developer.map((s, i) => `   ${i + 1}) ${s}`).join("\n")}`;
@@ -450,6 +451,7 @@ function TechnicalIssueGuideDrawer({
         issueType: issue.issueType,
         summary: issue.description,
         recommendedAction: issue.recommendation,
+        evidence: issue.evidence,
         affectedPages: issue.affectedUrl ? [issue.affectedUrl] : [],
       })
     : null;

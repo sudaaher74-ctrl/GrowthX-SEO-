@@ -40,6 +40,7 @@ export interface IssueGuideInput {
   issueType?: string | null;
   summary?: string | null;
   recommendedAction?: string | null;
+  evidence?: string | null;
   domain?: string | null;
   affectedPages?: string[];
   fixClass?: string | null;
@@ -60,6 +61,7 @@ function buildHandoffText(
   devSteps: string[],
   affectedPages: string[],
   recommendedAction?: string | null,
+  evidence?: string | null,
   exampleCode?: string,
 ): string {
   const lines: string[] = [
@@ -82,6 +84,10 @@ function buildHandoffText(
 
   if (recommendedAction?.trim()) {
     lines.push(``, `Specific recommendation:`, recommendedAction.trim());
+  }
+
+  if (evidence?.trim()) {
+    lines.push(``, `Crawl evidence:`, evidence.trim());
   }
 
   lines.push(``, `Steps to fix:`);
@@ -138,6 +144,7 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
         spec.platformSteps.developer,
         pages,
         input.recommendedAction,
+        input.evidence,
         spec.exampleCode,
       ),
     };
@@ -447,19 +454,74 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
     });
   }
 
-  if (key.includes("NOINDEX") || key.includes("NOT TO SHOW") || key.includes("BLOCKING GOOGLE") || key.includes("ROBOTS")) {
+  const isUtilityRoute = pages.some((url) => /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(url));
+
+  if (primaryKey.includes("ROBOTS_TXT_BLOCKED")) {
+    const evidence = input.evidence?.trim() || input.summary?.trim() || "The crawl matched this URL to a robots.txt Disallow rule.";
+    return finalize({
+      whatIsWrong: `${evidence} This is a crawl-access rule for the listed URL; it does not prove that the whole site is blocked or that Google has not indexed other pages.`,
+      whyItMatters: isUtilityRoute
+        ? "Cart, checkout, account, and other private utility pages are normally kept out of public search."
+        : "A public URL matched to a Disallow rule cannot be fetched by compliant crawlers while that rule applies.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "5–10 mins",
+      platformSteps: {
+        wordpress: ["Review the exact rule and URL listed in Crawl evidence.", "Keep cart, checkout, login, and account routes disallowed.", "Change a rule only if the affected URL is a public page intended for crawling."],
+        shopify: ["Open the live /robots.txt and inspect the exact Disallow rule in Crawl evidence.", "Do not remove Shopify's normal cart, checkout, or account exclusions.", "If a public product or service page is affected, adjust only the rule that matches that page."],
+        webflow: ["Open Site Settings → SEO → Robots.txt.", "Compare the affected URL and exact rule shown in Crawl evidence.", "Leave private utility paths blocked; change only a rule that unintentionally matches a public page."],
+        wix: ["Open SEO Settings → Robots.txt Editor.", "Compare the exact affected URL and rule shown in Crawl evidence.", "Keep utility routes private and edit only a confirmed rule affecting a public page."],
+        developer: ["Fetch /robots.txt and verify the exact Disallow directive that matches the affected URL.", "Confirm whether that URL is a public page or a private utility route before editing.", "Keep cart, checkout, account, and login routes disallowed; update only a rule that unintentionally blocks a public page."],
+      },
+      verifySteps: ["Re-crawl the exact URL after any intentional robots.txt change.", "Use Search Console URL Inspection to check Google indexing separately from crawl access."],
+    });
+  }
+
+  if (primaryKey.includes("INCORRECT_ROBOTS")) {
+    return finalize({
+      whatIsWrong: `The page has conflicting robots meta directives. ${input.evidence?.trim() || input.summary?.trim() || "Review the exact robots meta value captured by the crawl."} This finding concerns the page's meta tag, not a robots.txt rule.`,
+      whyItMatters: "When a page says both index and noindex, search engines may follow the more restrictive instruction.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "5–10 mins",
+      platformSteps: {
+        wordpress: ["Open the affected page's SEO plugin settings.", "Review the robots meta value shown in Crawl evidence.", isUtilityRoute ? "Keep this utility page excluded; remove only the conflicting directive if necessary." : "If this public page should appear in search, leave one clear index directive and remove the conflicting noindex directive."],
+        shopify: ["Inspect the affected template's robots meta tag.", "Use the captured robots meta value as the specific starting point.", isUtilityRoute ? "Keep cart and checkout pages excluded from search." : "For an intended public page, remove the conflicting directive without changing robots.txt."],
+        webflow: ["Open the affected page's SEO settings and custom head code.", "Find the exact robots meta value shown in Crawl evidence.", isUtilityRoute ? "Keep this utility page excluded from search." : "For a public page, use one unambiguous index directive; do not change robots.txt based on this finding."],
+        wix: ["Open the affected page's Advanced SEO settings.", "Review the captured robots meta value.", isUtilityRoute ? "Keep the utility page hidden from search." : "For a public page, remove the conflicting noindex token only after confirming it should be indexable."],
+        developer: ["Inspect the affected page's <meta name=\"robots\"> and the exact value in Crawl evidence.", isUtilityRoute ? "Keep utility pages such as cart and checkout excluded from search." : "For a public page intended for search, remove the conflicting token and retain a single clear instruction.", "Do not edit robots.txt unless separate evidence identifies a matching Disallow rule."],
+      },
+      verifySteps: ["Re-crawl the page and check the rendered robots meta directive.", "Use Search Console URL Inspection to verify indexing permission separately."],
+    });
+  }
+
+  if (primaryKey.includes("NOINDEX_DETECTED") || key.includes("NOT TO SHOW") || key.includes("BLOCKING GOOGLE") || key.includes("ROBOTS")) {
+    if (primaryKey.includes("NOINDEX_DETECTED") && isUtilityRoute) {
+      return finalize({
+        whatIsWrong: `The crawl found this utility URL marked noindex. ${input.evidence?.trim() || input.summary?.trim() || "The route is intended to stay out of public search."}`,
+        whyItMatters: "Cart, checkout, login, and account pages are usually private or transactional routes, so keeping them out of search is expected.",
+        difficulty: "cms_or_dev",
+        estimatedTime: "5 mins",
+        platformSteps: {
+          wordpress: ["Keep this cart/account route set to noindex.", "Do not change site-wide robots settings for this utility page."],
+          shopify: ["Keep Shopify's cart and checkout routes excluded from search.", "Do not change robots.txt or remove noindex based only on this finding."],
+          webflow: ["Keep this utility route hidden from search.", "Do not change robots.txt for this page."],
+          wix: ["Keep the cart/account page hidden from search.", "No change is needed unless the page is intended to be a public search landing page."],
+          developer: ["Keep the noindex directive on this utility route.", "No robots.txt change is indicated by this page-level finding."],
+        },
+        verifySteps: ["Confirm this route remains excluded while public product and service pages stay indexable."],
+      });
+    }
     return finalize({
       whatIsWrong:
-        "One or more pages currently have an invisible 'Do Not Show in Google' instruction (called noindex or a robots.txt block), preventing search engines from listing them.",
+        `The affected page has a noindex instruction in its page metadata. ${input.evidence?.trim() || input.summary?.trim() || "Review the captured page-level signal."} This does not establish a robots.txt block.`,
       whyItMatters:
-        "Even if the page looks great to visitors, customers searching on Google will never be able to discover it until this hidden block is removed.",
+        "Google is instructed to keep this URL out of search while the noindex directive remains. Confirm that the URL is meant to be public before changing it.",
       difficulty: "cms_or_dev",
       estimatedTime: "5–10 mins",
       platformSteps: {
         wordpress: [
-          "Check Settings → Reading and make sure 'Discourage search engines from indexing this site' is UNCHECKED.",
-          "Open each listed page → scroll to Yoast SEO / Rank Math → Advanced tab.",
-          "Set 'Allow search engines to show this page in search results?' to YES, then click Update.",
+          "Open the affected page → Yoast SEO / Rank Math → Advanced.",
+          "Review the exact page-level noindex evidence before changing it.",
+          "Remove noindex only if this public page is intended to appear in Google; do not change a site-wide setting based on a page-level finding.",
         ],
         shopify: [
           "Open Online Store → Themes → Edit code and check layout/theme.liquid for any 'noindex' tag.",
@@ -468,18 +530,18 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
         ],
         webflow: [
           "Open Site Settings → SEO → Indexing and ensure 'Disable Webflow subdomain indexing' only affects staging.",
-          "Check the Robots.txt box to make sure these live paths are not listed under Disallow.",
+          "This finding is about page metadata. Check robots.txt only if a separate robots.txt finding identifies a matching Disallow rule.",
           "Open the individual Page Settings and check Custom Code for any stray noindex tag, then Publish.",
         ],
         wix: [
           "Open Pages & Menu → click the three dots next to the affected page → SEO Basics.",
-          "Turn ON 'Let search engines index this page'.",
+          "Remove noindex only if this public page is intended to appear in Google.",
           "In Squarespace, open Page Settings → SEO and toggle OFF 'Hide page from search results'.",
         ],
         developer: [
           "Confirm whether each listed URL should be public on Google (keep admin/checkout/thank-you pages hidden).",
-          "Remove any <meta name=\"robots\" content=\"noindex\"> tag or X-Robots-Tag: noindex HTTP header on public pages.",
-          "Inspect /robots.txt and remove any Disallow rule blocking public routes.",
+          "Check the exact <meta name=\"robots\"> value or X-Robots-Tag header shown in the crawl evidence.",
+          "Remove noindex only on a public page confirmed as intended for search; robots.txt is a separate check.",
         ],
       },
       exampleLabel: "Correct indexable tag inside <head>",

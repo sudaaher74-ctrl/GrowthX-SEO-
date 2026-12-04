@@ -33,16 +33,6 @@ import {
 
 const TOP = 20;
 
-const KNOWN_CITIES = [
-  'Mumbai', 'Navi Mumbai', 'Thane', 'Pune', 'Nashik', 'Nagpur', 'Aurangabad', 'Chhatrapati Sambhajinagar',
-  'Kolhapur', 'Solapur', 'Sangli', 'Satara', 'Ahmednagar', 'Jalgaon', 'Ratnagiri', 'Baramati',
-  'Delhi', 'New Delhi', 'Noida', 'Gurugram', 'Gurgaon', 'Bengaluru', 'Bangalore', 'Hyderabad',
-  'Chennai', 'Kolkata', 'Ahmedabad', 'Surat', 'Vadodara', 'Rajkot', 'Jaipur', 'Lucknow', 'Indore',
-  'Bhopal', 'Chandigarh', 'Kochi', 'Coimbatore', 'Visakhapatnam', 'Patna', 'Guwahati',
-  'Dubai', 'Abu Dhabi', 'London', 'Manchester', 'New York', 'San Francisco', 'Los Angeles',
-  'Chicago', 'Austin', 'Seattle', 'Toronto', 'Vancouver', 'Sydney', 'Melbourne', 'Singapore',
-];
-
 function slugify(input: string): string {
   return input.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
@@ -488,7 +478,9 @@ export class GoogleReportService {
       for (const c of customCities) addCity(c);
     }
 
-    if (profile?.city) addCity(profile.city);
+    // A business/profile city is a postal or operating address, not proof of a
+    // delivery/service area. Keep it as primaryCity below, but do not target it
+    // unless the owner configured targetCities or the site declares areaServed.
     if (Array.isArray(profile?.signals)) {
       for (const sig of profile.signals as string[]) {
         if (typeof sig === 'string' && sig.startsWith('targetCities:')) {
@@ -573,7 +565,6 @@ export class GoogleReportService {
           });
           pagesAudited = crawlJob.pagesCrawled || crawledPages.length;
 
-          const textCorpus: string[] = [];
           const commercialPages: Array<{ path: string; title: string }> = [];
           const secondaryPages: Array<{ path: string; title: string }> = [];
 
@@ -608,15 +599,10 @@ export class GoogleReportService {
               const rawHeading = p.h1?.[0] || title.split('|')[0].split('–')[0].split('-')[0] || '';
               addOffering(rawHeading);
             }
-            textCorpus.push(title, ...(p.h1 ?? []), ...(p.h2 ?? []).slice(0, 5), p.metaDescription ?? '', path);
-
             for (const s of p.schemas ?? []) {
               const raw = s.rawJson as Record<string, any> | null;
               if (!raw || typeof raw !== 'object') continue;
-              const addr = raw.address;
-              if (addr && typeof addr === 'object' && typeof addr.addressLocality === 'string') {
-                addCity(addr.addressLocality);
-              }
+              // A postal address identifies the business location, not all areas it serves.
               const area = raw.areaServed;
               if (typeof area === 'string') addCity(area);
               else if (Array.isArray(area)) {
@@ -635,13 +621,7 @@ export class GoogleReportService {
             auditedPages.push(...secondaryPages.slice(0, 6 - auditedPages.length));
           }
 
-          const joinedLower = ` ${textCorpus.join(' ').toLowerCase()} `;
-          for (const city of KNOWN_CITIES) {
-            const pattern = new RegExp(`\\b${city.toLowerCase()}\\b`, 'i');
-            if (pattern.test(joinedLower)) {
-              addCity(city);
-            }
-          }
+          // Names merely mentioned in copy, headings, or URLs are not proof of service coverage.
         }
       } catch (err) {
         this.logger.debug(`Website Audit page read skipped in GoogleReportService: ${(err as Error).message}`);
@@ -832,15 +812,17 @@ export class GoogleReportService {
       const targetUrl = matchingPages[0] || `/locations/${slugify(location)}`;
       const localizedPhrase = `${primaryOffering} in ${location}`;
 
-      const finding =
-        status === 'NO_CLICKS'
+      const finding = source === 'target_market'
+        ? `${brand} recorded ${sessions} GA4 session${sessions === 1 ? '' : 's'} and ${searchClicks} search click${searchClicks === 1 ? '' : 's'} from ${location} in the last ${days} days. This is an observed visitor market, not a confirmed service area; confirm coverage before targeting it.`
+        : status === 'NO_CLICKS'
           ? `Website Audit shows ${brand} serves ${location} (${cleanOfferingText}), but Traffic recorded 0 search clicks and 0 GA4 sessions from ${location} in the last ${days} days.`
           : status === 'LOW_TRAFFIC'
             ? `${brand} serves ${location} (${cleanOfferingText}), recording ${sessions} GA4 session${sessions === 1 ? '' : 's'} and ${searchClicks} search click${searchClicks === 1 ? '' : 's'}${searchImpressions > 0 ? ` (${searchImpressions} impressions)` : ''} in the last ${days} days.`
             : `${location} is actively converting local search demand (${sessions} GA4 sessions, ${searchClicks} search clicks in ${days} days).`;
 
-      const plan =
-        status === 'NO_CLICKS'
+      const plan = source === 'target_market'
+        ? `Expansion candidate: confirm with the owner whether ${brand} can serve ${location} before creating a landing page, delivery claim, or areaServed schema.`
+        : status === 'NO_CLICKS'
           ? `Launch dedicated local search capture for ${location}: build ${targetUrl} targeting "${localizedPhrase}", add LocalBusiness areaServed schema, and publish local delivery/service proof.`
           : status === 'LOW_TRAFFIC'
             ? searchImpressions > 0
@@ -848,13 +830,19 @@ export class GoogleReportService {
               : `Build dedicated local search relevance for ${location} on ${matchingPages[0] || targetUrl} so GA4 visitors are backed by compounding Google Search clicks.`
             : `Scale high-converting local traffic from ${location} by expanding commercial sub-topic coverage and tracking GA4 key events on ${matchingPages[0] || '/'}.`;
 
-      const recommendedSteps = [
+      const recommendedSteps = source === 'target_market'
+        ? [
+            `Confirm with the business owner whether ${location} is currently served or is an intended expansion area.`,
+            `Do not publish a local landing page, delivery promise, or areaServed schema for ${location} until coverage is confirmed.`,
+            `If approved, create a page using only confirmed products, neighborhoods, delivery terms, and contact details.`,
+          ]
+        : [
         matchingPages[0]
           ? `Optimize ${matchingPages[0]} with "${localizedPhrase}" in the <title>, H1 headline, and opening paragraph, plus neighborhood/service coverage proof.`
           : `Create a dedicated local landing page at ${targetUrl} focused on "${localizedPhrase}" with clear delivery/service areas and buyer proof.`,
         `Deploy LocalBusiness & Service JSON-LD schema explicitly declaring areaServed: "${location}" and link to it from your homepage and footer.`,
         `Target commercial local queries ("best ${localizedPhrase}", "${primaryOffering} near ${location}") in titles & meta descriptions, then submit the URL in Search Console.`,
-      ];
+          ];
 
       return {
         location,
