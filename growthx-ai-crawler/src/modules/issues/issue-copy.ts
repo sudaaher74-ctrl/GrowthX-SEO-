@@ -163,7 +163,7 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     title: 'A page has conflicting search visibility instructions',
     cost: 'The page sends both an instruction to appear in search and an instruction to stay out. The more restrictive instruction may win.',
     action:
-      'Review the exact robots meta directive shown in the crawl evidence. Remove the conflict only if this page is intended to appear in search; keep utility pages such as cart and account pages excluded.',
+      'Review the conflicting search instructions recorded for this page. Remove the conflict only if this page is intended to appear in search; keep utility pages such as cart and account pages excluded.',
     fixClass: FIX_CLASS.INCORRECT_ROBOTS ?? 'APPROVAL',
     technical: 'The page robots meta tag contains conflicting index and noindex directives.',
   },

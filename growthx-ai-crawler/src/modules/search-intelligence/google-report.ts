@@ -928,7 +928,7 @@ Return JSON exactly in this shape:
   },
   "areaGrowthBlueprints": [
     {
-      "area": "Exact target city, metro, or adjacent expansion hub (e.g. Mumbai, Navi Mumbai, Bengaluru, Pune)",
+      "area": "Location supported by the supplied market evidence",
       "tier": "DEFEND | CAPTURE | EXPAND",
       "businessFit": "Why this specific city/market has strong commercial demand for THIS business model and its buyers.",
       "currentSignal": "Measured GA4/GSC signal for this area from the facts above (say '0 GA4 sessions / 0 clicks' or 'Not yet targeted' if absent — never invent numbers).",

@@ -157,6 +157,7 @@ describe('ContentStrategyService', () => {
       '../ai-search/multi-ai-router/multi-ai-router.service',
     );
     const realRouter = Object.create(RealRouter.prototype);
+    realRouter.runtimeModelOverrides = new Map();
     realRouter.logger = { warn: jest.fn(), log: jest.fn() };
     realRouter.configuredProviders = () => chain;
     realRouter.invoke = (provider: string) =>
@@ -177,6 +178,7 @@ describe('ContentStrategyService', () => {
       '../ai-search/multi-ai-router/multi-ai-router.service',
     );
     const realRouter = Object.create(RealRouter.prototype);
+    realRouter.runtimeModelOverrides = new Map();
     realRouter.logger = { warn: jest.fn(), log: jest.fn() };
     realRouter.configuredProviders = () => ['SARVAM', 'GROQ'];
     realRouter.invoke = (provider: string) =>

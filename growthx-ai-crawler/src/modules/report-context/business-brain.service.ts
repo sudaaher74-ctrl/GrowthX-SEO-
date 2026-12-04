@@ -422,7 +422,7 @@ Return ONLY valid JSON in this exact shape:
   "state": "State/region explicitly stated (empty string if not stated)",
   "country": "Country explicitly stated (empty string if not stated)",
   "serviceAreas": ["All cities or neighborhoods explicitly served on the site"],
-  "targetAudience": "Plain-English description of who buys from this business (e.g. 'Families in Navi Mumbai looking for chemical-free morning milk' or 'Digital agencies and SMB owners in India')",
+  "targetAudience": "Describe the buyer using evidence from this business",
   "seedKeywords": ["5-8 exact phrases buyers type into Google to buy these specific offerings in these areas"],
   "confidence": "high | medium | low"
 }

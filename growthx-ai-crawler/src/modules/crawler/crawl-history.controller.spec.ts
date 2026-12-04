@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { JobStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { FetcherService } from './fetcher.service';
 import { CrawlController } from './crawl.controller';
 import { UrlInventoryService } from './inventory/url-inventory.service';
 import { CrawlerService } from './crawler.service';
@@ -45,6 +46,7 @@ describe('CrawlController — crawl history', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CrawlController],
       providers: [
+        { provide: FetcherService, useValue: {} },
         { provide: PrismaService, useValue: prisma },
         { provide: CrawlerService, useValue: {} },
         { provide: SecurityService, useValue: {} },
