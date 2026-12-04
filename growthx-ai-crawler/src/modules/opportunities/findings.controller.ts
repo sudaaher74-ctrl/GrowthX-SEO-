@@ -1,3 +1,4 @@
+import { classifyFindingExecution } from './finding-execution';
 import {
   BadRequestException,
   Body,
@@ -79,7 +80,7 @@ export class FindingsController {
     const [itemsPlusOne, sourceGroups, fixClassGroups, total] = await Promise.all([
       this.prisma.growthOpportunity.findMany({
         where,
-        orderBy: [{ priority: 'desc' }, { impact: 'desc' }, { detectedAt: 'asc' }],
+        orderBy: [{ priority: 'desc' }, { impact: 'desc' }, { detectedAt: 'asc' }, { id: 'asc' }],
         take: limit + 1,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       }),
@@ -111,7 +112,7 @@ export class FindingsController {
     }
 
     return {
-      items: items.map(measuredFinding),
+      items: items.map(row => ({ ...measuredFinding(row), execution: classifyFindingExecution(row) })),
       nextCursor,
       counts: {
         bySource,
@@ -148,7 +149,7 @@ export class FindingsController {
       throw new NotFoundException(`Finding ${id} not found`);
     }
 
-    return measuredFinding(finding);
+    return { ...measuredFinding(finding), execution: classifyFindingExecution(finding) };
   }
 
   @Post(':id/transition')

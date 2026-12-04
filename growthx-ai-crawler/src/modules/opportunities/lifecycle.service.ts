@@ -47,8 +47,9 @@ export class LifecycleService {
     to: FindingLifecycle,
     actor: LifecycleActor,
     options: TransitionOptions = {},
+    client: Prisma.TransactionClient = this.prisma,
   ): Promise<GrowthOpportunity> {
-    const finding = await this.prisma.growthOpportunity.findUnique({
+    const finding = await client.growthOpportunity.findUnique({
       where: { id: findingId },
     });
 
@@ -109,8 +110,8 @@ export class LifecycleService {
       legacyStatus = 'OPEN';
     }
 
-    return this.prisma.growthOpportunity.update({
-      where: { id: findingId },
+    return client.growthOpportunity.update({
+      where: { id: findingId, lifecycle: current },
       data: {
         lifecycle: to,
         status: legacyStatus,

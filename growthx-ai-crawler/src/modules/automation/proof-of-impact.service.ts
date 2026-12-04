@@ -578,12 +578,17 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
       where: { projectId },
     });
 
-    const repo = await this.prisma.siteRepository.findUnique({ where: { projectId } });
+    const attempts = await this.prisma.fixImpactLedgerEvent.findMany({
+      where: { projectId, automationRunId: { in: runs.map(run => run.id) }, eventType: 'LIVE_SCOPE_CHECK' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      distinct: ['automationRunId'],
+      select: { automationRunId: true, verificationStatus: true },
+    });
+    const latestChecks = new Map(attempts.map(event => [event.automationRunId, event.verificationStatus]));
 
     const items = runs.map((run) => {
       const runSnapshots = snapshots.filter((s) => s.automationRunId === run.id);
       const before = runSnapshots.find((s) => s.snapshotType === 'BEFORE');
-      const verified = runSnapshots.find((s) => s.snapshotType === 'VERIFIED_LIVE' && s.pageId);
       const proposed = runSnapshots.find((s) => s.snapshotType === 'PROPOSED');
 
       const steps = Array.isArray(run.steps) ? (run.steps as any[]) : [];
@@ -591,18 +596,14 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
       const url = changeStep?.change?.url || before?.url || proposed?.url || runSnapshots[0]?.url || 'Site-wide';
       const field = changeStep?.change?.field || 'Technical SEO Fix';
 
-      // Deployment status
-      let deploymentStatus = 'NOT_DEPLOYED';
-      let verificationStatus = 'NOT_CHECKED';
-      if (verified) {
-        deploymentStatus = 'DEPLOYED';
-        verificationStatus = 'VERIFIED';
-      } else if (run.status === 'MERGED') {
-        deploymentStatus = 'DEPLOYED';
-        verificationStatus = 'VERIFYING';
-      } else if (run.status === 'AWAITING_REVIEW') {
+      let deploymentStatus = 'NOT_CONFIRMED';
+      let verificationStatus = latestChecks.get(run.id) || 'NOT_CHECKED';
+      if (run.status === 'MERGED') {
+        deploymentStatus = 'MERGED_ON_GITHUB';
+      } else if (run.pullRequestUrl) {
         deploymentStatus = 'PR_CREATED';
-        verificationStatus = 'AWAITING_APPROVAL';
+      } else if (steps.some(step => step.step === 'repository_review')) {
+        deploymentStatus = 'REPOSITORY_REVIEW';
       } else if (run.status === 'FAILED') {
         deploymentStatus = 'FAILED';
         verificationStatus = 'FAILED';
@@ -619,7 +620,7 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
         pullRequestUrl: run.pullRequestUrl,
         deploymentStatus,
         verificationStatus,
-        impactStatus: verified ? 'OBSERVED' : 'PENDING',
+        impactStatus: 'PENDING',
         date: run.startedAt.toISOString(),
         filesChanged: run.filesChanged,
       };
@@ -1102,9 +1103,20 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
     const incomplete = results.find((result) => result.verificationStatus === 'NOT_CHECKED')
       || results.find((result) => result.verificationStatus === 'UNSUPPORTED')
       || results.find((result) => result.verificationStatus !== 'VERIFIED');
+    const verificationStatus = allVerified ? 'VERIFIED' : incomplete?.verificationStatus || 'NOT_CHECKED';
+    await this.prisma.fixImpactLedgerEvent.create({
+      data: {
+        projectId, automationRunId: runId, eventType: 'LIVE_SCOPE_CHECK',
+        title: 'Live verification coverage', description: `${results.filter(r => r.verificationStatus === 'VERIFIED').length} of ${results.length} checks passed.`,
+        verificationStatus, pullRequestUrl: run.pullRequestUrl,
+        evidenceData: { mergedAt, results: results.map((result, index) => ({
+          ...result, findingId: changes[index]?.issueId ?? (index >= changes.length ? result.field : null),
+        })) },
+      },
+    });
     return {
       success: allVerified,
-      verificationStatus: allVerified ? 'VERIFIED' : incomplete?.verificationStatus || 'NOT_CHECKED',
+      verificationStatus,
       mergedAt,
       results,
       message: allVerified

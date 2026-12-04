@@ -126,8 +126,10 @@ export class ConnectRepoDto {
 export class EngineerRunDto {
   @IsString()
   @MinLength(8)
-  @MaxLength(2000)
+  @MaxLength(32000)
   instruction: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
+  savedTaskIds?: string[];
 }
 
 export class PlanFixesDto {
@@ -300,7 +302,7 @@ export class AutomationController {
   async runEngineer(@Req() req: any, @Param('projectId') projectId: string, @Body() body: EngineerRunDto) {
     await this.assertAutomatedFixEngineAccess(projectId);
     // Returns at once with the run (RUNNING); it finishes in the background and shows in GET runs.
-    return this.engineer.start(projectId, req.organizationId, body.instruction, [], undefined, req.user?.userId).then((r) => r.run);
+    return this.engineer.start(projectId, req.organizationId, body.instruction, [], undefined, req.user?.userId, body.savedTaskIds).then((r) => r.run);
   }
 
   @Post('runs/plan-fixes')

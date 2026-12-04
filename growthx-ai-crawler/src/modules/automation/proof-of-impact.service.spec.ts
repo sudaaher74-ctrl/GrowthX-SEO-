@@ -152,8 +152,9 @@ describe('ProofOfImpactService', () => {
       expect(history.length).toBe(1);
       expect(history[0].id).toBe('run_1');
       expect(history[0].affectedPage).toBe('https://acme.com/pricing');
-      expect(history[0].deploymentStatus).toBe('DEPLOYED');
-      expect(history[0].verificationStatus).toBe('VERIFIED');
+      expect(history[0].deploymentStatus).toBe('MERGED_ON_GITHUB');
+      expect(history[0].verificationStatus).toBe('NOT_CHECKED');
+      expect(history[0].impactStatus).toBe('PENDING');
     });
   });
 

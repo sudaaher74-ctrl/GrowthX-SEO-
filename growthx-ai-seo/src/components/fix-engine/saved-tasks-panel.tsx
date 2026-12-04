@@ -20,7 +20,7 @@ type SourceFilter = "ALL" | "TECHNICAL" | "COMPETITOR" | "AI" | "AUTHORITY";
 
 export function SavedTasksPanel({ projectId, onPrepare }: {
   projectId: string | null;
-  onPrepare: (instruction: string) => void;
+  onPrepare: (instruction: string, taskIds: string[]) => void;
 }) {
   const queryClient = useQueryClient();
   const [limit, setLimit] = useState(20);
@@ -85,7 +85,7 @@ export function SavedTasksPanel({ projectId, onPrepare }: {
     const guard = "\n\nInspect the connected repository and verify all business claims before proposing edits. Preserve existing behaviour. Prepare a draft PR only when an actual connected change is justified; otherwise explain what evidence is missing.";
     const summary = tasks.map((t, i) => `${i + 1}. [${t.priority || "HIGH"}] ${t.title}\nCategory: ${t.category}\nDeliverable:\n${t.deliverable}`).join("\n\n---\n\n");
     const instruction = `Autonomous Batch SEO Remediation Plan (${tasks.length} tasks):\n\n${summary}`;
-    onPrepare(instruction + guard);
+    onPrepare(instruction + guard, tasks.map(task => task.id));
   };
 
   const stagedCount = tasks.filter(t => t.status === "STAGED").length;
@@ -144,7 +144,7 @@ export function SavedTasksPanel({ projectId, onPrepare }: {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-signal-400 px-3.5 py-1.5 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 active:scale-[0.98] cursor-pointer"
               >
                 <GitPullRequest size={12} className="text-signal-ink" />
-                <span>Batch Dispatch All to PR ({tasks.length})</span>
+                <span>Prepare selected tasks ({tasks.length})</span>
               </button>
               <button
                 type="button"
@@ -207,10 +207,10 @@ export function SavedTasksPanel({ projectId, onPrepare }: {
                     onClick={() => {
                       const guard = "\n\nInspect the connected repository and verify all business claims before proposing edits. Preserve existing behaviour. Prepare a draft PR only when an actual connected change is justified; otherwise explain what evidence is missing.";
                       const context = `User-saved proposal: ${task.title}\n\n${task.deliverable}`;
-                      onPrepare(context + guard);
+                      onPrepare(context + guard, [task.id]);
                     }}
                   >
-                    GitHub PR
+                    Prepare in composer
                   </ActionButton>
                   {task.status === "STAGED" && (
                     <button

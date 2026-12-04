@@ -1,3 +1,5 @@
+import { LifecycleService } from '../opportunities/lifecycle.service';
+import { classifyFindingExecution } from '../opportunities/finding-execution';
 import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { AutomationRunKind, AutomationRunStatus } from '@prisma/client';
 import * as fs from 'fs/promises';
@@ -45,6 +47,7 @@ export interface FindingRunContext {
   summary: string;
   recommendedAction: string;
   affectedPages: string[];
+  missingEvidenceUrls?: string[];
   crawlEvidence?: Array<{
     url: string;
     measuredAt: string;
@@ -77,7 +80,7 @@ export const MAX_TURNS = 30;
 const MAX_MINUTES = 8;
 const STALE_MINUTES = 15;
 const MIN_INSTRUCTION = 8;
-const MAX_INSTRUCTION = 2000;
+const MAX_INSTRUCTION = 32000;
 
 const TOOLS = ['list', 'read', 'search', 'edit', 'replace_lines', 'create', 'metadata', 'finish'] as const;
 
@@ -298,60 +301,6 @@ const isStandalonePublicSeoAsset = (file: string) =>
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-export function classifyNonRepoFinding(row: {
-  source?: string | null;
-  detailType?: string | null;
-  detailRef?: string | null;
-  title?: string | null;
-  recommendedAction?: string | null;
-}): string | null {
-  const detailType = String(row.detailType ?? '').toUpperCase().trim();
-  const detailRef = String(row.detailRef ?? '').toUpperCase().trim();
-  const source = String(row.source ?? '').toUpperCase().trim();
-  const title = String(row.title ?? '');
-  const hay = `${title} ${row.recommendedAction ?? ''}`.toLowerCase();
-
-  if (
-    detailType === 'INTEGRATION' ||
-    /\b(connect|refresh|authorize|re-?connect)\s+google\s+(search\s+console|analytics)\b/i.test(title)
-  ) {
-    return /\brefresh\b/i.test(title)
-      ? `"${clip(title, 90)}" is a Search Console data sync action, not a website code change. Open Organic Search and click Refresh instead of opening a GitHub PR.`
-      : `"${clip(title, 90)}" is an external account connection, not a website code change. Connect it in Integrations instead of opening a GitHub PR.`;
-  }
-
-  if (
-    detailType === 'COMPETITOR_ONBOARDING' ||
-    /\bidentify and track your top \d+ industry competitors\b/i.test(title)
-  ) {
-    return `"${clip(title, 90)}" is a workspace setup step. Add your rival domains in Competitor Intelligence instead of opening a GitHub PR.`;
-  }
-
-  if (
-    detailType === 'BACKLINK_OPPORTUNITY' ||
-    detailType === 'LOST_BACKLINK' ||
-    (source === 'BACKLINKS' &&
-      detailType !== 'BACKLINK_READINESS' &&
-      /\b(editorial opportunity|links to competitors|pitch your business|reclaim lost backlink|disavow)\b/i.test(hay))
-  ) {
-    return `"${clip(title, 90)}" is an external publisher outreach action. Complete it in Backlink Intelligence instead of opening a GitHub PR.`;
-  }
-
-  if (
-    source === 'LOCAL' &&
-    /\b(google business profile|\bgbp\b|maps reviews?|respond to .*review|verify .*profile|upload .*photos?)\b/i.test(hay) &&
-    !/\b(schema|json-ld|title|meta|h1|landing page|website)\b/i.test(hay)
-  ) {
-    return `"${clip(title, 90)}" is a Google Business Profile action. Complete it in Local & Maps SEO instead of opening a GitHub PR.`;
-  }
-
-  if (detailRef === 'SERVER_ERROR_5XX' || detailRef === 'HTTPS_ISSUE') {
-    return `"${clip(title, 90)}" requires server, hosting, or SSL certificate configuration outside application source files.`;
-  }
-
-  return null;
-}
-
 function findApproximateLineRange(fileContent: string, failedOld: string): { start: number; end: number } | null {
   const lines = fileContent.split(/\r?\n/);
   if (lines.length === 0) return null;
@@ -429,6 +378,7 @@ export class EngineerAgentService {
     findingsContext: FindingRunContext[] = [],
     operation?: { type: 'approved_fixes' | 'content'; ids?: string[] },
     actorUserId?: string,
+    savedTaskIds: string[] = [],
   ) {
     const instruction = (instructionInput ?? '').trim();
     if (instruction.length < MIN_INSTRUCTION) throw new BadRequestException('Describe the change you want in a sentence or two.');
@@ -454,6 +404,15 @@ export class EngineerAgentService {
     if (!repo) throw new BadRequestException('Connect the website repository first.');
     assertRepositoryAuthorized(repo, projectId, organizationId);
     await assertActorCanUseRepository(this.prisma, organizationId, actorUserId);
+    if (savedTaskIds.length) {
+      const current = await this.prisma.savedPlan.findMany({
+        where: { projectId, id: { in: savedTaskIds }, status: { in: ['STAGED', 'APPROVED'] } },
+        select: { id: true },
+      });
+      const available = new Set(current.map(task => task.id));
+      const missing = savedTaskIds.filter(id => !available.has(id));
+      if (missing.length) throw new BadRequestException(`Refresh the composer. Saved tasks no longer available: ${missing.join(', ')}`);
+    }
     if (this.running.has(projectId)) throw new ConflictException('The engineer is already working on this site. Wait for it to finish.');
 
     if (this.queue) {
@@ -464,7 +423,7 @@ export class EngineerAgentService {
         return tx.automationRun.create({
           data: {
             repositoryId: repo.id, projectId, kind: operation?.type === 'content' ? AutomationRunKind.CONTENT : AutomationRunKind.FIXES, status: AutomationRunStatus.PENDING,
-            steps: [{ step: 'engineer_request', ok: true, at: new Date().toISOString(), request: { organizationId, actorUserId, repositoryId: repo.id, instruction, findingsContext, operation } }, { step: 'instruction', ok: true, at: new Date().toISOString(), detail: instruction }] as any
+            steps: [{ step: 'engineer_request', ok: true, at: new Date().toISOString(), request: { organizationId, actorUserId, repositoryId: repo.id, instruction, findingsContext, operation, savedTaskIds } }, { step: 'instruction', ok: true, at: new Date().toISOString(), detail: instruction }] as any
           }
         });
       });
@@ -487,7 +446,7 @@ export class EngineerAgentService {
         // Recorded as a fixes run: the enum has no separate kind, and the steps say what was asked.
         data: { repositoryId: repo.id, projectId, kind: AutomationRunKind.FIXES, status: AutomationRunStatus.RUNNING },
       });
-      const done = this.execute(run.id, repo, projectId, organizationId, instruction, findingsContext)
+      const done = this.execute(run.id, repo, projectId, organizationId, instruction, findingsContext, savedTaskIds)
         .catch((error: any) => {
           this.logger.error(`Engineer run ${run.id} could not be recorded: ${error?.message}`);
           return run;
@@ -538,9 +497,9 @@ export class EngineerAgentService {
     if (options?.findingIds?.some(id => !rawRows.some(row => row.id === id))) {
       throw new BadRequestException('Some selected findings are unavailable. Refresh the selection before executing.');
     }
-    const rows = rawRows.filter((row) => !classifyNonRepoFinding(row));
+    const rows = rawRows.filter((row) => classifyFindingExecution(row).canGitHubPr);
     if (rows.length === 0 || (options?.findingIds?.length && rows.length !== rawRows.length)) {
-      const reason = rawRows.map(classifyNonRepoFinding).find(Boolean);
+      const reason = rawRows.map(row => classifyFindingExecution(row).externalRoute?.reason).find(Boolean);
       throw new BadRequestException(
         reason || 'Selected findings require an external integration or publisher action rather than a GitHub repository change.',
       );
@@ -564,30 +523,34 @@ export class EngineerAgentService {
       affectedPages: Array.isArray(r.affectedPages) ? r.affectedPages : [],
     }));
     const websiteFindings = findingsContext.filter((finding) => finding.source === 'WEBSITE');
-    const sampleUrls = [...new Set(websiteFindings.flatMap((finding) => finding.affectedPages))];
-    if (sampleUrls.length) {
-      const crawl = await this.prisma.crawlJob?.findFirst({
-        where: { status: 'COMPLETED', website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE } },
-        orderBy: { createdAt: 'desc' }, select: { id: true },
-      });
-      if (crawl) {
+    const targetUrls = [...new Set(websiteFindings.flatMap(finding => finding.affectedPages))];
+    if (targetUrls.length) {
+      const crawls = await this.prisma.crawlJob?.findMany({
+        where: { status: 'COMPLETED', pagesCrawled: { gt: 0 }, website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE } },
+        orderBy: [{ finishedAt: 'desc' }, { createdAt: 'desc' }],
+        distinct: ['websiteId'], select: { id: true, websiteId: true },
+      }) ?? [];
+      const evidence = new Map<string, NonNullable<FindingRunContext['crawlEvidence']>[number]>();
+      for (let start = 0; crawls.length && start < targetUrls.length; start += 50) {
         const pages = await this.prisma.page.findMany({
-          where: { crawlJobId: crawl.id, url: { in: sampleUrls } },
+          where: { crawlJobId: { in: crawls.map(crawl => crawl.id) }, url: { in: targetUrls.slice(start, start + 50) } },
+          orderBy: { crawledAt: 'desc' },
           select: { url: true, crawledAt: true, statusCode: true, canonicalUrl: true, indexabilityReason: true },
         });
-        const evidence = new Map(pages.map((page) => [page.url, {
-          url: page.url,
-          measuredAt: page.crawledAt.toISOString(),
-          statusCode: page.statusCode,
-          canonicalUrl: page.canonicalUrl,
-          explicitNoindex: Array.isArray(page.indexabilityReason)
-            ? page.indexabilityReason.some((reason) => reason && typeof reason === 'object' && !Array.isArray(reason) &&
-              (reason.code === 'META_ROBOTS_NOINDEX' || reason.code === 'X_ROBOTS_TAG_NOINDEX'))
-            : null,
-        }]));
-        for (const finding of websiteFindings) {
-          finding.crawlEvidence = finding.affectedPages.flatMap((url) => evidence.get(url) ?? []);
+        for (const page of pages) {
+          if (evidence.has(page.url)) continue;
+          evidence.set(page.url, {
+            url: page.url, measuredAt: page.crawledAt.toISOString(), statusCode: page.statusCode, canonicalUrl: page.canonicalUrl,
+            explicitNoindex: Array.isArray(page.indexabilityReason)
+              ? page.indexabilityReason.some(reason => reason && typeof reason === 'object' && !Array.isArray(reason) &&
+                (reason.code === 'META_ROBOTS_NOINDEX' || reason.code === 'X_ROBOTS_TAG_NOINDEX'))
+              : null,
+          });
         }
+      }
+      for (const finding of websiteFindings) {
+        finding.crawlEvidence = finding.affectedPages.flatMap(url => evidence.get(url) ?? []);
+        finding.missingEvidenceUrls = finding.affectedPages.filter(url => !evidence.has(url));
       }
     }
 
@@ -626,21 +589,25 @@ export class EngineerAgentService {
       lines.push(
         `\nGuidance: Use crawl evidence to distinguish a missing canonical from conflicting or duplicate canonicals. Inspect the served HTML template, prerender or server metadata, and shared SEO components. For pages intended for search, preserve deliberate consolidation to another equivalent URL and correct only the measured canonical defect. For pages explicitly intended to stay out of search, check whether the deployed response served noindex. If that directive was missing, repair the route-scoped noindex delivery when the repository clearly establishes that intent. Never infer intent from the URL path alone or add noindex to public pages with ambiguous intent.`,
       );
-    } else if (isSitemapOrRobotsFinding) {
+    }
+    if (isSitemapOrRobotsFinding) {
       lines.push(
-        `\nGuidance: Check the Repository Map for existing robots.txt, sitemap.xml, llms.txt, or framework sitemap/robots handlers (or create them under public/ if missing). Keep XML and robots.txt valid and reference the live site origin cleanly, then call finish.`,
+        `\nGuidance: Check the Repository Map for existing robots.txt, sitemap.xml, llms.txt, or framework sitemap/robots handlers (or create them under public/ if missing). Keep XML and robots.txt valid and reference the live site origin cleanly, record the disposition of every requested target before finishing.`,
       );
-    } else if (isMetadataOrTitleFinding && !isAiOrCompetitorFinding && !isTrafficGrowthFinding) {
+    }
+    if (isMetadataOrTitleFinding) {
       lines.push(
         `Investigate the metadata producers for every affected URL and record any outstanding targets. A shared template change needs verification on every affected route.`,
       );
-    } else if (isAiOrCompetitorFinding || isTrafficGrowthFinding) {
+    }
+    if (isAiOrCompetitorFinding || isTrafficGrowthFinding) {
       lines.push(
-        `Inspect the primary public landing or shared template only if relevant to the finding. Investigate whether the opportunity requires an owned website change. Report external actions, missing evidence or approval needs without editing unrelated files.`,
+        `Inspect the page or shared producer relevant to each target. Investigate whether the opportunity requires an owned website change. Report external actions, missing evidence or approval needs without editing unrelated files.`,
       );
-    } else {
+    }
+    if (!isCanonicalFinding && !isSitemapOrRobotsFinding && !isMetadataOrTitleFinding && !isAiOrCompetitorFinding && !isTrafficGrowthFinding) {
       lines.push(
-        `\nGuidance: Use the Repository Map and Pre-Search Hits to open exact public page, SEO, CSS, or layout files matching the affected URLs (never edit unrelated cart/account screens). Read 60-100 lines around the target section with explicit start and end, apply the smallest clean fix using replace_lines, and call finish as soon as the targeted fix is in place.`,
+        `\nGuidance: Use the Repository Map and Pre-Search Hits to open exact public page, SEO, CSS, or layout files matching the affected URLs (never edit unrelated cart/account screens). Read 60-100 lines around the target section with explicit start and end, apply a scoped change when justified and record outstanding targets explicitly.`,
       );
     }
 
@@ -657,6 +624,7 @@ export class EngineerAgentService {
   queueStatus() { return this.queue?.status() ?? { available: false, waiting: null, active: null, workers: 0 }; }
 
   startApprovedFixes(projectId: string, organizationId: string, ids?: string[], actorUserId?: string) {
+    if (!ids?.length || ids.length > 25) throw new BadRequestException('Preview and select between 1 and 25 current Website Audit issues.');
     return this.start(projectId, organizationId, 'Prepare supported low-risk fixes from the actual open Website Audit issues. Unsupported changes must be reported as skipped.', [], { type: 'approved_fixes', ids }, actorUserId);
   }
 
@@ -691,7 +659,29 @@ export class EngineerAgentService {
       await failQueued(String(error?.message ?? 'Repository authorization failed.'));
       throw error;
     }
-    const claim = await this.prisma.automationRun.updateMany({ where: { id: runId, status: 'PENDING' }, data: { status: 'RUNNING', startedAt: new Date() } });
+    if (request.operation?.type === 'approved_fixes' && !request.operation.ids?.length) {
+      const message = 'This queued audit draft needs a current preview with explicit issue IDs.';
+      await failQueued(message);
+      throw new BadRequestException(message);
+    }
+    const claimArgs = { where: { id: runId, status: AutomationRunStatus.PENDING }, data: { status: AutomationRunStatus.RUNNING, startedAt: new Date() } };
+    const findingIds: string[] = (request.findingsContext ?? []).map((f: FindingRunContext) => f.id);
+    const claim = findingIds.length ? await this.prisma.$transaction(async tx => {
+      const claimed = await tx.automationRun.updateMany(claimArgs);
+      if (!claimed.count) return claimed;
+      const rows = await tx.growthOpportunity.findMany({ where: { projectId: run.projectId, id: { in: findingIds } } });
+      if (rows.length !== findingIds.length || rows.some(row => ['DISMISSED', 'RESOLVED', 'SNOOZED'].includes(row.lifecycle) || !classifyFindingExecution(row).canGitHubPr)) {
+        throw new BadRequestException('The selection changed while queued. Refresh the findings before retrying.');
+      }
+      const lifecycle = new LifecycleService(this.prisma);
+      for (const row of rows) {
+        if (row.lifecycle === 'DETECTED') await lifecycle.transition(row.id, 'QUEUED', { type: 'SYSTEM' }, { reason: `Accepted for run ${runId}` }, tx);
+      }
+      return claimed;
+    }).catch(async error => {
+      await failQueued('Could not accept the complete finding selection. Refresh before retrying.');
+      throw error;
+    }) : await this.prisma.automationRun.updateMany(claimArgs);
     if (!claim.count) return;
     if (request.operation) {
       if (!this.automation) throw new Error('Queued repository pipeline is unavailable.');
@@ -700,7 +690,7 @@ export class EngineerAgentService {
         ? this.automation.runFixes(run.projectId, request.organizationId, request.operation.ids, run.id)
         : this.automation.runContent(run.projectId, request.organizationId, request.operation.ids, run.id);
     }
-    return this.execute(run.id, run.repository, run.projectId, request.organizationId, request.instruction, request.findingsContext ?? []);
+    return this.execute(run.id, run.repository, run.projectId, request.organizationId, request.instruction, request.findingsContext ?? [], request.savedTaskIds ?? []);
   }
 
   private async execute(
@@ -710,8 +700,10 @@ export class EngineerAgentService {
     organizationId: string,
     instruction: string,
     findingsContext: FindingRunContext[] = [],
+    savedTaskIds: string[] = [],
   ) {
     const steps: RunStep[] = [this.step('instruction', instruction, true)];
+    if (savedTaskIds.length) steps.push({ ...this.step('saved_tasks', 'Tasks selected in the composer', true), savedTaskIds } as RunStep);
     for (const f of findingsContext) steps.push({ ...this.step('requested_targets', f.title, true), findingId: f.id, affectedUrls: [...f.affectedPages] } as RunStep);
     let dir = '';
     let token = '';

@@ -28,6 +28,7 @@ import {
   useVerifyManualFinding,
   useWorkspace,
 } from "@/hooks/use-growthx";
+import { classifyFindingExecution } from "@/lib/finding-execution";
 import { api, type GrowthOpportunity, type ManualVerificationResult } from "@/lib/api-client";
 import { errorMessage } from "@/lib/error-message";
 import { formatSprintPackMarkdown } from "@/lib/implementation-specs";
@@ -182,7 +183,7 @@ export function PlanView({
   const selectedFindings = activeAll
     .map((x) => x.finding)
     .filter((f) => selectedIds.includes(f.id));
-  const batchFindings = selectedFindings.filter((finding) => finding.fixClass !== "MANUAL");
+  const batchFindings = selectedFindings.filter((finding) => classifyFindingExecution(finding).canGitHubPr);
   const manualCount = selectedFindings.length - batchFindings.length;
 
   const toggleSelectFinding = (id: string) => {
@@ -397,11 +398,11 @@ export function PlanView({
                 onMove={(to, reason) => transition.mutate({ id: f.id, to, reason })}
                 onVerifyManual={(url, note) => verifyManual.mutateAsync({ id: f.id, url, note })}
                 onOpenGitHubFixes={
-                  canAutoApply && f.fixClass !== "MANUAL" && onOpenGitHubFixes
+                  canAutoApply && classifyFindingExecution(f).canGitHubPr && onOpenGitHubFixes
                     ? () => onOpenGitHubFixes(f.id)
                     : undefined
                 }
-                onOpenCmsApply={canAutoApply && f.fixClass !== "MANUAL" ? () => setCmsFinding(f) : undefined}
+                onOpenCmsApply={canAutoApply && classifyFindingExecution(f).canCms ? () => setCmsFinding(f) : undefined}
                 onOpenContentStudio={onOpenContentStudio ? () => onOpenContentStudio(f) : undefined}
                 onOpenVisualPreview={domain || f.affectedPages?.[0] ? () => setPreviewFinding(f) : undefined}
               />

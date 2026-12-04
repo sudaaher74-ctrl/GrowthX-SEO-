@@ -1793,8 +1793,8 @@ export const api = {
   runFixes: (projectId: string, issueIds?: string[]) =>
     post<AutomationRun>(`/api/projects/${projectId}/automation/runs/fixes`, issueIds ? { issueIds } : {}),
   /** Starts the engineer on a plain-words instruction. Returns at once with the run (RUNNING); poll the runs. */
-  runEngineer: (projectId: string, instruction: string) =>
-    post<AutomationRun>(`/api/projects/${projectId}/automation/runs/engineer`, { instruction }),
+  runEngineer: (projectId: string, instruction: string, savedTaskIds?: string[]) =>
+    post<AutomationRun>(`/api/projects/${projectId}/automation/runs/engineer`, { instruction, savedTaskIds }),
   /** Starts a run using findings loaded by the backend within this project. */
   runPlanFixes: async (
     projectId: string,

@@ -1,3 +1,4 @@
+import { IssueCountService } from '../issues/issue-count.service';
 import { BadRequestException, ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   AutomationRunKind,
@@ -75,6 +76,7 @@ export class AutomationService {
     private readonly autoFix: AutoFixService,
     private readonly content: ContentGenerationService,
     private readonly security: SecurityService,
+    private readonly issueCounts: IssueCountService,
     /**
      * Optional so the fix engine still runs where the impact module is not
      * wired in. A run that cannot record its interventions is worse off, not
@@ -753,9 +755,11 @@ export class AutomationService {
   }
 
   private async selectIssues(projectId: string, issueIds?: string[]) {
-    return this.prisma.issue.findMany({
+    if (issueIds && (!issueIds.length || issueIds.length > MAX_FIXES_PER_RUN)) throw new BadRequestException('Select between 1 and 25 current Website Audit issues.');
+    const crawls = await this.issueCounts.latestCrawls(projectId);
+    const issues = await this.prisma.issue.findMany({
       where: {
-        crawlJob: { website: { projectId } },
+        crawlJobId: { in: crawls.map(crawl => crawl.id) },
         status: 'OPEN',
         aiFixAvailable: true,
         ...(issueIds?.length ? { id: { in: issueIds } } : {}),
@@ -764,6 +768,12 @@ export class AutomationService {
       orderBy: { severity: 'asc' },
       take: MAX_FIXES_PER_RUN,
     });
+    if (issueIds) {
+      const available = new Set(issues.map(issue => issue.id));
+      const stale = issueIds.filter(id => !available.has(id));
+      if (stale.length) throw new BadRequestException(`Refresh the audit preview. Issues no longer eligible: ${stale.join(', ')}`);
+    }
+    return issues;
   }
 
   /**

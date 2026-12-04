@@ -1,6 +1,7 @@
 jest.mock('@octokit/rest', () => ({ Octokit: jest.fn() }));
 jest.mock('simple-git', () => ({ simpleGit: jest.fn() }));
 
+import { IssueCountService } from '../issues/issue-count.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { AutomationRunStatus, } from '@prisma/client';
@@ -107,6 +108,7 @@ describe('AutomationService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AutomationService,
+        { provide: IssueCountService, useValue: { latestCrawls: async () => [{ id: "latest" }] } },
         { provide: PrismaService, useValue: prisma },
         { provide: GitService, useValue: git },
         { provide: PatchGenerationService, useValue: patcher },
@@ -262,6 +264,23 @@ describe('AutomationService', () => {
   });
 
   describe('runFixes', () => {
+    it('stops before cloning if one previewed issue was superseded', async () => {
+      const run = await service.runFixes('proj_1', 'org_1', ['issue_1', 'old-id']);
+      expect(run.status).toBe('FAILED');
+      expect(run.error).toContain('old-id');
+      expect(git.cloneRepository).not.toHaveBeenCalled();
+      expect(prisma.issue.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { crawlJobId: { in: ['latest'] }, aiFixAvailable: true, status: 'OPEN', id: { in: ['issue_1', 'old-id'] } },
+      }));
+    });
+
+    it.each([0, 26])('rejects a preview with %i rows', async (count) => {
+      const ids = Array.from({ length: count }, (_, i) => String(i));
+      const run = await service.runFixes('proj_1', 'org_1', ids);
+      expect(run.status).toBe('FAILED');
+      expect(prisma.issue.findMany).not.toHaveBeenCalled();
+    });
+
     it('clones, patches, validates, pushes and opens a PR', async () => {
       const run = await service.runFixes('proj_1', 'org_1');
 

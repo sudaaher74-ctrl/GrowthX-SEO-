@@ -32,6 +32,7 @@ import { LoadingState } from "@/components/ui/truthful-state";
 import { CmsApplyModal } from "@/components/fix-engine/cms-apply-modal";
 import { GitHubAgentConnectWorkflow } from "@/components/settings/github-agent-connect-workflow";
 import { WordPressConnectModal, type CmsConnectPlatform } from "@/components/settings/wordpress-connect-modal";
+import { classifyFindingExecution } from "@/lib/finding-execution";
 import { useFindings, useIssueGroups, useProfile, useTransitionFinding, useWorkspace } from "@/hooks/use-growthx";
 import { api, type GrowthOpportunity } from "@/lib/api-client";
 import type { AutomationRun, FixChangeReport } from "@/lib/api-types";
@@ -77,116 +78,6 @@ type SubSection = "ALL" | "GITHUB_RUNNER" | "BEFORE_AFTER" | "IMPROVEMENT_LOG" |
 function groupOf(source?: string | null) {
   const norm = (source || "").toUpperCase().trim();
   return GROUPS.find((g) => g.sources.some((s) => s.toUpperCase() === norm)) ?? null;
-}
-
-interface ExternalExecutionRoute {
-  label: string;
-  href: string;
-  badge: string;
-  reason: string;
-}
-
-interface FindingExecutionMode {
-  canGitHubPr: boolean;
-  canCms: boolean;
-  externalRoute: ExternalExecutionRoute | null;
-}
-
-function classifyFindingExecution(finding: GrowthOpportunity): FindingExecutionMode {
-  const detailType = (finding.detailType || "").toUpperCase().trim();
-  const detailRef = (finding.detailRef || "").toUpperCase().trim();
-  const source = (finding.source || "").toUpperCase().trim();
-  const hay = `${finding.title} ${finding.recommendedAction}`.toLowerCase();
-
-  if (
-    detailType === "INTEGRATION" ||
-    /\b(connect|refresh|authorize|re-?connect)\s+google\s+(search\s+console|analytics)\b/i.test(finding.title)
-  ) {
-    const isRefresh = /\brefresh\b/i.test(finding.title);
-    return {
-      canGitHubPr: false,
-      canCms: false,
-      externalRoute: {
-        label: isRefresh ? "Open Organic Search" : "Connect Integration",
-        href: isRefresh ? "/organic-search" : "/integrations",
-        badge: "Integration Action",
-        reason: isRefresh
-          ? "Refresh Search Console query data directly in Organic Search — no code change needed."
-          : "Connect your Google property in Integrations — this does not modify website repository files.",
-      },
-    };
-  }
-
-  if (
-    detailType === "COMPETITOR_ONBOARDING" ||
-    /\bidentify and track your top \d+ industry competitors\b/i.test(finding.title)
-  ) {
-    return {
-      canGitHubPr: false,
-      canCms: false,
-      externalRoute: {
-        label: "Add Competitors",
-        href: "/competitor-intelligence",
-        badge: "Workspace Setup",
-        reason: "Add rival domains in Competitor Intelligence to unlock automated gap tracking.",
-      },
-    };
-  }
-
-  if (
-    detailType === "BACKLINK_OPPORTUNITY" ||
-    detailType === "LOST_BACKLINK" ||
-    (source === "BACKLINKS" &&
-      detailType !== "BACKLINK_READINESS" &&
-      /\b(editorial opportunity|links to competitors|pitch your business|reclaim lost backlink|disavow)\b/i.test(hay))
-  ) {
-    return {
-      canGitHubPr: false,
-      canCms: false,
-      externalRoute: {
-        label: "Open Backlinks",
-        href: "/backlinks",
-        badge: "Off-Page Outreach",
-        reason: "External publisher outreach is managed in Backlink Intelligence rather than your GitHub repo.",
-      },
-    };
-  }
-
-  if (
-    source === "LOCAL" &&
-    /\b(google business profile|\bgbp\b|maps reviews?|respond to .*review|verify .*profile|upload .*photos?)\b/i.test(hay) &&
-    !/\b(schema|json-ld|title|meta|h1|landing page|website)\b/i.test(hay)
-  ) {
-    return {
-      canGitHubPr: false,
-      canCms: false,
-      externalRoute: {
-        label: "Open Local & Maps",
-        href: "/local-seo",
-        badge: "Google Profile Action",
-        reason: "Complete this action in Google Business Profile / Local & Maps SEO.",
-      },
-    };
-  }
-
-  if (detailRef === "SERVER_ERROR_5XX" || detailRef === "HTTPS_ISSUE") {
-    return {
-      canGitHubPr: false,
-      canCms: false,
-      externalRoute: {
-        label: "Inspect Pages",
-        href: "/website",
-        badge: "Server / Hosting Config",
-        reason: "Upstream HTTP 5xx or TLS certificate errors require hosting, CDN, or DNS configuration.",
-      },
-    };
-  }
-
-  return {
-    canGitHubPr: true,
-    canCms: true,
-    externalRoute: null,
-  };
 }
 
 function resolveRunContext(run: AutomationRun, allFindings: GrowthOpportunity[]) {
@@ -315,11 +206,13 @@ interface UnifiedLogEntry {
 export function GitHubFixesLogView({
   initialFindingId,
   initialInstruction,
+  initialTaskIds,
   initialSection = "ALL",
 }: {
   initialSection?: "ALL" | "IMPROVEMENT_LOG";
   initialFindingId?: string | null;
   initialInstruction?: string;
+  initialTaskIds?: string[];
 }) {
   const { projectId, projects } = useWorkspace();
   const domain = projects.find((p) => p.id === projectId)?.name ?? null;
@@ -332,6 +225,7 @@ export function GitHubFixesLogView({
     initialFindingId ? [initialFindingId] : [],
   );
   const [trackedRunId, setTrackedRunId] = useState<string | null>(null);
+  const [composerTaskIds, setComposerTaskIds] = useState(initialTaskIds);
   const [engineerPrompt, setEngineerPrompt] = useState(initialInstruction ?? "");
   const [showRepoConnect, setShowRepoConnect] = useState(false);
   const [cmsFinding, setCmsFinding] = useState<GrowthOpportunity | null | undefined>(undefined);
@@ -628,6 +522,27 @@ export function GitHubFixesLogView({
     });
   }, [allFindings, moduleFilter, searchQuery]);
 
+  const nextBatch = useMemo(() => {
+    const covered = new Set<string>();
+    for (const run of runs) {
+      if (!["PENDING", "RUNNING", "AWAITING_REVIEW"].includes(run.status)) continue;
+      if (changeReports.find(report => report.id === run.id)?.reviewState === "CLOSED") continue;
+      for (const step of run.steps) {
+        if (step.step === "requested_targets" && step.findingId) covered.add(step.findingId);
+        if (step.change?.issueId) covered.add(step.change.issueId);
+      }
+    }
+    return filteredFindings.filter(finding =>
+      !covered.has(finding.id) &&
+      ["DETECTED", "QUEUED", "APPROVED"].includes(finding.lifecycle ?? "DETECTED") &&
+      classifyFindingExecution(finding).canGitHubPr
+    ).slice(0, 8);
+  }, [filteredFindings, changeReports, runs]);
+
+  const selectedCmsFinding = selectedFindingIds.length === 1
+    ? filteredFindings.find((finding) => finding.id === selectedFindingIds[0] && classifyFindingExecution(finding).canCms)
+    : undefined;
+
   // Filter GitHub PR changes by module and search
   const filteredPrChanges = useMemo(() => {
     return prChanges.filter((ch) => {
@@ -679,29 +594,16 @@ export function GitHubFixesLogView({
     const queuedOrActive = activeFindings.filter((f) =>
       ["QUEUED", "APPROVED", "APPLYING", "VERIFYING"].includes(f.lifecycle ?? "DETECTED"),
     );
-    const verifiedItems = new Set<string>();
-    for (const change of prChanges) {
-      if (change.verification === "MATCHED") {
-        verifiedItems.add(change.issueId || `${change.runId}:${change.url || change.file}:${change.findingTitle}`);
-      }
-    }
-    for (const card of proofCards) {
-      if (card.after?.verificationStatus === "VERIFIED") {
-        verifiedItems.add(card.runId);
-      }
-    }
-    for (const finding of activeFindings) {
-      if (["VERIFIED", "MEASURED", "RESOLVED"].includes(finding.lifecycle ?? "")) verifiedItems.add(finding.id);
-    }
-    const verifiedOrResolved = verifiedItems.size;
-    const prCount = new Set([...runs.map((r) => r.pullRequestUrl), ...changeReports.map((r) => r.pullRequestUrl)].filter(Boolean)).size;
-    const cmsRunIds = new Set(
-      [
-        ...proofCards.filter((c) => !c.after?.pullRequestUrl).map((c) => c.runId),
-        ...ledgerEvents.filter((e) => !e.pullRequestUrl && e.automationRunId).map((e) => e.automationRunId!),
-      ].filter(Boolean),
-    );
-    const appliedTotal = prCount + cmsRunIds.size;
+    const liveTargets = new Set(ledgerEvents.filter(event =>
+      (event.eventType === "DEPLOYMENT_VERIFIED" || event.eventType === "TECHNICAL_FIX_CONFIRMED") &&
+      ["VERIFIED", "VERIFIED_LIVE"].includes(event.verificationStatus ?? "") &&
+      event.affectedUrl && typeof event.evidenceData?.field === "string"
+    ).map(event => JSON.stringify([event.affectedUrl, event.evidenceData!.field])));
+    const prCount = new Set([...runs.map(run => run.pullRequestUrl), ...changeReports.map(report => report.pullRequestUrl)]
+      .filter(url => url && /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+\/?$/.test(url))).size;
+    const cmsPublished = new Set(ledgerEvents.filter(event =>
+      event.eventType === "DEPLOYMENT_PUBLISHED" && event.automationRunId
+    ).map(event => event.automationRunId)).size;
     const distinctPagesAndFiles = new Set([
       ...prChanges.map((c) => c.url || c.file).filter(Boolean),
       ...runs.flatMap((r) => r.filesChanged),
@@ -709,24 +611,13 @@ export function GitHubFixesLogView({
       ...ledgerEvents.map((e) => e.affectedUrl).filter(Boolean),
     ]).size;
 
-    const connectedPlatforms: string[] = [];
-    if (connectedRepo) connectedPlatforms.push("GitHub");
-    if (wpQuery.data?.connected) connectedPlatforms.push("WordPress");
-    if (shopifyQuery.data?.connected) connectedPlatforms.push("Shopify");
-    if (webflowQuery.data?.connected) connectedPlatforms.push("Webflow");
-
     return {
       totalAcrossTabs: activeFindings.length,
       inPlanCount: queuedOrActive.length,
       prCount,
-      cmsFixCount: cmsRunIds.size,
-      appliedTotal,
-      connectedPlatformsLabel:
-        connectedPlatforms.length > 0
-          ? connectedPlatforms.join(" · ")
-          : "GitHub, WP, Shopify, Webflow",
+      cmsPublished,
       beforeAfterCount: prChanges.length + proofCards.filter((c) => !c.after?.pullRequestUrl).length,
-      verifiedCount: verifiedOrResolved,
+      verifiedCount: liveTargets.size,
       pagesAndFiles: distinctPagesAndFiles,
     };
   }, [
@@ -747,7 +638,7 @@ export function GitHubFixesLogView({
       const rawCandidates =
         payload.findingIds && payload.findingIds.length > 0
           ? allFindings.filter((f) => payload.findingIds!.includes(f.id))
-          : filteredFindings.filter((f) => classifyFindingExecution(f).canGitHubPr).slice(0, 8);
+          : nextBatch;
       if (payload.findingIds?.some(id => !rawCandidates.some(f => f.id === id))) throw new Error("A selected finding is unavailable. Refresh the plan.");
       const candidates = rawCandidates.filter((f) => classifyFindingExecution(f).canGitHubPr);
 
@@ -766,12 +657,6 @@ export function GitHubFixesLogView({
         findingIds: candidates.map((finding) => finding.id),
       });
 
-      // The run now exists; move newly detected findings into the plan.
-      await Promise.allSettled(
-        candidates
-          .filter((f) => (f.lifecycle ?? "DETECTED") === "DETECTED")
-          .map((f) => api.transitionFinding(projectId!, f.id, { to: "QUEUED" })),
-      );
       return run;
     },
     onSuccess: (run) => {
@@ -788,7 +673,7 @@ export function GitHubFixesLogView({
   });
 
   const runLowRiskFixesMutation = useMutation({
-    mutationFn: () => api.runFixes(projectId!),
+    mutationFn: (ids: string[]) => api.runFixes(projectId!, ids),
     onSuccess: (run) => {
       setTrackedRunId(run.id);
       setActionBanner({
@@ -806,14 +691,16 @@ export function GitHubFixesLogView({
   });
 
   const runEngineerMutation = useMutation({
-    mutationFn: (instruction: string) =>
+    mutationFn: ({ instruction, taskIds }: { instruction: string; taskIds?: string[] }) =>
       api.runEngineer(
         projectId!,
         instruction.trim(),
+        taskIds,
       ),
     onSuccess: (run) => {
       setTrackedRunId(run.id);
       setEngineerPrompt("");
+      setComposerTaskIds(undefined);
       setActionBanner({
         tone: "good",
         text: `GitHub Engineer Task started (Run #${run.id.slice(0, 8)}). Watch the live Task Status tracker below for completion confirmation.`,
@@ -884,7 +771,9 @@ export function GitHubFixesLogView({
     }
   }, [changeReports, verifyLiveMutation]);
 
-  const readyLowRiskGroups = (issueGroups.data?.groups ?? []).filter((g) => g.aiFixAvailable);
+  const auditTargets = (issueGroups.data?.groups ?? []).filter(g => g.aiFixAvailable)
+    .flatMap(g => (g.fixTargets ?? []).map(target => ({ ...target, title: g.title })));
+  const auditBatch = auditTargets.slice(0, 25);
 
   const toggleSelectFinding = (id: string) => {
     if (!selectedFindingIds.includes(id) && selectedFindingIds.length >= 8) {
@@ -900,10 +789,7 @@ export function GitHubFixesLogView({
   };
 
   const selectAllFiltered = () => {
-    const ids = filteredFindings
-      .filter((f) => classifyFindingExecution(f).canGitHubPr)
-      .slice(0, 8)
-      .map((f) => f.id);
+    const ids = nextBatch.map(f => f.id);
     setSelectedFindingIds(ids);
   };
 
@@ -924,7 +810,7 @@ export function GitHubFixesLogView({
       return;
     }
     setSubSection("GITHUB_RUNNER");
-    runEngineerMutation.mutate(ctx.rawInstruction);
+    runEngineerMutation.mutate({ instruction: ctx.rawInstruction });
   };
 
   const handleFixFindingWithGitHub = (finding: GrowthOpportunity) => {
@@ -971,7 +857,7 @@ export function GitHubFixesLogView({
       `- Queued in Fix Plan: ${kpiStats.inPlanCount}`,
       `- GitHub Pull Requests Prepared: ${kpiStats.prCount}`,
       `- Before & After Records: ${kpiStats.beforeAfterCount}`,
-      `- Live Matches / Manually Confirmed Findings: ${kpiStats.verifiedCount}`,
+      `- Recorded live URL and field matches: ${kpiStats.verifiedCount}`,
       ``,
       `## 1. GitHub Pull Request Before & After Changes (${filteredPrChanges.length})`,
     ];
@@ -1122,10 +1008,10 @@ export function GitHubFixesLogView({
           sub="Queued for GitHub or CMS"
         />
         <Kpi
-          label="Applied Fixes & PRs"
-          value={count(kpiStats.appliedTotal)}
-          tone={kpiStats.appliedTotal > 0 ? "good" : "default"}
-          sub={kpiStats.connectedPlatformsLabel}
+          label="GitHub Pull Requests"
+          value={count(kpiStats.prCount)}
+          tone={kpiStats.prCount > 0 ? "good" : "default"}
+          sub={`${kpiStats.cmsPublished} recorded CMS publications`}
         />
         <Kpi
           label="Before & After Records"
@@ -1133,10 +1019,10 @@ export function GitHubFixesLogView({
           sub="GitHub PRs & CMS updates"
         />
         <Kpi
-          label="Checks Confirmed"
+          label="Recorded Live Matches"
           value={count(kpiStats.verifiedCount)}
           tone={kpiStats.verifiedCount > 0 ? "good" : "default"}
-          sub="Live matches across platforms"
+          sub="Distinct URL and field pairs"
         />
         <Kpi
           label="Pages & Files Tracked"
@@ -1574,7 +1460,7 @@ export function GitHubFixesLogView({
 
               <div className="flex flex-wrap items-center gap-2">
                 <ActionButton onClick={selectAllFiltered}>
-                  Select top {Math.min(filteredFindings.length, 8)}
+                  Select next {nextBatch.length}
                 </ActionButton>
                 {selectedFindingIds.length > 0 && (
                   <button
@@ -1588,34 +1474,37 @@ export function GitHubFixesLogView({
                 <ActionButton
                   variant="secondary"
                   icon={<Globe size={12} />}
-                  onClick={() => {
-                    const firstSelected = selectedFindingIds.length > 0
-                      ? allFindings.find((f) => f.id === selectedFindingIds[0]) ?? null
-                      : filteredFindings[0] ?? null;
-                    setCmsFinding(firstSelected);
-                  }}
+                  disabled={!selectedCmsFinding}
+                  onClick={() => selectedCmsFinding && setCmsFinding(selectedCmsFinding)}
                 >
-                  Apply via CMS (WP / Shopify / Webflow)
+                  {selectedCmsFinding ? "Prepare CMS change" : "Select one finding for CMS"}
                 </ActionButton>
-                {moduleFilter === "WEBSITE" && readyLowRiskGroups.length > 0 && connectedRepo && (
-                  <ActionButton
-                    disabled={!connectedRepo || runLowRiskFixesMutation.isPending}
-                    icon={<Wrench size={12} />}
-                    onClick={() => {
-                      if (isEngineerBusy) {
-                        setActionBanner({
-                          tone: "bad",
-                          text: "A GitHub PR is already running for this repository. Wait for it to finish before starting another PR.",
-                        });
-                        return;
-                      }
-                      runLowRiskFixesMutation.mutate();
-                    }}
-                  >
-                    {runLowRiskFixesMutation.isPending
-                      ? "Preparing Audit PR…"
-                      : `Prepare audit draft (up to 25 issues)`}
-                  </ActionButton>
+                {moduleFilter === "WEBSITE" && auditBatch.length > 0 && connectedRepo && (
+                  <details>
+                    <summary className="cursor-pointer text-sm">Preview audit fixes ({auditBatch.length})</summary>
+                    <ul className="max-h-48 overflow-y-auto">
+                      {auditBatch.map(target => <li key={target.id}>{target.title} · {target.url} · {target.id}</li>)}
+                    </ul>
+                    {auditTargets.length > auditBatch.length && <p>{auditTargets.length - auditBatch.length} issues outside this draft.</p>}
+                    <ActionButton
+                      disabled={!connectedRepo || runLowRiskFixesMutation.isPending}
+                      icon={<Wrench size={12} />}
+                      onClick={() => {
+                        if (isEngineerBusy) {
+                          setActionBanner({
+                            tone: "bad",
+                            text: "A GitHub PR is already running for this repository. Wait for it to finish before starting another PR.",
+                          });
+                          return;
+                        }
+                        runLowRiskFixesMutation.mutate(auditBatch.map(target => target.id));
+                      }}
+                    >
+                      {runLowRiskFixesMutation.isPending
+                        ? "Preparing Audit PR…"
+                        : `Prepare draft for these ${auditBatch.length} issues`}
+                    </ActionButton>
+                  </details>
                 )}
                 <ActionButton
                   variant="primary"
@@ -1624,7 +1513,7 @@ export function GitHubFixesLogView({
                     Boolean(repoMismatchInfo) ||
                     runPlanFixesMutation.isPending ||
                     selectedFindingIds.length > 8 ||
-                    (selectedFindingIds.length === 0 && filteredFindings.length === 0)
+                    (selectedFindingIds.length === 0 && nextBatch.length === 0)
                   }
                   icon={<GitPullRequest size={13} />}
                   onClick={() => {
@@ -1650,7 +1539,7 @@ export function GitHubFixesLogView({
                       ? "Resolve Repo Mismatch to Fix"
                       : selectedFindingIds.length > 0
                         ? `Fix ${count(selectedFindingIds.length)} Selected via GitHub PR`
-                        : `Queue next 8 ${moduleFilter === "ALL" ? "plan" : GROUPS.find((g) => g.id === moduleFilter)?.label} findings`}
+                        : `Queue next ${nextBatch.length} ${moduleFilter === "ALL" ? "plan" : GROUPS.find((g) => g.id === moduleFilter)?.label} findings`}
                 </ActionButton>
               </div>
             </div>
@@ -1875,13 +1764,13 @@ export function GitHubFixesLogView({
                 </span>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
+                <textarea
+                  rows={3}
                   value={engineerPrompt}
                   onChange={(e) => setEngineerPrompt(e.target.value)}
                   placeholder="Describe any fix from Website Audit, Traffic, Competitor Intelligence, or AI Visibility…"
                   aria-label="Custom instruction for the GitHub Engineer"
-                  className="h-9 flex-1 rounded-lg border border-brand-200 bg-surface-2 px-3 text-[12px] text-brand-950 outline-none focus:border-brand-400"
+                  className="min-h-9 flex-1 rounded-lg border border-brand-200 bg-surface-2 px-3 text-[12px] text-brand-950 outline-none focus:border-brand-400"
                 />
                 <ActionButton
                   variant="primary"
@@ -1892,7 +1781,7 @@ export function GitHubFixesLogView({
                     runEngineerMutation.isPending
                   }
                   icon={<Wrench size={12} />}
-                  onClick={() => runEngineerMutation.mutate(engineerPrompt.trim())}
+                  onClick={() => runEngineerMutation.mutate({ instruction: engineerPrompt.trim(), taskIds: composerTaskIds })}
                 >
                   {runEngineerMutation.isPending ? "Starting Engineer…" : "Run on GitHub & Open PR"}
                 </ActionButton>

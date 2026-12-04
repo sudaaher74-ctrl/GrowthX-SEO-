@@ -15,6 +15,7 @@ describe('WebsiteAuditAdapter', () => {
       severity: 'HIGH',
       confidence: 'CONFIRMED',
       affectedCount: 3,
+      fixTargets: [],
       sampleUrls: ['https://example.com/a', 'https://example.com/b'],
       aiFixAvailable: true,
       fixClass: 'AUTO',

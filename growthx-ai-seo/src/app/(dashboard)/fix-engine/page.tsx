@@ -70,6 +70,7 @@ function FixEngineClient() {
   const [preparedTask, setPreparedTask] = useState<{
     projectId: string;
     instruction: string;
+    taskIds: string[];
     revision: number;
   } | null>(null);
   const [contentSeedFinding, setContentSeedFinding] = useState<GrowthOpportunity | null>(null);
@@ -246,10 +247,11 @@ function FixEngineClient() {
             <SavedTasksPanel
               key={activeProjectId}
               projectId={projectId}
-              onPrepare={(instruction) => {
+              onPrepare={(instruction, taskIds) => {
                 setPreparedTask((previous) => ({
                   projectId: activeProjectId,
                   instruction,
+                  taskIds,
                   revision: (previous?.revision ?? 0) + 1,
                 }));
                 setTab("github-fixes");
@@ -272,6 +274,7 @@ function FixEngineClient() {
             key={`${activeProjectId}-${legacyJourney}-${findingId ?? "all"}-${preparedTask?.projectId === activeProjectId ? preparedTask.revision : 0}`}
             initialSection={legacyJourney ? "IMPROVEMENT_LOG" : "ALL"}
             initialFindingId={findingId}
+            initialTaskIds={preparedTask?.projectId === activeProjectId ? preparedTask.taskIds : undefined}
             initialInstruction={
               preparedTask?.projectId === activeProjectId ? preparedTask.instruction : undefined
             }

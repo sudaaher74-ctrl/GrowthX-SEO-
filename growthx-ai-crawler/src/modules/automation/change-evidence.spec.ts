@@ -9,7 +9,7 @@ describe('Fix Engine change evidence', () => {
   function setup(pages: any[], steps: any[] = [{ step: 'change', change }]) {
     const run = { id: 'run', status: 'AWAITING_REVIEW', pullRequestUrl: 'https://github.com/customer/website/pull/10', steps, filesChanged: ['contact.jsx', 'contact.jsx'], startedAt: before, finishedAt: finished };
     const prisma = { siteRepository: { findUnique: jest.fn().mockResolvedValue({ id: 'repo', projectId: 'customer', owner: 'customer', name: 'website', accessTokenEncrypted: 'encrypted', connectedOrganizationId: 'org_1', connectedByUserId: 'user_1', credentialProvenance: 'EXPLICIT' }) }, automationRun: { findMany: jest.fn().mockResolvedValue([run]) }, page: { findMany: jest.fn().mockResolvedValue(pages) } };
-    const service = new AutomationService(prisma as any, null!, null!, null!, null!, null!, null!, null!);
+    const service = new AutomationService(prisma as any, null!, null!, null!, null!, null!, null!, null!, null!);
     Object.assign(service, { git: { readPullRequestEvidence: jest.fn().mockResolvedValue({ state: 'MERGED', mergedAt: finished.toISOString(), files: [], routers: [] }) }, security: { decryptCredentials: () => 'test-token' } });
     return { service, prisma };
   }

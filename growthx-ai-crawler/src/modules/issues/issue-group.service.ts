@@ -25,6 +25,7 @@ export interface IssueGroup {
   /** The first five, for the collapsed row. */
   sampleUrls: string[];
   affectedUrls?: string[];
+  fixTargets: Array<{ id: string; url: string }>;
   /** True only when every member can be auto-fixed. One exception makes it false. */
   aiFixAvailable: boolean;
   fixClass: FixClass;
@@ -287,6 +288,7 @@ function summarise(
     confidence: normaliseConfidence(confidence),
     affectedCount: findings.length,
     sampleUrls: urls.slice(0, SAMPLE_SIZE),
+    fixTargets: allAutoFixable ? findings.map(f => ({ id: f.id, url: f.affectedUrl })).sort((a, b) => a.url.localeCompare(b.url)) : [],
     aiFixAvailable: allAutoFixable,
     fixClass,
     impact,

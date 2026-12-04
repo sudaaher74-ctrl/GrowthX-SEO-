@@ -44,6 +44,7 @@ export interface IssueCounts {
 
 /** One open finding in the latest crawl, reduced to what counting needs. */
 export interface OpenFinding {
+  id: string;
   fingerprint: string;
   groupKey: string;
   issueType: string;
@@ -120,6 +121,7 @@ export class IssueCountService {
     const rows = await this.prisma.issue.findMany({
       where: { crawlJobId: { in: crawls.map((c) => c.id) }, status: 'OPEN' },
       select: {
+        id: true,
         crawlJobId: true,
         fingerprint: true,
         groupKey: true,
@@ -144,6 +146,7 @@ export class IssueCountService {
       const severity = row.severity as Severity;
 
       const candidate: OpenFinding = {
+        id: row.id,
         fingerprint,
         groupKey: row.groupKey ?? issueGroupKey(scope, row.issueType),
         issueType: row.issueType,

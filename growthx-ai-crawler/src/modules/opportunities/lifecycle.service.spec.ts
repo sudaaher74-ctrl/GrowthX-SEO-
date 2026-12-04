@@ -93,7 +93,7 @@ describe('LifecycleService', () => {
 
       expect(mockPrisma.growthOpportunity.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'opp-1' },
+          where: { id: 'opp-1', lifecycle: 'QUEUED' },
           data: expect.objectContaining({
             lifecycle: FindingLifecycle.APPROVED,
             status: 'ACTIONED',

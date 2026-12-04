@@ -1047,7 +1047,21 @@ export interface OpportunityEvidence {
   source: string;
 }
 
+interface ExternalExecutionRoute {
+  label: string;
+  href: string;
+  badge: string;
+  reason: string;
+}
+
+export interface FindingExecutionMode {
+  canGitHubPr: boolean;
+  canCms: boolean;
+  externalRoute: ExternalExecutionRoute | null;
+}
+
 export interface GrowthOpportunity {
+  execution?: FindingExecutionMode;
   id: string;
   projectId?: string;
   fingerprint?: string;
@@ -1704,6 +1718,7 @@ export interface IssueCounts {
 }
 
 export interface IssueGroup {
+  fixTargets?: Array<{ id: string; url: string }>;
   groupKey: string;
   issueType: string;
   category: string | null;

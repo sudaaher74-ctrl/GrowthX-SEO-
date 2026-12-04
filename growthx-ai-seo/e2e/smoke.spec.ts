@@ -147,6 +147,7 @@ test("Local SEO shows a connected listing when the audit route is unavailable", 
   await page.addInitScript(({ projectId }) => {
     localStorage.setItem("growthx.session", "1");
     localStorage.setItem("growthx.org", "maps-workspace");
+    localStorage.setItem("reigel_tour_completed", "true");
     localStorage.setItem("growthx.project", projectId);
     localStorage.setItem("growthx_subscription_claim_maps-workspace", JSON.stringify({
       tierId: "growth",

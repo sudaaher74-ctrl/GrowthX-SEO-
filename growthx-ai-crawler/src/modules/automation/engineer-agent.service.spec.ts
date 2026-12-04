@@ -128,7 +128,7 @@ describe('EngineerAgentService', () => {
         recommendedAction: 'Check canonical', affectedPages: [url],
       }])
     };
-    prisma.crawlJob = { findFirst: jest.fn().mockResolvedValue({ id: 'latest-own-audit' }) };
+    prisma.crawlJob = { findMany: jest.fn().mockResolvedValue([{ id: 'latest-own-audit' }]) };
     prisma.page = {
       findMany: jest.fn().mockResolvedValue([{
         url, crawledAt: new Date(measuredAt), statusCode: 200, canonicalUrl: null, indexabilityReason: [],
@@ -137,19 +137,34 @@ describe('EngineerAgentService', () => {
     const start = jest.spyOn(service, 'start').mockImplementation(async () => ({ run: {} as any, done: Promise.resolve({} as any) }));
 
     await service.startForFindings('proj_1', 'org_1', { findingIds: ['audit-1'] });
-    expect(prisma.crawlJob.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+    expect(prisma.crawlJob.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
-        status: 'COMPLETED',
+        status: 'COMPLETED', pagesCrawled: { gt: 0 },
         website: { projectId: 'proj_1', OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] },
       },
     }));
     expect(prisma.page.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { crawlJobId: 'latest-own-audit', url: { in: [url] } },
+      where: { crawlJobId: { in: ['latest-own-audit'] }, url: { in: [url] } },
     }));
     expect(start.mock.calls[0][2]).toContain('Never infer intent from the URL path alone');
     expect(start.mock.calls[0][3]?.[0].crawlEvidence).toEqual([
       { url, measuredAt, statusCode: 200, canonicalUrl: null, explicitNoindex: false },
     ]);
+  });
+
+  it.each([41, 43, 101])('preserves all %i URLs including the final missing observation', async count => {
+    const urls = Array.from({ length: count }, (_, i) => `https://acme.in/page-${i}`);
+    prisma.growthOpportunity = { findMany: async () => [{ id: 'g', source: 'WEBSITE', title: 'Title', summary: '', recommendedAction: '', affectedPages: urls }] };
+    prisma.crawlJob = { findMany: async () => [{ id: 'current' }] };
+    prisma.page = { findMany: jest.fn(async ({ where }) => where.url.in.filter((url: string) => url !== urls[count - 1])
+      .map((url: string) => ({ url, crawledAt: new Date(), statusCode: 200, canonicalUrl: url, indexabilityReason: [] }))) };
+    const start = jest.spyOn(service, 'start').mockResolvedValue({ run: {} as any, done: Promise.resolve({} as any) });
+    await service.startForFindings('proj_1', 'org_1', { findingIds: ['g'] });
+    const scope = start.mock.calls[0][3]![0];
+    expect(scope.affectedPages).toEqual(urls);
+    expect(scope.crawlEvidence).toHaveLength(count - 1);
+    expect(scope.missingEvidenceUrls).toEqual([urls[count - 1]]);
+    expect(prisma.page.findMany).toHaveBeenCalledTimes(Math.ceil(count / 50));
   });
 
   it.each([false, true])('rejects a saved audit group before queuing when latest evidence is absent (detected: %s)', async (detected) => {
@@ -261,6 +276,20 @@ describe('EngineerAgentService', () => {
       expect(router.generate).not.toHaveBeenCalled();
       expect(git.createPullRequest).not.toHaveBeenCalled();
     }
+  });
+
+  it('queues the complete multilingual instruction and validates every saved task ID', async () => {
+    const instruction = 'दूध वितरण '.repeat(300) + 'Inspect the final delivery route.';
+    const create = jest.fn().mockResolvedValue({ id: 'queued' });
+    const tx = { $executeRaw: jest.fn(), automationRun: { findFirst: async () => null, create } };
+    prisma.$transaction = jest.fn(cb => cb(tx));
+    prisma.savedPlan = { findMany: jest.fn().mockResolvedValue([{ id: 'a' }, { id: 'b' }]) };
+    const queue = { enqueue: jest.fn() };
+    const queued = new EngineerAgentService(prisma, router, git, {} as any, validation, {} as any, queue as any);
+    await queued.start('proj_1', 'org_1', instruction, [], undefined, undefined, ['a', 'b']);
+    expect(create.mock.calls[0][0].data.steps[0].request).toMatchObject({ instruction, savedTaskIds: ['a', 'b'] });
+    await expect(queued.start('proj_1', 'org_1', instruction, [], undefined, undefined, ['a', 'missing'])).rejects.toThrow('missing');
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 
   it('reserves queued work under a database project lock, rather than an API-local set', async () => {
@@ -674,7 +703,7 @@ describe('EngineerAgentService', () => {
     expect(finished.status).toBe(AutomationRunStatus.AWAITING_REVIEW);
     const firstPrompt = router.generate.mock.calls[0][0].prompt;
     expect(firstPrompt).not.toContain('Cart.jsx');
-    expect(firstPrompt).toContain('primary public landing');
+    expect(firstPrompt).toContain('shared producer relevant to each target');
   });
 
   it('reverts a destructive syntax-breaking replace_lines edit atomically so the agent recovers cleanly and opens a PR', async () => {

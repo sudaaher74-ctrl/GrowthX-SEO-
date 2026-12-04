@@ -38,41 +38,7 @@ function inferDefaultField(finding?: GrowthOpportunity | null): string {
   if (text.includes("meta description") || text.includes("description")) {
     return "META_DESCRIPTION";
   }
-  return "META_TITLE";
-}
-
-function inferDefaultProposal(
-  finding?: GrowthOpportunity | null,
-  domain?: string | null,
-): string {
-  if (!finding) return "";
-  const text = `${finding.title || ""} ${finding.recommendedAction || ""}`.toLowerCase();
-  if (text.includes("sitemap") && domain) {
-    const cleanDomain = domain.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-    return `https://${cleanDomain}`;
-  }
-  const field = inferDefaultField(finding);
-  if (field === "FAQ_SCHEMA") {
-    return JSON.stringify(
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        mainEntity: [
-          {
-            "@type": "Question",
-            name: finding.title,
-            acceptedAnswer: {
-              "@type": "Answer",
-              text: finding.recommendedAction,
-            },
-          },
-        ],
-      },
-      null,
-      2,
-    );
-  }
-  return finding.recommendedAction || finding.summary || finding.title || "";
+  return text.includes("title") ? "META_TITLE" : "";
 }
 
 export function CmsApplyModal({
@@ -93,14 +59,10 @@ export function CmsApplyModal({
   const [apiPlatform, setApiPlatform] = useState<CmsConnectPlatform>("wordpress");
   const [showConnectModal, setShowConnectModal] = useState(false);
 
-  const defaultUrl =
-    finding?.affectedPages?.[0] ||
-    (domain ? (domain.startsWith("http") ? domain : `https://${domain}`) : "");
-
-  const [targetUrl, setTargetUrl] = useState(defaultUrl);
+  const targets = finding?.affectedPages ?? [];
+  const [targetUrl, setTargetUrl] = useState(targets.length === 1 ? targets[0] : "");
   const [field, setField] = useState(inferDefaultField(finding));
-  const [beforeValue] = useState(finding?.evidence?.[0]?.value || "");
-  const [afterValue, setAfterValue] = useState(inferDefaultProposal(finding, domain));
+  const [afterValue, setAfterValue] = useState("");
   const [publishMode, setPublishMode] = useState<"draft" | "publish">("draft");
   const [platform, setPlatform] = useState<CmsPlatform>("WordPress");
   const [copied, setCopied] = useState(false);
@@ -140,7 +102,6 @@ export function CmsApplyModal({
         findingId: finding?.id,
         targetUrl,
         field,
-        beforeValue: beforeValue || undefined,
         afterValue,
         findingTitle: finding?.title,
         publishMode,
@@ -154,7 +115,6 @@ export function CmsApplyModal({
         findingId: finding?.id,
         targetUrl,
         field,
-        beforeValue: beforeValue || undefined,
         afterValue,
         findingTitle: finding?.title,
         publishMode,
@@ -168,7 +128,6 @@ export function CmsApplyModal({
         findingId: finding?.id,
         targetUrl,
         field,
-        beforeValue: beforeValue || undefined,
         afterValue,
         findingTitle: finding?.title,
         publishMode,
@@ -182,7 +141,6 @@ export function CmsApplyModal({
         findingId: finding?.id,
         targetUrl,
         field,
-        beforeValue: beforeValue || undefined,
         expectedAfterValue: afterValue,
         findingTitle: finding?.title,
         platform,
@@ -209,7 +167,7 @@ export function CmsApplyModal({
     return (
       <WordPressConnectModal
         projectId={projectId}
-        defaultSiteUrl={defaultUrl}
+        defaultSiteUrl={domain || undefined}
         existingSiteUrl={wpConnection.data?.siteUrl}
         existingUsername={wpConnection.data?.username}
         initialPlatform={apiPlatform}
@@ -355,6 +313,7 @@ export function CmsApplyModal({
                 onChange={(e) => setField(e.target.value)}
                 className="w-full rounded-xl border border-brand-200/80 bg-surface-2 px-2.5 py-1.5 text-xs text-brand-950 focus:outline-none focus:border-signal-400"
               >
+                <option value="" disabled>Select a field</option>
                 <option value="META_TITLE">SEO Title</option>
                 <option value="META_DESCRIPTION">Meta Description</option>
                 <option value="FAQ_SCHEMA">FAQ Schema (JSON-LD)</option>
@@ -585,7 +544,7 @@ export function CmsApplyModal({
               {isCurrentPlatformConnected && (
                 <button
                   type="button"
-                  disabled={!targetUrl.trim() || !afterValue.trim() || stageWpMutation.isPending || stageShopifyMutation.isPending || stageWebflowMutation.isPending}
+                  disabled={!field || !targetUrl.trim() || !afterValue.trim() || stageWpMutation.isPending || stageShopifyMutation.isPending || stageWebflowMutation.isPending}
                   onClick={() => {
                     if (apiPlatform === "wordpress") stageWpMutation.mutate();
                     else if (apiPlatform === "shopify") stageShopifyMutation.mutate();
@@ -686,7 +645,7 @@ export function CmsApplyModal({
               </button>
               <button
                 type="button"
-                disabled={!targetUrl.trim() || !afterValue.trim() || verifyManualMutation.isPending}
+                disabled={!field || !targetUrl.trim() || !afterValue.trim() || verifyManualMutation.isPending}
                 onClick={() => verifyManualMutation.mutate()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-4 py-1.5 text-xs font-bold text-signal-ink hover:bg-signal-500 transition shadow-2xs disabled:opacity-50"
               >
