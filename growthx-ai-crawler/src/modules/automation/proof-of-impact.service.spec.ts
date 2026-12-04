@@ -317,6 +317,21 @@ describe('ProofOfImpactService', () => {
       expect(prisma.fixSnapshot.create).not.toHaveBeenCalled();
     });
 
+    it('keeps the group open when one changed page passes among 36 requested URLs', async () => {
+      const urls = Array.from({ length: 36 }, (_, i) => `https://acme.com/p/${i}`);
+      prisma.automationRun.findUnique.mockResolvedValue({
+        id: 'run_1', projectId: 'proj_1', pullRequestUrl: 'https://github.com/acme/repo/pull/42',
+        steps: [{ step: 'requested_targets', findingId: 'group', affectedUrls: urls },
+          { change: { issueId: 'group', url: urls[0], field: 'META_TITLE', after: 'Product' } }],
+      });
+      prisma.website = { findFirst: jest.fn().mockResolvedValue({ url: 'https://acme.com', domain: 'acme.com' }) };
+      (service as any).fetcher = { fetchPage: jest.fn().mockResolvedValue({ statusCode: 200, html: '<title>Product</title>' }) };
+      const result = await service.verifyDeployment('proj_1', 'run_1');
+      expect(result.success).toBe(false);
+      expect(result.results).toHaveLength(36);
+      expect(result.results?.filter((r: { verificationStatus: string }) => r.verificationStatus === 'VERIFIED')).toHaveLength(1);
+    });
+
     it('does not verify a whole run from its first change', async () => {
       prisma.automationRun.findUnique.mockResolvedValue({
         id: 'run_1', projectId: 'proj_1',

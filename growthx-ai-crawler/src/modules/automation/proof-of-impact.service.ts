@@ -895,8 +895,9 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
       if (review.state === 'MERGED') mergedAt = review.mergedAt;
     } catch { /* Missing GitHub evidence must not turn into a verified fix. */ }
     if (!mergedAt) return { success: false, verificationStatus: 'NOT_CHECKED', message: 'GitHub has not confirmed this pull request as merged. Preview proposals are not deployed fixes.' };
+    const requested = steps.filter(step => step.step === 'requested_targets');
     if (!this.fetcher) {
-      if (changes.length === 1 && ['META_TITLE', 'META_DESCRIPTION'].includes(String(changes[0].field).toUpperCase())) {
+      if (!requested.length && changes.length === 1 && ['META_TITLE', 'META_DESCRIPTION'].includes(String(changes[0].field).toUpperCase())) {
         const change = changes[0];
         const page = await this.prisma.page.findFirst({
           where: { url: change.url, statusCode: 200, blockedSuspected: false, crawlJob: { website: { projectId, scope: OWN_SCOPE }, status: 'COMPLETED' } },
@@ -945,17 +946,6 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
 
-      const existing = await this.prisma.fixSnapshot.findMany({
-        where: { projectId, automationRunId: runId, snapshotType: 'VERIFIED_LIVE', url },
-        orderBy: { capturedAt: 'desc' },
-        take: 20,
-      });
-      const saved = existing.find((snapshot) => snapshot.contentSnippet?.startsWith(`${targetField}:`));
-      if (saved) {
-        results.push({ url, field: targetField, verificationStatus: 'VERIFIED', liveValue: saved.contentSnippet!.slice(targetField.length + 1).trim(), message: 'This change was already confirmed on the live page.' });
-        continue;
-      }
-
       let liveValue: string | null = null;
       let liveHtml = '';
       let liveTitle: string | null = null;
@@ -971,8 +961,8 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       try {
-        const response = await this.fetcher.fetchPage(url, targetField === 'ALT_TEXT' || targetField === 'CODE_AND_SEO_UPDATE');
-        if (response.statusCode < 200 || response.statusCode >= 400 || !response.html) {
+        const response = await this.fetcher.fetchPage(url, ['META_TITLE', 'META_DESCRIPTION', 'ALT_TEXT', 'CODE_AND_SEO_UPDATE'].includes(targetField));
+        if (response.statusCode < 200 || response.statusCode >= 300 || !response.html) {
           results.push({ url, field: targetField, verificationStatus: 'PENDING_DEPLOYMENT', liveValue: null, message: `Live page returned HTTP ${response.statusCode || 'no response'}; the deployment could not be confirmed. Reigel will retry.` });
           continue;
         }
@@ -986,13 +976,11 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
         const $ = cheerio.load(response.html);
         const liveTitles = $('title')
           .map((_, el) => $(el).text().replace(/\s+/g, ' ').trim())
-          .get()
-          .filter(Boolean);
+          .get();
         const liveDescriptions = $('meta[name]')
           .filter((_, el) => ($(el).attr('name') || '').trim().toLowerCase() === 'description')
           .map((_, el) => ($(el).attr('content') || '').trim())
-          .get()
-          .filter(Boolean);
+          .get();
         liveTitle = liveTitles[0] || null;
         liveDescription = liveDescriptions[0] || null;
         liveH1 = $('h1').first().text().trim() || null;
@@ -1086,13 +1074,28 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
       results.push({ url, field: targetField, verificationStatus: 'VERIFIED', liveValue: proof, message: 'The expected change is confirmed on the live page.' });
     }
 
-    const verifiedUrls = Array.from(
-      new Set(results.filter((r) => r.verificationStatus === 'VERIFIED').map((r) => r.url).filter(Boolean)),
-    );
-    if (verifiedUrls.length > 0) {
-      await this.closeVerifiedFixLoop(projectId, changes, verifiedUrls).catch((err) => {
-        this.logger.warn(`[${projectId}] Post-merge verification loop update failed: ${(err as Error).message}`);
-      });
+    const passing = (index: number) => results[index]?.verificationStatus === 'VERIFIED';
+    const completeChanges = changes.filter((change, index) => {
+      if (!passing(index)) return false;
+      const scope = requested.find(target => target.findingId === change.issueId);
+      if (requested.length && !scope) return false;
+      const related = changes.map((c, i) => ({ c, i })).filter(({ c }) => c.issueId === change.issueId);
+      if (!related.every(({ i }) => passing(i))) return false;
+      return !scope || (Array.isArray(scope.affectedUrls) && scope.affectedUrls.length > 0 &&
+        scope.affectedUrls.every((url: string) => related.some(({ c }) => c.url === url)));
+    });
+    for (const scope of requested) {
+      const targets = Array.isArray(scope.affectedUrls) && scope.affectedUrls.length ? scope.affectedUrls : [''];
+      for (const url of targets) {
+        if (url && changes.some(c => c.issueId === scope.findingId && c.url === url)) continue;
+        results.push({ url, field: scope.findingId, verificationStatus: 'NOT_CHECKED', liveValue: null,
+          message: 'This requested target has no mapped change and requires investigation.' });
+      }
+    }
+    if (completeChanges.length) {
+      const urls = [...new Set<string>(completeChanges.map(c => c.url))];
+      await this.closeVerifiedFixLoop(projectId, completeChanges, urls).catch(err =>
+        this.logger.warn(`[${projectId}] Post-merge verification loop update failed: ${(err as Error).message}`));
     }
 
     const allVerified = results.length > 0 && results.every((result) => result.verificationStatus === 'VERIFIED');
@@ -1168,19 +1171,6 @@ export class ProofOfImpactService implements OnModuleInit, OnModuleDestroy {
             resolvedAt: now,
             lastTransitionAt: now,
           },
-        })
-        .catch(() => null);
-    }
-
-    if (this.prisma.savedPlan?.updateMany) {
-      await this.prisma.savedPlan
-        .updateMany({
-          where: {
-            projectId,
-            status: { in: ['STAGED', 'APPROVED'] },
-            affectedUrl: { in: verifiedUrls },
-          },
-          data: { status: 'EXECUTED' },
         })
         .catch(() => null);
     }
