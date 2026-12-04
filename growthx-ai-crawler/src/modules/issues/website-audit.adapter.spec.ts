@@ -24,6 +24,7 @@ describe('WebsiteAuditAdapter', () => {
       regressionCount: 0,
       title: 'Missing main page headings',
       summary: '3 pages lack a top-level H1 heading.',
+      evidence: null,
       action: 'Generate and insert descriptive H1 headings.',
     },
   ];
