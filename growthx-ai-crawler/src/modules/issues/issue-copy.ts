@@ -160,12 +160,20 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     technical: 'Page-level robots meta tag contains a nofollow or none directive.',
   },
   INCORRECT_ROBOTS: {
-    title: 'Your site is blocking Google from parts of it',
-    cost: 'Anything blocked cannot rank. This is a site-wide setting, so the damage is broad',
+    title: 'A page has conflicting search visibility instructions',
+    cost: 'The page sends both an instruction to appear in search and an instruction to stay out. The more restrictive instruction may win.',
     action:
-      "Ask your web developer to check your robots.txt file, which tells search engines what they may read. A wrong rule can hide your whole site, so have it looked at carefully",
+      'Review the exact robots meta directive shown in the crawl evidence. Remove the conflict only if this page is intended to appear in search; keep utility pages such as cart and account pages excluded.',
     fixClass: FIX_CLASS.INCORRECT_ROBOTS ?? 'APPROVAL',
-    technical: 'robots.txt contains Disallow rules blocking valuable sections of the site.',
+    technical: 'The page robots meta tag contains conflicting index and noindex directives.',
+  },
+  ROBOTS_TXT_BLOCKED: {
+    title: '{n} pages are disallowed by robots.txt',
+    cost: 'The listed URL matches a robots.txt Disallow rule. This affects that URL; it does not by itself prove the whole website is blocked.',
+    action:
+      'Check the exact Disallow rule and decide whether the listed URL is meant to be public. Keep private utility routes such as /cart blocked; change a rule only for a public page that should be crawlable.',
+    fixClass: FIX_CLASS.ROBOTS_TXT_BLOCKED ?? 'APPROVAL',
+    technical: 'The URL matched a Disallow directive in robots.txt.',
   },
   MISSING_H1: {
     title: '{n} pages have no headline',

@@ -1720,6 +1720,7 @@ export interface IssueGroup {
   title: string;
   summary: string;
   action: string;
+  evidence: string | null;
 }
 
 export interface IssueGroupList {
@@ -3056,7 +3057,7 @@ export interface WebsiteAuditReport {
       withGoogleDetails: number;
     } | null;
     problemsBySeverity: Record<string, number>;
-    problems: Array<{ title: string; severity: string; pages: number; why: string; action: string; exampleUrls: string[]; issueType: string }>;
+    problems: Array<{ title: string; severity: string; pages: number; why: string; action: string; exampleUrls: string[]; issueType: string; evidence?: string | null }>;
     moreProblems: number;
     businessContext?: ReportBusinessContext | null;
   };

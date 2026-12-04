@@ -37,6 +37,8 @@ export interface AuditProblem {
   action: string;
   exampleUrls: string[];
   issueType: string;
+  /** Representative evidence captured by the crawler for this grouped finding. */
+  evidence: string | null;
 }
 
 export interface AuditFacts {
@@ -221,6 +223,7 @@ export class AuditReportService {
       action: g.action,
       exampleUrls: g.sampleUrls.slice(0, EXAMPLES_KEPT),
       issueType: g.issueType,
+      evidence: g.evidence ?? null,
     }));
 
     return {
@@ -275,7 +278,7 @@ export class AuditReportService {
       if (completion.refused || !completion.text.trim()) {
         return { analysis: null, model: completion.model, analysisError: 'Gemini returned no analysis. Try again.' };
       }
-      const parsed = normaliseAuditAnalysis(extractAndParseJson(completion.text));
+      const parsed = groundAuditAnalysis(normaliseAuditAnalysis(extractAndParseJson(completion.text)), facts);
       return {
         analysis: parsed,
         model: completion.model,
@@ -378,7 +381,7 @@ export function buildAuditPrompt(f: AuditFacts): string {
     : 'Page details not available.';
   const problems = f.problems.length
     ? f.problems
-        .map((x, i) => `${i + 1}. [${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. e.g. ${x.exampleUrls.join(', ') || 'none'}`)
+        .map((x, i) => `${i + 1}. [${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. Evidence: ${x.evidence || 'not captured'}. e.g. ${x.exampleUrls.join(', ') || 'none'}`)
         .join('\n')
     : 'No open problems.';
   const sev = Object.entries(f.problemsBySeverity)
@@ -392,6 +395,11 @@ export function buildAuditPrompt(f: AuditFacts): string {
 WEBSITE
 ${f.site ? `${f.site.name} (${f.site.domain}); read on ${f.site.crawledAt ?? 'never'}; health score ${f.site.healthScore ?? 'unknown'}/100` : 'Not set up.'}
 ${bizBlock}
+
+BUSINESS FACT SAFETY
+  Catalog prices and stock statuses, when present above, belong only to their named product and URL. Never copy one product's price or stock to another. Never invent an example price or assert a product is in stock. If the exact current value is absent, ask for confirmation and keep it as a placeholder.
+  Service areas are only the explicitly configured profile areas and areas explicitly declared as areaServed. Competitor-page neighborhoods and places merely mentioned in page copy are expansion candidates, not places this business is confirmed to serve. Label every such proposal and ask the owner to confirm coverage before publishing local page copy.
+  Do not promise delivery speed, reliability, timing, or availability unless an exact business fact above supports it.
 PAGES
 ${pages}
 
@@ -433,4 +441,98 @@ Rules:
 - whoCanFix is "you" when it can be done in a website builder's page settings or editor, otherwise "developer".
 - Never use jargon like canonical, schema, meta, H1, crawl, indexing, 4xx or 5xx in the main summary/fixes. Say what it means instead.
 - Use only the facts above. If something is unknown, say it was not measured.`;
+}
+
+/** Enforce factual limits that are easy to violate in polished AI copy. */
+export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts): AuditAnalysis {
+  const pages = facts.pages;
+  const soundsLikeSitewideInvisibility = /\bmost of (?:your )?(?:website|site)\b.{0,100}\b(invisible|blocked|hidden|confusing)\b|\b(?:website|site)\b.{0,80}\bmostly invisible\b/i.test(analysis.summary);
+  const summary = soundsLikeSitewideInvisibility && pages && pages.read > 0 && pages.hiddenFromGoogle < pages.read / 2
+    ? `The latest crawl successfully read ${pages.read} pages. It recorded indexing restriction signals on ${pages.hiddenFromGoogle} pages and structured data on ${pages.withGoogleDetails}. These are separate checks: a crawler reaching a page does not prove Google has indexed it, and structured data does not establish indexation. Review the specific findings below; confirm Google's indexing status in Search Console URL Inspection.`
+    : analysis.summary;
+
+  const productOfferProblems = facts.problems.filter((p) => p.issueType === 'SCHEMA_PRODUCT_OFFERS');
+  const fixes = analysis.fixes.map((fix) => {
+    const relatedProblem = facts.problems.find((p) =>
+      fix.title === p.title ||
+      `${fix.title} ${fix.whatIsWrong}`.toLowerCase().includes(p.title.toLowerCase()) ||
+      (fix.pages === p.pages && /robots|google|index|search|crawl/i.test(`${fix.title} ${fix.whatIsWrong}`) && ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(p.issueType)),
+    );
+    const utilityUrl = relatedProblem?.exampleUrls.find((url) =>
+      /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]),
+    );
+    if (relatedProblem?.issueType === 'ROBOTS_TXT_BLOCKED' && !relatedProblem.evidence && !utilityUrl) {
+      return {
+        ...fix,
+        whatIsWrong: 'This report did not capture the exact robots.txt directive or matching rule. The claimed block has not been verified.',
+        whyItMatters: 'A robots.txt change should be based on the exact URL and directive so it does not expose private routes or affect unrelated pages.',
+        steps: [
+          'Inspect the current robots.txt file and record the exact Disallow rule and URL it matches.',
+          'Confirm the affected URL is a public page intended for crawling before changing any rule.',
+          'Re-crawl that URL after an intentional change; check Google indexing separately in Search Console.',
+        ],
+      };
+    }
+    if (relatedProblem && utilityUrl && ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(relatedProblem.issueType)) {
+      return {
+        ...fix,
+        whatIsWrong: `The evidence is limited to the utility URL ${utilityUrl}. Cart, checkout, and account pages are normally excluded from search; this does not show that Googlebot is blocked site-wide. ${relatedProblem.evidence ? `Crawl evidence: ${relatedProblem.evidence}` : 'No site-wide blocking evidence was captured.'}`,
+        whyItMatters: 'Keep transactional and private utility URLs out of search while checking public pages separately.',
+        steps: [
+          `Keep ${utilityUrl} excluded from search as a utility page.`,
+          'Do not change site-wide robots.txt or other public-page indexing settings based on this utility URL finding.',
+          'If a separate public URL is affected, review its exact page-level directive or matching robots.txt rule and confirm the intended indexing behavior first.',
+        ],
+      };
+    }
+    const problem = productOfferProblems.find((p) =>
+      fix.title === p.title || (fix.pages === p.pages && /product|price|stock|offer/i.test(`${fix.title} ${fix.whatIsWrong}`)),
+    );
+    if (!problem) return fix;
+    return {
+      ...fix,
+      steps: [
+        'For each affected product page, add Offer structured data only after checking the exact current price shown on that page.',
+        'Set availability to the product’s confirmed current stock status; do not assume “In Stock.” If price or stock is unknown, ask the business owner to confirm it before adding the field.',
+        'Keep the structured data consistent with the visible product page, then validate it with Google Rich Results Test.',
+      ],
+    };
+  });
+  const knownCatalog = facts.businessContext?.catalogHighlights ?? [];
+  const expansionAreas = facts.businessContext?.missingAreas ?? [];
+  const scrubUnsupportedPrices = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      const groundedText = value
+        .replace(/(?:₹|\bINR\s*)\s*[\d,]+(?:\.\d{1,2})?/gi, (price) => {
+          const normalizedPrice = price.replace(/\s+/g, '').toLocaleLowerCase();
+          const supportedForNamedProduct = knownCatalog.some((item) =>
+            item.name && item.price && value.toLocaleLowerCase().includes(item.name.toLocaleLowerCase()) &&
+            item.price.replace(/\s+/g, '').toLocaleLowerCase() === normalizedPrice,
+          );
+          return supportedForNamedProduct ? price : '[CONFIRM: exact current price]';
+        })
+        .replace(/(?:set|enter|mark|use)\s+(?:the\s+)?(?:stock(?:\s+status)?|availability)\s+(?:to|as)\s+["']?in stock["']?/gi, 'confirm current stock status before setting availability');
+      const supportedInStockClaim = knownCatalog.some((item) =>
+        item.name && item.stock && /in stock/i.test(item.stock) && groundedText.toLocaleLowerCase().includes(item.name.toLocaleLowerCase()),
+      );
+      const withGroundedStock = supportedInStockClaim
+        ? groundedText
+        : groundedText.replace(/\bin stock\b/gi, '[CONFIRM current stock status]');
+      return expansionAreas.reduce((text, area) => {
+        if (!area.trim()) return text;
+        const escaped = area.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const matcher = new RegExp(`\\b${escaped}\\b`, 'i');
+        return matcher.test(text) && !/proposed expansion only/i.test(text)
+          ? `PROPOSED EXPANSION ONLY — confirm service coverage with the owner before creating or publishing local content. ${text}`
+          : text;
+      }, withGroundedStock);
+    }
+    if (Array.isArray(value)) return value.map(scrubUnsupportedPrices);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, scrubUnsupportedPrices(child)]));
+    }
+    return value;
+  };
+  const grounded = scrubUnsupportedPrices({ ...analysis, summary, fixes }) as AuditAnalysis;
+  return grounded;
 }

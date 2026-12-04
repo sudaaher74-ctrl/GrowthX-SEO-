@@ -46,11 +46,11 @@ export interface BusinessContextSummary {
   primaryCity: string | null;
   state: string | null;
   country: string | null;
-  /** Target cities and service regions detected from profile + crawl. */
+  /** Owner-configured target cities and explicit areaServed regions; excludes postal city and incidental mentions. */
   serviceAreas: string[];
   /** Micro-areas / neighborhoods already covered by a dedicated crawled page. */
   coveredAreas: string[];
-  /** High-demand sibling neighborhoods in the same city with no dedicated page yet. */
+  /** Neighborhoods found in competitor research; these are expansion candidates, not confirmed service areas. */
   missingAreas: string[];
   /** Commercial pages read on the site (excluding cart/login/legal utility pages). */
   keyPages: Array<{ path: string; title: string; pageType: string }>;
@@ -300,13 +300,13 @@ export function formatBusinessContextForPrompt(ctx: BusinessContextSummary | nul
     lines.push(`  neighborhoods/micro-areas already covered by pages: ${ctx.coveredAreas.join(', ')}`);
   }
   if (ctx.missingAreas.length) {
-    lines.push(`  high-demand nearby neighborhoods with NO dedicated page yet: ${ctx.missingAreas.join(', ')}`);
+    lines.push(`  nearby neighborhoods found on competitor pages but not on this site's pages (expansion candidates only, NOT confirmed service areas): ${ctx.missingAreas.join(', ')}`);
   }
   if (ctx.catalogHighlights.length) {
     lines.push(
       `  catalog items detected: ${ctx.catalogHighlights
         .slice(0, 8)
-        .map((c) => `${c.name}${c.price ? ` (${c.price})` : ''}`)
+        .map((c) => `${c.name}${c.price ? `; observed price ${c.price}` : '; price not measured'}${c.stock ? `; observed stock status ${c.stock}` : '; stock status not measured'}${c.url ? `; URL ${c.url}` : ''}`)
         .join('; ')}`,
     );
   }
@@ -342,11 +342,11 @@ export function formatBusinessContextForPrompt(ctx: BusinessContextSummary | nul
 export function buildPlaybookSchemaSnippet(kind: ReportKind): string {
   const focusByKind: Record<ReportKind, string> = {
     audit:
-      'technical speed/indexability, hyper-local neighborhood landing pages for missing areas, product/LocalBusiness schema, and mobile buyer conversion proof (pricing, delivery times, trust badges, WhatsApp/trial CTA)',
+      'technical speed/indexability, owner-confirmed service-area landing pages, product/LocalBusiness schema, and mobile buyer conversion proof using verified business facts',
     traffic:
-      'capturing striking-distance Google queries, fixing CTR snippets, launching missing neighborhood pages, untangling Direct dark traffic with UTMs, Google Business Profile Maps calls/reviews, and GA4 key event conversion tracking',
+      'capturing striking-distance Google queries, fixing CTR snippets, validating expansion candidates before launching neighborhood pages, untangling Direct dark traffic with UTMs, Google Business Profile Maps calls/reviews, and GA4 key event conversion tracking',
     competitor:
-      'outmaneuvering national & local rivals via hyper-local neighborhood dominance, offer/pricing/trust differentiation, counter-attack pages for missing rival topics, FAQ/Product schema parity, and local Google review velocity',
+      'competing through confirmed service-area relevance, verified offer/pricing/trust information, useful pages for missing rival topics only after coverage is confirmed, FAQ/Product schema parity, and local Google review velocity',
     'ai-visibility':
       'winning ChatGPT/Gemini/Perplexity local buyer recommendations via AI-quotable answer blocks, direct FAQ answers for missed questions, LocalBusiness/Product/FAQ schema, and off-site local entity citations (Google Maps reviews, Justdial, Sulekha, IndiaMART, Reddit/local community mentions)',
   };
@@ -402,7 +402,9 @@ export function buildPlaybookSchemaSnippet(kind: ReportKind): string {
 
 Playbook requirements (MANDATORY):
 - Tailor EVERY method, copy-paste asset, and roadmap task to this business's actual offerings, city, and micro-areas (focus on: ${focusByKind[kind]}).
-- When a primary city/region is present in BUSINESS & HYPER-LOCAL MARKET CONTEXT, compare already-covered areas against major adjacent high-demand neighborhoods/sub-areas of that city (including any missing areas listed from competitor coverage) and include concrete hyper-local landing page briefs and local authority actions for uncovered neighborhoods.
+- Missing areas from competitor coverage are proposed expansion candidates only. Do not claim the business serves them or publish-ready local copy. First ask the owner to confirm coverage; only then may the report draft local landing page content.
+- Create service-area page briefs and schema only for owner-configured serviceAreas or explicitly declared areaServed values. A postal city, visitor city, competitor page, or incidental mention does not establish service coverage.
+- Do not promise reliable, fast, morning, or otherwise timed delivery unless that exact business fact is supplied. Do not invent product prices or stock status; request confirmation when absent.
 - Include 3 possibilities (conservative 30d, realistic 60d, aggressive 90d), 4–5 distinct methods across multiple categories, 3–5 genuinely ready-to-paste assets (actual titles/descriptions, missing-area page outlines, FAQ answers, or GBP posts), and a 3-phase 90-day roadmap splitting ownerTasks vs developerTasks.
 - Ground all numbers strictly in the provided facts; where baseline metrics are missing, state directional possibilities and transparent assumptions without fabricating traffic/revenue numbers.`;
 }

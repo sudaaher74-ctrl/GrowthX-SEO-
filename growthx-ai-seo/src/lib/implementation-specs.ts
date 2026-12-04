@@ -69,6 +69,7 @@ function snippetForAuditIssue(
   title: string,
   domain: string,
   exampleUrls: string[],
+  evidence?: string | null,
 ): {
   owner: SpecOwner;
   effort: string;
@@ -139,21 +140,103 @@ function snippetForAuditIssue(
     };
   }
 
-  if (key.includes("NOINDEX") || key.includes("ROBOTS") || key.includes("HIDDEN")) {
+  const utilityRoute = exampleUrls.some((url) => /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(url));
+
+  if (key.includes("ROBOTS_TXT_BLOCKED")) {
+    const rule = evidence?.trim() || "Exact matching robots.txt rule was not captured in this report.";
+    return {
+      owner: "Web Developer",
+      effort: "Low (10–20 min)",
+      steps: utilityRoute
+        ? [
+            `Crawl evidence: ${rule}`,
+            "This is a utility route (such as cart or checkout); keep it disallowed from search and do not change the rule.",
+            "Confirm public product and service pages are crawlable separately.",
+          ]
+        : [
+            `Crawl evidence: ${rule}`,
+            "Check the exact Disallow directive in /robots.txt and confirm whether the affected URL is a public page intended for crawling.",
+            "Change only a rule that unintentionally blocks that public URL. A single URL finding does not establish a site-wide block.",
+          ],
+      verify: [
+        `Re-crawl ${firstUrl} after any intentional rule change.`,
+        "Check crawl access separately from indexing status in Search Console URL Inspection.",
+      ],
+    };
+  }
+
+  if (key.includes("INCORRECT_ROBOTS")) {
+    return {
+      owner: "Web Developer",
+      effort: "Low (10–20 min)",
+      steps: [
+        `Crawl evidence: ${evidence?.trim() || "Conflicting page-level robots meta directives were detected."}`,
+        utilityRoute
+          ? "Keep this utility page excluded from search; do not alter robots.txt based on a robots meta finding."
+          : "If this public URL should be indexed, remove the conflicting page-level meta directive and retain one clear instruction.",
+        "Inspect robots.txt only if a separate finding records a matching Disallow rule.",
+      ],
+      verify: [
+        "Re-crawl the page and inspect its rendered robots meta value.",
+        "Use Search Console URL Inspection to confirm Google's indexing permission separately.",
+      ],
+    };
+  }
+
+  if (key.includes("NOINDEX") || key.includes("HIDDEN")) {
+    if (utilityRoute) {
+      return {
+        owner: "Web Developer",
+        effort: "Low (5 min)",
+        steps: [
+          `Crawl evidence: ${evidence?.trim() || "The utility URL is marked noindex."}`,
+          "Keep cart, checkout, account, and login pages excluded from search.",
+          "This page-level signal does not indicate that Googlebot is blocked from the site or that robots.txt needs editing.",
+        ],
+        verify: ["Confirm the utility route stays excluded and public product/service pages remain crawlable and indexable."],
+      };
+    }
     return {
       owner: "Web Developer",
       effort: "Low (15 min)",
-      codeLabel: "Standard Indexable Robots Tag (replace accidental noindex on public pages)",
-      codeLanguage: "html",
-      codeSnippet: `<meta name="robots" content="index, follow" />`,
       steps: [
-        "Review every listed URL and confirm whether it should appear in Google Search.",
-        "Remove any stray <meta name=\"robots\" content=\"noindex\"> tag or X-Robots-Tag: noindex HTTP response header on commercial pages.",
-        "Check /robots.txt to make sure no Disallow rule blocks these paths.",
+        `Crawl evidence: ${evidence?.trim() || "A page-level noindex signal was detected."}`,
+        "Confirm whether this public URL is intended to appear in Google Search.",
+        "Only if confirmed, remove the exact noindex directive from page metadata or its X-Robots-Tag header. This finding does not prove a robots.txt block.",
       ],
       verify: [
-        `Check HTTP headers (e.g. curl -I "${firstUrl}") and confirm no X-Robots-Tag: noindex header is sent.`,
+        `Re-crawl ${firstUrl} and confirm the page-level noindex directive is gone only if the page is intended for search.`,
         "Run URL Inspection in Google Search Console and verify 'Indexing allowed: Yes'.",
+      ],
+    };
+  }
+
+  if (key.includes("SCHEMA_PRODUCT_OFFERS") || (key.includes("PRODUCT") && key.includes("PRICE") && key.includes("STOCK"))) {
+    return {
+      owner: "Web Developer",
+      effort: "Medium (30–60 min)",
+      codeLabel: "Product Offer JSON-LD template — replace confirmations before publishing",
+      codeLanguage: "json",
+      codeSnippet: JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "Product",
+        name: "[Exact product name shown on page]",
+        offers: {
+          "@type": "Offer",
+          url: firstUrl,
+          priceCurrency: "[CONFIRM: currency displayed on this product page]",
+          price: "[CONFIRM: exact current price displayed on this product page]",
+          availability: "[CONFIRM: https://schema.org/InStock or https://schema.org/OutOfStock]",
+        },
+      }, null, 2),
+      steps: [
+        "For every affected product page, read the current price and stock status from that exact page or confirm them with the business owner.",
+        "Replace every [CONFIRM] value with the matching current visible product fact; do not use examples or copy values from another product.",
+        "If price or availability cannot be confirmed, leave that value out until confirmed. Never publish placeholder text as structured data.",
+      ],
+      verify: [
+        "Compare each Offer value with the visible price and actual availability on the same product URL.",
+        "Validate the updated URL with Google Rich Results Test and re-run the audit.",
       ],
     };
   }
@@ -344,7 +427,7 @@ export function buildAuditImplementationSpecs(report: WebsiteAuditReport): Imple
   };
 
   return report.facts.problems.slice(0, 12).map((p, idx) => {
-    const detail = snippetForAuditIssue(p.issueType, p.title, domain, p.exampleUrls);
+    const detail = snippetForAuditIssue(p.issueType, p.title, domain, p.exampleUrls, p.evidence);
     const isThin = `${p.issueType} ${p.title}`.toUpperCase().includes("THIN");
     return {
       id: `AUD-${String(idx + 1).padStart(2, "0")}`,
@@ -353,7 +436,7 @@ export function buildAuditImplementationSpecs(report: WebsiteAuditReport): Imple
       owner: detail.owner,
       effort: detail.effort,
       affectedUrls: p.exampleUrls,
-      observedState: `${p.pages} page${p.pages === 1 ? "" : "s"} affected (${p.severity.toLowerCase()} severity). ${p.why}`,
+      observedState: `${p.pages} page${p.pages === 1 ? "" : "s"} affected (${p.severity.toLowerCase()} severity). ${p.why}${p.evidence ? ` Evidence: ${p.evidence}` : ""}`,
       expectedOutcome: p.action,
       codeLabel: detail.codeLabel,
       codeLanguage: detail.codeLanguage,
