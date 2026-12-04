@@ -196,22 +196,10 @@ function resolveRunContext(run: AutomationRun, allFindings: GrowthOpportunity[])
   const rawInstruction = instructionStep?.detail ?? "";
   const changeSteps = run.steps.filter((s) => s.change);
 
-  const directMatched = allFindings.filter((f) => {
-    if (changeSteps.some((cs) => cs.change?.issueId === f.id)) return true;
-    const snippet = f.title.toLowerCase().trim();
-    if (snippet.length > 5 && rawInstruction.toLowerCase().includes(snippet)) return true;
-    const instrLower = rawInstruction.toLowerCase();
-    if (
-      instrLower.includes("sitemap") &&
-      instrLower.includes("domain") &&
-      (snippet.includes("sitemap") || f.summary.toLowerCase().includes("sitemap"))
-    ) {
-      return true;
-    }
-    return false;
-  });
-
-  const matchedFindings = directMatched;
+  const requestedIds = new Set(run.steps.filter(s => s.step === "requested_targets").map(s => s.findingId));
+  const matchedFindings = allFindings.filter(f =>
+    requestedIds.has(f.id) || changeSteps.some(s => s.change?.issueId === f.id),
+  );
 
   const errorText = run.error ?? "";
   const repoDomainMatch = errorText.match(
@@ -287,49 +275,6 @@ function resolveRunContext(run: AutomationRun, allFindings: GrowthOpportunity[])
     hasMetadataToolFailure,
     hasEditFailure,
   };
-}
-
-function buildDirectEditRetryInstruction(ctx: ReturnType<typeof resolveRunContext>): string {
-  const base = (ctx.rawInstruction || ctx.headline || "")
-    .split("EXECUTION PLAN")[0]
-    .split("RETRY EXECUTION GUIDANCE")[0]
-    .split("\nGuidance:")[0]
-    .split("IMPORTANT:")[0]
-    .trim();
-
-  const targetPages = ctx.matchedFindings[0]?.affectedPages?.slice(0, 3).join(", ") || "";
-  const pagesHint = targetPages ? ` Focus on affected public pages: ${targetPages}.` : "";
-  const hay = `${ctx.moduleId} ${ctx.headline} ${base}`.toLowerCase();
-  const isCanonical = /\b(preferred address|canonical|multiple canonical|duplicate canonical)\b/.test(hay);
-  const isSitemapOrRobots = /\b(sitemap|robots\.txt|llms\.txt|indexation)\b/.test(hay);
-  const isAiOrCompetitor =
-    ["AI_VISIBILITY", "COMPETITOR", "COMPETITORS", "MARKET"].includes(ctx.moduleId.toUpperCase()) ||
-    /\b(ai models cite|citation|ai visibility|schema|json-ld|faq|llms\.txt)\b/.test(hay);
-
-  let targetRule: string;
-  let editRule: string;
-  if (isCanonical) {
-    targetRule = `1. TARGET FILES: Check EVERY file shown in the Repository Map and Pre-Search Hits that declares rel="canonical" (including index.html, shared SEOHead/layout components, and page components). Removing a conflicting static canonical in index.html or duplicate Helmet canonical fixes all affected pages at once.${pagesHint}`;
-    editRule = `3. NARROW BOUNDED REPLACE: Inspect all canonical occurrences before deciding; remove or deduplicate conflicting canonical tags using a narrow 1-4 line replace_lines strictly inside your read range so each page emits exactly one canonical URL.`;
-  } else if (isSitemapOrRobots) {
-    targetRule = `1. TARGET FILES: Use the Repository Map to locate existing robots.txt, sitemap.xml, llms.txt, or framework sitemap/robots handlers (create under public/ if absent).${pagesHint}`;
-    editRule = `3. CLEAN WEB ASSET UPDATE: Keep XML, robots.txt, or code syntactically valid; use narrow replace_lines on existing files or create missing public/ assets cleanly.`;
-  } else if (isAiOrCompetitor) {
-    targetRule = `1. TARGET FILES: Use the Repository Map to edit ONLY primary public landing, home, about/service pages, or shared SEO head/schema components (never cart, checkout, login, or account screens).${pagesHint}`;
-    editRule = `3. NARROW BOUNDED REPLACE: replace_lines deletes EVERY line from start to end inclusive. To insert JSON-LD or factual copy, replace ONLY 1-4 anchor lines (repeating those anchor lines plus your addition) inside your latest read range so surrounding JSX/braces stay intact. Use only real business details already in the repository.`;
-  } else {
-    targetRule = `1. TARGET FILES: Use the Repository Map and Pre-Search Hits to open exact existing files (never guess nonexistent folders). Target the routed public page or shared SEO/layout component matching the affected URLs.${pagesHint}`;
-    editRule = `3. NARROW BOUNDED REPLACE: Read a 60-90 line range covering ALL lines you will change, then call replace_lines on a narrow 1-6 line range strictly inside that read range while preserving surrounding JSX/braces.`;
-  }
-
-  const guidance = `
-RETRY EXECUTION GUIDANCE:
-${targetRule}
-2. SAFE READING: Always specify BOTH "start" and "end" in every "read" call (e.g. start: 220, end: 310) so the entire edit target sits comfortably inside the read range.
-${editRule}
-4. FINISH CLEANLY: Once 1-2 target files are updated, call {"tool":"finish","summary":"..."} immediately so a Pull Request can be opened.`;
-
-  return `${base.slice(0, 1950 - guidance.length)}\n${guidance}`;
 }
 
 function recoveryGuidance(run: AutomationRun) {
@@ -623,8 +568,7 @@ export function GitHubFixesLogView({
       report.changes.map((ch, idx) => {
         const matchedFinding = allFindings.find(
           (f) =>
-            f.id === ch.issueId ||
-            (ch.url && f.affectedPages?.some((p) => p === ch.url)),
+            f.id === ch.issueId,
         );
         const modGroup =
           groupOf(ch.sourceModule) ??
@@ -970,7 +914,6 @@ export function GitHubFixesLogView({
     if (findingIds.length) {
       runPlanFixesMutation.mutate({ findingIds }, {
         onSuccess: () => {
-          dismissRunMutation.mutate(run.id);
           setSubSection("GITHUB_RUNNER");
         },
       });
@@ -980,9 +923,8 @@ export function GitHubFixesLogView({
       setActionBanner({ tone: "bad", text: "This run has no matching open findings. Refresh data and select a current finding before retrying." });
       return;
     }
-    dismissRunMutation.mutate(run.id);
     setSubSection("GITHUB_RUNNER");
-    runEngineerMutation.mutate(buildDirectEditRetryInstruction(ctx));
+    runEngineerMutation.mutate(ctx.rawInstruction);
   };
 
   const handleFixFindingWithGitHub = (finding: GrowthOpportunity) => {
@@ -2368,7 +2310,7 @@ export function GitHubFixesLogView({
                           </span>
                         </div>
                         <h4 className="text-[13px] font-bold text-brand-950">{ctx.headline}</h4>
-                        <p className="text-[12px] text-success-800">{run.steps.find(s => s.step === "repository_review")?.detail || run.error}</p>
+                        <p className="text-[12px] text-success-800">{run.steps.filter(s => s.step === "repository_review").map(s => [s.outcome?.replace(/_/g, " "), s.detail, s.nextStep].filter(Boolean).join(" · ")).join(" ") || run.error}</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <ActionButton

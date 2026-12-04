@@ -1787,6 +1787,9 @@ export interface AutomationRun {
     step: string;
     detail?: string;
     ok: boolean;
+    findingId?: string;
+    outcome?: string;
+    nextStep?: string;
     change?: {
       issueId: string;
       url: string;
