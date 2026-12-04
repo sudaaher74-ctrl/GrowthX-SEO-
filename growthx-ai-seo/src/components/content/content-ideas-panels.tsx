@@ -8,7 +8,7 @@ import type { ContentIdeas } from "@/lib/api-client";
 import { keywordsText } from "@/lib/content-ideas";
 
 /**
- * "Words your customers search for", the part of a report that shows the real
+ * "Keyword ideas based on your website", the part of a report that shows the real
  * phrases customers type into Google and which page to use them on.
  *
  * Where a phrase is one of the searches the site already appears in, it carries
@@ -28,16 +28,16 @@ export function ContentIdeasPanels({
 
   if (ideas === undefined) {
     return (
-      <Panel title="Words your customers search for" padded>
+      <Panel title="Keyword ideas based on your website" padded>
         <p className="text-[12.5px] text-brand-600">
-          Create a new report to get the words your customers search for, grounded in your website and Search Console.
+          Create a new report to generate keyword ideas from your website and include Search Console measurements when available.
         </p>
       </Panel>
     );
   }
   if (!ideas || !ideas.keywords.length) {
     return (
-      <Panel title="Words your customers search for" padded>
+      <Panel title="Keyword ideas based on your website" padded>
         <p className="text-[12.5px] text-brand-600">{error ?? "No keyword suggestions this time. Create the report again to retry."}</p>
       </Panel>
     );
@@ -64,11 +64,11 @@ export function ContentIdeasPanels({
 
       {ideas.keywords.length > 0 && (
         <Panel
-          title="Words your customers search for"
+          title="Keyword ideas based on your website"
           subtitle={
             anyMeasured
               ? `Use these phrases in your page titles, headings and text. Green numbers come directly from your Google Search Console${search ? ` (last ${search.days} days)` : ""}; the rest are ideas grounded in your website pages.`
-              : "Use these phrases in your page titles, headings and text so Google shows you when people search for them. Grounded in your website pages."
+              : "These suggestions come from your website pages. Search Console measurements are unavailable for these phrases."
           }
           actions={
             <ActionButton icon={copied ? <Check size={12} className="text-success-600" /> : <Copy size={12} />} onClick={copyKeywords}>

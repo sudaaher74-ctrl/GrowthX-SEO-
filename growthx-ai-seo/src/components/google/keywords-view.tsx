@@ -1056,7 +1056,7 @@ export function KeywordsView() {
           <Gate query={ctr.query} what="low CTR queries">
             {(rows) =>
               rows.length === 0 ? (
-                <EmptyNote>No query is well below the CTR expected for its position.</EmptyNote>
+                <EmptyNote>{allQueries.length ? "No queries met the low CTR report criteria." : "Insufficient query data to assess CTR."}</EmptyNote>
               ) : filteredCtrRows.length === 0 ? (
                 emptySearch
               ) : (

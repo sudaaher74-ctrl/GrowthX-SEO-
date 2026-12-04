@@ -22,7 +22,7 @@ export function ideasToMarkdown(ideas: ContentIdeas | null | undefined): string[
   }
   if (ideas.keywords.length) {
     out.push(
-      `## Words your customers search for\n` +
+      `## Keyword ideas based on your website\n` +
         ideas.keywords
           .map(
             (k) =>

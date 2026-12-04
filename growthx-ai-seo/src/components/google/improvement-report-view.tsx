@@ -1465,7 +1465,7 @@ function EvidenceExplorerPanel({
       <div role="tabpanel" aria-labelledby={`${baseId}-tab-ctr`} hidden={tab !== "ctr"}>
         {facts.ctrOpportunities.length === 0 ? (
           <p className="py-4 text-[12px] text-brand-500">
-            No underperforming CTR opportunities flagged in this {facts.days}-day window.
+            {facts.topQueries.length ? `No queries met the low CTR criteria in this ${facts.days}-day window.` : "Insufficient query data to assess CTR."}
           </p>
         ) : (
           <div className="overflow-x-auto">

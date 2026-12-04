@@ -36,7 +36,7 @@ const ISSUE_DICTIONARY: Record<string, PlainIssueMeta> = {
   NOT_IN_SITEMAP: { title: "Page Missing From Sitemap", impactTag: "Slower Google discovery", area: "Crawl Access" },
   SITEMAP_WRONG_DOMAIN: { title: "Sitemap Lists the Wrong Website", impactTag: "Sitemap completely ignored", area: "Crawl Access" },
   SITEMAP_DEAD_URLS: { title: "Sitemap Contains Broken Links", impactTag: "Wastes Google crawl trust", area: "Crawl Access" },
-  JS_RENDER_REQUIRED: { title: "Content Needs JavaScript to Appear", impactTag: "Risk of being missed by AI bots", area: "AI & Citations" },
+  JS_RENDER_REQUIRED: { title: "Content changes after JavaScript runs", impactTag: "Compare initial and rendered content", area: "AI & Citations" },
   RENDER_UNAVAILABLE: { title: "Page Could Not Be Rendered", impactTag: "Incomplete audit visibility", area: "Crawl Access" },
 
   // Titles, snippets & headings

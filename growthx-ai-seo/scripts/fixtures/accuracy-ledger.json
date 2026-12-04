@@ -1,0 +1,1058 @@
+[
+  {
+    "row": 1,
+    "path": "/",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 2,
+    "path": "/",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 3,
+    "path": "/",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 4,
+    "path": "/about-us",
+    "family": 6,
+    "observation": "Identical content"
+  },
+  {
+    "row": 5,
+    "path": "/about-us",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 6,
+    "path": "/about-us",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 7,
+    "path": "/about-us",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 8,
+    "path": "/app",
+    "family": 6,
+    "observation": "Identical content"
+  },
+  {
+    "row": 9,
+    "path": "/app",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 10,
+    "path": "/app",
+    "family": 9,
+    "observation": "Missing descriptions"
+  },
+  {
+    "row": 11,
+    "path": "/app",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 12,
+    "path": "/app",
+    "family": 13,
+    "observation": "Missing canonical"
+  },
+  {
+    "row": 13,
+    "path": "/app/account",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 14,
+    "path": "/app/account",
+    "family": 9,
+    "observation": "Missing descriptions"
+  },
+  {
+    "row": 15,
+    "path": "/app/account",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 16,
+    "path": "/app/account",
+    "family": 13,
+    "observation": "Missing canonical"
+  },
+  {
+    "row": 17,
+    "path": "/app/account",
+    "family": 14,
+    "observation": "Short title"
+  },
+  {
+    "row": 18,
+    "path": "/app/cart",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 19,
+    "path": "/app/cart",
+    "family": 9,
+    "observation": "Missing descriptions"
+  },
+  {
+    "row": 20,
+    "path": "/app/cart",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 21,
+    "path": "/app/cart",
+    "family": 13,
+    "observation": "Missing canonical"
+  },
+  {
+    "row": 22,
+    "path": "/app/plan",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 23,
+    "path": "/app/plan",
+    "family": 9,
+    "observation": "Missing descriptions"
+  },
+  {
+    "row": 24,
+    "path": "/app/plan",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 25,
+    "path": "/app/plan",
+    "family": 13,
+    "observation": "Missing canonical"
+  },
+  {
+    "row": 26,
+    "path": "/app/shop",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 27,
+    "path": "/app/shop",
+    "family": 9,
+    "observation": "Missing descriptions"
+  },
+  {
+    "row": 28,
+    "path": "/app/shop",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 29,
+    "path": "/app/shop",
+    "family": 13,
+    "observation": "Missing canonical"
+  },
+  {
+    "row": 30,
+    "path": "/app/shop",
+    "family": 14,
+    "observation": "Short title"
+  },
+  {
+    "row": 31,
+    "path": "/blog",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 32,
+    "path": "/blog",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 33,
+    "path": "/blog",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 34,
+    "path": "/blog",
+    "family": 14,
+    "observation": "Short title"
+  },
+  {
+    "row": 35,
+    "path": "/blog/a2-milk-vs-regular-milk",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 36,
+    "path": "/blog/a2-milk-vs-regular-milk",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 37,
+    "path": "/blog/a2-milk-vs-regular-milk",
+    "family": 7,
+    "observation": "No internal links"
+  },
+  {
+    "row": 38,
+    "path": "/blog/a2-milk-vs-regular-milk",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 39,
+    "path": "/blog/a2-milk-vs-regular-milk",
+    "family": 18,
+    "observation": "Long title"
+  },
+  {
+    "row": 40,
+    "path": "/blog/benefits-of-farm-fresh-milk",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 41,
+    "path": "/blog/benefits-of-farm-fresh-milk",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 42,
+    "path": "/blog/benefits-of-farm-fresh-milk",
+    "family": 7,
+    "observation": "No internal links"
+  },
+  {
+    "row": 43,
+    "path": "/blog/benefits-of-farm-fresh-milk",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 44,
+    "path": "/blog/best-milk-delivery-navi-mumbai",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 45,
+    "path": "/blog/best-milk-delivery-navi-mumbai",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 46,
+    "path": "/blog/best-milk-delivery-navi-mumbai",
+    "family": 7,
+    "observation": "No internal links"
+  },
+  {
+    "row": 47,
+    "path": "/blog/best-milk-delivery-navi-mumbai",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 48,
+    "path": "/blog/cow-vs-buffalo-milk",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 49,
+    "path": "/blog/cow-vs-buffalo-milk",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 50,
+    "path": "/blog/cow-vs-buffalo-milk",
+    "family": 7,
+    "observation": "No internal links"
+  },
+  {
+    "row": 51,
+    "path": "/blog/cow-vs-buffalo-milk",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 52,
+    "path": "/blog/health-benefits-desi-cow-ghee",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 53,
+    "path": "/blog/health-benefits-desi-cow-ghee",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 54,
+    "path": "/blog/health-benefits-desi-cow-ghee",
+    "family": 7,
+    "observation": "No internal links"
+  },
+  {
+    "row": 55,
+    "path": "/blog/health-benefits-desi-cow-ghee",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 56,
+    "path": "/blog/health-benefits-desi-cow-ghee",
+    "family": 18,
+    "observation": "Long title"
+  },
+  {
+    "row": 57,
+    "path": "/blog/how-to-choose-pure-milk",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 58,
+    "path": "/blog/how-to-choose-pure-milk",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 59,
+    "path": "/blog/how-to-choose-pure-milk",
+    "family": 7,
+    "observation": "No internal links"
+  },
+  {
+    "row": 60,
+    "path": "/blog/how-to-choose-pure-milk",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 61,
+    "path": "/blog/why-fresh-dairy-matters",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 62,
+    "path": "/blog/why-fresh-dairy-matters",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 63,
+    "path": "/blog/why-fresh-dairy-matters",
+    "family": 7,
+    "observation": "No internal links"
+  },
+  {
+    "row": 64,
+    "path": "/blog/why-fresh-dairy-matters",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 65,
+    "path": "/cart",
+    "family": 4,
+    "observation": "Incorrect Robots"
+  },
+  {
+    "row": 66,
+    "path": "/cart",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 67,
+    "path": "/cart",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 68,
+    "path": "/cart",
+    "family": 5,
+    "observation": "Conflicting canonicals"
+  },
+  {
+    "row": 69,
+    "path": "/cart",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 70,
+    "path": "/cart",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 71,
+    "path": "/cart",
+    "family": 16,
+    "observation": "Nofollow"
+  },
+  {
+    "row": 72,
+    "path": "/cart",
+    "family": 15,
+    "observation": "Noindex"
+  },
+  {
+    "row": 73,
+    "path": "/cart",
+    "family": 17,
+    "observation": "Short description"
+  },
+  {
+    "row": 74,
+    "path": "/contact",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 75,
+    "path": "/contact",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 76,
+    "path": "/contact",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 77,
+    "path": "/farm-fresh-milk-nerul",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 78,
+    "path": "/farm-fresh-milk-nerul",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 79,
+    "path": "/farm-fresh-milk-nerul",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 80,
+    "path": "/fresh-cow-milk-belapur",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 81,
+    "path": "/fresh-cow-milk-belapur",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 82,
+    "path": "/fresh-cow-milk-belapur",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 83,
+    "path": "/glass-bottle-milk-delivery",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 84,
+    "path": "/glass-bottle-milk-delivery",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 85,
+    "path": "/glass-bottle-milk-delivery",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 86,
+    "path": "/glass-bottle-milk-delivery",
+    "family": 15,
+    "observation": "Noindex"
+  },
+  {
+    "row": 87,
+    "path": "/login",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 88,
+    "path": "/login",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 89,
+    "path": "/login",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 90,
+    "path": "/login",
+    "family": 12,
+    "observation": "Alternate canonical"
+  },
+  {
+    "row": 91,
+    "path": "/milk-delivery-karanjade",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 92,
+    "path": "/milk-delivery-karanjade",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 93,
+    "path": "/milk-delivery-karanjade",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 94,
+    "path": "/milk-delivery-navi-mumbai",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 95,
+    "path": "/milk-delivery-navi-mumbai",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 96,
+    "path": "/milk-delivery-navi-mumbai",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 97,
+    "path": "/milk-delivery-navi-mumbai",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 98,
+    "path": "/milk-delivery-new-panvel",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 99,
+    "path": "/milk-delivery-new-panvel",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 100,
+    "path": "/milk-delivery-new-panvel",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 101,
+    "path": "/milk-delivery-panvel",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 102,
+    "path": "/milk-delivery-panvel",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 103,
+    "path": "/milk-delivery-panvel",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 104,
+    "path": "/organic-milk-kharghar",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 105,
+    "path": "/organic-milk-kharghar",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 106,
+    "path": "/organic-milk-kharghar",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 107,
+    "path": "/our-farm",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 108,
+    "path": "/our-farm",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 109,
+    "path": "/our-farm",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 110,
+    "path": "/our-farm",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 111,
+    "path": "/our-process",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 112,
+    "path": "/our-process",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 113,
+    "path": "/our-process",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 114,
+    "path": "/our-process",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 115,
+    "path": "/our-process",
+    "family": 14,
+    "observation": "Short title"
+  },
+  {
+    "row": 116,
+    "path": "/product/buffalo-milk-pouch",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 117,
+    "path": "/product/buffalo-milk-pouch",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 118,
+    "path": "/product/buffalo-milk-pouch",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 119,
+    "path": "/product/buffalo-milk-pouch",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 120,
+    "path": "/product/buffalo-milk-pouch",
+    "family": 15,
+    "observation": "Noindex"
+  },
+  {
+    "row": 121,
+    "path": "/product/cow-milk-pouch",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 122,
+    "path": "/product/cow-milk-pouch",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 123,
+    "path": "/product/cow-milk-pouch",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 124,
+    "path": "/product/cow-milk-pouch",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 125,
+    "path": "/product/desi-cow-ghee",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 126,
+    "path": "/product/desi-cow-ghee",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 127,
+    "path": "/product/desi-cow-ghee",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 128,
+    "path": "/product/desi-cow-ghee",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 129,
+    "path": "/product/farm-fresh-cow-milk",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 130,
+    "path": "/product/farm-fresh-cow-milk",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 131,
+    "path": "/product/farm-fresh-cow-milk",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 132,
+    "path": "/product/farm-fresh-cow-milk",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 133,
+    "path": "/product/fresh-dahi",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 134,
+    "path": "/product/fresh-dahi",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 135,
+    "path": "/product/fresh-dahi",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 136,
+    "path": "/product/fresh-dahi",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 137,
+    "path": "/product/fresh-paneer",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 138,
+    "path": "/product/fresh-paneer",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 139,
+    "path": "/product/fresh-paneer",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 140,
+    "path": "/product/fresh-paneer",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 141,
+    "path": "/product/pure-buffalo-milk",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 142,
+    "path": "/product/pure-buffalo-milk",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 143,
+    "path": "/product/pure-buffalo-milk",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 144,
+    "path": "/product/pure-buffalo-milk",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 145,
+    "path": "/product/sweet-lassi",
+    "family": 2,
+    "observation": "Product schema"
+  },
+  {
+    "row": 146,
+    "path": "/product/sweet-lassi",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 147,
+    "path": "/product/sweet-lassi",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 148,
+    "path": "/product/sweet-lassi",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 149,
+    "path": "/products",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 150,
+    "path": "/products",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 151,
+    "path": "/products",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 152,
+    "path": "/products?category=by-products",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 153,
+    "path": "/products?category=by-products",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 154,
+    "path": "/products?category=by-products",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 155,
+    "path": "/products?category=by-products",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 156,
+    "path": "/products?category=by-products",
+    "family": 12,
+    "observation": "Alternate canonical"
+  },
+  {
+    "row": 157,
+    "path": "/products?category=milk",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 158,
+    "path": "/products?category=milk",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 159,
+    "path": "/products?category=milk",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 160,
+    "path": "/products?category=milk",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 161,
+    "path": "/products?category=milk",
+    "family": 12,
+    "observation": "Alternate canonical"
+  },
+  {
+    "row": 162,
+    "path": "/quality-assurance",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 163,
+    "path": "/quality-assurance",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 164,
+    "path": "/quality-assurance",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 165,
+    "path": "/quality-assurance",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 166,
+    "path": "/quality-assurance",
+    "family": 14,
+    "observation": "Short title"
+  },
+  {
+    "row": 167,
+    "path": "/refund-policy",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 168,
+    "path": "/refund-policy",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  },
+  {
+    "row": 169,
+    "path": "/register",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 170,
+    "path": "/register",
+    "family": 8,
+    "observation": "Missing H1"
+  },
+  {
+    "row": 171,
+    "path": "/register",
+    "family": 11,
+    "observation": "Initial tags and links present, JS added content"
+  },
+  {
+    "row": 172,
+    "path": "/register",
+    "family": 12,
+    "observation": "Alternate canonical"
+  },
+  {
+    "row": 173,
+    "path": "/subscribe",
+    "family": 3,
+    "observation": "Multiple descriptions"
+  },
+  {
+    "row": 174,
+    "path": "/subscribe",
+    "family": 1,
+    "observation": "Multiple titles"
+  },
+  {
+    "row": 175,
+    "path": "/subscribe",
+    "family": 10,
+    "observation": "Thin content"
+  },
+  {
+    "row": 176,
+    "path": "/subscribe",
+    "family": 11,
+    "observation": "Core content appeared only after JS"
+  }
+]

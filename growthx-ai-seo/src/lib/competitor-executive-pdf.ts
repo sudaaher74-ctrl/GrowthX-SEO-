@@ -203,7 +203,7 @@ export function renderCompetitorExecutivePrintHtml(
     sections.push(`
       <h2 class="sec-title">Counter-Attack Search Phrases <span class="sec-tag">Capture Rival Traffic</span></h2>
       <div class="card">
-        <div class="spec-title">Words Your Customers Search For</div>
+        <div class="spec-title">Keyword ideas based on your website</div>
         <ul class="compact-list">${ideas.keywords.slice(0, 10).map((k) => `<li><strong>${escHtml(k.phrase)}</strong> — ${escHtml(k.why)}</li>`).join("")}</ul>
       </div>`);
   }

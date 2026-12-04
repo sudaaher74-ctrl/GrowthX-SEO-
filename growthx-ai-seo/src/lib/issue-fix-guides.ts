@@ -74,11 +74,8 @@ function buildHandoffText(
 
   if (affectedPages.length > 0) {
     lines.push(``, `Affected pages (${affectedPages.length}):`);
-    for (const url of affectedPages.slice(0, 6)) {
+    for (const url of affectedPages) {
       lines.push(`- ${url}`);
-    }
-    if (affectedPages.length > 6) {
-      lines.push(`- ...and ${affectedPages.length - 6} more`);
     }
   }
 
@@ -149,6 +146,26 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
       ),
     };
   };
+
+  if (input.issueType === "JS_RENDER_REQUIRED") {
+    const additional = /initial HTML already includes core tags and links/i.test(input.summary ?? "");
+    const core = /core page content was available only after JavaScript/i.test(input.summary ?? "");
+    const compare = `Compare the initial HTML with the rendered main content at ${firstUrl}. Identify which headings, text and links appear only after scripts run.`;
+    const action = additional
+      ? "If the added section is optional, record that decision. If visitors need it without JavaScript, include it in the initial page template."
+      : core
+        ? "Render the missing essential content in the initial page template."
+        : "Confirm whether the difference affects essential content before changing the template.";
+    const steps = [compare, action];
+    return finalize({
+      whatIsWrong: input.summary?.trim() || "The crawl observed a difference after JavaScript rendering.",
+      whyItMatters: "Readers that do not run scripts receive the initial HTML. The crawl does not measure search indexing.",
+      difficulty: "developer",
+      estimatedTime: "Depends on the template",
+      platformSteps: { wordpress: steps, shopify: steps, webflow: steps, wix: steps, developer: steps },
+      verifySteps: ["Fetch the same URL with and without JavaScript and compare the identified section, title and navigation again."],
+    });
+  }
 
   // ── 0. Explicit high-specificity guides matched on primaryKey (type + title) FIRST ──
 
@@ -323,14 +340,14 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
   }
 
   if (key.includes("MULTIPLE TITLE") || key.includes("MULTIPLE_TITLE_TAGS") || key.includes("MULTIPLE META DESCRIPTION") || key.includes("MULTIPLE_META_DESCRIPTIONS")) {
-    const isTitle = key.includes("TITLE");
+    const isTitle = primaryKey.includes("MULTIPLE_TITLE_TAGS") || primaryKey.includes("MULTIPLE TITLE");
     const tagLabel = isTitle ? "<title>" : '<meta name="description">';
     return finalize({
       whatIsWrong: isTitle
         ? "This page outputs more than one <title> tag inside its HTML head — usually because both the base HTML template and an SEO plugin or React/Next.js head library are inserting titles."
         : "This page outputs more than one <meta name=\"description\"> tag — usually because a static fallback tag stays in the HTML after an SEO plugin or JavaScript framework injects another one.",
       whyItMatters:
-        "When Google sees two competing head tags, it may pick the generic fallback text instead of your optimized page copy, hurting rankings and search click-through rates.",
+        "Multiple declarations make the intended metadata ambiguous. Search performance requires separate measurement.",
       difficulty: "cms_or_dev",
       estimatedTime: "10–15 mins",
       platformSteps: {
@@ -365,6 +382,7 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
         ? `<title>Primary Offering | Your Brand</title>`
         : `<meta name="description" content="Clear 120–160 character summary of what this specific page offers." />`,
       verifySteps: [
+        `Count ${tagLabel} tags in the initial HTML response and identify each producer.`,
         `Open ${firstUrl} in Chrome DevTools → Elements → <head> and confirm exactly ONE ${tagLabel} tag is present.`,
         "Re-run Website Audit to confirm the warning clears.",
       ],
@@ -1202,43 +1220,13 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
     });
   }
 
-  // Universal clean fallback for any other finding
-  const isOwnerFriendly = input.fixClass === "AUTO" || key.includes("AI_VISIBILITY");
+  const review = [`Review the recorded evidence for ${firstUrl} and reproduce the finding before choosing a change.`];
   return finalize({
-    whatIsWrong:
-      input.summary?.trim() ||
-      `Reigel detected an opportunity to improve "${input.title}" on your website.`,
-    whyItMatters:
-      "Resolving this issue helps Google and AI assistants understand your pages more clearly, improving visibility and customer clicks.",
-    difficulty: isOwnerFriendly ? "cms_or_dev" : "developer",
-    estimatedTime: "15–20 mins",
-    platformSteps: {
-      wordpress: [
-        "Review the specific recommendation and affected pages listed above.",
-        "Open each page in WordPress (or Yoast / Rank Math SEO settings) and apply the update.",
-        "Click Update and verify the live page below.",
-      ],
-      shopify: [
-        "Review the specific recommendation and affected pages listed above.",
-        "Open the relevant Page, Product, or Theme section in Shopify admin and apply the change.",
-        "Click Save and verify the live page below.",
-      ],
-      webflow: [
-        "Review the specific recommendation and affected pages listed above.",
-        "Open the relevant Page Settings or Designer canvas in Webflow, make the update, and Publish.",
-      ],
-      wix: [
-        "Review the specific recommendation and affected pages listed above.",
-        "Open the relevant page in Wix or Squarespace, apply the change under Page Editor or SEO Basics, and Publish.",
-      ],
-      developer: [
-        input.recommendedAction?.trim() || `Review the affected URLs and resolve: ${input.title}.`,
-        "Test on one affected URL first to verify clean HTML/HTTP output before rolling out site-wide.",
-      ],
-    },
-    verifySteps: [
-      "Open one updated URL in your browser to confirm everything looks clean.",
-      "Click 'I Fixed It — Check Live Site' below so Reigel verifies the fix automatically.",
-    ],
+    whatIsWrong: input.summary?.trim() || input.title,
+    whyItMatters: "The impact of this finding needs review.",
+    difficulty: "developer",
+    estimatedTime: "Pending review",
+    platformSteps: { wordpress: review, shopify: review, webflow: review, wix: review, developer: review },
+    verifySteps: ["Record the original observation and repeat the same check on each affected URL."],
   });
 }
