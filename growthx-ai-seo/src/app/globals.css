@@ -659,27 +659,24 @@ html.dark [data-nav-active="true"] * {
   color: inherit;
 }
 
-/* Primary actions use the same lime accent as the active sidebar item in both themes. */
-button.bg-primary-600,
-a.bg-primary-600,
-button.bg-primary-700,
-a.bg-primary-700 {
-  background-color: var(--color-signal-400);
+/* Primary actions and selected controls share the active sidebar colour.
+   Keep this element-scoped so chart bars and status markers retain their meaning. */
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600),
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600) {
+  background-color: var(--color-signal-400) !important;
   color: var(--color-signal-ink) !important;
+  border-color: var(--color-signal-400) !important;
 }
 
-button.bg-primary-600 *,
-a.bg-primary-600 *,
-button.bg-primary-700 *,
-a.bg-primary-700 * {
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600) *,
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600) * {
   color: var(--color-signal-ink) !important;
+  stroke: var(--color-signal-ink);
 }
 
-button.bg-primary-600:hover,
-a.bg-primary-600:hover,
-button.bg-primary-700:hover,
-a.bg-primary-700:hover {
-  background-color: var(--color-signal-500);
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600):hover,
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600):hover {
+  background-color: var(--color-signal-500) !important;
 }
 
 /* Technical Health KPI surfaces: distinct soft semantic tints on a shared layout. */
@@ -698,6 +695,23 @@ a.bg-primary-700:hover {
 .dash-dark .kpi-card-tint {
   background-color: color-mix(in srgb, var(--kpi-tint) 12%, var(--color-surface-1));
   border-color: color-mix(in srgb, var(--kpi-tint) 32%, var(--color-line));
+}
+
+/* Shared KPI cards get a restrained five-colour rotation throughout the app.
+   This brings useful grouping to metric-heavy screens while leaving panels neutral. */
+.platform-kpi-card:nth-child(5n + 1) { --kpi-tint: var(--color-warning-500); }
+.platform-kpi-card:nth-child(5n + 2) { --kpi-tint: var(--color-success-500); }
+.platform-kpi-card:nth-child(5n + 3) { --kpi-tint: var(--color-accent-500); }
+.platform-kpi-card:nth-child(5n + 4) { --kpi-tint: var(--color-series-6); }
+.platform-kpi-card:nth-child(5n) { --kpi-tint: var(--color-series-7); }
+.platform-kpi-card {
+  background-color: color-mix(in srgb, var(--kpi-tint) 5%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 16%, var(--color-line));
+}
+.dark .platform-kpi-card,
+.dash-dark .platform-kpi-card {
+  background-color: color-mix(in srgb, var(--kpi-tint) 8%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 22%, var(--color-line));
 }
 
 /* Matte Black Night Theme for tables, panels, cards and dropdowns */

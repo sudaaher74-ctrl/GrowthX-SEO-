@@ -72,9 +72,12 @@ for new code.**
 | Chart series | `--color-series-1` … `-8` | a typed hex |
 
 **Signal is the action and location colour.** It marks primary actions and
-where you are. `bg-primary-600` buttons are normalized to this accent in
-`globals.css` for consistency with `signal-400` buttons and the selected
-sidebar item. The blue primary scale remains useful for informational states.
+where you are. Legacy `bg-primary-*`, `bg-accent-600`, and `bg-blue-600`
+buttons/links are normalized to this theme-aware accent in `globals.css`, so
+all primary actions and selected controls match the active sidebar item. Use
+semantic success, warning, error, and chart-series colors for data meaning.
+Shared `Kpi` cards use a restrained rotating tint from those data colors; keep
+large panels and non-metric cards neutral.
 Body text stays `brand-950`.
 
 `text-slate-900` is `#0f172a` and carries a blue cast; `text-brand-950` is
