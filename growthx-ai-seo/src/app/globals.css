@@ -23,9 +23,9 @@
   --color-brand-100: #f0f1f4;
   --color-brand-200: #e2e4e9;
   --color-brand-300: #d0d3dc;
-  --color-brand-400: #717784;
-  --color-brand-500: #565b68;
-  --color-brand-600: #454a57;
+  --color-brand-400: #59606e;
+  --color-brand-500: #454b58;
+  --color-brand-600: #343945;
   --color-brand-700: #3c3f4b;
   --color-brand-800: #292b35;
   --color-brand-900: #1b1c24;
@@ -189,9 +189,9 @@
 
 .dark {
   /* Brighter neutral labels keep supporting text readable on charcoal surfaces. */
-  --color-brand-400: #a5aab6;
-  --color-brand-500: #c1c4ce;
-  --color-brand-600: #d2d5dd;
+  --color-brand-400: #c0c4ce;
+  --color-brand-500: #d2d5dd;
+  --color-brand-600: #e1e3e9;
 
   --bg-base: #0d0e12;
   --bg-subtle: #15171d;
@@ -203,8 +203,8 @@
   --border-strong: rgba(255, 255, 255, 0.12);
 
   --text-primary: #fafafa;
-  --text-secondary: #c1c4ce;
-  --text-muted: #a5aab6;
+  --text-secondary: #d2d5dd;
+  --text-muted: #c0c4ce;
   --text-inverse: #0a0a0a;
 
   --surface-1: #15171d;
@@ -608,9 +608,9 @@ html.dark,
   --color-brand-100: #20222a;
   --color-brand-200: #292b33;
   --color-brand-300: #393b46;
-  --color-brand-400: #a5aab6;
-  --color-brand-500: #c1c4ce;
-  --color-brand-600: #d2d5dd;
+  --color-brand-400: #c0c4ce;
+  --color-brand-500: #d2d5dd;
+  --color-brand-600: #e1e3e9;
   --color-brand-700: #d2d4db;
   --color-brand-800: #e2e3e8;
   --color-brand-900: #f0f1f4;
@@ -700,10 +700,11 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   background-color: var(--color-action-hover) !important;
 }
 
-/* Semantic KPI surfaces share the platform's pastel data colors. */
+/* KPI cards use the same neutral panel surface throughout the platform.
+   Keep color on values, chart marks, and compact status indicators. */
 .kpi-card-tint {
-  background-color: var(--kpi-tint);
-  border-color: color-mix(in srgb, var(--kpi-tint) 45%, var(--color-line));
+  background-color: var(--color-surface-1);
+  border-color: var(--color-line);
 }
 
 .kpi-tint-neutral { --kpi-tint: var(--color-kpi-neutral); }
@@ -716,42 +717,45 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
    state, never assigned by a card's position in a row. */
 .platform-data-card:not([data-tone]),
 .platform-data-card[data-tone="default"] {
-  background-color: var(--color-kpi-neutral);
+  background-color: var(--color-surface-1);
   border-color: var(--color-line);
 }
-.platform-data-card[data-tone="good"] {
-  background-color: var(--color-kpi-health);
-  border-color: color-mix(in srgb, var(--color-kpi-health) 45%, var(--color-line));
-}
+.platform-data-card[data-tone="good"],
 .platform-data-card[data-tone="warn"] {
-  background-color: var(--color-kpi-search);
-  border-color: color-mix(in srgb, var(--color-kpi-search) 45%, var(--color-line));
+  background-color: var(--color-surface-1);
+  border-color: var(--color-line);
 }
 .platform-data-card[data-tone="danger"] {
-  background-color: color-mix(in srgb, var(--color-error-500) 13%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-error-500) 36%, var(--color-line));
+  background-color: var(--color-surface-1);
+  border-color: var(--color-line);
 }
 .platform-data-card[data-tone="info"] {
-  background-color: var(--color-kpi-ai);
-  border-color: color-mix(in srgb, var(--color-kpi-ai) 45%, var(--color-line));
+  background-color: var(--color-surface-1);
+  border-color: var(--color-line);
 }
 
-/* Stable identity colors for the four dashboard KPI domains, independent of status. */
-.platform-data-card[data-kpi="health"] {
-  background-color: var(--color-kpi-health);
-  border-color: color-mix(in srgb, var(--color-kpi-health) 45%, var(--color-line));
-}
-.platform-data-card[data-kpi="search"] {
-  background-color: var(--color-kpi-search);
-  border-color: color-mix(in srgb, var(--color-kpi-search) 45%, var(--color-line));
-}
-.platform-data-card[data-kpi="traffic"] {
-  background-color: var(--color-kpi-traffic);
-  border-color: color-mix(in srgb, var(--color-kpi-traffic) 45%, var(--color-line));
-}
+.platform-data-card[data-kpi="health"],
+.platform-data-card[data-kpi="search"],
+.platform-data-card[data-kpi="traffic"],
 .platform-data-card[data-kpi="ai"] {
-  background-color: var(--color-kpi-ai);
-  border-color: color-mix(in srgb, var(--color-kpi-ai) 45%, var(--color-line));
+  background-color: var(--color-surface-1);
+  border-color: var(--color-line);
+}
+
+.dash-light {
+  --color-brand-400: #59606e;
+  --color-brand-500: #454b58;
+  --color-brand-600: #343945;
+  --text-muted: #59606e;
+  --text-secondary: #454b58;
+}
+
+.dash-dark {
+  --color-brand-400: #c0c4ce;
+  --color-brand-500: #d2d5dd;
+  --color-brand-600: #e1e3e9;
+  --text-muted: #c0c4ce;
+  --text-secondary: #d2d5dd;
 }
 
 /* Neutral dark surfaces for legacy tables, panels, cards and dropdowns */
@@ -823,8 +827,8 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --sidebar-item-active: #11121a;
   --sidebar-text-active: #ffffff;
   --sidebar-text: #454a57;
-  --text-secondary: #454a57;
-  --text-muted: #717784;
+  --text-secondary: #454b58;
+  --text-muted: #59606e;
   --color-canvas: #f5f6f8;
   --color-surface-1: #ffffff;
   --color-surface-2: #f8f8fa;
@@ -835,9 +839,9 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-brand-100: #f0f1f4;
   --color-brand-200: #e2e4e9;
   --color-brand-300: #d0d3dc;
-  --color-brand-400: #717784;
-  --color-brand-500: #565b68;
-  --color-brand-600: #454a57;
+  --color-brand-400: #59606e;
+  --color-brand-500: #454b58;
+  --color-brand-600: #343945;
   --color-brand-700: #3c3f4b;
   --color-brand-800: #292b35;
   --color-brand-900: #1b1c24;

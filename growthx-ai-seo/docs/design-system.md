@@ -78,24 +78,17 @@ selected/action accent and follows these theme tokens. Legacy
 `bg-primary-*`, `bg-accent-600`, and `bg-blue-600` action buttons and links are
 normalized to `--color-action-bg` in `globals.css`.
 
-The four executive KPI identities keep fixed hues: Site Health lime
-(`--color-kpi-health`), Search warm yellow (`--color-kpi-search`), Traffic
-lavender (`--color-kpi-traffic`), and AI Visibility pale blue (`--color-kpi-ai`).
-Day values are `#e5f5bd`, `#fff0c7`, `#e9e1ff`, and `#e1efff`; night values
-are `#293620`, `#352d1c`, `#30273e`, and `#203244` in the same order.
-Use `data-kpi="health|search|traffic|ai"` for these fixed domain identities.
-Semantic `data-tone="good|warn|danger|info"` remains for verified status:
-good uses health lime, warn uses search yellow, danger stays red, and info uses
-AI blue. Dark mode uses muted dark tints of the same hues. Keep large content
-panels neutral, and preserve chart/status colors where they encode meaning.
-For neutral shared `Kpi` tiles, pass a `domain` from `health | search | traffic
-| ai`; status tones take priority and keep their verified state color. Use the
-same `data-kpi` mapping on equivalent hand-built metric cards so domain colors
-stay consistent across dashboard sections.
-Body text stays `brand-950`. Supporting labels use stronger neutral grays now:
-day mode uses `brand-400` `#717784` for muted metadata and `brand-500`
-`#565b68` for secondary copy; night mode raises those tones to `#a5aab6` and
-`#c1c4ce` so descriptions and table labels remain easy to scan on charcoal.
+KPI cards use neutral panel surfaces in both day and night modes. Keep meaning
+in the number, chart mark, or compact status indicator rather than tinting the
+whole card. The `data-kpi` and `data-tone` attributes may remain on shared
+primitives for semantic styling of their contents, but they do not change the
+card fill or border. Use `success-*`, `warning-*`, `error-*`, and `accent-*`
+for small labels and indicators where they encode a verified state.
+
+Body text stays `brand-950`. Supporting labels use stronger neutral grays for
+clearer contrast: day mode uses `brand-400` `#59606e` for muted metadata and
+`brand-500` `#454b58` for secondary copy; night mode uses `brand-400`
+`#c0c4ce` and `brand-500` `#d2d5dd` on charcoal surfaces.
 
 `text-slate-900` is `#0f172a` and carries a blue cast; `text-brand-950` is
 `#11121a` and is neutral. Put them in adjacent cards and the mismatch is
