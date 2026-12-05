@@ -88,7 +88,10 @@ Semantic `data-tone="good|warn|danger|info"` remains for verified status:
 good uses health lime, warn uses search yellow, danger stays red, and info uses
 AI blue. Dark mode uses muted dark tints of the same hues. Keep large content
 panels neutral, and preserve chart/status colors where they encode meaning.
-Body text stays `brand-950`.
+Body text stays `brand-950`. Supporting labels use stronger neutral grays now:
+day mode uses `brand-400` `#717784` for muted metadata and `brand-500`
+`#565b68` for secondary copy; night mode raises those tones to `#a5aab6` and
+`#c1c4ce` so descriptions and table labels remain easy to scan on charcoal.
 
 `text-slate-900` is `#0f172a` and carries a blue cast; `text-brand-950` is
 `#11121a` and is neutral. Put them in adjacent cards and the mismatch is
