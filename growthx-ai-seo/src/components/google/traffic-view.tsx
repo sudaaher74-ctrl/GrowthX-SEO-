@@ -695,7 +695,7 @@ function TrafficViewClient() {
           {/* ── ZONE 2: UNIFIED 5-CARD EXECUTIVE KPI STRIP ── */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
             {/* 1. Visitors + New vs Returning micro-bar */}
-            <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card">
+            <div className="platform-data-card flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card" data-kpi="traffic">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">
@@ -752,7 +752,7 @@ function TrafficViewClient() {
             />
 
             {/* 3. Search Clicks */}
-            <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card">
+            <div className="platform-data-card flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card" data-kpi="search">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Search clicks</p>
@@ -785,7 +785,7 @@ function TrafficViewClient() {
             </div>
 
             {/* 4. Impressions & Avg. Position */}
-            <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card">
+            <div className="platform-data-card flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card" data-kpi="search">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Impressions</p>
@@ -814,7 +814,7 @@ function TrafficViewClient() {
             </div>
 
             {/* 5. AI Search Visits */}
-            <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card">
+            <div className="platform-data-card flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/70 bg-surface-1 p-4 shadow-card" data-kpi="ai">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">AI Visits</p>

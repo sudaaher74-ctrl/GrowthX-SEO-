@@ -332,22 +332,22 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
         <div className="space-y-4">
           {pageAuthority.data?.summary && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi
+              <Kpi domain="search"
                 label="Broken Link Magnets"
                 value={String(pageAuthority.data.summary.brokenLinkMagnets)}
                 sub="Live backlinks hitting 4xx/5xx or non-indexable URLs"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="High-Priority Underlinked"
                 value={String(pageAuthority.data.summary.highPriorityUnderlinked)}
                 sub="Commercial or high-impression pages with <3 domains"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Strong Authority Hubs"
                 value={String(pageAuthority.data.summary.strongAuthorityHubs)}
                 sub="Healthy pages with 3+ referring domains"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Evaluated Pages"
                 value={String(pageAuthority.data.summary.totalEvaluatedPages)}
                 sub="Joined with 28d GSC, GA4 & latest crawl"
@@ -438,22 +438,22 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
         <div className="space-y-4">
           {policyScores.data?.scoreDistribution && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi
+              <Kpi domain="search"
                 label="High Quality Links"
                 value={String(policyScores.data.scoreDistribution.highQuality)}
                 sub={`Avg quality: ${policyScores.data.scoreDistribution.avgQualityScore ?? "—"}`}
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Elevated Policy Risk"
                 value={String(policyScores.data.scoreDistribution.elevatedPolicyRisk)}
                 sub="High or Critical policy signals"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Insufficient Evidence"
                 value={String(policyScores.data.scoreDistribution.insufficientEvidence)}
                 sub="Unverified links excluded from quality score"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Avg Confidence"
                 value={
                   policyScores.data.scoreDistribution.avgConfidenceScore !== null
@@ -662,17 +662,17 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
         <div className="space-y-4">
           {proofOfImpact.data?.summary && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi
+              <Kpi domain="search"
                 label="Verified Active Links"
                 value={String(proofOfImpact.data.summary.verifiedActiveBacklinks)}
                 sub={`${proofOfImpact.data.summary.referringDomains} referring domains`}
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Recovered Backlinks"
                 value={String(proofOfImpact.data.summary.recoveredBacklinks)}
                 sub="Confirmed live after recovery"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="GA4 Referral Sessions (28d)"
                 value={
                   proofOfImpact.data.directReferralAttribution.available
@@ -685,7 +685,7 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
                     : "Direct referral attribution"
                 }
               />
-              <Kpi
+              <Kpi domain="search"
                 label="GSC Organic Clicks (28d)"
                 value={
                   proofOfImpact.data.observedOrganicCorrelation.gscClicks28d !== null
@@ -818,10 +818,10 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
         <div className="space-y-4">
           {relationshipGraph.data?.summary && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi label="Total Entities" value={String(relationshipGraph.data.summary.totalNodes)} sub="Business, competitors, referrers & AI publications" />
-              <Kpi label="Total Relationships" value={String(relationshipGraph.data.summary.totalEdges)} sub="Evidence-backed edges" />
-              <Kpi label="Verified Edges" value={String(relationshipGraph.data.summary.verifiedEdges)} sub="Confirmed live links & competitors" />
-              <Kpi label="Inferred Opportunities" value={String(relationshipGraph.data.summary.inferredEdges)} sub="AI-cited publications & gaps" />
+              <Kpi domain="search" label="Total Entities" value={String(relationshipGraph.data.summary.totalNodes)} sub="Business, competitors, referrers & AI publications" />
+              <Kpi domain="search" label="Total Relationships" value={String(relationshipGraph.data.summary.totalEdges)} sub="Evidence-backed edges" />
+              <Kpi domain="search" label="Verified Edges" value={String(relationshipGraph.data.summary.verifiedEdges)} sub="Confirmed live links & competitors" />
+              <Kpi domain="search" label="Inferred Opportunities" value={String(relationshipGraph.data.summary.inferredEdges)} sub="AI-cited publications & gaps" />
             </div>
           )}
 
@@ -873,22 +873,22 @@ export function BacklinkIntelligenceV2({ projectId }: { projectId: string }) {
           {actionNotice ? <StatusNote>{actionNotice}</StatusNote> : null}
           {costDashboard.data?.usage && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi
+              <Kpi domain="search"
                 label="Monthly API Spend"
                 value={`$${costDashboard.data.usage.totalCostUsd.toFixed(2)}`}
                 sub={`Budget cap: $${costDashboard.data.usage.monthlyBudgetUsd.toFixed(2)}`}
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Cache Hit Rate"
                 value={`${costDashboard.data.usage.cacheHitRate}%`}
                 sub={`${costDashboard.data.usage.cacheHits} of ${costDashboard.data.usage.totalRequests} requests`}
               />
-              <Kpi
+              <Kpi domain="search"
                 label="API Rows Consumed"
                 value={String(costDashboard.data.usage.rowsReturned)}
                 sub="Current calendar month (UTC)"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Provider Balance"
                 value={
                   costDashboard.data.providerBalance?.balanceUsd != null

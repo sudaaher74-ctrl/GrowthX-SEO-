@@ -50,10 +50,10 @@ export function ConversionsView() {
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label="Organic key events" value={kpi ? formatKpi(kpi) : count(events)} aside={<SourceBadge source="GA4" />} sub="Sitewide, organic search" />
-              <Kpi label="Conversion rate" value={sessions > 0 ? percent(events / sessions) : DASH} aside={<SourceBadge source="GA4" />} sub="Key events per organic session, top pages" />
-              {showRevenue && <Kpi label="Organic revenue" value={money(revenue)} aside={<SourceBadge source="GA4" />} sub="Top organic pages" />}
-              <Kpi label="Pages with a key event" value={count(earning.length)} aside={<SourceBadge source="GA4" />} sub={`of ${count(measured.length)} organic pages`} />
+              <Kpi domain="traffic" label="Organic key events" value={kpi ? formatKpi(kpi) : count(events)} aside={<SourceBadge source="GA4" />} sub="Sitewide, organic search" />
+              <Kpi domain="traffic" label="Conversion rate" value={sessions > 0 ? percent(events / sessions) : DASH} aside={<SourceBadge source="GA4" />} sub="Key events per organic session, top pages" />
+              {showRevenue && <Kpi domain="traffic" label="Organic revenue" value={money(revenue)} aside={<SourceBadge source="GA4" />} sub="Top organic pages" />}
+              <Kpi domain="traffic" label="Pages with a key event" value={count(earning.length)} aside={<SourceBadge source="GA4" />} sub={`of ${count(measured.length)} organic pages`} />
             </div>
 
             <Panel title="Pages that earn conversions" subtitle="Organic landing pages ranked by key events.">

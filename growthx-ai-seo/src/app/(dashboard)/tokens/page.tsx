@@ -73,13 +73,13 @@ function Overview({ data }: { data: ActiveTokens }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Kpi
+        <Kpi domain="ai"
           label="Available credits"
           value={formatTokens(data.available)}
           tone={standing === "out" ? "danger" : "default"}
           sub={`${formatTokensExact(data.available)} credits. Monthly allowance is used first.`}
         />
-        <Kpi
+        <Kpi domain="ai"
           label="Monthly allowance left"
           value={formatTokens(data.allowance.remaining)}
           meter={pct}
@@ -92,7 +92,7 @@ function Overview({ data }: { data: ActiveTokens }) {
             </>
           }
         />
-        <Kpi
+        <Kpi domain="ai"
           label="Bonus credits"
           value={formatTokens(data.bonus)}
           sub="Never expire. Used after your monthly allowance."

@@ -122,22 +122,22 @@ export function RecommendationDiscovery({
     <div className="space-y-6">
       {/* Top 5 KPI Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi
+        <Kpi domain="search"
           label="Total Opportunities"
           value={kpis ? String(kpis.totalOpportunities) : '—'}
           sub="Pages linking to saved competitors"
         />
-        <Kpi
+        <Kpi domain="search"
           label="Competitors Mentioned"
           value={kpis ? String(kpis.competitorsMentioned) : '—'}
           sub="Unique competing domains observed"
         />
-        <Kpi
+        <Kpi domain="search"
           label="High Fit Opportunities"
           value={kpis ? String(kpis.highFitOpportunities) : '—'}
           sub="Based on saved article analyses"
         />
-        <Kpi
+        <Kpi domain="search"
           label="Earned Backlinks"
           value={kpis ? String(kpis.earnedBacklinks) : '—'}
           sub="Directly verified links to your site"

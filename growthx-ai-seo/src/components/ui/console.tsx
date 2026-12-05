@@ -75,6 +75,7 @@ export function Kpi({
   deltaGood = "up",
   sub,
   tone = "default",
+  domain,
   meter,
   trend,
   aside,
@@ -87,6 +88,8 @@ export function Kpi({
   deltaGood?: "up" | "down";
   sub?: React.ReactNode;
   tone?: "default" | "danger" | "good" | "warn" | "info";
+  /** Data family used to tint neutral KPI cards consistently across the platform. */
+  domain?: "health" | "search" | "traffic" | "ai";
   /** 0-100. Draws the value as a proportion beneath it. */
   meter?: number | null;
   /** Real historical values, oldest first. Two points minimum, or no line. */
@@ -105,6 +108,7 @@ export function Kpi({
         tone === "default" && "border-brand-200 bg-surface-1",
       )}
       data-tone={tone}
+      data-kpi={tone === "default" ? domain : undefined}
     >
       <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-brand-400">{label}</p>
       <div className="mt-1.5 flex items-baseline gap-2">

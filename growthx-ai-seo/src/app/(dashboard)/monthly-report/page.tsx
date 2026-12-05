@@ -1014,7 +1014,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 2: Search Impressions */}
-            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default" data-kpi="search">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
@@ -1082,7 +1082,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 3: Human Website Visits */}
-            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default" data-kpi="traffic">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
@@ -1171,7 +1171,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 4: Daily Active Visitors */}
-            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default" data-kpi="traffic">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">

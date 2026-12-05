@@ -868,12 +868,12 @@ export function KeywordsView() {
                         const isStaged = stagedKeywords.has(row.key);
                         const aiState = aiBadgeForQuery(row.key);
                         return (
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             {aiState && (
                               <span
                                 title={aiState === "CITED" ? "Brand cited in related AI Visibility answer" : "Related AI Visibility prompt did not cite your brand"}
                                 className={cn(
-                                  "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-bold",
+                                  "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 font-sans text-[10px] font-semibold",
                                   aiState === "CITED"
                                     ? "border-success-200 bg-success-50 text-success-700"
                                     : "border-warning-200 bg-warning-50 text-warning-800",
@@ -883,7 +883,7 @@ export function KeywordsView() {
                               </span>
                             )}
                             {isStaged ? (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-success-200 bg-success-50 px-2 py-0.5 text-[10px] font-bold text-success-700 font-mono">
+                              <span className="inline-flex items-center gap-1 rounded-sm border border-success-200 bg-success-50 px-2 py-0.5 text-[10px] font-semibold text-success-700">
                                 <CheckCircle2 size={10} className="text-success-600" />
                                 <span>Staged</span>
                               </span>
@@ -891,14 +891,14 @@ export function KeywordsView() {
                               <button
                                 type="button"
                                 onClick={() => handleStageKeyword(row.key, row.position, row.position <= 20 ? "PAGE_2_STRIKING" : "LOW_CTR")}
-                                className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-surface-2 px-2 py-1 text-[10.5px] font-bold text-brand-800 hover:bg-surface-3 hover:text-brand-950 transition cursor-pointer shadow-2xs"
+                                className="inline-flex items-center gap-1 rounded-sm border border-brand-200 bg-surface-2 px-2 py-1 text-[10.5px] font-semibold text-brand-800 hover:bg-surface-3 hover:text-brand-950 transition cursor-pointer"
                               >
                                 <span>Stage Fix</span>
                               </button>
                             )}
                             <Link
                               href={contentStudioHref(row.key, "SEO Optimization Guide")}
-                              className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-surface-1 px-2 py-1 text-[10.5px] font-semibold text-accent-700 hover:bg-surface-2 transition"
+                              className="inline-flex items-center gap-1 rounded-sm border border-brand-200 bg-surface-1 px-2 py-1 text-[10.5px] font-medium text-accent-700 hover:bg-surface-2 transition"
                             >
                               <FileText size={10} />
                               <span>Draft</span>

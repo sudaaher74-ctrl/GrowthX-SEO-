@@ -282,22 +282,22 @@ export function BacklinkOverview({
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi
+              <Kpi domain="search"
                 label="Backlinks in index"
                 value={number(snapshot.metrics.backlinks)}
                 sub="Provider-reported links; not direct checks"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Referring domains"
                 value={number(snapshot.metrics.referringDomains)}
                 sub="DataForSEO index estimate"
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Follow links"
                 value={number(snapshot.metrics.dofollow)}
                 sub={`${dofollowPct}% dofollow ratio · ${number(snapshot.metrics.nofollow)} nofollow`}
               />
-              <Kpi
+              <Kpi domain="search"
                 label="Broken in index"
                 value={number(snapshot.metrics.brokenBacklinks)}
                 sub="Provider status; verify before action"
@@ -339,12 +339,12 @@ export function BacklinkOverview({
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Reigel verification" subtitle="Source pages checked directly by Reigel crawler." padded>
           <div className="grid grid-cols-2 gap-3">
-            <Kpi
+            <Kpi domain="search"
               label="Fresh verified links"
               value={number(report?.summary.verifiedLinks)}
               sub="Reigel evidence · within 7 days"
             />
-            <Kpi
+            <Kpi domain="search"
               label="Confirmed lost"
               value={number(report?.summary.confirmedLostLinks)}
               sub="Requires repeat successful checks"
@@ -603,25 +603,25 @@ export function BacklinkOverview({
         <div className="space-y-5">
           {/* 1. Toxicity Barometer KPIs */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi
+            <Kpi domain="search"
               label="Safe Referring Domains"
               value={`${number(safeDomains.length)} (${safePct}%)`}
               sub="Spam score < 10% · Natural trust authority"
               tone={safeDomains.length > 0 ? "good" : "default"}
             />
-            <Kpi
+            <Kpi domain="search"
               label="Suspicious Domains"
               value={`${number(suspiciousDomains.length)} (${suspPct}%)`}
               sub="Spam score 10%–30% · Requires verification"
               tone={suspiciousDomains.length > 0 ? "warn" : "good"}
             />
-            <Kpi
+            <Kpi domain="search"
               label="High-Risk Toxic Domains"
               value={`${number(toxicDomains.length)} (${toxicPct}%)`}
               sub="Spam score > 30% · Urgent disavow candidates"
               tone={toxicDomains.length > 0 ? "danger" : "good"}
             />
-            <Kpi
+            <Kpi domain="search"
               label="Active Disavow Staging"
               value={`${number(activeDisavowList.length)} domains`}
               sub="Ready for Google Search Console submission"

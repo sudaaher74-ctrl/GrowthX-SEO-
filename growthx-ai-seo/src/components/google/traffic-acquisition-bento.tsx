@@ -219,7 +219,7 @@ export function TrafficAcquisitionBento({
           ) : (
             <>
               <div className="mt-4 grid grid-cols-2 gap-2">
-                <div className="rounded-xl bg-brand-100/60 p-2.5">
+                <div className="platform-data-card rounded-xl border border-brand-200/70 bg-brand-100/60 p-2.5" data-kpi="ai">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-400">
                     AI Visits
                   </p>
@@ -230,7 +230,7 @@ export function TrafficAcquisitionBento({
                     {aiReferrals.aiShareOfTotalTrafficPct}% of site
                   </p>
                 </div>
-                <div className="rounded-xl bg-brand-100/60 p-2.5">
+                <div className="platform-data-card rounded-xl border border-brand-200/70 bg-brand-100/60 p-2.5" data-kpi="ai">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-400">
                     Conversions
                   </p>
@@ -347,7 +347,8 @@ export function TrafficAcquisitionBento({
                   return (
                     <div
                       key={row.key}
-                      className="rounded-xl border border-brand-200/60 bg-brand-50/50 p-2.5"
+                      className="platform-data-card rounded-xl border border-brand-200/60 bg-brand-50/50 p-2.5"
+                      data-kpi="traffic"
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-brand-950">

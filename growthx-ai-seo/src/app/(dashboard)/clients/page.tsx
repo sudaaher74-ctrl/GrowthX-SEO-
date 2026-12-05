@@ -456,17 +456,20 @@ export default function ClientsPage() {
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-6 border-t border-brand-200/60 pt-3">
             <Kpi
+              domain="health"
               label="Managed Clients"
               value={number(summary?.clientCount ?? clients.length)}
               sub={`${projects.length} monitored website${projects.length === 1 ? "" : "s"} in this workspace`}
             />
             <Kpi
+              domain="health"
               label="Avg Portfolio Health"
               value={avgHealth != null ? `${avgHealth}/100` : "—"}
               sub="Crawl audit composite"
               tone={avgHealth == null ? "default" : avgHealth >= 75 ? "good" : avgHealth >= 50 ? "warn" : "danger"}
             />
             <Kpi
+              domain="ai"
               label="AI Visibility Share"
               value={
                 summary?.portfolioAiSharePct != null
@@ -476,18 +479,21 @@ export default function ClientsPage() {
               sub={`${summary?.promptsTracked ?? 0} tracked prompts`}
             />
             <Kpi
+              domain="health"
               label="Open Criticals"
               value={number(summary?.openCriticals ?? 0)}
               sub="Across latest crawls"
               tone={(summary?.openCriticals ?? 0) > 0 ? "danger" : "good"}
             />
             <Kpi
+              domain="health"
               label="Regressions (30d)"
               value={number(totalRegressions)}
               sub="Caught by Regression Guard"
               tone={totalRegressions > 0 ? "danger" : "good"}
             />
             <Kpi
+              domain="traffic"
               label="Retainer MRR"
               value={currency(summary?.mrrMinor, summary?.mrrCurrency)}
               sub={`${summary?.lockedReportsCount ?? 0}/${clients.length} reports locked`}

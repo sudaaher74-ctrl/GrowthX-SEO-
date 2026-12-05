@@ -241,21 +241,25 @@ export function AnswerResults({ data, projectId }: { data: VisibilityJourneyResp
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
+          domain="ai"
           label="Answers measured"
           value={measured.length ? String(measured.length) : "—"}
           sub={`${data.answers.length} responses saved · ${failed} failed`}
         />
         <Kpi
+          domain="ai"
           label="Business mentioned"
           value={measured.length ? `${mentions} / ${measured.length}` : "—"}
           sub="Your name appears in the answer"
         />
         <Kpi
+          domain="ai"
           label="Business recommended"
           value={measured.length ? `${recommended} / ${measured.length}` : "—"}
           sub="A positive recommendation with a matching quote"
         />
         <Kpi
+          domain="ai"
           label="Recommendation rate"
           value={
             measured.length

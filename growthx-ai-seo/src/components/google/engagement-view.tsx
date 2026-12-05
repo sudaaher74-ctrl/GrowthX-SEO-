@@ -41,10 +41,10 @@ export function EngagementView() {
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label="Engagement rate" value={percent(avg)} aside={<SourceBadge source="GA4" />} sub="Sessions that lasted 10s+, converted, or had 2+ views" />
-              <Kpi label="Engaged sessions" value={count(t.engagedSessions)} aside={<SourceBadge source="GA4" />} sub={`of ${count(t.sessions)} sessions`} />
-              <Kpi label="Avg engagement time" value={duration(t.averageEngagementTimeSec)} aside={<SourceBadge source="GA4" />} sub="per active user" />
-              <Kpi label="Views per session" value={t.sessions > 0 ? (t.views / t.sessions).toFixed(2) : DASH} aside={<SourceBadge source="GA4" />} sub={`${count(t.views)} views`} />
+              <Kpi domain="traffic" label="Engagement rate" value={percent(avg)} aside={<SourceBadge source="GA4" />} sub="Sessions that lasted 10s+, converted, or had 2+ views" />
+              <Kpi domain="traffic" label="Engaged sessions" value={count(t.engagedSessions)} aside={<SourceBadge source="GA4" />} sub={`of ${count(t.sessions)} sessions`} />
+              <Kpi domain="traffic" label="Avg engagement time" value={duration(t.averageEngagementTimeSec)} aside={<SourceBadge source="GA4" />} sub="per active user" />
+              <Kpi domain="traffic" label="Views per session" value={t.sessions > 0 ? (t.views / t.sessions).toFixed(2) : DASH} aside={<SourceBadge source="GA4" />} sub={`${count(t.views)} views`} />
             </div>
 
             <Panel title="Where engagement is weakest" subtitle={`Landing pages, all channels, below the site rate of ${percent(avg)} with at least ${MIN_SESSIONS} sessions.`}>

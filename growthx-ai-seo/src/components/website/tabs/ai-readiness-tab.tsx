@@ -266,7 +266,7 @@ export function AiReadinessTab({
     <div className="space-y-5">
       {/* ── TOP 4 AI READINESS KPIS ── */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="ai">
           <div className="flex items-center justify-between">
             <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">AI Search Bots</p>
             <Bot size={15} className="text-signal-400" />
@@ -279,7 +279,7 @@ export function AiReadinessTab({
           </p>
         </div>
 
-        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
           <div className="flex items-center justify-between">
             <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">/llms.txt Standard</p>
             <FileCode2 size={15} className="text-brand-600" />
@@ -292,7 +292,7 @@ export function AiReadinessTab({
           </p>
         </div>
 
-        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="ai">
           <div className="flex items-center justify-between">
             <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">LLM JS-Blindness</p>
             <AlertTriangle size={15} className={data.jsBlindness.blindnessPct > 25 ? "text-warning-600" : "text-success-600"} />
@@ -305,7 +305,7 @@ export function AiReadinessTab({
           </p>
         </div>
 
-        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="ai">
           <div className="flex items-center justify-between">
             <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">Entity Schema Types</p>
             <Code2 size={15} className="text-brand-600" />

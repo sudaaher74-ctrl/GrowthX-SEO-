@@ -22,6 +22,7 @@ export interface CtrOpportunityRow {
 }
 
 type ViewMode = "top" | "striking" | "ctr";
+const MAX_QUERY_ROWS = 5;
 
 export function OrganicSearchCharts({
   allQueries,
@@ -73,7 +74,7 @@ export function OrganicSearchCharts({
     if (activeMode.id === "striking") {
       return [...strikingQueries]
         .sort((a, b) => b.impressions - a.impressions)
-        .slice(0, 6)
+        .slice(0, MAX_QUERY_ROWS)
         .map((q) => ({
           query: q.key,
           metricValue: q.impressions,
@@ -89,7 +90,7 @@ export function OrganicSearchCharts({
       return [...ctrOpportunities]
         .filter((q) => (q.estimatedMissedClicks ?? 0) > 0)
         .sort((a, b) => (b.estimatedMissedClicks ?? 0) - (a.estimatedMissedClicks ?? 0))
-        .slice(0, 6)
+        .slice(0, MAX_QUERY_ROWS)
         .map((q) => ({
           query: q.key,
           metricValue: Math.round(q.estimatedMissedClicks ?? 0),
@@ -103,7 +104,7 @@ export function OrganicSearchCharts({
     }
     const sortedByClicks = [...allQueries].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
     const hasClicks = sortedByClicks.some((q) => q.clicks > 0);
-    return sortedByClicks.slice(0, 6).map((q) => ({
+    return sortedByClicks.slice(0, MAX_QUERY_ROWS).map((q) => ({
       query: q.key,
       metricValue: hasClicks ? q.clicks : q.impressions,
       metricLabel: hasClicks ? "Clicks" : "Impressions",
@@ -120,9 +121,9 @@ export function OrganicSearchCharts({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
       {/* Left: SERP Position Buckets Donut */}
-      <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
+      <div className="lg:col-span-5 flex flex-col rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
         <div className="mb-3 flex items-start justify-between gap-2">
           <div>
             <h3 className="text-[14px] font-semibold tracking-tight text-brand-950">
@@ -142,13 +143,13 @@ export function OrganicSearchCharts({
             </button>
           )}
         </div>
-        <div className="my-auto py-1">
+        <div className="mt-2">
           <DonutChart
             data={slices}
             centerValue={`${page1Share}%`}
             centerLabel="Page 1"
-            size={130}
-            thickness={15}
+            size={160}
+            thickness={18}
             legendPosition="right"
             emptyText="No queries"
           />
@@ -156,7 +157,7 @@ export function OrganicSearchCharts({
       </div>
 
       {/* Right: Top Clicks / Striking / Missed Clicks */}
-      <div className="lg:col-span-7 flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
+      <div className="lg:col-span-7 flex flex-col rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
         <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-[14px] font-semibold tracking-tight text-brand-950">
@@ -206,7 +207,7 @@ export function OrganicSearchCharts({
         </div>
 
         {barRows.length > 0 ? (
-          <div className="space-y-2.5" role="list" aria-label={activeMode.label}>
+          <div className="space-y-1.5" role="list" aria-label={activeMode.label}>
             {(() => {
               const maxValue = Math.max(...barRows.map((row) => row.metricValue), 1);
               return barRows.map((row, index) => (
@@ -218,7 +219,7 @@ export function OrganicSearchCharts({
                   aria-label={`${row.query}: ${row.metricValue.toLocaleString()} ${row.metricLabel}`}
                   onClick={() => onSelectTab?.(activeMode.tabTarget)}
                   className={cn(
-                    "group grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-1.5 text-left transition-colors",
+                    "group grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-1 text-left transition-colors",
                     onSelectTab && "cursor-pointer hover:bg-brand-50",
                   )}
                 >

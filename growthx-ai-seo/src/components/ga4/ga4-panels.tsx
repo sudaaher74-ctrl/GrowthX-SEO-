@@ -265,19 +265,22 @@ export function Ga4Overview({ projectId }: { projectId: string | null }) {
           {(d) => (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                <Kpi label="Sessions" value={count(d.totals.sessions)} sub={`${count(d.totals.views)} page views`} />
-                <Kpi label="Active users" value={count(d.totals.activeUsers)} sub={`${count(d.totals.newUsers)} new`} />
+                <Kpi domain="traffic" label="Sessions" value={count(d.totals.sessions)} sub={`${count(d.totals.views)} page views`} />
+                <Kpi domain="traffic" label="Active users" value={count(d.totals.activeUsers)} sub={`${count(d.totals.newUsers)} new`} />
                 <Kpi
+                  domain="traffic"
                   label="Engagement rate"
                   value={percent(d.totals.engagementRate)}
                   sub={`${duration(d.totals.averageEngagementTimeSec)} average engagement time`}
                 />
                 <Kpi
+                  domain="traffic"
                   label="Key events"
                   value={d.totals.keyEvents === null ? "—" : count(d.totals.keyEvents)}
                   sub={d.totals.keyEvents === null ? "None set up in this GA4 property" : "Conversions marked in GA4"}
                 />
                 <Kpi
+                  domain="traffic"
                   label="Organic Search sessions"
                   value={count(d.organicSearchSessions)}
                   tone={d.organicSearchSessions > 0 ? "good" : "default"}
