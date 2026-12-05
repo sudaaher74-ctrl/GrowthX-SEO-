@@ -55,7 +55,7 @@
 
   /* The page behind the panels. A faint cool tint, so white panels lift off it
      instead of sitting grey-on-grey. */
-  --color-canvas: #eaf6f1;
+  --color-canvas: #f1f4f2;
 
   /* Muted powder blue for information and comparison data. */
   --color-accent-400: #9fc5d3;
@@ -79,8 +79,8 @@
 
   /* Surfaces, as theme colours so `bg-surface-1` resolves like any other token. */
   --color-surface-1: #ffffff;
-  --color-surface-2: #f7fbf8;
-  --color-surface-3: #eef5f1;
+  --color-surface-2: #f8faf9;
+  --color-surface-3: #eff3f1;
 
   /* Hairlines. Named so `border-line` reads as intent, not as a grey. */
   --color-line: #e5e7eb;
@@ -145,12 +145,12 @@
   --color-action-hover: #151a18;
   --color-action-ink: #ffffff;
   /* Backgrounds */
-  --bg-base: #eaf6f1;
-  --bg-subtle: #f4faf7;
-  --bg-muted: #eaf6f1;
+  --bg-base: #f1f4f2;
+  --bg-subtle: #fafcfb;
+  --bg-muted: #edf1ef;
   --bg-overlay: rgba(255, 255, 255, 0.95);
   --bg-glass: rgba(255, 255, 255, 0.75);
-  --color-kpi-neutral: #e7f1eb;
+  --color-kpi-neutral: #eef2ef;
 
   /* Borders */
   --border-color: var(--color-line);
@@ -168,10 +168,10 @@
   --surface-3: var(--color-surface-3);
 
   /* Sidebar */
-  --sidebar-bg: #f5faf7;
-  --sidebar-border: #dfeae4;
-  --sidebar-item-hover: #edf5f0;
-  --sidebar-item-active: #e6efea;
+  --sidebar-bg: #ffffff;
+  --sidebar-border: #e1e7e3;
+  --sidebar-item-hover: #f3f6f4;
+  --sidebar-item-active: #e9efeb;
   --sidebar-text: #52525b;
   --sidebar-text-active: #09090b;
 
@@ -685,10 +685,20 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .kpi-tint-error { --kpi-tint: var(--color-error-500); }
 .kpi-tint-info { --kpi-tint: var(--color-accent-500); }
 
+.kpi-card-tint.kpi-tint-success {
+  background-color: color-mix(in srgb, var(--kpi-tint) 10%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 30%, var(--color-line));
+}
+
 .dark .kpi-card-tint,
 .dash-dark .kpi-card-tint {
   background-color: color-mix(in srgb, var(--kpi-tint) 18%, var(--color-surface-1));
   border-color: color-mix(in srgb, var(--kpi-tint) 42%, var(--color-line));
+}
+.dark .kpi-card-tint.kpi-tint-success,
+.dash-dark .kpi-card-tint.kpi-tint-success {
+  background-color: color-mix(in srgb, var(--kpi-tint) 13%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 34%, var(--color-line));
 }
 
 /* Data cards stay neutral by default. Semantic tints are opt-in per verified
@@ -699,8 +709,8 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   border-color: var(--color-line);
 }
 .platform-data-card[data-tone="good"] {
-  background-color: color-mix(in srgb, var(--color-success-500) 14%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-success-500) 36%, var(--color-line));
+  background-color: color-mix(in srgb, var(--color-success-500) 10%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-success-500) 30%, var(--color-line));
 }
 .platform-data-card[data-tone="warn"] {
   background-color: color-mix(in srgb, var(--color-warning-500) 14%, var(--color-surface-1));
@@ -772,22 +782,22 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 }
 
 .dash-light {
-  --bg-base: #eaf6f1;
-  --bg-subtle: #f4faf7;
-  --bg-muted: #eaf6f1;
+  --bg-base: #f1f4f2;
+  --bg-subtle: #fafcfb;
+  --bg-muted: #edf1ef;
   --color-action-bg: #252b28;
   --color-action-hover: #151a18;
   --color-action-ink: #ffffff;
-  --sidebar-bg: #f5faf7;
-  --sidebar-border: #dfeae4;
-  --sidebar-item-hover: #edf5f0;
+  --sidebar-bg: #ffffff;
+  --sidebar-border: #e1e7e3;
+  --sidebar-item-hover: #f3f6f4;
   --sidebar-item-active: #252b28;
   --sidebar-text-active: #ffffff;
-  --color-canvas: #eaf6f1;
+  --color-canvas: #f1f4f2;
   --color-surface-1: #ffffff;
-  --color-surface-2: #f7fbf8;
-  --color-surface-3: #eef5f1;
-  --color-kpi-neutral: #e7f1eb;
+  --color-surface-2: #f8faf9;
+  --color-surface-3: #eff3f1;
+  --color-kpi-neutral: #eef2ef;
 
   --color-brand-50: #ffffff;
   --color-brand-100: #f1f5f9;
@@ -814,9 +824,9 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-signal-500: #151a18;
   --color-signal-ink: #ffffff;
 
-  --color-line: #dfeae4;
-  --color-line-strong: #cbd9d0;
-  --border-color: #dfeae4;
+  --color-line: #e1e7e3;
+  --color-line-strong: #ccd5cf;
+  --border-color: #e1e7e3;
 
   --color-success-400: #88b9a0;
   --color-success-500: #63977d;
