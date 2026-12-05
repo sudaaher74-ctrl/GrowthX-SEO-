@@ -36,31 +36,31 @@
      the active nav item and tab, selected toggles, the logo mark. These all
      used to be brand-950 (near-black), which is what made the console read as
      black-and-white. Swap these ten values to rebrand the whole app. */
-  --color-primary-50: #eef2ff;
-  --color-primary-100: #e0e7ff;
-  --color-primary-200: #c7d2fe;
-  --color-primary-300: #a5b4fc;
-  --color-primary-400: #818cf8;
-  --color-primary-500: #6366f1;
-  --color-primary-600: #4f46e5;
-  --color-primary-700: #4338ca;
-  --color-primary-800: #3730a3;
-  --color-primary-900: #312e81;
+  --color-primary-50: #f5f3ff;
+  --color-primary-100: #ede9fe;
+  --color-primary-200: #ddd6fe;
+  --color-primary-300: #c4b5fd;
+  --color-primary-400: #a78bfa;
+  --color-primary-500: #8b5cf6;
+  --color-primary-600: #7c3aed;
+  --color-primary-700: #6d28d9;
+  --color-primary-800: #5b21b6;
+  --color-primary-900: #4c1d95;
 
   /* Signal - the single accent of the dashboard's dark theme (see .dash-dark).
      `signal-ink` is the text colour that sits on it. */
-  --color-signal-400: #2563eb;
-  --color-signal-500: #1d4ed8;
+  --color-signal-400: #7c3aed;
+  --color-signal-500: #6d28d9;
   --color-signal-ink: #ffffff;
 
   /* The page behind the panels. A faint cool tint, so white panels lift off it
      instead of sitting grey-on-grey. */
   --color-canvas: #f5f7fb;
 
-  /* Accent - Blue (Information) */
-  --color-accent-400: #60a5fa;
-  --color-accent-500: #3b82f6;
-  --color-accent-600: #2563eb;
+  /* Accent - Violet (Information) */
+  --color-accent-400: #a78bfa;
+  --color-accent-500: #8b5cf6;
+  --color-accent-600: #7c3aed;
 
   /* Cyan marks positive states, keeping status separate from the blue action color. */
   --color-success-400: #38bdf8;
@@ -90,10 +90,10 @@
      Every status in the product is one of these four; without the 50 and 700
      steps a page that needed a soft background or readable text on it reached
      for a hand-typed hex, which is where the drift started. */
-  --color-accent-50: #eff6ff;
-  --color-accent-100: #dbeafe;
-  --color-accent-200: #bfdbfe;
-  --color-accent-700: #1d4ed8;
+  --color-accent-50: #f5f3ff;
+  --color-accent-100: #ede9fe;
+  --color-accent-200: #ddd6fe;
+  --color-accent-700: #6d28d9;
   --color-success-50: #f0f9ff;
   --color-success-100: #e0f2fe;
   --color-success-200: #bae6fd;
@@ -112,9 +112,9 @@
      These are deliberately NOT the accent: they encode which series a mark
      belongs to, so they must stay distinguishable from each other rather than
      collapse into the brand colour. Ordered by first-pick preference. */
-  --color-series-1: #2563eb;
-  --color-series-2: #0ea5e9;
-  --color-series-3: #06b6d4;
+  --color-series-1: #7c3aed;
+  --color-series-2: #06b6d4;
+  --color-series-3: #14b8a6;
   --color-series-4: #f59e0b;
   --color-series-5: #ef4444;
   --color-series-6: #8b5cf6;
@@ -140,9 +140,9 @@
 
 /* ───── CSS Custom Properties for theming ───── */
 :root {
-  /* Shared cobalt for primary actions and selected navigation. */
-  --color-action-bg: #2563eb;
-  --color-action-hover: #1d4ed8;
+  /* Shared violet for primary actions and selected navigation. */
+  --color-action-bg: #7c3aed;
+  --color-action-hover: #6d28d9;
   --color-action-ink: #ffffff;
   /* Backgrounds */
   --bg-base: #ffffff;
@@ -150,7 +150,7 @@
   --bg-muted: #f4f4f5;
   --bg-overlay: rgba(255, 255, 255, 0.95);
   --bg-glass: rgba(255, 255, 255, 0.75);
-  --color-kpi-neutral: #f3f6fc;
+  --color-kpi-neutral: #f7f5fd;
 
   /* Borders */
   --border-color: var(--color-line);
@@ -608,7 +608,7 @@ html.dark,
   --color-surface-1: #0f1115;
   --color-surface-2: #14171d;
   --color-surface-3: #1a1d24;
-  --color-kpi-neutral: #171d29;
+  --color-kpi-neutral: #211a30;
   --color-line: #1e222a;
   --color-line-strong: #282d38;
   --color-canvas: #090a0d;
@@ -626,8 +626,8 @@ html.dark,
   --color-warning-700: #fbbf24;
   --color-error-50: #2b1513;
   --color-error-700: #f87171;
-  --color-accent-50: #142238;
-  --color-accent-700: #93c5fd;
+  --color-accent-50: #241a35;
+  --color-accent-700: #c4b5fd;
 
   color: var(--color-brand-950);
 }
@@ -758,7 +758,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-surface-1: #ffffff;
   --color-surface-2: #fcfdfe;
   --color-surface-3: #f1f5f9;
-  --color-kpi-neutral: #f3f6fc;
+  --color-kpi-neutral: #f7f5fd;
 
   --color-brand-50: #ffffff;
   --color-brand-100: #f1f5f9;
@@ -772,15 +772,17 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-brand-900: #09090b;
   --color-brand-950: #020617;
 
-  --color-primary-50: #eef2ff;
-  --color-primary-100: #e0e7ff;
-  --color-primary-200: #c7d2fe;
-  --color-primary-300: #a5b4fc;
-  --color-primary-600: #2563eb;
-  --color-primary-700: #1d4ed8;
+  --color-primary-50: #f5f3ff;
+  --color-primary-100: #ede9fe;
+  --color-primary-200: #ddd6fe;
+  --color-primary-300: #c4b5fd;
+  --color-primary-400: #a78bfa;
+  --color-primary-500: #8b5cf6;
+  --color-primary-600: #7c3aed;
+  --color-primary-700: #6d28d9;
 
-  --color-signal-400: #2563eb;
-  --color-signal-500: #1d4ed8;
+  --color-signal-400: #7c3aed;
+  --color-signal-500: #6d28d9;
   --color-signal-ink: #ffffff;
 
   --color-line: #e2e8f0;
@@ -799,8 +801,13 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-warning-700: #b45309;
   --color-error-50: #fef2f2;
   --color-error-700: #b91c1c;
-  --color-accent-50: #eff6ff;
-  --color-accent-700: #1d4ed8;
+  --color-accent-50: #f5f3ff;
+  --color-accent-100: #ede9fe;
+  --color-accent-200: #ddd6fe;
+  --color-accent-400: #a78bfa;
+  --color-accent-500: #8b5cf6;
+  --color-accent-600: #7c3aed;
+  --color-accent-700: #6d28d9;
 
   color: var(--color-brand-950);
 }
