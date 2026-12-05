@@ -53,7 +53,7 @@ export function PagesKpis({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       {/* 1. Total Pages Crawled */}
-      <div className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-kpi-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Globe size={14} className="text-signal-400" />
@@ -109,7 +109,7 @@ export function PagesKpis({
       </div>
 
       {/* 2. Total URLs Discovered */}
-      <div className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-kpi-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Compass size={14} className="text-accent-500" />
@@ -143,7 +143,7 @@ export function PagesKpis({
       </div>
 
       {/* 3. Indexable Pages */}
-      <div className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-kpi-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Layers size={14} className="text-emerald-500" />
@@ -197,7 +197,7 @@ export function PagesKpis({
       </div>
 
       {/* 4. Crawl Coverage */}
-      <div className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-kpi-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <LinkIcon size={14} className="text-brand-700" />
