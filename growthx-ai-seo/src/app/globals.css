@@ -150,7 +150,7 @@
   --bg-muted: #eaf6f1;
   --bg-overlay: rgba(255, 255, 255, 0.95);
   --bg-glass: rgba(255, 255, 255, 0.75);
-  --color-kpi-neutral: #eef7f2;
+  --color-kpi-neutral: #e7f1eb;
 
   /* Borders */
   --border-color: var(--color-line);
@@ -610,7 +610,7 @@ html.dark,
   --color-surface-1: #171e1a;
   --color-surface-2: #1d2621;
   --color-surface-3: #242f29;
-  --color-kpi-neutral: #1b2821;
+  --color-kpi-neutral: #1d2c23;
   --color-line: #303b34;
   --color-line-strong: #435047;
   --color-canvas: #101612;
@@ -675,8 +675,8 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 
 /* Technical Health KPI surfaces: distinct soft semantic tints on a shared layout. */
 .kpi-card-tint {
-  background-color: color-mix(in srgb, var(--kpi-tint) 8%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 24%, var(--color-line));
+  background-color: color-mix(in srgb, var(--kpi-tint) 14%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 36%, var(--color-line));
 }
 
 .kpi-tint-neutral { --kpi-tint: var(--color-brand-300); }
@@ -687,8 +687,8 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 
 .dark .kpi-card-tint,
 .dash-dark .kpi-card-tint {
-  background-color: color-mix(in srgb, var(--kpi-tint) 12%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 32%, var(--color-line));
+  background-color: color-mix(in srgb, var(--kpi-tint) 18%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 42%, var(--color-line));
 }
 
 /* Data cards stay neutral by default. Semantic tints are opt-in per verified
@@ -699,20 +699,20 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   border-color: var(--color-line);
 }
 .platform-data-card[data-tone="good"] {
-  background-color: color-mix(in srgb, var(--color-success-500) 8%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-success-500) 24%, var(--color-line));
+  background-color: color-mix(in srgb, var(--color-success-500) 14%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-success-500) 36%, var(--color-line));
 }
 .platform-data-card[data-tone="warn"] {
-  background-color: color-mix(in srgb, var(--color-warning-500) 8%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-warning-500) 24%, var(--color-line));
+  background-color: color-mix(in srgb, var(--color-warning-500) 14%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-warning-500) 36%, var(--color-line));
 }
 .platform-data-card[data-tone="danger"] {
-  background-color: color-mix(in srgb, var(--color-error-500) 7%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-error-500) 24%, var(--color-line));
+  background-color: color-mix(in srgb, var(--color-error-500) 13%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-error-500) 36%, var(--color-line));
 }
 .platform-data-card[data-tone="info"] {
-  background-color: color-mix(in srgb, var(--color-accent-500) 7%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-accent-500) 22%, var(--color-line));
+  background-color: color-mix(in srgb, var(--color-accent-500) 13%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-accent-500) 34%, var(--color-line));
 }
 
 /* Matte Black Night Theme for tables, panels, cards and dropdowns */
@@ -787,7 +787,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-surface-1: #ffffff;
   --color-surface-2: #f7fbf8;
   --color-surface-3: #eef5f1;
-  --color-kpi-neutral: #eef7f2;
+  --color-kpi-neutral: #e7f1eb;
 
   --color-brand-50: #ffffff;
   --color-brand-100: #f1f5f9;
