@@ -108,15 +108,6 @@ export function GitHubAgentConnectWorkflow({
   const [ghUser, setGhUser] = useState<GitHubAuthenticatedUser | null>(null);
   const [isConnectingRepo, setIsConnectingRepo] = useState<boolean>(false);
 
-  // GitHub OAuth Device Flow state (`https://github.com/login/device`)
-  const [deviceCode, setDeviceCode] = useState<string | null>(null);
-  const [userCode, setUserCode] = useState<string | null>(null);
-  const [verificationUri, setVerificationUri] = useState<string>("https://github.com/login/device");
-  const [pollIntervalSec, setPollIntervalSec] = useState<number>(5);
-  const [isStartingDevice, setIsStartingDevice] = useState<boolean>(false);
-  const [isWaitingForGitHub, setIsWaitingForGitHub] = useState<boolean>(false);
-  const [copiedCode, setCopiedCode] = useState<boolean>(false);
-
   // Personal Access Token alternative
   const [showPatInput, setShowPatInput] = useState<boolean>(false);
   const [patValue, setPatValue] = useState<string>("");
@@ -137,9 +128,8 @@ export function GitHubAgentConnectWorkflow({
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [initialSessionChecked, setInitialSessionChecked] = useState<boolean>(false);
 
-  const popupRef = useRef<Window | null>(null);
-  const deviceStartAttemptedRef = useRef<boolean>(false);
   const processedOAuthKeyRef = useRef<string | null>(null);
+  const autoRedirectAttemptedRef = useRef<boolean>(false);
 
   /**
    * Calls `/api/github/oauth` (`GET` or `POST`). When the dashboard (`reigel.in`)
@@ -289,50 +279,8 @@ export function GitHubAgentConnectWorkflow({
     }
   }, [ghUser, fetchLiveRepositories]);
 
-  // Start a real GitHub OAuth Device session (`https://github.com/login/device/code`)
-  const startDeviceSession = useCallback(async () => {
-    deviceStartAttemptedRef.current = true;
-    setIsStartingDevice(true);
-    setErrorText(null);
-    try {
-      const res = await postGitHubOAuth({ action: "device_start" });
-      const data = (await res.json().catch(() => ({}))) as {
-        deviceCode?: string;
-        userCode?: string;
-        verificationUri?: string;
-        interval?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.deviceCode || !data.userCode) {
-        throw new Error(data.error || `Unable to start GitHub OAuth session (HTTP ${res.status}).`);
-      }
-      setDeviceCode(data.deviceCode);
-      setUserCode(data.userCode);
-      setVerificationUri(data.verificationUri || "https://github.com/login/device");
-      setPollIntervalSec(data.interval || 5);
-    } catch (err) {
-      setErrorText(errorMessage(err));
-    } finally {
-      setIsStartingDevice(false);
-    }
-  }, [postGitHubOAuth]);
-
   const activeAppSlug = customAppSlug || serverAppSlug;
   const hasOneClickOAuth = Boolean(activeAppSlug || hasWebOAuth);
-
-  useEffect(() => {
-    if (
-      initialSessionChecked &&
-      !hasOneClickOAuth &&
-      !ghUser &&
-      !oauthCode &&
-      !deviceCode &&
-      !isStartingDevice &&
-      !deviceStartAttemptedRef.current
-    ) {
-      startDeviceSession();
-    }
-  }, [initialSessionChecked, hasOneClickOAuth, ghUser, oauthCode, deviceCode, isStartingDevice, startDeviceSession]);
 
   // Handle callback code from `https://github.com` (`/api/github/callback`) using single-use browser-bound state
   useEffect(() => {
@@ -426,89 +374,8 @@ export function GitHubAgentConnectWorkflow({
     };
   }, [oauthCode, oauthState, projectId, postGitHubOAuth]);
 
-  // Poll `/api/github/oauth` (`action: "device_poll"`) while the user authorizes on `https://github.com/login/device`
-  useEffect(() => {
-    if (!deviceCode || ghUser) return;
-
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let cancelled = false;
-
-    const pollOnce = async () => {
-      try {
-        const res = await postGitHubOAuth({
-          action: "device_poll",
-          deviceCode,
-        });
-        const data = (await res.json().catch(() => ({}))) as {
-          status?: "authorized" | "pending" | "failed";
-          user?: GitHubAuthenticatedUser;
-          interval?: number;
-          error?: string;
-        };
-        if (cancelled) return;
-
-        if (data.status === "authorized" && data.user) {
-          setGhUser(data.user);
-          setIsWaitingForGitHub(false);
-          try {
-            if (popupRef.current && !popupRef.current.closed) {
-              popupRef.current.close();
-            }
-          } catch {
-            // ignore
-          }
-          return;
-        }
-
-        if (data.status === "failed") {
-          setIsWaitingForGitHub(false);
-          setErrorText(data.error || "GitHub authorization expired. Generating a fresh code…");
-          startDeviceSession();
-          return;
-        }
-
-        const nextWait = (data.interval || pollIntervalSec || 5) * 1000;
-        timer = setTimeout(pollOnce, nextWait);
-      } catch {
-        if (!cancelled) {
-          timer = setTimeout(pollOnce, (pollIntervalSec || 5) * 1000);
-        }
-      }
-    };
-
-    timer = setTimeout(pollOnce, (pollIntervalSec || 5) * 1000);
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [deviceCode, ghUser, pollIntervalSec, startDeviceSession]);
-
-  const handleCopyAndOpenGitHub = async () => {
-    setErrorText(null);
-    if (userCode) {
-      try {
-        await navigator.clipboard.writeText(userCode);
-        setCopiedCode(true);
-        setTimeout(() => setCopiedCode(false), 3500);
-      } catch {
-        // ignore clipboard permission issues
-      }
-    }
-    setIsWaitingForGitHub(true);
-    const width = 620;
-    const height = 740;
-    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
-    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
-    const popup = window.open(
-      verificationUri,
-      "github_oauth_window",
-      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`,
-    );
-    popupRef.current = popup;
-  };
-
   const handleOneClickGitHubRedirect = async () => {
-    if (!hasOneClickOAuth || !projectId || isRedirectingToGitHub) return;
+    if (!projectId || isRedirectingToGitHub) return;
     setErrorText(null);
     setIsRedirectingToGitHub(true);
     try {
@@ -523,6 +390,20 @@ export function GitHubAgentConnectWorkflow({
       setErrorText(errorMessage(err));
     }
   };
+
+  useEffect(() => {
+    if (
+      !initialSessionChecked ||
+      !hasOneClickOAuth ||
+      ghUser ||
+      oauthCode ||
+      !projectId ||
+      autoRedirectAttemptedRef.current
+    ) return;
+
+    autoRedirectAttemptedRef.current = true;
+    void handleOneClickGitHubRedirect();
+  }, [initialSessionChecked, hasOneClickOAuth, ghUser, oauthCode, projectId, handleOneClickGitHubRedirect]);
 
   const handleVerifyPat = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -558,10 +439,6 @@ export function GitHubAgentConnectWorkflow({
     }).catch(() => undefined);
     setGhUser(null);
     setRepos([]);
-    setDeviceCode(null);
-    setUserCode(null);
-    setIsWaitingForGitHub(false);
-    deviceStartAttemptedRef.current = false;
   };
 
   const filteredRepos = useMemo(() => {
@@ -689,39 +566,35 @@ export function GitHubAgentConnectWorkflow({
         {/* STEP 1: Authenticate with real GitHub.com */}
         {!ghUser ? (
           <div className="space-y-4">
-            {hasOneClickOAuth ? (
-              /* Clean 1-Click GitHub App / OAuth Redirect (same flow as Vercel / Lovable) */
-              <div className="rounded-2xl border border-brand-200 bg-surface-2/60 p-5 space-y-4">
-                <div className="space-y-1.5">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-1 px-2.5 py-0.5 text-[10.5px] font-semibold text-brand-900">
-                    Step 1 of 2 · Sign in with GitHub
-                  </span>
-                  <h3 className="text-sm font-bold text-brand-950 pt-1">
-                    Connect your GitHub account
-                  </h3>
-                  <p className="text-xs text-brand-600 leading-relaxed">
-                    You&apos;ll sign in on{" "}
-                    <span className="font-mono font-semibold text-brand-900">github.com</span>{" "}
-                    (works with Google sign-in, 2FA, and OTP), pick which repository Reigel can open pull requests on, and return here automatically.
-                  </p>
-                </div>
+            <div className="rounded-2xl border border-brand-200 bg-surface-2/60 p-5 space-y-4">
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-1 px-2.5 py-0.5 text-[10.5px] font-semibold text-brand-900">
+                  Secure authorization · GitHub.com
+                </span>
+                <h3 className="text-sm font-bold text-brand-950 pt-1">
+                  {hasOneClickOAuth ? "Continue securely on GitHub" : "GitHub sign-in is unavailable"}
+                </h3>
+                <p className="text-xs text-brand-600 leading-relaxed">
+                  {hasOneClickOAuth
+                    ? "Authorize Reigel on GitHub, choose which repositories it can access, and return here to finish connecting. Your GitHub credentials stay with GitHub."
+                    : initialSessionChecked
+                      ? "Direct GitHub authorization is not configured for this environment. Ask your administrator to finish the GitHub OAuth setup."
+                      : "Checking the secure GitHub sign-in connection…"}
+                </p>
+              </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-brand-200/70 pt-4">
-                  <span className="text-[11.5px] text-brand-500">
-                    {activeAppSlug
-                      ? "Choose All repositories or Only select repositories on GitHub."
-                      : "Read & pull-request permissions only — you review every PR before merging."}
-                  </span>
+              {hasOneClickOAuth && (
+                <div className="flex justify-end border-t border-brand-200/70 pt-4">
                   <button
                     type="button"
-                    disabled={isRedirectingToGitHub}
+                    disabled={isRedirectingToGitHub || !projectId}
                     onClick={handleOneClickGitHubRedirect}
                     className="inline-flex items-center gap-2 rounded-xl bg-signal-400 px-4 py-2.5 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 cursor-pointer disabled:opacity-50"
                   >
                     {isRedirectingToGitHub ? (
                       <>
                         <RefreshCw size={13} className="animate-spin" />
-                        <span>Opening GitHub.com…</span>
+                        <span>Opening GitHub…</span>
                       </>
                     ) : (
                       <>
@@ -731,110 +604,8 @@ export function GitHubAgentConnectWorkflow({
                     )}
                   </button>
                 </div>
-              </div>
-            ) : (
-              /* Fallback Device Flow when GITHUB_APP_SLUG / GITHUB_CLIENT_SECRET are not yet configured */
-              <div className="rounded-2xl border border-brand-200 bg-surface-2/60 p-5 space-y-4">
-                <div className="space-y-1">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-1 px-2.5 py-0.5 text-[10.5px] font-semibold text-brand-900">
-                    Step 1 of 2 · GitHub.com Authentication
-                  </span>
-                  <h3 className="text-sm font-bold text-brand-950 pt-1">
-                    Authorize Your GitHub Account on github.com
-                  </h3>
-                  <p className="text-xs text-brand-600 leading-relaxed">
-                    Sign in with any GitHub account on{" "}
-                    <span className="font-mono font-semibold text-brand-900">github.com</span>,
-                    complete GitHub&apos;s security/email verification if prompted, and grant
-                    repository access so Fix Engine can open pull requests.
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="space-y-1">
-                      <p className="text-xs font-bold text-brand-950">
-                        One-Time GitHub Verification Code
-                      </p>
-                      <p className="text-[11px] text-brand-500">
-                        Click <span className="font-semibold text-brand-800">Copy Code &amp; Continue on GitHub.com</span>{" "}
-                        below to paste this code on{" "}
-                        <span className="font-mono text-brand-700">github.com/login/device</span>.
-                      </p>
-                    </div>
-
-                    {isStartingDevice ? (
-                      <div className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-surface-2 px-4 py-2.5 text-xs font-medium text-brand-600">
-                        <RefreshCw size={13} className="animate-spin" />
-                        <span>Requesting code…</span>
-                      </div>
-                    ) : userCode ? (
-                      <div className="flex items-center gap-2">
-                        <code className="rounded-xl border-2 border-brand-900 bg-surface-2 px-3.5 py-2 font-mono text-base font-bold tracking-widest text-brand-950 select-all">
-                          {userCode}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(userCode);
-                              setCopiedCode(true);
-                              setTimeout(() => setCopiedCode(false), 2500);
-                            } catch {
-                              // ignore
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-surface-2 px-2.5 py-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 cursor-pointer"
-                          title="Copy verification code"
-                        >
-                          {copiedCode ? <Check size={14} className="text-success-600" /> : <Copy size={14} />}
-                          <span>{copiedCode ? "Copied" : "Copy"}</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={startDeviceSession}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-2 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 cursor-pointer"
-                      >
-                        <RefreshCw size={13} />
-                        <span>Generate Code</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-brand-100 pt-3.5">
-                    <div className="flex items-center gap-2 text-xs text-brand-600">
-                      {isWaitingForGitHub ? (
-                        <>
-                          <RefreshCw size={13} className="animate-spin text-primary-600 shrink-0" />
-                          <span className="font-medium text-primary-800">
-                            Waiting for you to click Authorize on github.com…
-                          </span>
-                        </>
-                      ) : (
-                        <span>
-                          Works with any personal or organization GitHub account (including 2FA &amp; SSO).
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={!userCode || isStartingDevice}
-                      onClick={handleCopyAndOpenGitHub}
-                      className="inline-flex items-center gap-2 rounded-xl bg-signal-400 px-4 py-2.5 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                    >
-                      <span>
-                        {isWaitingForGitHub ? "Re-open GitHub.com" : "Copy Code & Continue on GitHub.com"}
-                      </span>
-                      <ExternalLink size={13} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
+              )}
+            </div>
             {/* Quiet optional Personal Access Token link (zero visual clutter) */}
             <div className="flex items-center justify-end">
               <button

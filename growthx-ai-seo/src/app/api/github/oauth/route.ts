@@ -232,6 +232,13 @@ export async function POST(req: NextRequest) {
         authorizeUrl = `https://github.com/apps/${encodeURIComponent(activeAppSlug)}/installations/new?state=${encodeURIComponent(tx.state)}`;
       }
 
+      if (!authorizeUrl) {
+        return NextResponse.json(
+          { error: "Direct GitHub authorization is not configured. Ask an administrator to finish the GitHub OAuth setup." },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
       const res = NextResponse.json(
         {
           state: tx.state,
