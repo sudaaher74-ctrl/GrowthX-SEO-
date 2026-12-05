@@ -70,7 +70,7 @@ export function TechnicalHealthPillars({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
       {/* Left Hero Card: Technical Health Score */}
-      <div className="lg:col-span-4 rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs flex flex-col justify-between">
+      <div className="kpi-card-tint kpi-tint-health lg:col-span-4 rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs flex flex-col justify-between">
         <div className="flex items-center justify-between">
           <span className="text-[11.5px] font-bold uppercase tracking-wider text-brand-500">
             Site Health Score
@@ -126,7 +126,7 @@ export function TechnicalHealthPillars({
       {/* Right Grid: 4 Core Pillars in tight, balanced 2x2 grid */}
       <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {/* Pillar 1: Bot Access */}
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="kpi-card-tint kpi-tint-bot rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
@@ -166,7 +166,7 @@ export function TechnicalHealthPillars({
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
               <div
-                className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                className="h-full rounded-full bg-success-600 dark:bg-success-400 transition-all duration-500"
                 style={{ width: `${crawlabilityPercent}%` }}
               />
             </div>
@@ -174,7 +174,7 @@ export function TechnicalHealthPillars({
         </div>
 
         {/* Pillar 2: Google Eligibility */}
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="kpi-card-tint kpi-tint-eligibility rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
@@ -217,7 +217,7 @@ export function TechnicalHealthPillars({
         </div>
 
         {/* Pillar 3: Page Speed & Stability */}
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="kpi-card-tint kpi-tint-speed rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
@@ -270,7 +270,7 @@ export function TechnicalHealthPillars({
         </div>
 
         {/* Pillar 4: HTTPS & Safety */}
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="kpi-card-tint kpi-tint-safety rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">

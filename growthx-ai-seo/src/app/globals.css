@@ -682,6 +682,24 @@ a.bg-primary-700:hover {
   background-color: var(--color-signal-500);
 }
 
+/* Technical Health KPI surfaces: distinct soft semantic tints on a shared layout. */
+.kpi-card-tint {
+  background-color: color-mix(in srgb, var(--kpi-tint) 8%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 24%, var(--color-line));
+}
+
+.kpi-tint-health { --kpi-tint: var(--color-warning-500); }
+.kpi-tint-bot { --kpi-tint: var(--color-success-500); }
+.kpi-tint-eligibility { --kpi-tint: var(--color-accent-500); }
+.kpi-tint-speed { --kpi-tint: var(--color-series-6); }
+.kpi-tint-safety { --kpi-tint: var(--color-series-7); }
+
+.dark .kpi-card-tint,
+.dash-dark .kpi-card-tint {
+  background-color: color-mix(in srgb, var(--kpi-tint) 12%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--kpi-tint) 32%, var(--color-line));
+}
+
 /* Matte Black Night Theme for tables, panels, cards and dropdowns */
 .dash-dark .dark\:bg-slate-900,
 .dash-dark .dark\:bg-slate-900\/60,
