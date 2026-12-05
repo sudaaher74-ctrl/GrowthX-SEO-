@@ -26,6 +26,7 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DomainLogo } from "@/components/ui/domain-logo";
 import { useWorkspace } from "@/hooks/use-growthx";
 import { useSubscription, DEFAULT_SUBSCRIPTION_LIMITS } from "@/lib/subscription-engine";
 import { stagingEngine } from "@/lib/staging-engine";
@@ -970,22 +971,7 @@ function matchingCitationDomain(brandName: string | null | undefined, answers: V
 }
 
 function BrandLogo({ name, domain }: { name: string; domain?: string | null }) {
-  const [failed, setFailed] = useState(false);
-  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
-
-  if (!domain || failed) {
-    return <span aria-hidden="true" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 text-[9px] font-bold text-brand-600">{initials}</span>;
-  }
-
-  return (
-    <img
-      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
-      alt=""
-      aria-hidden="true"
-      className="h-5 w-5 shrink-0 rounded-full bg-white object-contain p-0.5"
-      onError={() => setFailed(true)}
-    />
-  );
+  return <DomainLogo domain={domain} name={name} size={20} className="rounded-full" />;
 }
 
 function getEngineCitation(

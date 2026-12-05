@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronDown, Download, ExternalLink, FileSpreadsheet, FileText, Loader2, Printer } from "lucide-react";
 import { ActionButton, Panel, Pill, relativeTime } from "@/components/ui/console";
+import { DomainLogo } from "@/components/ui/domain-logo";
 import { ContentIdeasPanels } from "@/components/content/content-ideas-panels";
 import { ImplementationHandoffPanel } from "@/components/reports/implementation-handoff-panel";
 import { BusinessContextStrip, ReportPlaybookSections } from "@/components/reports/report-playbook-sections";
@@ -457,7 +458,7 @@ function RivalFacts({ rival: r, asked, namedYou }: { rival: IntelReportRival; as
   return (
     <details className="group px-4 py-3">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3">
-        <span className="text-[12.5px] font-semibold text-brand-950">{r.name}</span>
+        <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-brand-950"><DomainLogo domain={r.domain} name={r.name} size={24} className="rounded-md" />{r.name}</span>
         <span className="text-[11px] text-brand-400">{r.domain}</span>
         <span className="ml-auto text-[11px] text-brand-500">
           {a ? `${a.missingTopicsTotal} topics you don't cover` : "needs a crawl of both sites"} · AI: {aiMentionText(r, asked)}

@@ -35,6 +35,7 @@ import { buildGapBlueprint, buildGapItems, buildGapPlan, type GapExecutionBluepr
 import { buildRadarPlan, KIND_LABEL, toRadarItem } from "@/lib/radar-plain";
 import { stagingEngine } from "@/lib/staging-engine";
 import { cn } from "@/lib/utils";
+import { DomainLogo } from "@/components/ui/domain-logo";
 
 type DossierTab = "overview" | "pages" | "gaps" | "changes";
 
@@ -234,9 +235,7 @@ export function CompetitorDossierDrawer({
         {/* Sticky Header */}
         <div className="flex items-start justify-between gap-4 border-b border-brand-200 bg-surface-1 px-6 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-signal-400 text-signal-ink font-mono text-sm font-black shadow-2xs">
-              {displayName.slice(0, 2).toUpperCase()}
-            </div>
+            <DomainLogo domain={competitor.domain} name={displayName} size={44} className="rounded-xl shadow-2xs" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="truncate text-base font-bold text-brand-950">{displayName}</h2>

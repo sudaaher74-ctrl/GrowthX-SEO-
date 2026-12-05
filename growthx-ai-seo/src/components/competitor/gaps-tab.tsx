@@ -14,7 +14,6 @@ import {
   HelpCircle,
   Code2,
   BookOpen,
-  Building2,
   Globe,
   Check,
   CheckCircle2,
@@ -30,6 +29,7 @@ import { buildGapBlueprint, buildGapItems, buildGapPlan, type GapItem, type GapK
 import { stagingEngine } from "@/lib/staging-engine";
 import { useSubscription } from "@/lib/subscription-engine";
 import { cn } from "@/lib/utils";
+import { DomainLogo } from "@/components/ui/domain-logo";
 
 interface SectionTheme {
   icon: typeof FileText;
@@ -433,7 +433,7 @@ export function GapsTab({
                             : "border border-brand-200 bg-surface-2/60 text-brand-500 hover:text-brand-950",
                         )}
                       >
-                        {r.domain === "all" ? <Layers size={10} /> : <Building2 size={10} />}
+                        {r.domain === "all" ? <Layers size={10} /> : <DomainLogo domain={r.domain} name={r.name} size={18} className="rounded-full" />}
                         <span>{r.name}</span>
                       </button>
                     );

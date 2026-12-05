@@ -659,6 +659,29 @@ html.dark [data-nav-active="true"] * {
   color: inherit;
 }
 
+/* Primary actions use the same lime accent as the active sidebar item in both themes. */
+button.bg-primary-600,
+a.bg-primary-600,
+button.bg-primary-700,
+a.bg-primary-700 {
+  background-color: var(--color-signal-400);
+  color: var(--color-signal-ink) !important;
+}
+
+button.bg-primary-600 *,
+a.bg-primary-600 *,
+button.bg-primary-700 *,
+a.bg-primary-700 * {
+  color: var(--color-signal-ink) !important;
+}
+
+button.bg-primary-600:hover,
+a.bg-primary-600:hover,
+button.bg-primary-700:hover,
+a.bg-primary-700:hover {
+  background-color: var(--color-signal-500);
+}
+
 /* Matte Black Night Theme for tables, panels, cards and dropdowns */
 .dash-dark .dark\:bg-slate-900,
 .dash-dark .dark\:bg-slate-900\/60,

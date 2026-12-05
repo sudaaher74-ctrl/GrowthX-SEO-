@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Loader2, RotateCw } from "lucide-react";
 import { api, type TrackedCompetitor } from "@/lib/api-client";
 import { ActionButton, Panel, Pill, StatusNote } from "@/components/ui/console";
+import { DomainLogo } from "@/components/ui/domain-logo";
 
 export function CompetitorSuggestions({ projectId, auditedAt, tracked }: {
   projectId: string;
@@ -59,7 +60,7 @@ export function CompetitorSuggestions({ projectId, auditedAt, tracked }: {
             return <label key={c.domain} className="flex cursor-pointer items-start gap-3 rounded-lg border p-4">
               <input type="checkbox" aria-label={`Select ${c.domain}`} disabled={alreadyTracked || add.isPending} checked={alreadyTracked || selected.includes(c.domain)} onChange={(e) => setSelected((current) => e.target.checked ? [...current, c.domain] : current.filter((d) => d !== c.domain))} className="mt-1" />
               <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-brand-950">{c.name}</span><Pill>{alreadyTracked ? "Tracking" : c.verificationLevel === "content" ? "Website checked" : "Website reachable"}</Pill></div>
+                <div className="flex flex-wrap items-center gap-2"><DomainLogo domain={c.domain} name={c.name} size={28} /><span className="text-sm font-semibold text-brand-950">{c.name}</span><Pill>{alreadyTracked ? "Tracking" : c.verificationLevel === "content" ? "Website checked" : "Website reachable"}</Pill></div>
                 <a href={`https://${c.domain}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="break-all text-xs text-brand-600 underline">{c.domain}</a>
                 <p className="text-xs leading-relaxed text-brand-500">{c.description}</p>
                 {c.location && <p className="text-xs text-brand-400">{c.location}</p>}

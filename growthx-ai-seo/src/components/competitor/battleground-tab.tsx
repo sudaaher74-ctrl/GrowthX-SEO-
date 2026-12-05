@@ -28,6 +28,7 @@ import { buildGapItems } from "@/lib/gaps-plain";
 import { useLatestCrawl, useProgrammaticMatrix, useWorkspace } from "@/hooks/use-growthx";
 import { useSubscription } from "@/lib/subscription-engine";
 import { cn } from "@/lib/utils";
+import { DomainLogo } from "@/components/ui/domain-logo";
 
 const MAX_RIVALS = 5;
 const SERIES_BAR = ["bg-series-1", "bg-series-2", "bg-series-3", "bg-series-4", "bg-series-5"];
@@ -274,8 +275,9 @@ export function BattlegroundTab({
             </div>
           </div>
           <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="truncate text-base font-extrabold text-brand-950">
-              {strongestRival ? strongestRival.name || strongestRival.domain : "—"}
+            <span className="inline-flex min-w-0 items-center gap-2 truncate text-base font-extrabold text-brand-950">
+              {strongestRival && <DomainLogo domain={strongestRival.domain} name={strongestRival.name || strongestRival.domain} size={28} />}
+              <span className="truncate">{strongestRival ? strongestRival.name || strongestRival.domain : "—"}</span>
             </span>
             {strongestRival && (
               <button
@@ -444,10 +446,8 @@ export function BattlegroundTab({
                   {/* YOUR SITE BASELINE ROW */}
                   <tr className="bg-signal-400/5 transition-colors hover:bg-signal-400/10">
                     <td className="py-3.5 pl-4 pr-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-signal-400 text-[10px] font-black text-signal-ink">
-                          YOU
-                        </div>
+                        <div className="flex items-center gap-2.5">
+                        <DomainLogo domain={domain} name={brand || domain} size={32} className="rounded-lg" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-brand-950 truncate max-w-[160px]">
@@ -520,9 +520,10 @@ export function BattlegroundTab({
                             <button
                               type="button"
                               onClick={() => setInspectingId(c.id)}
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-[11px] font-bold text-brand-950 border border-brand-200/60 group-hover:bg-signal-400 group-hover:text-signal-ink transition-colors cursor-pointer"
+                              className="inline-flex shrink-0 rounded-lg focus-visible:outline-2 focus-visible:outline-primary-600"
+                              aria-label={`Inspect ${name}`}
                             >
-                              {name.charAt(0).toUpperCase()}
+                              <DomainLogo domain={c.domain} name={name} size={32} className="rounded-lg" />
                             </button>
                             <div className="min-w-0">
                               <button

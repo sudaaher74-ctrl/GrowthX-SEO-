@@ -4,11 +4,8 @@ import { useState } from "react";
 import { ApiError } from "@/lib/api-client";
 
 /**
- * The agency console is a light-only design, so there is no theme provider.
- *
- * next-themes was removed deliberately: it injects an inline <script> to avoid
- * a flash of the wrong theme, and React 19 logs that as a console error on
- * every render. With a single theme there is nothing to prevent a flash of.
+ * The root layout bootstraps the saved day/night theme before hydration;
+ * this provider owns only the shared React Query client.
  */
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => {

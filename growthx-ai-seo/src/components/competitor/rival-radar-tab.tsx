@@ -18,6 +18,7 @@ import { ActionButton, Kpi, Panel, Pill, relativeTime } from "@/components/ui/co
 import { api, type RivalMove, type TrackedCompetitor } from "@/lib/api-client";
 import { buildRadarPlan, KIND_LABEL, toRadarItem, type RadarItem } from "@/lib/radar-plain";
 import { stagingEngine } from "@/lib/staging-engine";
+import { DomainLogo } from "@/components/ui/domain-logo";
 
 const KIND_TONE: Record<RivalMove["kind"], "default" | "good" | "bad" | "warn" | "info"> = {
   NEW_PAGE: "info",
@@ -150,6 +151,7 @@ export function RivalRadarTab({
                   }`}
                   style={{ borderColor: on ? undefined : "var(--border-color)" }}
                 >
+                  {w.domain !== "all" && <DomainLogo domain={w.domain} name={w.name} size={18} className="rounded-full" />}
                   {w.name} <span className={on ? "text-signal-ink/80" : "text-brand-400"}>· {n}</span>
                 </button>
               );

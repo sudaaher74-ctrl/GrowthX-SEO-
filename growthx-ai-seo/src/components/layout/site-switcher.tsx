@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, ChevronsUpDown, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DomainLogo } from "@/components/ui/domain-logo";
 import { api } from "@/lib/api-client";
 import { usePortfolio, useWorkspace, useDeleteProject } from "@/hooks/use-growthx";
 
@@ -96,8 +97,8 @@ export function SiteSwitcher({ variant = "block", onDone }: { variant?: "block" 
         )}
         style={{ borderColor: "var(--border-color)" }}
       >
-        <span className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-brand-200 bg-brand-100 font-mono text-[9.5px] font-bold text-brand-800">
-          {selected ? initialsOf(selected.name) : "—"}
+        <span className="relative block h-7 w-7 shrink-0">
+          <DomainLogo domain={clientRow?.domain ?? selected?.name} name={selected?.name ?? "Website"} size={28} className="h-full w-full rounded-lg" />
           {selected && (
             <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-success-500 ring-2 ring-surface-1" />
           )}
@@ -202,9 +203,7 @@ export function SiteSwitcher({ variant = "block", onDone }: { variant?: "block" 
                             }}
                             className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left"
                           >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-brand-200 bg-surface-2 font-mono text-[8.5px] font-bold text-brand-700">
-                              {client.initials}
-                            </span>
+                            <DomainLogo domain={client.domain ?? client.name} name={client.name} size={24} className="rounded-md text-[8.5px]" />
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-[11.5px] font-semibold text-brand-950">
                                 {client.name}
@@ -273,11 +272,4 @@ export function SiteSwitcher({ variant = "block", onDone }: { variant?: "block" 
       )}
     </div>
   );
-}
-
-function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return "?";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
 }

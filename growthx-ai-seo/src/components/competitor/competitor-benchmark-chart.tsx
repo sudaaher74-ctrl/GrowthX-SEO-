@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { CompetitorWebsite, TrackedCompetitor } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { DomainLogo } from "@/components/ui/domain-logo";
 
 type MetricId = "health" | "pages" | "pageTypes" | "reviews" | "aiCitations";
 
@@ -20,66 +21,6 @@ const METRICS: MetricConfig[] = [
   { id: "reviews", label: "Google Reviews", format: (value) => Math.round(value).toLocaleString() },
   { id: "aiCitations", label: "AI Share", max: 100, format: (value) => `${Math.round(value)}%` },
 ];
-
-function getInitials(name: string): string {
-  return name
-    .trim()
-    .split(/[\s.-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("") || "?";
-}
-
-function faviconUrl(domain: string): string | null {
-  try {
-    const hostname = new URL(domain.includes("://") ? domain : `https://${domain}`).hostname;
-    if (!hostname || !hostname.includes(".")) return null;
-    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`;
-  } catch {
-    return null;
-  }
-}
-
-function CompanyMark({ name, domain, isYou }: { name: string; domain: string; isYou: boolean }) {
-  const [failed, setFailed] = useState(false);
-  const src = faviconUrl(domain);
-
-  if (!src || failed) {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[10px] font-bold",
-          isYou
-            ? "border-success-500/25 bg-success-500/10 text-success-600"
-            : "border-brand-200 bg-surface-1 text-brand-500",
-        )}
-      >
-        {getInitials(name)}
-      </span>
-    );
-  }
-
-  return (
-    <span
-      className={cn(
-        "inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-white p-1",
-        isYou ? "border-success-500/25" : "border-brand-200",
-      )}
-    >
-      <img
-        src={src}
-        alt=""
-        aria-hidden="true"
-        loading="lazy"
-        decoding="async"
-        className="h-full w-full object-contain"
-        onError={() => setFailed(true)}
-      />
-    </span>
-  );
-}
 
 export function CompetitorBenchmarkChart({
   yourBrand,
@@ -189,14 +130,14 @@ export function CompetitorBenchmarkChart({
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] font-medium text-brand-500">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-success-500" /> Your site
+              <span className="h-2 w-2 rounded-full bg-success-600 dark:bg-success-400" /> Your site
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-accent-500" /> Tracked rival
             </span>
             {yourValue != null && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-3 w-px border-l border-dashed border-success-600" /> Your baseline
+                <span className="h-3 w-px border-l border-dashed border-success-600 dark:border-success-400" /> Your baseline
               </span>
             )}
           </div>
@@ -244,7 +185,7 @@ export function CompetitorBenchmarkChart({
             >
               <div className="mb-2.5 flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <CompanyMark name={row.name} domain={row.domain} isYou={row.isYou} />
+                  <DomainLogo name={row.name} domain={row.domain} size={36} className={row.isYou ? "border-success-500/30" : ""} />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="break-words text-[12px] font-semibold text-brand-950">{row.name}</span>
@@ -291,7 +232,7 @@ export function CompetitorBenchmarkChart({
                 <div
                   className={cn(
                     "absolute inset-y-0 left-0 rounded-full transition-[width] duration-300",
-                    row.isYou ? "bg-success-500" : "bg-accent-500",
+                    row.isYou ? "bg-success-600 dark:bg-success-400" : "bg-accent-500",
                   )}
                   style={{ width: `${width}%` }}
                 />

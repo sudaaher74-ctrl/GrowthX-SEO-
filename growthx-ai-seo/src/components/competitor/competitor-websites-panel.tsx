@@ -16,6 +16,7 @@ import {
 import { Panel, relativeTime } from "@/components/ui/console";
 import { api, type CompetitorWebsite, type SiteReadStatus } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { DomainLogo } from "@/components/ui/domain-logo";
 
 const ACTIVE: SiteReadStatus[] = ["READING", "QUEUED"];
 /**
@@ -221,13 +222,6 @@ function SiteCard({
   const displayName = (site.name || site.domain || (you ? "Your website" : "Competitor")).trim();
   const displayDomain = (site.domain || displayName).trim();
   const pageTypes = Array.isArray(site.pageTypes) ? site.pageTypes : [];
-  const initials =
-    displayName
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("") || (you ? "YOU" : "VS");
-
   const diffPages =
     !you && site.pagesRead != null && yourPages != null ? site.pagesRead - yourPages : null;
 
@@ -250,16 +244,7 @@ function SiteCard({
         {/* Header: Avatar, Name, Domain, Status */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div
-              className={cn(
-                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-mono text-[12px] font-bold shadow-xs border",
-                you
-                  ? "bg-signal-400 text-signal-ink border-signal-400/50"
-                  : "bg-brand-100 text-brand-950 border-brand-200/60",
-              )}
-            >
-              {initials}
-            </div>
+            <DomainLogo domain={displayDomain} name={displayName} size={40} className={you ? "border-success-500/30 shadow-xs" : "shadow-xs"} />
             <div className="min-w-0 flex-1">
               <h3 className="break-words text-[14.5px] font-bold text-brand-950 tracking-tight" title={displayName}>
                 {displayName}

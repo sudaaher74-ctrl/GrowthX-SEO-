@@ -2,8 +2,10 @@
 
 How to add something to this app so it looks like it was always there.
 
-This is a **light-only** product (`src/components/providers.tsx` — there is no
-theme provider and no toggle). Anything you write is rendered on white.
+The console supports **day and night themes**. `src/hooks/use-theme.ts` applies
+the selected mode to the document root, and `src/app/globals.css` owns the
+theme tokens and dark-surface overrides. Use those tokens so both modes stay
+in sync.
 
 ---
 
@@ -57,8 +59,8 @@ for new code.**
 | Text, primary | `text-brand-950` | `text-slate-900` (#0f172a — blue-tinted) |
 | Text, secondary | `text-brand-600` / `text-brand-500` | `text-slate-600` |
 | Text, muted / meta | `text-brand-400` | `text-slate-400` |
-| Primary button, active tab / nav item, selected toggle | `bg-primary-600 text-white`, hover `bg-primary-700` | `bg-brand-950` (black), `bg-blue-600` |
-| Soft selected state (active nav item, selected pill) | `bg-primary-50 text-primary-700` | `bg-brand-100` |
+| Primary button, active tab / nav item, selected toggle | `bg-signal-400 text-signal-ink`, hover `bg-signal-500` | `bg-brand-950` (black), `bg-blue-600` |
+| Soft selected state (secondary selected pill) | `bg-primary-50 text-primary-700` | `bg-brand-100` |
 | Page background (behind panels) | `var(--color-canvas)` | `bg-brand-50` |
 | Panel background | `bg-white` | — |
 | Recessed background | `bg-brand-50` / `bg-brand-100` | `bg-slate-50` |
@@ -69,11 +71,11 @@ for new code.**
 | Broken / failing | `error-600` | `red-600` |
 | Chart series | `--color-series-1` … `-8` | a typed hex |
 
-**Primary is the brand colour, and it is for action and location only.** It
-marks the thing to click and where you are — not text, not panels. Body text
-stays `brand-950`. The console used to use `brand-950` for both, which is why it
-read as black-and-white. The ten `--color-primary-*` values in `globals.css` are
-the one place to change the brand colour.
+**Signal is the action and location colour.** It marks primary actions and
+where you are. `bg-primary-600` buttons are normalized to this accent in
+`globals.css` for consistency with `signal-400` buttons and the selected
+sidebar item. The blue primary scale remains useful for informational states.
+Body text stays `brand-950`.
 
 `text-slate-900` is `#0f172a` and carries a blue cast; `text-brand-950` is
 `#09090b` and is neutral. Put them in adjacent cards and the mismatch is
@@ -204,9 +206,9 @@ Worth knowing so you don't copy it:
   `rounded-lg border px-3 py-1.5 text-[12px] font-medium text-brand-600
   hover:bg-brand-100`. Follow the hand-rolled form for now; the component needs
   a pass of its own.
-- **Dead `dark:` variants.** 37 files carry `dark:` classes and `globals.css`
-  has a full `.dark` block, but nothing ever adds the `.dark` class. Don't add
-  more. Removing them, or restoring a real toggle, is an open decision.
+- **Legacy `dark:` variants.** Some files carry `dark:` classes alongside the
+  live theme tokens. Prefer token utilities over adding more one-off dark
+  overrides.
 - **~7,000 stock-palette classes** remain in existing files. They are
   baselined, not blessed — see below.
 - **Two `PageHeader`s and two panel components.** See the correction above.
