@@ -35,5 +35,5 @@ const kpis = renderToStaticMarkup(React.createElement(PagesKpis, {
   duplicatesCount: 0, canonicalizedCount: 0,
 }));
 assert.match(kpis, />757</);
-assert.match(kpis, /Status counts below describe the loaded pages/);
+assert.match(kpis, /Crawled pages and their response status/);
 console.log('Crawl totals: 6 count cases and rendered dashboard card passed.');
