@@ -111,7 +111,7 @@ export function OrganicSearchCharts({
       impressions: q.impressions,
       position: q.position,
       ctrPct: Math.round((q.ctr || 0) * 1000) / 10,
-      color: hasClicks ? "var(--color-success-500)" : "var(--color-accent-500)",
+      color: hasClicks ? "var(--color-query-bar)" : "var(--color-accent-500)",
     }));
   }, [activeMode.id, allQueries, strikingQueries, ctrOpportunities]);
 

@@ -66,6 +66,7 @@
   --color-success-400: #88b9a0;
   --color-success-500: #63977d;
   --color-success-600: #4b7d64;
+  --color-query-bar: #63977d;
 
   /* Amber warning */
   --color-warning-400: #fbbf24;
@@ -140,7 +141,7 @@
 
 /* ───── CSS Custom Properties for theming ───── */
 :root {
-  /* Charcoal actions match the reference; dark mode overrides these with mint. */
+  /* Charcoal actions stay neutral in both themes. */
   --color-action-bg: #252b28;
   --color-action-hover: #151a18;
   --color-action-ink: #ffffff;
@@ -187,11 +188,11 @@
 }
 
 .dark {
-  --bg-base: #101612;
-  --bg-subtle: #171e1a;
-  --bg-muted: #1d2621;
-  --bg-overlay: rgba(16, 22, 18, 0.95);
-  --bg-glass: rgba(23, 30, 26, 0.82);
+  --bg-base: #0c0c0d;
+  --bg-subtle: #141416;
+  --bg-muted: #1b1b1e;
+  --bg-overlay: rgba(12, 12, 13, 0.95);
+  --bg-glass: rgba(20, 20, 22, 0.82);
 
   --border-color: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.12);
@@ -201,19 +202,19 @@
   --text-muted: #71717a;
   --text-inverse: #0a0a0a;
 
-  --surface-1: #171e1a;
-  --surface-2: #1d2621;
-  --surface-3: #242f29;
+  --surface-1: #141416;
+  --surface-2: #1b1b1e;
+  --surface-3: #222226;
 
-  --sidebar-bg: #131a16;
-  --sidebar-border: #303b34;
-  --sidebar-item-hover: #1d2621;
-  --sidebar-item-active: #d9eee2;
+  --sidebar-bg: #101012;
+  --sidebar-border: #303034;
+  --sidebar-item-hover: #1b1b1e;
+  --sidebar-item-active: #242427;
   --sidebar-text: #a1a1aa;
-  --sidebar-text-active: #1b2921;
+  --sidebar-text-active: #fafafa;
 
-  --card-bg: #171e1a;
-  --card-border: #303b34;
+  --card-bg: #141416;
+  --card-border: #303034;
   --card-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.4), 0 1px 2px -1px rgba(0, 0, 0, 0.3);
   --card-shadow-hover: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
 
@@ -586,10 +587,10 @@ aside button:focus-visible,
 .dark,
 html.dark,
 :root.dark {
-  --color-brand-50: #171b22;
-  --color-brand-100: #1c2027;
-  --color-brand-200: #262b34;
-  --color-brand-300: #3a404a;
+  --color-brand-50: #171719;
+  --color-brand-100: #222226;
+  --color-brand-200: #303034;
+  --color-brand-300: #414146;
   --color-brand-400: #8f97a4;
   --color-brand-500: #a9b0bc;
   --color-brand-600: #c4cad3;
@@ -598,29 +599,30 @@ html.dark,
   --color-brand-900: #f2f4f0;
   --color-brand-950: #fafafa;
 
-  --color-primary-50: #171e1a;
-  --color-primary-100: #1d2621;
-  --color-primary-200: #29352e;
-  --color-primary-300: #3c4a41;
+  --color-primary-50: #171719;
+  --color-primary-100: #222226;
+  --color-primary-200: #303034;
+  --color-primary-300: #414146;
   --color-primary-400: #a8b6ad;
   --color-primary-500: #c0cdc4;
   --color-primary-600: #d5e1d9;
   --color-primary-700: #e4eee8;
 
-  --color-surface-1: #171e1a;
-  --color-surface-2: #1d2621;
-  --color-surface-3: #242f29;
-  --color-kpi-neutral: #1d2c23;
-  --color-line: #303b34;
-  --color-line-strong: #435047;
-  --color-canvas: #101612;
-  --border-color: #303b34;
-  --color-action-bg: #d9eee2;
-  --color-action-hover: #c3e2cf;
-  --color-action-ink: #1b2921;
-  --color-signal-400: #d9eee2;
-  --color-signal-500: #c3e2cf;
-  --color-signal-ink: #1b2921;
+  --color-surface-1: #141416;
+  --color-surface-2: #1b1b1e;
+  --color-surface-3: #222226;
+  --color-kpi-neutral: #1b1b1e;
+  --color-line: #303034;
+  --color-line-strong: #414146;
+  --color-canvas: #0c0c0d;
+  --border-color: #303034;
+  --color-action-bg: #242427;
+  --color-action-hover: #303034;
+  --color-action-ink: #fafafa;
+  --color-signal-400: #242427;
+  --color-signal-500: #303034;
+  --color-signal-ink: #fafafa;
+  --color-query-bar: #55555b;
 
   --color-success-400: #8cbda1;
   --color-success-500: #75a88b;
@@ -697,8 +699,8 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 }
 .dark .kpi-card-tint.kpi-tint-success,
 .dash-dark .kpi-card-tint.kpi-tint-success {
-  background-color: color-mix(in srgb, var(--kpi-tint) 13%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 34%, var(--color-line));
+  background-color: var(--color-surface-2);
+  border-color: var(--color-line);
 }
 
 /* Data cards stay neutral by default. Semantic tints are opt-in per verified
@@ -724,15 +726,20 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   background-color: color-mix(in srgb, var(--color-accent-500) 13%, var(--color-surface-1));
   border-color: color-mix(in srgb, var(--color-accent-500) 34%, var(--color-line));
 }
+.dark .platform-data-card[data-tone="good"],
+.dash-dark .platform-data-card[data-tone="good"] {
+  background-color: var(--color-surface-2);
+  border-color: var(--color-line);
+}
 
-/* Matte Black Night Theme for tables, panels, cards and dropdowns */
+/* Neutral dark surfaces for legacy tables, panels, cards and dropdowns */
 .dash-dark .dark\:bg-slate-900,
 .dash-dark .dark\:bg-slate-900\/60,
 .dash-dark .dark\:bg-slate-900\/50,
 .dash-dark .bg-slate-900,
 .dark .dash-dark .dark\:bg-slate-900,
 .dash-dark.dark .dark\:bg-slate-900 {
-  background-color: #171e1a !important;
+  background-color: #141416 !important;
 }
 
 .dash-dark .dark\:bg-slate-800,
@@ -742,14 +749,14 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark .bg-slate-800,
 .dark .dash-dark .dark\:bg-slate-800,
 .dash-dark.dark .dark\:bg-slate-800 {
-  background-color: #1d2621 !important;
+  background-color: #1b1b1e !important;
 }
 
 .dash-dark .dark\:hover\:bg-slate-800\/40:hover,
 .dash-dark .hover\:bg-slate-800\/40:hover,
 .dash-dark .dark\:hover\:bg-slate-700:hover,
 .dash-dark tbody tr:hover {
-  background-color: #202a24 !important;
+  background-color: #222226 !important;
 }
 
 .dash-dark .dark\:border-slate-800,
@@ -760,7 +767,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark.dark .dark\:border-slate-800,
 .dark .dash-dark .dark\:border-slate-700,
 .dash-dark.dark .dark\:border-slate-700 {
-  border-color: #303b34 !important;
+  border-color: #303034 !important;
 }
 
 .dash-dark .dark\:bg-blue-950\/20 {
@@ -768,7 +775,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 }
 
 .dash-dark select option {
-  background-color: #171e1a !important;
+  background-color: #141416 !important;
   color: #e6eee9 !important;
 }
 
