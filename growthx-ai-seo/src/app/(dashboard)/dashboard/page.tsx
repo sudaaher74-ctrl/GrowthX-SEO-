@@ -559,6 +559,7 @@ export default function UnifiedDashboardPage() {
         {/* 1. Site Health */}
         <Link
           href="/website"
+          data-kpi="health"
           className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">
@@ -597,6 +598,7 @@ export default function UnifiedDashboardPage() {
         {/* 2. Google Clicks */}
         <Link
           href="/organic-search"
+          data-kpi="search"
           className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">
@@ -641,6 +643,7 @@ export default function UnifiedDashboardPage() {
         {/* 3. Website Visits */}
         <Link
           href="/traffic"
+          data-kpi="traffic"
           className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">
@@ -677,6 +680,7 @@ export default function UnifiedDashboardPage() {
         {/* 4. AI Visibility & Referrals */}
         <Link
           href="/ai-visibility"
+          data-kpi="ai"
           className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">

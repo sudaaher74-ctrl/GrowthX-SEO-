@@ -59,10 +59,10 @@ for new code.**
 | Text, primary | `text-brand-950` | `text-slate-900` (#0f172a — blue-tinted) |
 | Text, secondary | `text-brand-600` / `text-brand-500` | `text-slate-600` |
 | Text, muted / meta | `text-brand-400` | `text-slate-400` |
-| Primary button, active tab / nav item, selected toggle | `--color-action-bg` with white text | `bg-signal-400` / `bg-blue-600` |
+| Primary button, active tab / nav item, selected toggle | `--color-action-bg` / `--color-action-ink` | hard-coded action colors |
 | Soft selected state (secondary selected pill) | `bg-primary-50 text-primary-700` | `bg-brand-100` |
 | Page background (behind panels) | `var(--color-canvas)` | `bg-brand-50` |
-| Panel background | `bg-white` | — |
+| Panel background | `bg-surface-1` | hard-coded white in both themes |
 | Recessed background | `bg-brand-50` / `bg-brand-100` | `bg-slate-50` |
 | Hairline border | bare `border` | `border-slate-200` |
 | Informational | `accent-600` | `blue-600` |
@@ -71,20 +71,27 @@ for new code.**
 | Broken / failing | `error-600` | `red-600` |
 | Chart series | `--color-series-1` … `-8` | a typed hex |
 
-**Charcoal is the action and location colour.** It marks primary actions and
-where you are, matching the active sidebar item in both themes. Legacy
-`bg-primary-*`, `bg-accent-600`, `bg-blue-600`, and `bg-signal-400` buttons and
-links are normalized to `--color-action-bg` in `globals.css`. Use semantic
-success, warning, error, and chart-series colors for data meaning.
-Shared `Kpi` cards and standalone metric groups use `platform-data-card`, a
-restrained five-color tint rotation (amber, mint, blue, violet, orange) in both
-themes. Apply it to KPI and analytics summary cards throughout the platform.
-Keep large content panels neutral, and preserve status/chart colors where they
-encode meaning.
+**Actions stay legible across themes.** Day mode uses ink (`#11121a`) with
+white text; night mode uses lavender (`#cdbdff`) with dark ink (`#171421`).
+The button shape and hierarchy stay the same. `bg-signal-400` represents the
+selected/action accent and follows these theme tokens. Legacy
+`bg-primary-*`, `bg-accent-600`, and `bg-blue-600` action buttons and links are
+normalized to `--color-action-bg` in `globals.css`.
+
+The four executive KPI identities keep fixed hues: Site Health lime
+(`--color-kpi-health`), Search warm yellow (`--color-kpi-search`), Traffic
+lavender (`--color-kpi-traffic`), and AI Visibility pale blue (`--color-kpi-ai`).
+Day values are `#e5f5bd`, `#fff0c7`, `#e9e1ff`, and `#e1efff`; night values
+are `#293620`, `#352d1c`, `#30273e`, and `#203244` in the same order.
+Use `data-kpi="health|search|traffic|ai"` for these fixed domain identities.
+Semantic `data-tone="good|warn|danger|info"` remains for verified status:
+good uses health lime, warn uses search yellow, danger stays red, and info uses
+AI blue. Dark mode uses muted dark tints of the same hues. Keep large content
+panels neutral, and preserve chart/status colors where they encode meaning.
 Body text stays `brand-950`.
 
 `text-slate-900` is `#0f172a` and carries a blue cast; `text-brand-950` is
-`#09090b` and is neutral. Put them in adjacent cards and the mismatch is
+`#11121a` and is neutral. Put them in adjacent cards and the mismatch is
 visible without a colour picker. That is the whole problem in one line.
 
 **Borders never need a colour.** `globals.css` sets the default border colour

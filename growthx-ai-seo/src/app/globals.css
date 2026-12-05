@@ -18,44 +18,44 @@
   --font-display: "DM Sans", "Inter", sans-serif;
   --font-mono: "Geist Mono", "JetBrains Mono", monospace;
 
-  /* Brand Palette (Premium Zinc/Slate mix) */
+  /* Brand Palette (neutral ink) */
   --color-brand-50: #fafafa;
-  --color-brand-100: #f4f4f5;
-  --color-brand-200: #e4e4e7;
-  --color-brand-300: #d4d4d8;
-  --color-brand-400: #a1a1aa;
-  --color-brand-500: #71717a;
-  --color-brand-600: #52525b;
-  --color-brand-700: #3f3f46;
-  --color-brand-800: #27272a;
-  --color-brand-900: #18181b;
-  --color-brand-950: #09090b;
+  --color-brand-100: #f0f1f4;
+  --color-brand-200: #e2e4e9;
+  --color-brand-300: #d0d3dc;
+  --color-brand-400: #999daa;
+  --color-brand-500: #707483;
+  --color-brand-600: #565a68;
+  --color-brand-700: #3c3f4b;
+  --color-brand-800: #292b35;
+  --color-brand-900: #1b1c24;
+  --color-brand-950: #11121a;
 
-  /* Primary - Indigo (brand colour).
-     The colour of the thing to click and of where you are: primary buttons,
-     the active nav item and tab, selected toggles, the logo mark. These all
-     used to be brand-950 (near-black), which is what made the console read as
-     near-black active treatment and a soft mint action palette. */
-  --color-primary-50: #f1f7f4;
-  --color-primary-100: #e6efea;
-  --color-primary-200: #d4e1da;
-  --color-primary-300: #b8cbc0;
-  --color-primary-400: #879c8f;
-  --color-primary-500: #5c7065;
-  --color-primary-600: #405248;
-  --color-primary-700: #303f36;
-  --color-primary-800: #25332b;
-  --color-primary-900: #1d2922;
+  /* Lavender is the selection accent; primary actions stay ink in day mode. */
+  --color-primary-50: #f7f4ff;
+  --color-primary-100: #eee9ff;
+  --color-primary-200: #ded5ff;
+  --color-primary-300: #c9baff;
+  --color-primary-400: #ab94ff;
+  --color-primary-500: #8c70ee;
+  --color-primary-600: #7355d4;
+  --color-primary-700: #6044b4;
+  --color-primary-800: #4d3790;
+  --color-primary-900: #392866;
 
-  /* Signal - the single accent of the dashboard's dark theme (see .dash-dark).
-     `signal-ink` is the text colour that sits on it. */
-  --color-signal-400: #252b28;
-  --color-signal-500: #151a18;
+  /* Signal powers selected controls and primary actions in both themes. */
+  --color-signal-400: #11121a;
+  --color-signal-500: #292b35;
   --color-signal-ink: #ffffff;
 
-  /* The page behind the panels. A faint cool tint, so white panels lift off it
-     instead of sitting grey-on-grey. */
-  --color-canvas: #f1f4f2;
+  /* KPI identity colors. These follow the same roles on every dashboard page. */
+  --color-kpi-health: #e5f5bd;
+  --color-kpi-search: #fff0c7;
+  --color-kpi-traffic: #e9e1ff;
+  --color-kpi-ai: #e1efff;
+
+  /* The page behind the panels. Keep it neutral so tinted KPI cards read clearly. */
+  --color-canvas: #f5f6f8;
 
   /* Muted powder blue for information and comparison data. */
   --color-accent-400: #9fc5d3;
@@ -80,12 +80,12 @@
 
   /* Surfaces, as theme colours so `bg-surface-1` resolves like any other token. */
   --color-surface-1: #ffffff;
-  --color-surface-2: #f8faf9;
-  --color-surface-3: #eff3f1;
+  --color-surface-2: #f8f8fa;
+  --color-surface-3: #f0f1f4;
 
   /* Hairlines. Named so `border-line` reads as intent, not as a grey. */
-  --color-line: #e5e7eb;
-  --color-line-strong: #d1d5db;
+  --color-line: #e5e6eb;
+  --color-line-strong: #d0d2da;
 
   /* Semantic tints and deep tones.
      Every status in the product is one of these four; without the 50 and 700
@@ -141,26 +141,26 @@
 
 /* ───── CSS Custom Properties for theming ───── */
 :root {
-  /* Charcoal actions stay neutral in both themes. */
-  --color-action-bg: #252b28;
-  --color-action-hover: #151a18;
+  /* Day mode uses high-contrast ink actions; night mode swaps to lavender. */
+  --color-action-bg: #11121a;
+  --color-action-hover: #292b35;
   --color-action-ink: #ffffff;
   /* Backgrounds */
-  --bg-base: #f1f4f2;
-  --bg-subtle: #fafcfb;
-  --bg-muted: #edf1ef;
+  --bg-base: #f5f6f8;
+  --bg-subtle: #fbfbfc;
+  --bg-muted: #f0f1f4;
   --bg-overlay: rgba(255, 255, 255, 0.95);
   --bg-glass: rgba(255, 255, 255, 0.75);
-  --color-kpi-neutral: #eef2ef;
+  --color-kpi-neutral: #f2f3f6;
 
   /* Borders */
   --border-color: var(--color-line);
   --border-strong: var(--color-line-strong);
 
   /* Text */
-  --text-primary: #09090b;
-  --text-secondary: #52525b;
-  --text-muted: #a1a1aa;
+  --text-primary: #11121a;
+  --text-secondary: #565a68;
+  --text-muted: #999daa;
   --text-inverse: #ffffff;
 
   /* Surfaces */
@@ -170,15 +170,15 @@
 
   /* Sidebar */
   --sidebar-bg: #ffffff;
-  --sidebar-border: #e1e7e3;
-  --sidebar-item-hover: #f3f6f4;
-  --sidebar-item-active: #e9efeb;
-  --sidebar-text: #52525b;
-  --sidebar-text-active: #09090b;
+  --sidebar-border: #e5e6eb;
+  --sidebar-item-hover: #f3f3f6;
+  --sidebar-item-active: #11121a;
+  --sidebar-text: #565a68;
+  --sidebar-text-active: #ffffff;
 
   /* Card */
   --card-bg: #ffffff;
-  --card-border: #e5e7eb;
+  --card-border: #e5e6eb;
   --card-shadow: var(--shadow-card);
   --card-shadow-hover: var(--shadow-card-hover);
 
@@ -188,11 +188,11 @@
 }
 
 .dark {
-  --bg-base: #0c0c0d;
-  --bg-subtle: #141416;
-  --bg-muted: #1b1b1e;
-  --bg-overlay: rgba(12, 12, 13, 0.95);
-  --bg-glass: rgba(20, 20, 22, 0.82);
+  --bg-base: #0d0e12;
+  --bg-subtle: #15171d;
+  --bg-muted: #1c1e25;
+  --bg-overlay: rgba(13, 14, 18, 0.95);
+  --bg-glass: rgba(21, 23, 29, 0.84);
 
   --border-color: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.12);
@@ -202,23 +202,35 @@
   --text-muted: #71717a;
   --text-inverse: #0a0a0a;
 
-  --surface-1: #141416;
-  --surface-2: #1b1b1e;
-  --surface-3: #222226;
+  --surface-1: #15171d;
+  --surface-2: #1c1e25;
+  --surface-3: #252832;
 
-  --sidebar-bg: #101012;
-  --sidebar-border: #303034;
-  --sidebar-item-hover: #1b1b1e;
-  --sidebar-item-active: #242427;
-  --sidebar-text: #a1a1aa;
-  --sidebar-text-active: #fafafa;
+  --sidebar-bg: #101116;
+  --sidebar-border: #292b33;
+  --sidebar-item-hover: #1b1d24;
+  --sidebar-item-active: #cdbdff;
+  --sidebar-text: #a9adba;
+  --sidebar-text-active: #171421;
 
-  --card-bg: #141416;
-  --card-border: #303034;
+  --card-bg: #15171d;
+  --card-border: #292b33;
   --card-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.4), 0 1px 2px -1px rgba(0, 0, 0, 0.3);
   --card-shadow-hover: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
 
-  --scrollbar-thumb: #3f3f46;
+  --color-kpi-neutral: #191b21;
+  --color-kpi-health: #293620;
+  --color-kpi-search: #352d1c;
+  --color-kpi-traffic: #30273e;
+  --color-kpi-ai: #203244;
+  --color-action-bg: #cdbdff;
+  --color-action-hover: #ddd2ff;
+  --color-action-ink: #171421;
+  --color-signal-400: #cdbdff;
+  --color-signal-500: #ddd2ff;
+  --color-signal-ink: #171421;
+
+  --scrollbar-thumb: #424550;
   --scrollbar-track: transparent;
 }
 
@@ -587,41 +599,45 @@ aside button:focus-visible,
 .dark,
 html.dark,
 :root.dark {
-  --color-brand-50: #171719;
-  --color-brand-100: #222226;
-  --color-brand-200: #303034;
-  --color-brand-300: #414146;
-  --color-brand-400: #8f97a4;
-  --color-brand-500: #a9b0bc;
-  --color-brand-600: #c4cad3;
-  --color-brand-700: #d5dae2;
-  --color-brand-800: #e6e9ee;
-  --color-brand-900: #f2f4f0;
-  --color-brand-950: #fafafa;
+  --color-brand-50: #17181e;
+  --color-brand-100: #20222a;
+  --color-brand-200: #292b33;
+  --color-brand-300: #393b46;
+  --color-brand-400: #969baa;
+  --color-brand-500: #a9adba;
+  --color-brand-600: #c1c4cd;
+  --color-brand-700: #d2d4db;
+  --color-brand-800: #e2e3e8;
+  --color-brand-900: #f0f1f4;
+  --color-brand-950: #f7f7fa;
 
-  --color-primary-50: #171719;
-  --color-primary-100: #222226;
-  --color-primary-200: #303034;
-  --color-primary-300: #414146;
-  --color-primary-400: #a8b6ad;
-  --color-primary-500: #c0cdc4;
-  --color-primary-600: #d5e1d9;
-  --color-primary-700: #e4eee8;
+  --color-primary-50: #201b2c;
+  --color-primary-100: #2a233a;
+  --color-primary-200: #3b3153;
+  --color-primary-300: #59467c;
+  --color-primary-400: #8f76ca;
+  --color-primary-500: #ab94ff;
+  --color-primary-600: #c4b3ff;
+  --color-primary-700: #d7ccff;
 
-  --color-surface-1: #141416;
-  --color-surface-2: #1b1b1e;
-  --color-surface-3: #222226;
-  --color-kpi-neutral: #1b1b1e;
-  --color-line: #303034;
-  --color-line-strong: #414146;
-  --color-canvas: #0c0c0d;
-  --border-color: #303034;
-  --color-action-bg: #242427;
-  --color-action-hover: #303034;
-  --color-action-ink: #fafafa;
-  --color-signal-400: #242427;
-  --color-signal-500: #303034;
-  --color-signal-ink: #fafafa;
+  --color-surface-1: #15171d;
+  --color-surface-2: #1c1e25;
+  --color-surface-3: #252832;
+  --color-kpi-neutral: #191b21;
+  --color-line: #292b33;
+  --color-line-strong: #3a3d47;
+  --color-canvas: #0d0e12;
+  --border-color: #292b33;
+  --color-kpi-health: #293620;
+  --color-kpi-search: #352d1c;
+  --color-kpi-traffic: #30273e;
+  --color-kpi-ai: #203244;
+  --color-action-bg: #cdbdff;
+  --color-action-hover: #ddd2ff;
+  --color-action-ink: #171421;
+  --color-signal-400: #cdbdff;
+  --color-signal-500: #ddd2ff;
+  --color-signal-ink: #171421;
   --color-query-bar: #55555b;
 
   --color-success-400: #8cbda1;
@@ -640,13 +656,13 @@ html.dark,
   --color-error-100: #4c3034;
   --color-error-200: #684046;
   --color-error-700: #f1b2b6;
-  --color-accent-50: #24333a;
-  --color-accent-100: #30444d;
-  --color-accent-200: #45616d;
-  --color-accent-400: #a4cad5;
-  --color-accent-500: #8fbac8;
-  --color-accent-600: #aed3de;
-  --color-accent-700: #c3e0e8;
+  --color-accent-50: #203244;
+  --color-accent-100: #293f54;
+  --color-accent-200: #3d5a74;
+  --color-accent-400: #9bbbd8;
+  --color-accent-500: #aac7e4;
+  --color-accent-600: #c0d7ef;
+  --color-accent-700: #d7e7f7;
 
   color: var(--color-brand-950);
 }
@@ -662,7 +678,7 @@ html.dark [data-nav-active="true"] {
   background-color: var(--color-action-bg) !important;
   color: var(--color-action-ink) !important;
 }
-/* Primary actions and selected controls share the charcoal active-sidebar colour.
+/* Primary actions and selected controls share the theme's action colors.
    Keep this element-scoped so chart bars and status markers retain their meaning. */
 button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action),
 a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action) {
@@ -675,33 +691,17 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   background-color: var(--color-action-hover) !important;
 }
 
-/* Technical Health KPI surfaces: distinct soft semantic tints on a shared layout. */
+/* Semantic KPI surfaces share the platform's pastel data colors. */
 .kpi-card-tint {
-  background-color: color-mix(in srgb, var(--kpi-tint) 14%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 36%, var(--color-line));
+  background-color: var(--kpi-tint);
+  border-color: color-mix(in srgb, var(--kpi-tint) 45%, var(--color-line));
 }
 
-.kpi-tint-neutral { --kpi-tint: var(--color-brand-300); }
-.kpi-tint-success { --kpi-tint: var(--color-success-500); }
-.kpi-tint-warning { --kpi-tint: var(--color-warning-500); }
-.kpi-tint-error { --kpi-tint: var(--color-error-500); }
-.kpi-tint-info { --kpi-tint: var(--color-accent-500); }
-
-.kpi-card-tint.kpi-tint-success {
-  background-color: color-mix(in srgb, var(--kpi-tint) 10%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 30%, var(--color-line));
-}
-
-.dark .kpi-card-tint,
-.dash-dark .kpi-card-tint {
-  background-color: color-mix(in srgb, var(--kpi-tint) 18%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 42%, var(--color-line));
-}
-.dark .kpi-card-tint.kpi-tint-success,
-.dash-dark .kpi-card-tint.kpi-tint-success {
-  background-color: var(--color-surface-2);
-  border-color: var(--color-line);
-}
+.kpi-tint-neutral { --kpi-tint: var(--color-kpi-neutral); }
+.kpi-tint-success { --kpi-tint: var(--color-kpi-health); }
+.kpi-tint-warning { --kpi-tint: var(--color-kpi-search); }
+.kpi-tint-error { --kpi-tint: color-mix(in srgb, var(--color-error-500) 14%, var(--color-surface-1)); }
+.kpi-tint-info { --kpi-tint: var(--color-kpi-ai); }
 
 /* Data cards stay neutral by default. Semantic tints are opt-in per verified
    state, never assigned by a card's position in a row. */
@@ -711,25 +711,38 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   border-color: var(--color-line);
 }
 .platform-data-card[data-tone="good"] {
-  background-color: color-mix(in srgb, var(--color-success-500) 10%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-success-500) 30%, var(--color-line));
+  background-color: var(--color-kpi-health);
+  border-color: color-mix(in srgb, var(--color-kpi-health) 45%, var(--color-line));
 }
 .platform-data-card[data-tone="warn"] {
-  background-color: color-mix(in srgb, var(--color-warning-500) 14%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-warning-500) 36%, var(--color-line));
+  background-color: var(--color-kpi-search);
+  border-color: color-mix(in srgb, var(--color-kpi-search) 45%, var(--color-line));
 }
 .platform-data-card[data-tone="danger"] {
   background-color: color-mix(in srgb, var(--color-error-500) 13%, var(--color-surface-1));
   border-color: color-mix(in srgb, var(--color-error-500) 36%, var(--color-line));
 }
 .platform-data-card[data-tone="info"] {
-  background-color: color-mix(in srgb, var(--color-accent-500) 13%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--color-accent-500) 34%, var(--color-line));
+  background-color: var(--color-kpi-ai);
+  border-color: color-mix(in srgb, var(--color-kpi-ai) 45%, var(--color-line));
 }
-.dark .platform-data-card[data-tone="good"],
-.dash-dark .platform-data-card[data-tone="good"] {
-  background-color: var(--color-surface-2);
-  border-color: var(--color-line);
+
+/* Stable identity colors for the four dashboard KPI domains, independent of status. */
+.platform-data-card[data-kpi="health"] {
+  background-color: var(--color-kpi-health);
+  border-color: color-mix(in srgb, var(--color-kpi-health) 45%, var(--color-line));
+}
+.platform-data-card[data-kpi="search"] {
+  background-color: var(--color-kpi-search);
+  border-color: color-mix(in srgb, var(--color-kpi-search) 45%, var(--color-line));
+}
+.platform-data-card[data-kpi="traffic"] {
+  background-color: var(--color-kpi-traffic);
+  border-color: color-mix(in srgb, var(--color-kpi-traffic) 45%, var(--color-line));
+}
+.platform-data-card[data-kpi="ai"] {
+  background-color: var(--color-kpi-ai);
+  border-color: color-mix(in srgb, var(--color-kpi-ai) 45%, var(--color-line));
 }
 
 /* Neutral dark surfaces for legacy tables, panels, cards and dropdowns */
@@ -739,7 +752,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark .bg-slate-900,
 .dark .dash-dark .dark\:bg-slate-900,
 .dash-dark.dark .dark\:bg-slate-900 {
-  background-color: #141416 !important;
+  background-color: var(--surface-1) !important;
 }
 
 .dash-dark .dark\:bg-slate-800,
@@ -749,14 +762,14 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark .bg-slate-800,
 .dark .dash-dark .dark\:bg-slate-800,
 .dash-dark.dark .dark\:bg-slate-800 {
-  background-color: #1b1b1e !important;
+  background-color: var(--surface-2) !important;
 }
 
 .dash-dark .dark\:hover\:bg-slate-800\/40:hover,
 .dash-dark .hover\:bg-slate-800\/40:hover,
 .dash-dark .dark\:hover\:bg-slate-700:hover,
 .dash-dark tbody tr:hover {
-  background-color: #222226 !important;
+  background-color: var(--surface-3) !important;
 }
 
 .dash-dark .dark\:border-slate-800,
@@ -767,73 +780,77 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark.dark .dark\:border-slate-800,
 .dark .dash-dark .dark\:border-slate-700,
 .dash-dark.dark .dark\:border-slate-700 {
-  border-color: #303034 !important;
+  border-color: var(--color-line) !important;
 }
 
 .dash-dark .dark\:bg-blue-950\/20 {
-  background-color: rgba(143, 186, 200, 0.1) !important;
+  background-color: color-mix(in srgb, var(--color-kpi-ai) 76%, transparent) !important;
 }
 
 .dash-dark select option {
-  background-color: #141416 !important;
-  color: #e6eee9 !important;
+  background-color: var(--surface-1) !important;
+  color: var(--text-primary) !important;
 }
 
 /* Ensure no white background buttons with unreadable light text exist in dark mode */
 .dash-dark button.bg-white,
 .dash-dark .dark\:bg-white,
 .dash-dark .dark\:bg-slate-100 {
-  background-color: #1d2621 !important;
-  color: #e6eee9 !important;
-  border-color: #435047 !important;
+  background-color: var(--surface-2) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-strong) !important;
 }
 
 .dash-light {
-  --bg-base: #f1f4f2;
-  --bg-subtle: #fafcfb;
-  --bg-muted: #edf1ef;
-  --color-action-bg: #252b28;
-  --color-action-hover: #151a18;
+  --bg-base: #f5f6f8;
+  --bg-subtle: #fbfbfc;
+  --bg-muted: #f0f1f4;
+  --color-action-bg: #11121a;
+  --color-action-hover: #292b35;
   --color-action-ink: #ffffff;
   --sidebar-bg: #ffffff;
-  --sidebar-border: #e1e7e3;
-  --sidebar-item-hover: #f3f6f4;
-  --sidebar-item-active: #252b28;
+  --sidebar-border: #e5e6eb;
+  --sidebar-item-hover: #f3f3f6;
+  --sidebar-item-active: #11121a;
   --sidebar-text-active: #ffffff;
-  --color-canvas: #f1f4f2;
+  --color-canvas: #f5f6f8;
   --color-surface-1: #ffffff;
-  --color-surface-2: #f8faf9;
-  --color-surface-3: #eff3f1;
-  --color-kpi-neutral: #eef2ef;
+  --color-surface-2: #f8f8fa;
+  --color-surface-3: #f0f1f4;
+  --color-kpi-neutral: #f2f3f6;
 
-  --color-brand-50: #ffffff;
-  --color-brand-100: #f1f5f9;
-  --color-brand-200: #e2e8f0;
-  --color-brand-300: #cbd5e1;
-  --color-brand-400: #64748b;
-  --color-brand-500: #475569;
-  --color-brand-600: #334155;
-  --color-brand-700: #1e293b;
-  --color-brand-800: #0f172a;
-  --color-brand-900: #09090b;
-  --color-brand-950: #020617;
+  --color-brand-50: #fafafa;
+  --color-brand-100: #f0f1f4;
+  --color-brand-200: #e2e4e9;
+  --color-brand-300: #d0d3dc;
+  --color-brand-400: #999daa;
+  --color-brand-500: #707483;
+  --color-brand-600: #565a68;
+  --color-brand-700: #3c3f4b;
+  --color-brand-800: #292b35;
+  --color-brand-900: #1b1c24;
+  --color-brand-950: #11121a;
 
-  --color-primary-50: #f1f7f4;
-  --color-primary-100: #e6efea;
-  --color-primary-200: #d4e1da;
-  --color-primary-300: #b8cbc0;
-  --color-primary-400: #879c8f;
-  --color-primary-500: #5c7065;
-  --color-primary-600: #405248;
-  --color-primary-700: #303f36;
+  --color-primary-50: #f7f4ff;
+  --color-primary-100: #eee9ff;
+  --color-primary-200: #ded5ff;
+  --color-primary-300: #c9baff;
+  --color-primary-400: #ab94ff;
+  --color-primary-500: #8c70ee;
+  --color-primary-600: #7355d4;
+  --color-primary-700: #6044b4;
 
-  --color-signal-400: #252b28;
-  --color-signal-500: #151a18;
+  --color-signal-400: #11121a;
+  --color-signal-500: #292b35;
   --color-signal-ink: #ffffff;
+  --color-kpi-health: #e5f5bd;
+  --color-kpi-search: #fff0c7;
+  --color-kpi-traffic: #e9e1ff;
+  --color-kpi-ai: #e1efff;
 
-  --color-line: #e1e7e3;
-  --color-line-strong: #ccd5cf;
-  --border-color: #e1e7e3;
+  --color-line: #e5e6eb;
+  --color-line-strong: #d0d2da;
+  --border-color: #e5e6eb;
 
   --color-success-400: #88b9a0;
   --color-success-500: #63977d;
