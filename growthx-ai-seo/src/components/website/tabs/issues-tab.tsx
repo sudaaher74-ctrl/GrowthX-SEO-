@@ -194,7 +194,7 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
     <div className="space-y-4">
       {/* Executive Issue Summary Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-error-200/70 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-error-200/70 bg-surface-1 p-4 shadow-2xs">
           <div className="flex items-center justify-between text-brand-400">
             <span className="text-[10.5px] font-bold uppercase tracking-wider text-error-700">
               Urgent &amp; Important
@@ -209,7 +209,7 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
           <div className="flex items-center justify-between text-brand-400">
             <span className="text-[10.5px] font-bold uppercase tracking-wider text-brand-500">
               No Coding Needed
@@ -224,7 +224,7 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
           <div className="flex items-center justify-between text-brand-400">
             <span className="text-[10.5px] font-bold uppercase tracking-wider text-brand-500">
               Affected Pages

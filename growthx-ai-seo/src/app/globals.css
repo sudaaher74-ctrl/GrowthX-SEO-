@@ -649,12 +649,6 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   border-color: var(--color-action-bg) !important;
 }
 
-button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) *,
-a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) * {
-  color: var(--color-action-ink) !important;
-  stroke: var(--color-action-ink);
-}
-
 button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover,
 a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover {
   background-color: var(--color-action-hover) !important;
@@ -678,19 +672,19 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   border-color: color-mix(in srgb, var(--kpi-tint) 32%, var(--color-line));
 }
 
-/* Shared KPI cards get a restrained five-colour rotation throughout the app.
-   This brings useful grouping to metric-heavy screens while leaving panels neutral. */
-.platform-kpi-card:nth-child(5n + 1) { --kpi-tint: var(--color-warning-500); }
-.platform-kpi-card:nth-child(5n + 2) { --kpi-tint: var(--color-success-500); }
-.platform-kpi-card:nth-child(5n + 3) { --kpi-tint: var(--color-accent-500); }
-.platform-kpi-card:nth-child(5n + 4) { --kpi-tint: var(--color-series-6); }
-.platform-kpi-card:nth-child(5n) { --kpi-tint: var(--color-series-7); }
-.platform-kpi-card {
+/* KPI and analytics summary cards get a restrained five-colour rotation.
+   This adds grouping to metric-heavy screens while leaving content panels neutral. */
+.platform-data-card:nth-child(5n + 1) { --kpi-tint: var(--color-warning-500); }
+.platform-data-card:nth-child(5n + 2) { --kpi-tint: var(--color-success-500); }
+.platform-data-card:nth-child(5n + 3) { --kpi-tint: var(--color-accent-500); }
+.platform-data-card:nth-child(5n + 4) { --kpi-tint: var(--color-series-6); }
+.platform-data-card:nth-child(5n) { --kpi-tint: var(--color-series-7); }
+.platform-data-card {
   background-color: color-mix(in srgb, var(--kpi-tint) 5%, var(--color-surface-1));
   border-color: color-mix(in srgb, var(--kpi-tint) 16%, var(--color-line));
 }
-.dark .platform-kpi-card,
-.dash-dark .platform-kpi-card {
+.dark .platform-data-card,
+.dash-dark .platform-data-card {
   background-color: color-mix(in srgb, var(--kpi-tint) 8%, var(--color-surface-1));
   border-color: color-mix(in srgb, var(--kpi-tint) 22%, var(--color-line));
 }

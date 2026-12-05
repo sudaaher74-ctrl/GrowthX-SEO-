@@ -40,7 +40,7 @@ export function PagesDistributions({
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
       {/* 1. Page Type Distribution (10 Types) */}
-      <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between overflow-hidden">
+      <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between overflow-hidden">
         <div>
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-sm font-bold text-brand-950">
@@ -75,7 +75,7 @@ export function PagesDistributions({
       </div>
 
       {/* 2. Crawl-Source Breakdown */}
-      <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between overflow-hidden">
+      <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between overflow-hidden">
         <div>
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-sm font-bold text-brand-950">

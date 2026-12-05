@@ -111,7 +111,7 @@ function VitalMeter({
   const badBandPct = 100 - goodBandPct - poorBandPct;
 
   return (
-    <div className="rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors">
+    <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors">
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -738,7 +738,7 @@ export function PerformanceTab({
         >
           {/* Quick Latency Stats Header */}
           <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border border-line bg-surface-2/40 p-3">
+            <div className="platform-data-card rounded-lg border border-line bg-surface-2/40 p-3">
               <span className="text-[11px] font-medium text-brand-500">Fast Pages (&lt; 350ms)</span>
               <div className="mt-1 flex items-baseline gap-1">
                 <span className="font-mono text-xl font-bold text-success-700">
@@ -747,19 +747,19 @@ export function PerformanceTab({
                 <span className="text-xs text-brand-500">({latencyStats.fastCount} URLs)</span>
               </div>
             </div>
-            <div className="rounded-lg border border-line bg-surface-2/40 p-3">
+            <div className="platform-data-card rounded-lg border border-line bg-surface-2/40 p-3">
               <span className="text-[11px] font-medium text-brand-500">Average Response Time</span>
               <div className="mt-1 font-mono text-xl font-bold text-brand-950">
                 {latencyStats.avgMs}ms
               </div>
             </div>
-            <div className="rounded-lg border border-line bg-surface-2/40 p-3">
+            <div className="platform-data-card rounded-lg border border-line bg-surface-2/40 p-3">
               <span className="text-[11px] font-medium text-brand-500">75th Percentile (p75)</span>
               <div className="mt-1 font-mono text-xl font-bold text-brand-950">
                 {latencyStats.p75Ms}ms
               </div>
             </div>
-            <div className="rounded-lg border border-line bg-surface-2/40 p-3">
+            <div className="platform-data-card rounded-lg border border-line bg-surface-2/40 p-3">
               <span className="text-[11px] font-medium text-brand-500">Slowest Measured URL</span>
               <div className="mt-1 font-mono text-xl font-bold text-brand-950">
                 {latencyStats.maxMs}ms

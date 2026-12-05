@@ -76,8 +76,11 @@ where you are, matching the active sidebar item in both themes. Legacy
 `bg-primary-*`, `bg-accent-600`, `bg-blue-600`, and `bg-signal-400` buttons and
 links are normalized to `--color-action-bg` in `globals.css`. Use semantic
 success, warning, error, and chart-series colors for data meaning.
-Shared `Kpi` cards use a restrained rotating tint from those data colors; keep
-large panels and non-metric cards neutral.
+Shared `Kpi` cards and standalone metric groups use `platform-data-card`, a
+restrained five-color tint rotation (amber, mint, blue, violet, orange) in both
+themes. Apply it to KPI and analytics summary cards throughout the platform.
+Keep large content panels neutral, and preserve status/chart colors where they
+encode meaning.
 Body text stays `brand-950`.
 
 `text-slate-900` is `#0f172a` and carries a blue cast; `text-brand-950` is

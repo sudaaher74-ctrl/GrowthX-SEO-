@@ -115,7 +115,7 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
           type="button"
           onClick={() => setSelectedIssueType(selectedIssueType === "THIN" ? "ALL" : "THIN")}
           className={cn(
-            "rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between overflow-hidden text-left transition cursor-pointer",
+            "platform-data-card rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between overflow-hidden text-left transition cursor-pointer",
             selectedIssueType === "THIN"
               ? "border-primary-500 ring-1 ring-primary-500"
               : "border-brand-200 hover:border-brand-300"
@@ -146,7 +146,7 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
           type="button"
           onClick={() => setSelectedIssueType(selectedIssueType === "NO_TITLE" ? "ALL" : "NO_TITLE")}
           className={cn(
-            "rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between text-left transition cursor-pointer",
+            "platform-data-card rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between text-left transition cursor-pointer",
             selectedIssueType === "NO_TITLE"
               ? "border-primary-500 ring-1 ring-primary-500"
               : "border-brand-200 hover:border-brand-300"
@@ -200,7 +200,7 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
           type="button"
           onClick={() => setSelectedIssueType(selectedIssueType === "NO_DESC" ? "ALL" : "NO_DESC")}
           className={cn(
-            "rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between text-left transition cursor-pointer",
+            "platform-data-card rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between text-left transition cursor-pointer",
             selectedIssueType === "NO_DESC"
               ? "border-primary-500 ring-1 ring-primary-500"
               : "border-brand-200 hover:border-brand-300"
@@ -254,7 +254,7 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
           type="button"
           onClick={() => setSelectedIssueType(selectedIssueType === "H1_ISSUE" ? "ALL" : "H1_ISSUE")}
           className={cn(
-            "rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between text-left transition cursor-pointer",
+            "platform-data-card rounded-xl border bg-surface-1 p-4 shadow-2xs flex flex-col justify-between text-left transition cursor-pointer",
             selectedIssueType === "H1_ISSUE"
               ? "border-primary-500 ring-1 ring-primary-500"
               : "border-brand-200 hover:border-brand-300"

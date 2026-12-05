@@ -557,7 +557,7 @@ export default function UnifiedDashboardPage() {
         {/* 1. Site Health */}
         <Link
           href="/website"
-          className="group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
+          className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             <span>Site Health</span>
@@ -595,7 +595,7 @@ export default function UnifiedDashboardPage() {
         {/* 2. Google Clicks */}
         <Link
           href="/organic-search"
-          className="group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
+          className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             <span className="inline-flex items-center gap-1.5">
@@ -639,7 +639,7 @@ export default function UnifiedDashboardPage() {
         {/* 3. Website Visits */}
         <Link
           href="/traffic"
-          className="group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
+          className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             <span className="inline-flex items-center gap-1.5">
@@ -675,7 +675,7 @@ export default function UnifiedDashboardPage() {
         {/* 4. AI Visibility & Referrals */}
         <Link
           href="/ai-visibility"
-          className="group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
+          className="platform-data-card group flex flex-col justify-between rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs transition hover:border-brand-300"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             <span className="inline-flex items-center gap-1.5">

@@ -41,7 +41,7 @@ export function TechnicalAuditInsights({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       {/* Card 1: Issue Distribution (Clean 2x2 grid, NO TRUNCATION!) */}
-      <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+      <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-[13px] font-bold text-brand-950">Issue Distribution</h3>
@@ -82,7 +82,7 @@ export function TechnicalAuditInsights({
       </div>
 
       {/* Card 2: Issue by Category */}
-      <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+      <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-[13px] font-bold text-brand-950">Issue by Category</h3>
@@ -130,7 +130,7 @@ export function TechnicalAuditInsights({
       </div>
 
       {/* Card 3: Crawl Status */}
-      <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+      <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-[13px] font-bold text-brand-950">Crawl Status</h3>
@@ -184,7 +184,7 @@ export function TechnicalAuditInsights({
       </div>
 
       {/* Card 4: Top Opportunities */}
-      <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+      <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-1.5">

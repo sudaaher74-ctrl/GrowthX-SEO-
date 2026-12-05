@@ -184,7 +184,7 @@ function FixEngineClient() {
 
       {/* 4-Card Summary Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             High Impact
           </p>
@@ -197,7 +197,7 @@ function FixEngineClient() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             No Coding Needed
           </p>
@@ -209,7 +209,7 @@ function FixEngineClient() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             Developer Tasks
           </p>
@@ -221,7 +221,7 @@ function FixEngineClient() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             Confirmed Fixed
           </p>

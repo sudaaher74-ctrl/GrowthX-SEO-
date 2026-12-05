@@ -95,7 +95,7 @@ export function Kpi({
   aside?: React.ReactNode;
 }) {
   return (
-    <div className="platform-kpi-card flex flex-col rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+    <div className="platform-data-card flex flex-col rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
       <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-brand-400">{label}</p>
       <div className="mt-1.5 flex items-baseline gap-2">
         <span
