@@ -116,7 +116,7 @@ export function CompetitorBenchmarkChart({
 
   const yourValue = chartData.find((row) => row.isYou)?.value ?? null;
   const scaleMax = activeMetric.max ?? Math.max(1, ...chartData.map((row) => row.value));
-  const midpoint = Math.round((scaleMax / 2) * 10) / 10;
+  const axisTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => activeMetric.format(scaleMax * fraction));
 
   return (
     <section className="rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs" aria-labelledby="competitor-comparison-title">
@@ -126,7 +126,7 @@ export function CompetitorBenchmarkChart({
             Head-to-Head Comparison
           </h2>
           <p className="mt-1 text-[11.5px] leading-relaxed text-brand-500">
-            Compare measured results from completed crawls and public listings.
+            Compare crawl and listing data across your sites.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] font-medium text-brand-500">
             <span className="inline-flex items-center gap-1.5">
@@ -167,61 +167,52 @@ export function CompetitorBenchmarkChart({
         </div>
       </div>
 
-      <div className="space-y-2.5">
+      <div className="hidden grid-cols-[minmax(0,1.15fr)_minmax(160px,2fr)_auto] items-center gap-3 px-3 text-[10px] font-semibold uppercase tracking-wide text-brand-400 sm:grid">
+        <span>Website</span>
+        <span className="flex justify-between px-0.5 normal-case font-medium tracking-normal">
+          {axisTicks.map((tick, index) => <span key={`${tick}-${index}`}>{tick}</span>)}
+        </span>
+        <span className="text-right">{activeMetric.label}</span>
+      </div>
+
+      <div className="space-y-2">
         {chartData.map((row) => {
           const width = Math.max(0, Math.min(100, (row.value / scaleMax) * 100));
           const baseline = yourValue == null ? null : Math.max(0, Math.min(100, (yourValue / scaleMax) * 100));
           const delta = !row.isYou && yourValue != null ? row.value - yourValue : null;
+          const deltaLabel = delta == null
+            ? null
+            : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta).toLocaleString()} ${activeMetric.id === "health" ? "pts" : activeMetric.id === "aiCitations" ? "pp" : activeMetric.id === "pageTypes" ? "types" : activeMetric.id === "reviews" ? "reviews" : "pages"}`;
 
           return (
             <div
               key={row.id}
               className={cn(
-                "rounded-xl border p-3 sm:p-3.5",
+                "grid grid-cols-1 items-center gap-2.5 rounded-xl border px-3 py-2.5 sm:grid-cols-[minmax(0,1.15fr)_minmax(160px,2fr)_auto] sm:gap-3 sm:px-3.5",
                 row.isYou
                   ? "border-success-500/20 bg-success-500/[0.035]"
                   : "border-brand-200 bg-surface-2/55",
               )}
             >
-              <div className="mb-2.5 flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <DomainLogo name={row.name} domain={row.domain} size={36} className={row.isYou ? "border-success-500/30" : ""} />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="break-words text-[12px] font-semibold text-brand-950">{row.name}</span>
-                      {row.isYou && (
-                        <span className="rounded-full border border-success-500/25 bg-success-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-success-700">
-                          You
-                        </span>
-                      )}
-                    </div>
-                    <span className="block truncate text-[10.5px] text-brand-500">{row.domain}</span>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <DomainLogo name={row.name} domain={row.domain} size={36} className={row.isYou ? "border-success-500/30" : ""} />
+                <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span title={row.name} className="min-w-0 truncate text-[12px] font-semibold text-brand-950">{row.name}</span>
+                    {row.isYou && (
+                      <span className="shrink-0 rounded-full border border-success-500/25 bg-success-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-success-700">
+                        You
+                      </span>
+                    )}
                   </div>
-                </div>
-
-                <div className="shrink-0 text-right">
-                  <div className="text-[13px] font-bold tabular-nums text-brand-950">
-                    {activeMetric.format(row.value)}
-                  </div>
-                  {row.isYou ? (
-                    <span className="text-[9.5px] font-medium text-brand-500">Baseline</span>
-                  ) : delta != null ? (
-                    <span
-                      className={cn(
-                        "text-[9.5px] font-semibold tabular-nums",
-                        delta > 0 ? "text-success-600" : delta < 0 ? "text-brand-500" : "text-brand-500",
-                      )}
-                    >
-                      {delta > 0 ? "+" : ""}{activeMetric.format(delta)} vs you
-                    </span>
-                  ) : null}
+                  <span title={row.domain} className="block truncate text-[10.5px] text-brand-500">{row.domain}</span>
                 </div>
               </div>
 
               <div
                 className="relative h-2.5 overflow-hidden rounded-full bg-brand-200/70"
                 role="img"
-                aria-label={`${activeMetric.label}: ${activeMetric.format(row.value)}${delta != null ? `, ${activeMetric.format(delta)} versus your site` : ""}`}
+                aria-label={`${activeMetric.label}: ${activeMetric.format(row.value)}${deltaLabel ? `, ${deltaLabel} versus your site` : ""}`}
               >
                 <div className="absolute inset-y-0 left-1/4 z-[1] border-l border-brand-400/35" />
                 <div className="absolute inset-y-0 left-1/2 z-[1] border-l border-brand-400/35" />
@@ -237,15 +228,27 @@ export function CompetitorBenchmarkChart({
                   style={{ width: `${width}%` }}
                 />
               </div>
+
+              <div className="flex items-center justify-between gap-2 sm:min-w-[112px] sm:flex-col sm:items-end sm:gap-0">
+                <div className="text-[13px] font-bold tabular-nums text-brand-950">
+                  {activeMetric.format(row.value)}
+                </div>
+                {row.isYou ? (
+                  <span className="text-[9.5px] font-medium text-brand-500">Baseline</span>
+                ) : deltaLabel ? (
+                  <span
+                    className={cn(
+                      "text-[9.5px] font-semibold tabular-nums",
+                      delta != null && delta > 0 ? "text-success-700 dark:text-success-400" : "text-brand-500",
+                    )}
+                  >
+                    {deltaLabel} vs you
+                  </span>
+                ) : null}
+              </div>
             </div>
           );
         })}
-      </div>
-
-      <div className="mt-2 flex justify-between pl-0.5 text-[9.5px] tabular-nums text-brand-400" aria-hidden="true">
-        <span>0</span>
-        <span>{activeMetric.format(midpoint)}</span>
-        <span>{activeMetric.format(scaleMax)}</span>
       </div>
     </section>
   );
