@@ -87,6 +87,7 @@ import {
 import { resetTour } from "@/hooks/use-tour";
 import { formatTokens, formatTokensExact, isActive, refillDate, standingOf } from "@/lib/tokens";
 import { api, type GoogleProviderStatus, type Role } from "@/lib/api-client";
+import { getGitHubAuthorizationUrl } from "@/lib/github-oauth-client";
 import { requireSuccessfulSync } from "@/hooks/use-google";
 import type { AutomationRun } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
@@ -461,6 +462,7 @@ function IntegrationsView() {
   });
 
   const [actionNotice, setActionNotice] = useState<{ type: "success" | "warn" | "error"; text: string } | null>(null);
+  const [isStartingGitHubOAuth, setIsStartingGitHubOAuth] = useState(false);
 
   const disconnectWp = useMutation({
     mutationFn: () => api.disconnectWordPress(projectId!),
@@ -682,6 +684,19 @@ function IntegrationsView() {
 
   const openGitHubModal = () => {
     setGithubModalOpen(true);
+  };
+
+  const startGitHubConnect = async () => {
+    if (!projectId || isStartingGitHubOAuth) return;
+    setIsStartingGitHubOAuth(true);
+    setActionNotice(null);
+    try {
+      const authorizeUrl = await getGitHubAuthorizationUrl(projectId);
+      window.location.assign(authorizeUrl);
+    } catch (err) {
+      setIsStartingGitHubOAuth(false);
+      setActionNotice({ type: "error", text: errorMessage(err) });
+    }
   };
 
   const handleDisconnectGitHub = async () => {
@@ -948,11 +963,11 @@ function IntegrationsView() {
               ) : (
                 <button
                   type="button"
-                  disabled={repo.isLoading || repo.isError}
-                  onClick={openGitHubModal}
+                  disabled={repo.isLoading || repo.isError || isStartingGitHubOAuth}
+                  onClick={startGitHubConnect}
                   className="shrink-0 rounded-lg bg-primary-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-primary-700"
                 >
-                  {repo.isLoading ? "Checking…" : repo.isError ? "Unavailable" : "Connect"}
+                  {repo.isLoading ? "Checking…" : repo.isError ? "Unavailable" : isStartingGitHubOAuth ? "Opening GitHub…" : "Connect"}
                 </button>
               )}
             </div>
@@ -2471,8 +2486,6 @@ function AgentsView() {
   const { projectId, projects } = useWorkspace();
   const currentProject = projects.find((p) => p.id === projectId) ?? projects[0];
   const currentDomain = currentProject?.name;
-  const profile = useProfile();
-  const user = profile.data;
 
   // Real Grounded Queries
   const repo = useRepository(projectId);
@@ -2561,12 +2574,25 @@ function AgentsView() {
 
   // UI state
   const [expandedAgent, setExpandedAgent] = useState<"fix_engine" | "audit_agent" | "ai_monitor" | null>(null);
-  const [githubModalOpen, setGithubModalOpen] = useState(false);
+  const [isStartingGitHubOAuth, setIsStartingGitHubOAuth] = useState(false);
   const [notice, setNotice] = useState<{ text: string; type: "success" | "info" } | null>(null);
 
   const isRepoConnected = Boolean(repo.data?.owner && repo.data?.name);
   const crawlStatus = crawl?.status;
   const isCrawlRunning = crawlStatus === "RUNNING" || crawlStatus === "PENDING" || startCrawlMutation.isPending;
+
+  const startGitHubConnect = async () => {
+    if (!projectId || isStartingGitHubOAuth) return;
+    setIsStartingGitHubOAuth(true);
+    setNotice({ text: "Opening GitHub authorization…", type: "info" });
+    try {
+      const authorizeUrl = await getGitHubAuthorizationUrl(projectId);
+      window.location.assign(authorizeUrl);
+    } catch (err) {
+      setIsStartingGitHubOAuth(false);
+      setNotice({ text: errorMessage(err), type: "info" });
+    }
+  };
 
   const handleTriggerAudit = async () => {
     if (!currentDomain) return;
@@ -2739,10 +2765,11 @@ function AgentsView() {
               </div>
               <button
                 type="button"
-                onClick={() => setGithubModalOpen(true)}
+                onClick={startGitHubConnect}
+                disabled={isStartingGitHubOAuth}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-3.5 py-1.5 text-xs font-extrabold text-signal-ink shadow-xs hover:bg-signal-500 transition cursor-pointer"
               >
-                <span>Connect GitHub Repository</span>
+                <span>{isStartingGitHubOAuth ? "Opening GitHub…" : "Connect GitHub Repository"}</span>
                 <ArrowRight size={13} />
               </button>
             </div>
@@ -3067,32 +3094,6 @@ function AgentsView() {
         </div>
       </div>
 
-      {/* GitHub Repository Connect Workflow Modal */}
-      {githubModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Connect GitHub Project to Reigel Coding Agent"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setGithubModalOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/75 p-3 sm:p-4 backdrop-blur-xs"
-        >
-          <GitHubAgentConnectWorkflow
-            projectId={projectId}
-            projectDomain={currentDomain}
-            userEmail={user?.email}
-            existingRepo={repo.data ?? null}
-            mode="modal"
-            onCancel={() => setGithubModalOpen(false)}
-            onConnected={() => {
-              setGithubModalOpen(false);
-              qc.invalidateQueries({ queryKey: ["repository", projectId] });
-              qc.invalidateQueries({ queryKey: ["automation-repo", projectId] });
-            }}
-          />
-        </div>
-      )}
     </div>
   );
 }
