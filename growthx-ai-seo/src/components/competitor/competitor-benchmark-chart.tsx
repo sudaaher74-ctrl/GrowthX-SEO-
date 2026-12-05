@@ -1,22 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
-  CHART_AXIS_TICK,
-  CHART_CURSOR_BAR,
-  ChartTooltipCard,
-} from "@/components/ui/chart-primitives";
+import { useMemo, useState } from "react";
 import type { CompetitorWebsite, TrackedCompetitor } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
@@ -25,24 +9,76 @@ type MetricId = "health" | "pages" | "pageTypes" | "reviews" | "aiCitations";
 interface MetricConfig {
   id: MetricId;
   label: string;
-  unit: string;
-  domain?: [number, number];
-  format: (v: number) => string;
+  format: (value: number) => string;
+  max?: number;
 }
 
 const METRICS: MetricConfig[] = [
-  { id: "health", label: "Health", unit: "/100", domain: [0, 100], format: (v) => `${Math.round(v)}/100` },
-  { id: "pages", label: "Pages", unit: "pages", format: (v) => v.toLocaleString() },
-  { id: "pageTypes", label: "Page Types", unit: "types", format: (v) => `${v} types` },
-  { id: "reviews", label: "Google Reviews", unit: "reviews", format: (v) => v.toLocaleString() },
-  { id: "aiCitations", label: "AI Share", unit: "%", domain: [0, 100], format: (v) => `${Math.round(v)}%` },
+  { id: "health", label: "Health", max: 100, format: (value) => `${Math.round(value)}/100` },
+  { id: "pages", label: "Pages", format: (value) => Math.round(value).toLocaleString() },
+  { id: "pageTypes", label: "Page Types", format: (value) => `${Math.round(value)} types` },
+  { id: "reviews", label: "Google Reviews", format: (value) => Math.round(value).toLocaleString() },
+  { id: "aiCitations", label: "AI Share", max: 100, format: (value) => `${Math.round(value)}%` },
 ];
 
-function shortLabel(name: string, isYou: boolean): string {
-  const base = name.replace(/^www\./i, "").trim();
-  const suffix = isYou ? " (You)" : "";
-  const max = isYou ? 15 : 20;
-  return `${base.length > max ? `${base.slice(0, max - 1)}…` : base}${suffix}`;
+function getInitials(name: string): string {
+  return name
+    .trim()
+    .split(/[\s.-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "?";
+}
+
+function faviconUrl(domain: string): string | null {
+  try {
+    const hostname = new URL(domain.includes("://") ? domain : `https://${domain}`).hostname;
+    if (!hostname || !hostname.includes(".")) return null;
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`;
+  } catch {
+    return null;
+  }
+}
+
+function CompanyMark({ name, domain, isYou }: { name: string; domain: string; isYou: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const src = faviconUrl(domain);
+
+  if (!src || failed) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[10px] font-bold",
+          isYou
+            ? "border-success-500/25 bg-success-500/10 text-success-600"
+            : "border-brand-200 bg-surface-1 text-brand-500",
+        )}
+      >
+        {getInitials(name)}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={cn(
+        "inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-white p-1",
+        isYou ? "border-success-500/25" : "border-brand-200",
+      )}
+    >
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        loading="lazy"
+        decoding="async"
+        className="h-full w-full object-contain"
+        onError={() => setFailed(true)}
+      />
+    </span>
+  );
 }
 
 export function CompetitorBenchmarkChart({
@@ -77,23 +113,26 @@ export function CompetitorBenchmarkChart({
       aiCitations: yourAiSharePct != null ? Math.round(yourAiSharePct) : null,
     };
 
-    const rivalRows = rivals.map((c) => {
-      const site = sites.find((s) => s.competitorId === c.id || s.domain === c.domain);
+    const rivalRows = rivals.map((competitor) => {
+      const site = sites.find(
+        (candidate) => candidate.competitorId === competitor.id || candidate.domain === competitor.domain,
+      );
       const aiPct =
-        c.aiCitationSharePct != null
-          ? Math.round(c.aiCitationSharePct)
-          : c.aiMentions && c.aiMentions.answers > 0
-            ? Math.round((c.aiMentions.named / c.aiMentions.answers) * 100)
+        competitor.aiCitationSharePct != null
+          ? Math.round(competitor.aiCitationSharePct)
+          : competitor.aiMentions && competitor.aiMentions.answers > 0
+            ? Math.round((competitor.aiMentions.named / competitor.aiMentions.answers) * 100)
             : null;
+
       return {
-        id: c.id,
-        name: c.name || c.label || c.domain,
-        domain: c.domain,
+        id: competitor.id,
+        name: competitor.name || competitor.label || competitor.domain,
+        domain: competitor.domain,
         isYou: false,
-        health: site?.healthScore ?? c.healthScore ?? null,
-        pages: site?.pagesRead ?? c.pagesCrawled ?? null,
+        health: site?.healthScore ?? competitor.healthScore ?? null,
+        pages: site?.pagesRead ?? competitor.pagesCrawled ?? null,
         pageTypes: site?.pageTypes?.length ? site.pageTypes.length : null,
-        reviews: site?.reviewCount ?? c.reviewCount ?? null,
+        reviews: site?.reviewCount ?? competitor.reviewCount ?? null,
         aiCitations: aiPct,
       };
     });
@@ -101,202 +140,172 @@ export function CompetitorBenchmarkChart({
     return [youRow, ...rivalRows];
   }, [yourBrand, yourDomain, yourHealth, yourPages, yourAiSharePct, youSite, rivals, sites]);
 
-  const availableMetrics = useMemo(() => {
-    return METRICS.filter((m) =>
-      entities.some((e) => {
-        const val = e[m.id];
-        return val != null && Number.isFinite(val);
-      }),
-    );
-  }, [entities]);
+  const availableMetrics = useMemo(
+    () =>
+      METRICS.filter((metric) =>
+        entities.some((entity) => {
+          const value = entity[metric.id];
+          return value != null && Number.isFinite(value);
+        }),
+      ),
+    [entities],
+  );
 
   const [selectedMetric, setSelectedMetric] = useState<MetricId>("health");
   const activeMetric =
-    availableMetrics.find((m) => m.id === selectedMetric) ?? availableMetrics[0] ?? null;
+    availableMetrics.find((metric) => metric.id === selectedMetric) ?? availableMetrics[0] ?? null;
 
   const chartData = useMemo(() => {
     if (!activeMetric) return [];
     const rows = entities
-      .filter((e) => e[activeMetric.id] != null)
-      .map((e) => ({
-        id: e.id,
-        name: e.name,
-        shortName: shortLabel(e.name, e.isYou),
-        domain: e.domain,
-        isYou: e.isYou,
-        value: Number(e[activeMetric.id]),
+      .filter((entity) => entity[activeMetric.id] != null)
+      .map((entity) => ({
+        id: entity.id,
+        name: entity.name,
+        domain: entity.domain,
+        isYou: entity.isYou,
+        value: Number(entity[activeMetric.id]),
       }));
-    // Keep "You" pinned at top, rivals sorted descending by metric value
-    const you = rows.filter((r) => r.isYou);
-    const others = rows.filter((r) => !r.isYou).sort((a, b) => b.value - a.value);
-    return [...you, ...others];
+    const you = rows.filter((row) => row.isYou);
+    const rivals = rows.filter((row) => !row.isYou).sort((a, b) => b.value - a.value);
+    return [...you, ...rivals];
   }, [entities, activeMetric]);
 
-  if (!activeMetric || chartData.length < 2) {
-    return null;
-  }
+  if (!activeMetric || chartData.length < 2) return null;
 
-  const yourValue = chartData.find((r) => r.isYou)?.value ?? null;
+  const yourValue = chartData.find((row) => row.isYou)?.value ?? null;
+  const scaleMax = activeMetric.max ?? Math.max(1, ...chartData.map((row) => row.value));
+  const midpoint = Math.round((scaleMax / 2) * 10) / 10;
 
   return (
-    <div className="rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-[14px] font-semibold tracking-tight text-brand-950">
-              Head-to-Head Comparison
-            </h2>
-            <div className="flex items-center gap-3 text-[11px] text-brand-500">
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: "var(--color-success-500)" }}
-                />
-                You
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: "var(--color-accent-500)" }}
-                />
-                Tracked rivals
-              </span>
-            </div>
-          </div>
-          <p className="mt-0.5 text-[11.5px] text-brand-500">
-            Measured directly from completed site crawls and public listings — dashed line marks your baseline.
+    <section className="rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs" aria-labelledby="competitor-comparison-title">
+      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h2 id="competitor-comparison-title" className="text-[14px] font-semibold tracking-tight text-brand-950">
+            Head-to-Head Comparison
+          </h2>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-brand-500">
+            Compare measured results from completed crawls and public listings.
           </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] font-medium text-brand-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-success-500" /> Your site
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-accent-500" /> Tracked rival
+            </span>
+            {yourValue != null && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-px border-l border-dashed border-success-600" /> Your baseline
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Clean Segmented Metric Switcher */}
-        <div
-          role="tablist"
-          aria-label="Comparison metric"
-          className="inline-flex max-w-full shrink-0 flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-brand-200/80 bg-brand-50 p-0.5 self-start sm:self-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {availableMetrics.map((m) => {
-            const active = m.id === activeMetric.id;
+        <div role="tablist" aria-label="Comparison metric" className="flex max-w-full flex-nowrap gap-1 overflow-x-auto rounded-xl border border-brand-200 bg-surface-2 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {availableMetrics.map((metric) => {
+            const active = metric.id === activeMetric.id;
             return (
               <button
-                key={m.id}
+                key={metric.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setSelectedMetric(m.id)}
+                onClick={() => setSelectedMetric(metric.id)}
                 className={cn(
-                  "rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap",
+                  "whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors",
                   active
-                    ? "bg-signal-400 text-signal-ink font-bold shadow-2xs"
-                    : "text-brand-500 hover:text-brand-900",
+                    ? "bg-signal-400 text-signal-ink shadow-2xs"
+                    : "text-brand-500 hover:bg-surface-3 hover:text-brand-900",
                 )}
               >
-                {m.label}
+                {metric.label}
               </button>
             );
           })}
         </div>
       </div>
 
-      <div style={{ height: Math.max(168, chartData.length * 40 + 28) }} className="w-full min-w-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart
-            data={chartData}
-            layout="vertical"
-            margin={{ top: 4, right: 24, left: 6, bottom: 2 }}
-          >
-            <CartesianGrid
-              stroke="var(--color-brand-100)"
-              strokeDasharray="2 4"
-              horizontal={false}
-            />
-            <XAxis
-              type="number"
-              domain={activeMetric.domain ?? [0, "auto"]}
-              axisLine={false}
-              tickLine={false}
-              tick={CHART_AXIS_TICK}
-              allowDecimals={false}
-              tickFormatter={(v) =>
-                activeMetric.id === "aiCitations" ? `${v}%` : Number(v).toLocaleString()
-              }
-            />
-            <YAxis
-              type="category"
-              dataKey="shortName"
-              width={136}
-              axisLine={false}
-              tickLine={false}
-              tick={{ fontSize: 12, fill: "var(--color-brand-700)", fontWeight: 500 }}
-            />
-            {yourValue != null && (
-              <ReferenceLine
-                x={yourValue}
-                stroke="var(--color-success-500)"
-                strokeDasharray="3 3"
-                strokeOpacity={0.55}
-              />
-            )}
-            <Tooltip
-              cursor={CHART_CURSOR_BAR}
-              content={({ active, payload }) => {
-                if (!active || !payload?.length) return null;
-                const row = payload[0]?.payload as (typeof chartData)[number] | undefined;
-                if (!row) return null;
-                const delta =
-                  !row.isYou && yourValue != null ? row.value - yourValue : null;
-                const footer =
-                  row.isYou
-                    ? { label: "Position", value: "Your baseline" }
-                    : delta != null
-                      ? {
-                          label: "vs. You",
-                          value:
-                            delta > 0
-                              ? `+${delta.toLocaleString()} ahead`
-                              : delta < 0
-                                ? `${delta.toLocaleString()} behind`
-                                : "Tied",
-                        }
-                      : null;
+      <div className="space-y-2.5">
+        {chartData.map((row) => {
+          const width = Math.max(0, Math.min(100, (row.value / scaleMax) * 100));
+          const baseline = yourValue == null ? null : Math.max(0, Math.min(100, (yourValue / scaleMax) * 100));
+          const delta = !row.isYou && yourValue != null ? row.value - yourValue : null;
 
-                return (
-                  <ChartTooltipCard
-                    title={`${row.name}${row.isYou ? " (You)" : ""}`}
-                    rows={[
-                      {
-                        label: activeMetric.label,
-                        value: activeMetric.format(row.value),
-                        color: row.isYou
-                          ? "var(--color-success-500)"
-                          : "var(--color-accent-500)",
-                        shape: "bar",
-                      },
-                    ]}
-                    footer={footer}
-                  />
-                );
-              }}
-            />
-            <Bar
-              dataKey="value"
-              barSize={16}
-              radius={[0, 6, 6, 0]}
-              background={{ fill: "var(--color-brand-100)", radius: 6 }}
+          return (
+            <div
+              key={row.id}
+              className={cn(
+                "rounded-xl border p-3 sm:p-3.5",
+                row.isYou
+                  ? "border-success-500/20 bg-success-500/[0.035]"
+                  : "border-brand-200 bg-surface-2/55",
+              )}
             >
-              {chartData.map((row) => (
-                <Cell
-                  key={row.id}
-                  fill={
-                    row.isYou
-                      ? "var(--color-success-500)"
-                      : "var(--color-accent-500)"
-                  }
+              <div className="mb-2.5 flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <CompanyMark name={row.name} domain={row.domain} isYou={row.isYou} />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="break-words text-[12px] font-semibold text-brand-950">{row.name}</span>
+                      {row.isYou && (
+                        <span className="rounded-full border border-success-500/25 bg-success-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-success-700">
+                          You
+                        </span>
+                      )}
+                    </div>
+                    <span className="block truncate text-[10.5px] text-brand-500">{row.domain}</span>
+                  </div>
+                </div>
+
+                <div className="shrink-0 text-right">
+                  <div className="text-[13px] font-bold tabular-nums text-brand-950">
+                    {activeMetric.format(row.value)}
+                  </div>
+                  {row.isYou ? (
+                    <span className="text-[9.5px] font-medium text-brand-500">Baseline</span>
+                  ) : delta != null ? (
+                    <span
+                      className={cn(
+                        "text-[9.5px] font-semibold tabular-nums",
+                        delta > 0 ? "text-success-600" : delta < 0 ? "text-brand-500" : "text-brand-500",
+                      )}
+                    >
+                      {delta > 0 ? "+" : ""}{activeMetric.format(delta)} vs you
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div
+                className="relative h-2.5 overflow-hidden rounded-full bg-brand-200/70"
+                role="img"
+                aria-label={`${activeMetric.label}: ${activeMetric.format(row.value)}${delta != null ? `, ${activeMetric.format(delta)} versus your site` : ""}`}
+              >
+                <div className="absolute inset-y-0 left-1/4 z-[1] border-l border-brand-400/35" />
+                <div className="absolute inset-y-0 left-1/2 z-[1] border-l border-brand-400/35" />
+                <div className="absolute inset-y-0 left-3/4 z-[1] border-l border-brand-400/35" />
+                {baseline != null && !row.isYou && (
+                  <div className="absolute inset-y-0 z-[2] border-l border-dashed border-success-600/75" style={{ left: `${baseline}%` }} />
+                )}
+                <div
+                  className={cn(
+                    "absolute inset-y-0 left-0 rounded-full transition-[width] duration-300",
+                    row.isYou ? "bg-success-500" : "bg-accent-500",
+                  )}
+                  style={{ width: `${width}%` }}
                 />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+              </div>
+            </div>
+          );
+        })}
       </div>
-    </div>
+
+      <div className="mt-2 flex justify-between pl-0.5 text-[9.5px] tabular-nums text-brand-400" aria-hidden="true">
+        <span>0</span>
+        <span>{activeMetric.format(midpoint)}</span>
+        <span>{activeMetric.format(scaleMax)}</span>
+      </div>
+    </section>
   );
 }

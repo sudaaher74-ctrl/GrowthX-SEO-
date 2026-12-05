@@ -831,7 +831,6 @@ export function KeywordsView() {
               onClick={handleStageAllStriking}
               className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-3 py-1.5 text-xs font-bold text-signal-ink shadow-xs transition hover:bg-signal-500 active:scale-[0.98] cursor-pointer shrink-0"
             >
-              <Zap size={12} className="text-signal-ink" />
               <span>Add Top Striking to Action Plan</span>
             </button>
           </div>
