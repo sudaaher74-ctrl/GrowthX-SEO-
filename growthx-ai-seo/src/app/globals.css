@@ -49,9 +49,9 @@
 
   /* Signal - the single accent of the dashboard's dark theme (see .dash-dark).
      `signal-ink` is the text colour that sits on it. */
-  --color-signal-400: #c8f53a;
-  --color-signal-500: #b3dd2a;
-  --color-signal-ink: #10130a;
+  --color-signal-400: #27292d;
+  --color-signal-500: #36393f;
+  --color-signal-ink: #ffffff;
 
   /* The page behind the panels. A faint cool tint, so white panels lift off it
      instead of sitting grey-on-grey. */
@@ -62,10 +62,10 @@
   --color-accent-500: #3b82f6;
   --color-accent-600: #2563eb;
 
-  /* Emerald success */
-  --color-success-400: #34d399;
-  --color-success-500: #10b981;
-  --color-success-600: #059669;
+  /* Blue success replaces green throughout the dashboard. */
+  --color-success-400: #60a5fa;
+  --color-success-500: #3b82f6;
+  --color-success-600: #2563eb;
 
   /* Amber warning */
   --color-warning-400: #fbbf24;
@@ -94,10 +94,11 @@
   --color-accent-100: #dbeafe;
   --color-accent-200: #bfdbfe;
   --color-accent-700: #1d4ed8;
-  --color-success-50: #ecfdf5;
-  --color-success-100: #d1fae5;
-  --color-success-200: #a7f3d0;
-  --color-success-700: #047857;
+  --color-success-50: #eff6ff;
+  --color-success-100: #dbeafe;
+  --color-success-200: #bfdbfe;
+  --color-success-700: #1d4ed8;
+  --color-success-800: #1e40af;
   --color-warning-50: #fffbeb;
   --color-warning-100: #fef3c7;
   --color-warning-200: #fde68a;
@@ -113,12 +114,12 @@
      collapse into the brand colour. Ordered by first-pick preference. */
   --color-series-1: #2563eb;
   --color-series-2: #0ea5e9;
-  --color-series-3: #10b981;
+  --color-series-3: #06b6d4;
   --color-series-4: #f59e0b;
   --color-series-5: #ef4444;
   --color-series-6: #8b5cf6;
   --color-series-7: #f97316;
-  --color-series-8: #14b8a6;
+  --color-series-8: #8b5cf6;
 
   /* Radii */
   --radius-sm: 0.5rem;
@@ -262,7 +263,7 @@ body {
 
 /* Gradient text */
 .gradient-text {
-  background: linear-gradient(135deg, #7c3aed 0%, #c026d3 50%, #10b981 100%);
+  background: linear-gradient(135deg, #7c3aed 0%, #c026d3 50%, #3b82f6 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -276,7 +277,7 @@ body {
 }
 
 .gradient-text-success {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -288,7 +289,7 @@ body {
 }
 
 .gradient-bg-success {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
 }
 
 .gradient-bg-warning {
@@ -374,7 +375,7 @@ aside button:focus-visible,
   border-radius: 50%;
   display: inline-block;
 }
-.status-dot.success { background: var(--color-success-500); box-shadow: 0 0 6px rgba(16,185,129,0.3); }
+.status-dot.success { background: var(--color-success-500); box-shadow: 0 0 6px rgba(59,130,246,0.3); }
 .status-dot.warning { background: var(--color-warning-500); box-shadow: 0 0 6px rgba(245,158,11,0.3); }
 .status-dot.error { background: var(--color-error-500); box-shadow: 0 0 6px rgba(239,68,68,0.3); }
 .status-dot.info { background: #7c3aed; box-shadow: 0 0 6px rgba(124,58,237,0.3); }
@@ -596,10 +597,10 @@ html.dark,
   --color-brand-900: #f2f4f0;
   --color-brand-950: #fafafa;
 
-  --color-primary-50: #232c0f;
-  --color-primary-100: #2c3811;
-  --color-primary-200: #45581a;
-  --color-primary-300: #7b9a22;
+  --color-primary-50: #171b22;
+  --color-primary-100: #1c2027;
+  --color-primary-200: #262b34;
+  --color-primary-300: #3a404a;
   --color-primary-600: var(--color-signal-400);
   --color-primary-700: var(--color-signal-400);
 
@@ -611,8 +612,8 @@ html.dark,
   --color-canvas: #090a0d;
   --border-color: #1e222a;
 
-  --color-success-50: #10261c;
-  --color-success-700: #34d399;
+  --color-success-50: #142238;
+  --color-success-700: #93c5fd;
   --color-warning-50: #2a2010;
   --color-warning-700: #fbbf24;
   --color-error-50: #2b1513;
@@ -738,7 +739,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 }
 
 .dash-dark .dark\:bg-blue-950\/20 {
-  background-color: rgba(212, 255, 63, 0.08) !important;
+  background-color: rgba(96, 165, 250, 0.08) !important;
 }
 
 .dash-dark select option {
@@ -777,19 +778,19 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-primary-100: #e0e7ff;
   --color-primary-200: #c7d2fe;
   --color-primary-300: #a5b4fc;
-  --color-primary-600: #16a34a;
-  --color-primary-700: #15803d;
+  --color-primary-600: #27292d;
+  --color-primary-700: #36393f;
 
-  --color-signal-400: #16a34a;
-  --color-signal-500: #15803d;
+  --color-signal-400: #27292d;
+  --color-signal-500: #36393f;
   --color-signal-ink: #ffffff;
 
   --color-line: #e2e8f0;
   --color-line-strong: #cbd5e1;
   --border-color: #e2e8f0;
 
-  --color-success-50: #ecfdf5;
-  --color-success-700: #047857;
+  --color-success-50: #eff6ff;
+  --color-success-700: #1d4ed8;
   --color-warning-50: #fffbeb;
   --color-warning-700: #b45309;
   --color-error-50: #fef2f2;
@@ -1081,22 +1082,22 @@ dialog.traffic-inspector-dialog::backdrop {
 
 .dash-dark .globe-cluster-badge,
 .dark .globe-cluster-badge {
-  background: #c8f53a;
-  color: #10130a;
+  background: #27292d;
+  color: #ffffff;
   border-color: #0f1115;
 }
 
 .dash-dark .globe-pin-halo,
 .dark .globe-pin-halo {
-  background: rgba(200, 245, 58, 0.18);
-  border-color: rgba(200, 245, 58, 0.82);
-  box-shadow: 0 0 18px rgba(200, 245, 58, 0.35);
+  background: rgba(96, 165, 250, 0.18);
+  border-color: rgba(96, 165, 250, 0.82);
+  box-shadow: 0 0 18px rgba(96, 165, 250, 0.35);
 }
 
 .dash-dark .globe-pin-core,
 .dark .globe-pin-core {
-  background: #c8f53a;
-  box-shadow: 0 0 12px rgba(200, 245, 58, 0.95);
+  background: #60a5fa;
+  box-shadow: 0 0 12px rgba(96, 165, 250, 0.95);
 }
 
 @keyframes globe-pin-pulse {
@@ -1234,10 +1235,10 @@ dialog.traffic-inspector-dialog::backdrop {
 }
 
 .city-map-area-active {
-  background: #ecfdf5;
-  color: #047857;
-  border: 1.5px solid #10b981;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1.5px solid #3b82f6;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.25);
 }
 
 .city-map-area-selected {
@@ -1269,7 +1270,7 @@ dialog.traffic-inspector-dialog::backdrop {
   box-shadow: 0 3px 10px rgba(15, 23, 42, 0.25);
 }
 
-.city-map-grid-good { background: #10b981; color: #ffffff; }
+.city-map-grid-good { background: #3b82f6; color: #ffffff; }
 .city-map-grid-warn { background: #f59e0b; color: #ffffff; }
 .city-map-grid-bad { background: #ef4444; color: #ffffff; }
 .city-map-grid-none { background: #64748b; color: #ffffff; }
@@ -1311,7 +1312,7 @@ dialog.traffic-inspector-dialog::backdrop {
 
 .dash-dark .local-rank-pin-selected,
 .dark .local-rank-pin-selected {
-  box-shadow: 0 0 0 4px rgba(212, 255, 63, 0.4), 0 8px 20px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.4), 0 8px 20px rgba(0, 0, 0, 0.55);
 }
 
 .local-biz-pin {
@@ -1329,8 +1330,8 @@ dialog.traffic-inspector-dialog::backdrop {
 
 .dash-dark .local-biz-pin,
 .dark .local-biz-pin {
-  background: #d4ff3f;
-  color: #09090b;
+  background: #27292d;
+  color: #ffffff;
   border-color: #09090b;
 }
 
@@ -1395,11 +1396,11 @@ dialog::backdrop {
   --color-accent-700: #a5b4fc;
 
   /* Restrained, low-glare semantic status tokens */
-  --color-success-50: #071e15;
-  --color-success-200: #114232;
-  --color-success-500: #10b981;
-  --color-success-600: #059669;
-  --color-success-700: #34d399;
+  --color-success-50: #142238;
+  --color-success-200: #1e3a5f;
+  --color-success-500: #60a5fa;
+  --color-success-600: #3b82f6;
+  --color-success-700: #93c5fd;
 
   --color-warning-50: #1f1707;
   --color-warning-200: #4d380c;

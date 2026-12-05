@@ -443,7 +443,7 @@ export function EarthGlobeCanvas({
 
     const highlightGeo = new THREE.BufferGeometry();
     const highlightMat = new THREE.LineBasicMaterial({
-      color: isDarkRef.current ? 0xc8f53a : 0x4f46e5,
+      color: isDarkRef.current ? 0x60a5fa : 0x4f46e5,
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
@@ -519,7 +519,7 @@ export function EarthGlobeCanvas({
       clearFlows();
       if (!visible || nextArcs.length === 0) return;
 
-      const arcColor = dark ? 0xc8f53a : 0x2563eb;
+      const arcColor = dark ? 0x60a5fa : 0x2563eb;
       const pulseColor = dark ? 0xf8ffcf : 0xffffff;
 
       nextArcs.forEach((arc, index) => {
@@ -566,7 +566,7 @@ export function EarthGlobeCanvas({
       bordersMat.color.setHex(dark ? 0x94b8e6 : 0xffffff);
       bordersMat.opacity = dark ? 0.24 : 0.36;
 
-      highlightMat.color.setHex(dark ? 0xc8f53a : 0x4f46e5);
+      highlightMat.color.setHex(dark ? 0x60a5fa : 0x4f46e5);
       if (highlightCode) {
         const buf = borderAtlas.byCountryCode.get(highlightCode.toUpperCase());
         if (buf && buf.length > 0) {
