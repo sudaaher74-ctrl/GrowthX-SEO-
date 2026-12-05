@@ -23,9 +23,9 @@
   --color-brand-100: #f0f1f4;
   --color-brand-200: #e2e4e9;
   --color-brand-300: #d0d3dc;
-  --color-brand-400: #999daa;
-  --color-brand-500: #707483;
-  --color-brand-600: #565a68;
+  --color-brand-400: #717784;
+  --color-brand-500: #565b68;
+  --color-brand-600: #454a57;
   --color-brand-700: #3c3f4b;
   --color-brand-800: #292b35;
   --color-brand-900: #1b1c24;
@@ -159,8 +159,8 @@
 
   /* Text */
   --text-primary: #11121a;
-  --text-secondary: #565a68;
-  --text-muted: #999daa;
+  --text-secondary: #454a57;
+  --text-muted: #717784;
   --text-inverse: #ffffff;
 
   /* Surfaces */
@@ -173,7 +173,7 @@
   --sidebar-border: #e5e6eb;
   --sidebar-item-hover: #f3f3f6;
   --sidebar-item-active: #11121a;
-  --sidebar-text: #565a68;
+  --sidebar-text: #454a57;
   --sidebar-text-active: #ffffff;
 
   /* Card */
@@ -188,6 +188,11 @@
 }
 
 .dark {
+  /* Brighter neutral labels keep supporting text readable on charcoal surfaces. */
+  --color-brand-400: #a5aab6;
+  --color-brand-500: #c1c4ce;
+  --color-brand-600: #d2d5dd;
+
   --bg-base: #0d0e12;
   --bg-subtle: #15171d;
   --bg-muted: #1c1e25;
@@ -198,8 +203,8 @@
   --border-strong: rgba(255, 255, 255, 0.12);
 
   --text-primary: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-secondary: #c1c4ce;
+  --text-muted: #a5aab6;
   --text-inverse: #0a0a0a;
 
   --surface-1: #15171d;
@@ -210,7 +215,7 @@
   --sidebar-border: #292b33;
   --sidebar-item-hover: #1b1d24;
   --sidebar-item-active: #cdbdff;
-  --sidebar-text: #a9adba;
+  --sidebar-text: #b9bdc8;
   --sidebar-text-active: #171421;
 
   --card-bg: #15171d;
@@ -1446,9 +1451,9 @@ dialog::backdrop {
   --color-brand-100: #18181c;
   --color-brand-200: #26262e;
   --color-brand-300: #343440;
-  --color-brand-400: #8b8b98;
-  --color-brand-500: #a1a1aa;
-  --color-brand-600: #c4c4cc;
+  --color-brand-400: #a5aab6;
+  --color-brand-500: #c1c4ce;
+  --color-brand-600: #d2d5dd;
   --color-brand-700: #d4d4d8;
   --color-brand-800: #e4e4e7;
   --color-brand-900: #f4f4f5;
@@ -1496,8 +1501,8 @@ dialog::backdrop {
   --bg-subtle: #171e1a;
   --bg-muted: #1d2621;
   --text-primary: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-muted: #8b8b98;
+  --text-secondary: #c1c4ce;
+  --text-muted: #a5aab6;
   --surface-1: #171e1a;
   --surface-2: #1d2621;
   --surface-3: #242f29;
