@@ -59,7 +59,7 @@ for new code.**
 | Text, primary | `text-brand-950` | `text-slate-900` (#0f172a — blue-tinted) |
 | Text, secondary | `text-brand-600` / `text-brand-500` | `text-slate-600` |
 | Text, muted / meta | `text-brand-400` | `text-slate-400` |
-| Primary button, active tab / nav item, selected toggle | `bg-signal-400 text-signal-ink`, hover `bg-signal-500` | `bg-brand-950` (black), `bg-blue-600` |
+| Primary button, active tab / nav item, selected toggle | `--color-action-bg` with white text | `bg-signal-400` / `bg-blue-600` |
 | Soft selected state (secondary selected pill) | `bg-primary-50 text-primary-700` | `bg-brand-100` |
 | Page background (behind panels) | `var(--color-canvas)` | `bg-brand-50` |
 | Panel background | `bg-white` | — |
@@ -71,11 +71,11 @@ for new code.**
 | Broken / failing | `error-600` | `red-600` |
 | Chart series | `--color-series-1` … `-8` | a typed hex |
 
-**Signal is the action and location colour.** It marks primary actions and
-where you are. Legacy `bg-primary-*`, `bg-accent-600`, and `bg-blue-600`
-buttons/links are normalized to this theme-aware accent in `globals.css`, so
-all primary actions and selected controls match the active sidebar item. Use
-semantic success, warning, error, and chart-series colors for data meaning.
+**Charcoal is the action and location colour.** It marks primary actions and
+where you are, matching the active sidebar item in both themes. Legacy
+`bg-primary-*`, `bg-accent-600`, `bg-blue-600`, and `bg-signal-400` buttons and
+links are normalized to `--color-action-bg` in `globals.css`. Use semantic
+success, warning, error, and chart-series colors for data meaning.
 Shared `Kpi` cards use a restrained rotating tint from those data colors; keep
 large panels and non-metric cards neutral.
 Body text stays `brand-950`.

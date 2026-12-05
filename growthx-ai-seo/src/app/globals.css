@@ -139,6 +139,10 @@
 
 /* ───── CSS Custom Properties for theming ───── */
 :root {
+  /* Shared charcoal for primary actions and the active sidebar item. */
+  --color-action-bg: #27292d;
+  --color-action-hover: #36393f;
+  --color-action-ink: #ffffff;
   /* Backgrounds */
   --bg-base: #ffffff;
   --bg-subtle: #fafafa;
@@ -624,34 +628,11 @@ html.dark .bg-white,
 :root.dark .bg-white {
   background-color: var(--color-surface-1) !important;
 }
-/* A lime button carries dark text, not the white the light theme puts on indigo. */
-.dash-dark .bg-primary-600,
-.dash-dark .bg-primary-600 *,
-.dark .bg-primary-600,
-.dark .bg-primary-600 *,
-html.dark .bg-primary-600,
-html.dark .bg-primary-600 *,
-.dash-dark .bg-primary-700,
-.dash-dark .bg-primary-700 *,
-.dark .bg-primary-700,
-.dark .bg-primary-700 *,
-html.dark .bg-primary-700,
-html.dark .bg-primary-700 * {
-  color: var(--color-signal-ink) !important;
-}
-.dash-dark .bg-primary-600 svg,
-.dark .bg-primary-600 svg,
-html.dark .bg-primary-600 svg,
-.dash-dark .bg-primary-700 svg,
-.dark .bg-primary-700 svg,
-html.dark .bg-primary-700 svg {
-  stroke: var(--color-signal-ink) !important;
-}
 .dash-dark [data-nav-active="true"],
 .dark [data-nav-active="true"],
 html.dark [data-nav-active="true"] {
-  background-color: var(--color-signal-400);
-  color: var(--color-signal-ink);
+  background-color: var(--color-action-bg) !important;
+  color: var(--color-action-ink) !important;
 }
 .dash-dark [data-nav-active="true"] *,
 .dark [data-nav-active="true"] *,
@@ -659,24 +640,24 @@ html.dark [data-nav-active="true"] * {
   color: inherit;
 }
 
-/* Primary actions and selected controls share the active sidebar colour.
+/* Primary actions and selected controls share the charcoal active-sidebar colour.
    Keep this element-scoped so chart bars and status markers retain their meaning. */
-button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600),
-a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600) {
-  background-color: var(--color-signal-400) !important;
-  color: var(--color-signal-ink) !important;
-  border-color: var(--color-signal-400) !important;
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action),
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) {
+  background-color: var(--color-action-bg) !important;
+  color: var(--color-action-ink) !important;
+  border-color: var(--color-action-bg) !important;
 }
 
-button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600) *,
-a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600) * {
-  color: var(--color-signal-ink) !important;
-  stroke: var(--color-signal-ink);
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) *,
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) * {
+  color: var(--color-action-ink) !important;
+  stroke: var(--color-action-ink);
 }
 
-button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600):hover,
-a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600):hover {
-  background-color: var(--color-signal-500) !important;
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover,
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover {
+  background-color: var(--color-action-hover) !important;
 }
 
 /* Technical Health KPI surfaces: distinct soft semantic tints on a shared layout. */
@@ -816,8 +797,8 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 }
 .dash-light .bg-white { background-color: #ffffff; }
 .dash-light [data-nav-active="true"] {
-  background-color: var(--color-signal-400);
-  color: var(--color-signal-ink);
+  background-color: var(--color-action-bg) !important;
+  color: var(--color-action-ink) !important;
 }
 .dash-light [data-nav-active="true"] * { color: inherit; }
 .dash-light .shadow-card {
