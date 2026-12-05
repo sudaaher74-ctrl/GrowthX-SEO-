@@ -14,7 +14,6 @@ import {
   Hash,
   MousePointerClick,
   Search,
-  Sparkles,
   Target,
   TrendingUp,
   Zap,
@@ -881,7 +880,6 @@ export function KeywordsView() {
                                     : "border-warning-200 bg-warning-50 text-warning-800",
                                 )}
                               >
-                                <Sparkles size={9} />
                                 {aiState === "CITED" ? "AI Cited" : "AI Gap"}
                               </span>
                             )}
@@ -896,7 +894,6 @@ export function KeywordsView() {
                                 onClick={() => handleStageKeyword(row.key, row.position, row.position <= 20 ? "PAGE_2_STRIKING" : "LOW_CTR")}
                                 className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-surface-2 px-2 py-1 text-[10.5px] font-bold text-brand-800 hover:bg-surface-3 hover:text-brand-950 transition cursor-pointer shadow-2xs"
                               >
-                                <Zap size={10} className="text-signal-400" />
                                 <span>Stage Fix</span>
                               </button>
                             )}
@@ -1078,7 +1075,6 @@ export function KeywordsView() {
                               onClick={() => handleStageKeyword(r.key, r.position, "PAGE_2_STRIKING")}
                               className="inline-flex items-center gap-1 rounded-lg border border-brand-200/80 bg-surface-1 px-2.5 py-1 text-[10.5px] font-bold text-brand-800 hover:bg-brand-50 hover:text-brand-950 transition-colors shadow-2xs cursor-pointer active:scale-[0.98]"
                             >
-                              <Zap size={11} className="text-signal-400" />
                               <span>{stagedKeywords.has(r.key) ? "Staged ✓" : "Stage Fix"}</span>
                             </button>
                             <Link
@@ -1124,7 +1120,6 @@ export function KeywordsView() {
                             onClick={() => handleStageKeyword(r.key, r.position, "LOW_CTR")}
                             className="inline-flex items-center gap-1 rounded-lg border border-brand-200/80 bg-surface-1 px-2.5 py-1 text-[10.5px] font-bold text-brand-800 hover:bg-brand-50 hover:text-brand-950 transition-colors shadow-2xs cursor-pointer active:scale-[0.98]"
                           >
-                            <Zap size={11} className="text-signal-400" />
                             <span>{stagedKeywords.has(r.key) ? "Staged ✓" : "Stage Fix"}</span>
                           </button>
                         ),
@@ -1162,7 +1157,6 @@ export function KeywordsView() {
                             onClick={() => handleStageKeyword(r.key, r.position, "DECLINING")}
                             className="inline-flex items-center gap-1 rounded-lg border border-brand-200/80 bg-surface-1 px-2.5 py-1 text-[10.5px] font-bold text-brand-800 hover:bg-brand-50 hover:text-brand-950 transition-colors shadow-2xs cursor-pointer active:scale-[0.98]"
                           >
-                            <Zap size={11} className="text-signal-400" />
                             <span>{stagedKeywords.has(r.key) ? "Staged ✓" : "Stage Defense"}</span>
                           </button>
                           <Link
