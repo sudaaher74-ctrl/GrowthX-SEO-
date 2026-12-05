@@ -35,37 +35,37 @@
      The colour of the thing to click and of where you are: primary buttons,
      the active nav item and tab, selected toggles, the logo mark. These all
      used to be brand-950 (near-black), which is what made the console read as
-     black-and-white. Swap these ten values to rebrand the whole app. */
-  --color-primary-50: #f5f3ff;
-  --color-primary-100: #ede9fe;
-  --color-primary-200: #ddd6fe;
-  --color-primary-300: #c4b5fd;
-  --color-primary-400: #a78bfa;
-  --color-primary-500: #8b5cf6;
-  --color-primary-600: #7c3aed;
-  --color-primary-700: #6d28d9;
-  --color-primary-800: #5b21b6;
-  --color-primary-900: #4c1d95;
+     near-black active treatment and a soft mint action palette. */
+  --color-primary-50: #f1f7f4;
+  --color-primary-100: #e6efea;
+  --color-primary-200: #d4e1da;
+  --color-primary-300: #b8cbc0;
+  --color-primary-400: #879c8f;
+  --color-primary-500: #5c7065;
+  --color-primary-600: #405248;
+  --color-primary-700: #303f36;
+  --color-primary-800: #25332b;
+  --color-primary-900: #1d2922;
 
   /* Signal - the single accent of the dashboard's dark theme (see .dash-dark).
      `signal-ink` is the text colour that sits on it. */
-  --color-signal-400: #7c3aed;
-  --color-signal-500: #6d28d9;
+  --color-signal-400: #252b28;
+  --color-signal-500: #151a18;
   --color-signal-ink: #ffffff;
 
   /* The page behind the panels. A faint cool tint, so white panels lift off it
      instead of sitting grey-on-grey. */
-  --color-canvas: #f5f7fb;
+  --color-canvas: #eaf6f1;
 
-  /* Accent - Violet (Information) */
-  --color-accent-400: #a78bfa;
-  --color-accent-500: #8b5cf6;
-  --color-accent-600: #7c3aed;
+  /* Muted powder blue for information and comparison data. */
+  --color-accent-400: #9fc5d3;
+  --color-accent-500: #78a9bb;
+  --color-accent-600: #59899c;
 
-  /* Cyan marks positive states, keeping status separate from the blue action color. */
-  --color-success-400: #38bdf8;
-  --color-success-500: #0ea5e9;
-  --color-success-600: #0284c7;
+  /* Muted mint/teal marks positive states without using it as the action color. */
+  --color-success-400: #88b9a0;
+  --color-success-500: #63977d;
+  --color-success-600: #4b7d64;
 
   /* Amber warning */
   --color-warning-400: #fbbf24;
@@ -79,8 +79,8 @@
 
   /* Surfaces, as theme colours so `bg-surface-1` resolves like any other token. */
   --color-surface-1: #ffffff;
-  --color-surface-2: #fafafa;
-  --color-surface-3: #f4f4f5;
+  --color-surface-2: #f7fbf8;
+  --color-surface-3: #eef5f1;
 
   /* Hairlines. Named so `border-line` reads as intent, not as a grey. */
   --color-line: #e5e7eb;
@@ -90,36 +90,36 @@
      Every status in the product is one of these four; without the 50 and 700
      steps a page that needed a soft background or readable text on it reached
      for a hand-typed hex, which is where the drift started. */
-  --color-accent-50: #f5f3ff;
-  --color-accent-100: #ede9fe;
-  --color-accent-200: #ddd6fe;
-  --color-accent-700: #6d28d9;
-  --color-success-50: #f0f9ff;
-  --color-success-100: #e0f2fe;
-  --color-success-200: #bae6fd;
-  --color-success-700: #0369a1;
-  --color-success-800: #075985;
-  --color-warning-50: #fffbeb;
-  --color-warning-100: #fef3c7;
-  --color-warning-200: #fde68a;
-  --color-warning-700: #b45309;
-  --color-error-50: #fef2f2;
-  --color-error-100: #fee2e2;
-  --color-error-200: #fecaca;
-  --color-error-700: #b91c1c;
+  --color-accent-50: #eff6f9;
+  --color-accent-100: #e3f0f4;
+  --color-accent-200: #c9e1e9;
+  --color-accent-700: #477a8e;
+  --color-success-50: #eef7f1;
+  --color-success-100: #e1f0e7;
+  --color-success-200: #c8e2d2;
+  --color-success-700: #3e6f56;
+  --color-success-800: #315a45;
+  --color-warning-50: #fff7df;
+  --color-warning-100: #ffefbf;
+  --color-warning-200: #f5dfa0;
+  --color-warning-700: #8d6c19;
+  --color-error-50: #fff0f0;
+  --color-error-100: #fde2e3;
+  --color-error-200: #f3c6c9;
+  --color-error-700: #a94750;
 
   /* Categorical series, for charts and category chips.
      These are deliberately NOT the accent: they encode which series a mark
      belongs to, so they must stay distinguishable from each other rather than
      collapse into the brand colour. Ordered by first-pick preference. */
-  --color-series-1: #7c3aed;
-  --color-series-2: #06b6d4;
-  --color-series-3: #14b8a6;
-  --color-series-4: #f59e0b;
-  --color-series-5: #ef4444;
-  --color-series-6: #8b5cf6;
+  --color-series-1: #79aabd;
+  --color-series-2: #9fc8d4;
+  --color-series-3: #7fb69c;
+  --color-series-4: #e8bd58;
+  --color-series-5: #e38d92;
+  --color-series-6: #b79da3;
   --color-series-7: #f97316;
-  --color-series-8: #8b5cf6;
+  --color-series-8: #9b9eae;
 
   /* Radii */
   --radius-sm: 0.5rem;
@@ -140,17 +140,17 @@
 
 /* ───── CSS Custom Properties for theming ───── */
 :root {
-  /* Shared violet for primary actions and selected navigation. */
-  --color-action-bg: #7c3aed;
-  --color-action-hover: #6d28d9;
+  /* Charcoal actions match the reference; dark mode overrides these with mint. */
+  --color-action-bg: #252b28;
+  --color-action-hover: #151a18;
   --color-action-ink: #ffffff;
   /* Backgrounds */
-  --bg-base: #ffffff;
-  --bg-subtle: #fafafa;
-  --bg-muted: #f4f4f5;
+  --bg-base: #eaf6f1;
+  --bg-subtle: #f4faf7;
+  --bg-muted: #eaf6f1;
   --bg-overlay: rgba(255, 255, 255, 0.95);
   --bg-glass: rgba(255, 255, 255, 0.75);
-  --color-kpi-neutral: #f7f5fd;
+  --color-kpi-neutral: #eef7f2;
 
   /* Borders */
   --border-color: var(--color-line);
@@ -168,10 +168,10 @@
   --surface-3: var(--color-surface-3);
 
   /* Sidebar */
-  --sidebar-bg: #ffffff;
-  --sidebar-border: #e5e7eb;
-  --sidebar-item-hover: #f4f4f5;
-  --sidebar-item-active: #e4e4e7;
+  --sidebar-bg: #f5faf7;
+  --sidebar-border: #dfeae4;
+  --sidebar-item-hover: #edf5f0;
+  --sidebar-item-active: #e6efea;
   --sidebar-text: #52525b;
   --sidebar-text-active: #09090b;
 
@@ -187,11 +187,11 @@
 }
 
 .dark {
-  --bg-base: #0a0a0a;
-  --bg-subtle: #121212;
-  --bg-muted: #1a1a1a;
-  --bg-overlay: rgba(10, 10, 10, 0.95);
-  --bg-glass: rgba(18, 18, 18, 0.75);
+  --bg-base: #101612;
+  --bg-subtle: #171e1a;
+  --bg-muted: #1d2621;
+  --bg-overlay: rgba(16, 22, 18, 0.95);
+  --bg-glass: rgba(23, 30, 26, 0.82);
 
   --border-color: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.12);
@@ -201,19 +201,19 @@
   --text-muted: #71717a;
   --text-inverse: #0a0a0a;
 
-  --surface-1: #121212;
-  --surface-2: #18181b;
-  --surface-3: #27272a;
+  --surface-1: #171e1a;
+  --surface-2: #1d2621;
+  --surface-3: #242f29;
 
-  --sidebar-bg: #0a0a0a;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-item-hover: rgba(255, 255, 255, 0.06);
-  --sidebar-item-active: rgba(255, 255, 255, 0.1);
+  --sidebar-bg: #131a16;
+  --sidebar-border: #303b34;
+  --sidebar-item-hover: #1d2621;
+  --sidebar-item-active: #d9eee2;
   --sidebar-text: #a1a1aa;
-  --sidebar-text-active: #fafafa;
+  --sidebar-text-active: #1b2921;
 
-  --card-bg: #121212;
-  --card-border: rgba(255, 255, 255, 0.08);
+  --card-bg: #171e1a;
+  --card-border: #303b34;
   --card-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.4), 0 1px 2px -1px rgba(0, 0, 0, 0.3);
   --card-shadow-hover: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
 
@@ -264,21 +264,21 @@ body {
 
 /* Gradient text */
 .gradient-text {
-  background: linear-gradient(135deg, #7c3aed 0%, #c026d3 50%, #3b82f6 100%);
+  background: linear-gradient(135deg, #405248 0%, #78a9bb 55%, #63977d 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .gradient-text-brand {
-  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);
+  background: linear-gradient(135deg, #252b28 0%, #5c7065 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .gradient-text-success {
-  background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
+  background: linear-gradient(135deg, #88b9a0 0%, #4b7d64 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -286,11 +286,11 @@ body {
 
 /* Brand gradient backgrounds */
 .gradient-bg-brand {
-  background: linear-gradient(135deg, #7c3aed 0%, #9333ea 60%, #c026d3 100%);
+  background: linear-gradient(135deg, #303f36 0%, #405248 60%, #5c7065 100%);
 }
 
 .gradient-bg-success {
-  background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
+  background: linear-gradient(135deg, #88b9a0 0%, #4b7d64 100%);
 }
 
 .gradient-bg-warning {
@@ -379,7 +379,7 @@ aside button:focus-visible,
 .status-dot.success { background: var(--color-success-500); box-shadow: 0 0 6px rgba(59,130,246,0.3); }
 .status-dot.warning { background: var(--color-warning-500); box-shadow: 0 0 6px rgba(245,158,11,0.3); }
 .status-dot.error { background: var(--color-error-500); box-shadow: 0 0 6px rgba(239,68,68,0.3); }
-.status-dot.info { background: #7c3aed; box-shadow: 0 0 6px rgba(124,58,237,0.3); }
+.status-dot.info { background: var(--color-accent-500); box-shadow: 0 0 6px rgba(120,169,187,0.3); }
 .status-dot.pulse { animation: pulseGlow 1.5s ease-in-out infinite; }
 
 /* ───── Score rings ───── */
@@ -598,36 +598,53 @@ html.dark,
   --color-brand-900: #f2f4f0;
   --color-brand-950: #fafafa;
 
-  --color-primary-50: #171b22;
-  --color-primary-100: #1c2027;
-  --color-primary-200: #262b34;
-  --color-primary-300: #3a404a;
-  --color-primary-600: var(--color-signal-400);
-  --color-primary-700: var(--color-signal-400);
+  --color-primary-50: #171e1a;
+  --color-primary-100: #1d2621;
+  --color-primary-200: #29352e;
+  --color-primary-300: #3c4a41;
+  --color-primary-400: #a8b6ad;
+  --color-primary-500: #c0cdc4;
+  --color-primary-600: #d5e1d9;
+  --color-primary-700: #e4eee8;
 
-  --color-surface-1: #0f1115;
-  --color-surface-2: #14171d;
-  --color-surface-3: #1a1d24;
-  --color-kpi-neutral: #211a30;
-  --color-line: #1e222a;
-  --color-line-strong: #282d38;
-  --color-canvas: #090a0d;
-  --border-color: #1e222a;
+  --color-surface-1: #171e1a;
+  --color-surface-2: #1d2621;
+  --color-surface-3: #242f29;
+  --color-kpi-neutral: #1b2821;
+  --color-line: #303b34;
+  --color-line-strong: #435047;
+  --color-canvas: #101612;
+  --border-color: #303b34;
+  --color-action-bg: #d9eee2;
+  --color-action-hover: #c3e2cf;
+  --color-action-ink: #1b2921;
+  --color-signal-400: #d9eee2;
+  --color-signal-500: #c3e2cf;
+  --color-signal-ink: #1b2921;
 
-  --color-success-400: #38bdf8;
-  --color-success-500: #0ea5e9;
-  --color-success-600: #0284c7;
-  --color-success-50: #082f49;
-  --color-success-100: #0c4a6e;
-  --color-success-200: #075985;
-  --color-success-700: #7dd3fc;
-  --color-success-800: #bae6fd;
-  --color-warning-50: #2a2010;
-  --color-warning-700: #fbbf24;
-  --color-error-50: #2b1513;
-  --color-error-700: #f87171;
-  --color-accent-50: #241a35;
-  --color-accent-700: #c4b5fd;
+  --color-success-400: #8cbda1;
+  --color-success-500: #75a88b;
+  --color-success-600: #a3d1b6;
+  --color-success-50: #20352a;
+  --color-success-100: #294333;
+  --color-success-200: #385a45;
+  --color-success-700: #b8ddc6;
+  --color-success-800: #d0e9d9;
+  --color-warning-50: #3a321e;
+  --color-warning-100: #4a4025;
+  --color-warning-200: #66552e;
+  --color-warning-700: #f1d889;
+  --color-error-50: #3b272a;
+  --color-error-100: #4c3034;
+  --color-error-200: #684046;
+  --color-error-700: #f1b2b6;
+  --color-accent-50: #24333a;
+  --color-accent-100: #30444d;
+  --color-accent-200: #45616d;
+  --color-accent-400: #a4cad5;
+  --color-accent-500: #8fbac8;
+  --color-accent-600: #aed3de;
+  --color-accent-700: #c3e0e8;
 
   color: var(--color-brand-950);
 }
@@ -643,7 +660,7 @@ html.dark [data-nav-active="true"] {
   background-color: var(--color-action-bg) !important;
   color: var(--color-action-ink) !important;
 }
-/* Primary actions and selected controls share the cobalt active-sidebar colour.
+/* Primary actions and selected controls share the charcoal active-sidebar colour.
    Keep this element-scoped so chart bars and status markers retain their meaning. */
 button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action),
 a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action) {
@@ -676,7 +693,8 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 
 /* Data cards stay neutral by default. Semantic tints are opt-in per verified
    state, never assigned by a card's position in a row. */
-.platform-data-card {
+.platform-data-card:not([data-tone]),
+.platform-data-card[data-tone="default"] {
   background-color: var(--color-kpi-neutral);
   border-color: var(--color-line);
 }
@@ -704,7 +722,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark .bg-slate-900,
 .dark .dash-dark .dark\:bg-slate-900,
 .dash-dark.dark .dark\:bg-slate-900 {
-  background-color: #0f1115 !important;
+  background-color: #171e1a !important;
 }
 
 .dash-dark .dark\:bg-slate-800,
@@ -714,14 +732,14 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark .bg-slate-800,
 .dark .dash-dark .dark\:bg-slate-800,
 .dash-dark.dark .dark\:bg-slate-800 {
-  background-color: #15171d !important;
+  background-color: #1d2621 !important;
 }
 
 .dash-dark .dark\:hover\:bg-slate-800\/40:hover,
 .dash-dark .hover\:bg-slate-800\/40:hover,
 .dash-dark .dark\:hover\:bg-slate-700:hover,
 .dash-dark tbody tr:hover {
-  background-color: #181b22 !important;
+  background-color: #202a24 !important;
 }
 
 .dash-dark .dark\:border-slate-800,
@@ -732,33 +750,44 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 .dash-dark.dark .dark\:border-slate-800,
 .dark .dash-dark .dark\:border-slate-700,
 .dash-dark.dark .dark\:border-slate-700 {
-  border-color: #20242d !important;
+  border-color: #303b34 !important;
 }
 
 .dash-dark .dark\:bg-blue-950\/20 {
-  background-color: rgba(96, 165, 250, 0.08) !important;
+  background-color: rgba(143, 186, 200, 0.1) !important;
 }
 
 .dash-dark select option {
-  background-color: #15171d !important;
-  color: #f2f4f8 !important;
+  background-color: #171e1a !important;
+  color: #e6eee9 !important;
 }
 
 /* Ensure no white background buttons with unreadable light text exist in dark mode */
 .dash-dark button.bg-white,
 .dash-dark .dark\:bg-white,
 .dash-dark .dark\:bg-slate-100 {
-  background-color: #181a20 !important;
-  color: #f2f4f8 !important;
-  border-color: #282d38 !important;
+  background-color: #1d2621 !important;
+  color: #e6eee9 !important;
+  border-color: #435047 !important;
 }
 
 .dash-light {
-  --color-canvas: #f6f8fb;
+  --bg-base: #eaf6f1;
+  --bg-subtle: #f4faf7;
+  --bg-muted: #eaf6f1;
+  --color-action-bg: #252b28;
+  --color-action-hover: #151a18;
+  --color-action-ink: #ffffff;
+  --sidebar-bg: #f5faf7;
+  --sidebar-border: #dfeae4;
+  --sidebar-item-hover: #edf5f0;
+  --sidebar-item-active: #252b28;
+  --sidebar-text-active: #ffffff;
+  --color-canvas: #eaf6f1;
   --color-surface-1: #ffffff;
-  --color-surface-2: #fcfdfe;
-  --color-surface-3: #f1f5f9;
-  --color-kpi-neutral: #f7f5fd;
+  --color-surface-2: #f7fbf8;
+  --color-surface-3: #eef5f1;
+  --color-kpi-neutral: #eef7f2;
 
   --color-brand-50: #ffffff;
   --color-brand-100: #f1f5f9;
@@ -772,42 +801,46 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-brand-900: #09090b;
   --color-brand-950: #020617;
 
-  --color-primary-50: #f5f3ff;
-  --color-primary-100: #ede9fe;
-  --color-primary-200: #ddd6fe;
-  --color-primary-300: #c4b5fd;
-  --color-primary-400: #a78bfa;
-  --color-primary-500: #8b5cf6;
-  --color-primary-600: #7c3aed;
-  --color-primary-700: #6d28d9;
+  --color-primary-50: #f1f7f4;
+  --color-primary-100: #e6efea;
+  --color-primary-200: #d4e1da;
+  --color-primary-300: #b8cbc0;
+  --color-primary-400: #879c8f;
+  --color-primary-500: #5c7065;
+  --color-primary-600: #405248;
+  --color-primary-700: #303f36;
 
-  --color-signal-400: #7c3aed;
-  --color-signal-500: #6d28d9;
+  --color-signal-400: #252b28;
+  --color-signal-500: #151a18;
   --color-signal-ink: #ffffff;
 
-  --color-line: #e2e8f0;
-  --color-line-strong: #cbd5e1;
-  --border-color: #e2e8f0;
+  --color-line: #dfeae4;
+  --color-line-strong: #cbd9d0;
+  --border-color: #dfeae4;
 
-  --color-success-400: #38bdf8;
-  --color-success-500: #0ea5e9;
-  --color-success-600: #0284c7;
-  --color-success-50: #f0f9ff;
-  --color-success-100: #e0f2fe;
-  --color-success-200: #bae6fd;
-  --color-success-700: #0369a1;
-  --color-success-800: #075985;
+  --color-success-400: #88b9a0;
+  --color-success-500: #63977d;
+  --color-success-600: #4b7d64;
+  --color-success-50: #eef7f1;
+  --color-success-100: #e1f0e7;
+  --color-success-200: #c8e2d2;
+  --color-success-700: #3e6f56;
+  --color-success-800: #315a45;
   --color-warning-50: #fffbeb;
+  --color-warning-100: #ffefbf;
+  --color-warning-200: #f5dfa0;
   --color-warning-700: #b45309;
   --color-error-50: #fef2f2;
+  --color-error-100: #fde2e3;
+  --color-error-200: #f3c6c9;
   --color-error-700: #b91c1c;
-  --color-accent-50: #f5f3ff;
-  --color-accent-100: #ede9fe;
-  --color-accent-200: #ddd6fe;
-  --color-accent-400: #a78bfa;
-  --color-accent-500: #8b5cf6;
-  --color-accent-600: #7c3aed;
-  --color-accent-700: #6d28d9;
+  --color-accent-50: #eff6f9;
+  --color-accent-100: #e3f0f4;
+  --color-accent-200: #c9e1e9;
+  --color-accent-400: #9fc5d3;
+  --color-accent-500: #78a9bb;
+  --color-accent-600: #59899c;
+  --color-accent-700: #477a8e;
 
   color: var(--color-brand-950);
 }
@@ -1009,27 +1042,27 @@ details.faq-details:not([open])::details-content {
 
 /* Hollow dashed ring for zero/low-traffic Website Audit target cities */
 .globe-pin-target .globe-pin-halo {
-  background: rgba(99, 102, 241, 0.14);
-  border: 2px dashed rgba(79, 70, 229, 0.9);
-  box-shadow: 0 0 16px rgba(99, 102, 241, 0.3);
+  background: rgba(120, 169, 187, 0.14);
+  border: 2px dashed rgba(89, 137, 156, 0.9);
+  box-shadow: 0 0 16px rgba(120, 169, 187, 0.3);
 }
 
 .globe-pin-target .globe-pin-core {
   background: transparent;
-  border: 2px solid #4f46e5;
+  border: 2px solid #59899c;
   box-shadow: none;
 }
 
 .dash-dark .globe-pin-target .globe-pin-halo,
 .dark .globe-pin-target .globe-pin-halo {
-  background: rgba(56, 189, 248, 0.14);
-  border-color: rgba(56, 189, 248, 0.92);
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+  background: rgba(143, 186, 200, 0.14);
+  border-color: rgba(143, 186, 200, 0.92);
+  box-shadow: 0 0 16px rgba(143, 186, 200, 0.35);
 }
 
 .dash-dark .globe-pin-target .globe-pin-core,
 .dark .globe-pin-target .globe-pin-core {
-  border-color: #38bdf8;
+  border-color: #8fbac8;
 }
 
 /* Responsive scroll region with sticky headers for Growth Console tables */
@@ -1245,17 +1278,17 @@ dialog.traffic-inspector-dialog::backdrop {
 }
 
 .city-map-area-active {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1.5px solid #3b82f6;
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.25);
+  background: #eff6f9;
+  color: #477a8e;
+  border: 1.5px solid #9fc5d3;
+  box-shadow: 0 4px 12px rgba(120, 169, 187, 0.2);
 }
 
 .city-map-area-selected {
-  background: #4f46e5;
+  background: #252b28;
   color: #ffffff;
   border-color: #ffffff;
-  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.4);
+  box-shadow: 0 6px 18px rgba(37, 43, 40, 0.3);
 }
 
 .dash-dark .city-map-area-idle,
@@ -1363,17 +1396,17 @@ dialog::backdrop {
 }
 
 /* ───── Enterprise Control Plane (.admin-noc) ─────
-   Matte Carbon & Electric Indigo (Linear / Vercel Pro / Stripe aesthetic):
+   Matte charcoal and soft mint:
    pure neutral charcoal surfaces, crisp 1px zinc borders, high-contrast
-   alabaster typography, and one disciplined Electric Indigo accent. */
+   alabaster typography, and the same soft mint action palette as the platform. */
 .admin-noc {
-  --color-canvas: #09090b;
-  --color-surface-1: #111114;
-  --color-surface-2: #18181c;
-  --color-surface-3: #222228;
-  --color-line: #26262e;
-  --color-line-strong: #343440;
-  --border-color: #26262e;
+  --color-canvas: #101612;
+  --color-surface-1: #171e1a;
+  --color-surface-2: #1d2621;
+  --color-surface-3: #242f29;
+  --color-line: #303b34;
+  --color-line-strong: #435047;
+  --border-color: #303b34;
 
   --color-brand-50: #111114;
   --color-brand-100: #18181c;
@@ -1387,30 +1420,31 @@ dialog::backdrop {
   --color-brand-900: #f4f4f5;
   --color-brand-950: #fafafa;
 
-  /* Disciplined Electric Indigo primary accent */
-  --color-signal-400: #6366f1;
-  --color-signal-500: #4f46e5;
-  --color-signal-ink: #ffffff;
+  --color-signal-400: #d9eee2;
+  --color-signal-500: #c3e2cf;
+  --color-signal-ink: #1b2921;
+  --color-action-bg: #d9eee2;
+  --color-action-hover: #c3e2cf;
+  --color-action-ink: #1b2921;
+  --color-primary-50: #203028;
+  --color-primary-100: #29382f;
+  --color-primary-200: #385043;
+  --color-primary-300: #4c6757;
+  --color-primary-600: #d5e1d9;
+  --color-primary-700: #e4eee8;
 
-  --color-primary-50: #171730;
-  --color-primary-100: #1e1e42;
-  --color-primary-200: #312e81;
-  --color-primary-300: #4338ca;
-  --color-primary-600: #818cf8;
-  --color-primary-700: #6366f1;
-
-  --color-accent-50: #171730;
-  --color-accent-200: #3730a3;
-  --color-accent-500: #818cf8;
-  --color-accent-600: #6366f1;
-  --color-accent-700: #a5b4fc;
+  --color-accent-50: #24333a;
+  --color-accent-200: #45616d;
+  --color-accent-500: #8fbac8;
+  --color-accent-600: #aed3de;
+  --color-accent-700: #c3e0e8;
 
   /* Restrained, low-glare semantic status tokens */
-  --color-success-50: #142238;
-  --color-success-200: #1e3a5f;
-  --color-success-500: #60a5fa;
-  --color-success-600: #3b82f6;
-  --color-success-700: #93c5fd;
+  --color-success-50: #20352a;
+  --color-success-200: #385a45;
+  --color-success-500: #75a88b;
+  --color-success-600: #a3d1b6;
+  --color-success-700: #b8ddc6;
 
   --color-warning-50: #1f1707;
   --color-warning-200: #4d380c;
@@ -1424,32 +1458,33 @@ dialog::backdrop {
   --color-error-600: #e11d48;
   --color-error-700: #fb7185;
 
-  --bg-base: #09090b;
-  --bg-subtle: #111114;
-  --bg-muted: #18181c;
+  --bg-base: #101612;
+  --bg-subtle: #171e1a;
+  --bg-muted: #1d2621;
   --text-primary: #fafafa;
   --text-secondary: #a1a1aa;
   --text-muted: #8b8b98;
-  --surface-1: #111114;
-  --surface-2: #18181c;
-  --surface-3: #222228;
-  --card-bg: #111114;
-  --card-border: #26262e;
+  --surface-1: #171e1a;
+  --surface-2: #1d2621;
+  --surface-3: #242f29;
+  --card-bg: #171e1a;
+  --card-border: #303b34;
+  --color-kpi-neutral: #1b2821;
 
   color-scheme: dark;
   color: #fafafa;
-  background-color: #09090b;
-  background-image: radial-gradient(ellipse 80% 45% at 50% -15%, rgba(99, 102, 241, 0.09), transparent 70%);
+  background-color: #101612;
+  background-image: radial-gradient(ellipse 80% 45% at 50% -15%, rgba(143, 186, 200, 0.08), transparent 70%);
 }
 
 .admin-noc .card {
   border-radius: 8px;
-  border-color: #26262e;
-  background-color: #111114;
+  border-color: #303b34;
+  background-color: #171e1a;
 }
 
 .admin-noc select option {
-  background-color: #111114;
+  background-color: #171e1a;
   color: #fafafa;
 }
 

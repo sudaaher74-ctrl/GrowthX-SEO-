@@ -53,7 +53,7 @@ export function PagesKpis({
   return (
     <div className="grid grid-cols-1 items-start sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       {/* 1. Total Pages Crawled */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
+      <div data-tone="warn" className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Globe size={14} className="text-signal-400" />
@@ -109,7 +109,7 @@ export function PagesKpis({
       </div>
 
       {/* 2. Total URLs Discovered */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
+      <div data-tone="info" className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Compass size={14} className="text-accent-500" />
@@ -143,17 +143,17 @@ export function PagesKpis({
       </div>
 
       {/* 3. Indexable Pages */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
+      <div data-tone="good" className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
-            <Layers size={14} className="text-emerald-500" />
+            <Layers size={14} className="text-success-500" />
             <span>Indexable Pages</span>
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-2xl font-bold font-mono tracking-tight text-brand-950">
               {indexableCount.toLocaleString()}
             </span>
-            <span className="rounded-full border border-emerald-300/80 bg-emerald-50 text-emerald-800 px-2 py-0.5 text-xs font-bold font-mono">
+            <span className="rounded-full border border-success-200 bg-success-50 text-success-800 px-2 py-0.5 text-xs font-bold font-mono">
               {indexablePct}%
             </span>
           </div>
@@ -197,7 +197,7 @@ export function PagesKpis({
       </div>
 
       {/* 4. Crawl Coverage */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
+      <div data-tone={crawlCoveragePct === null ? undefined : crawlIsPartial ? "warn" : "good"} className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <LinkIcon size={14} className="text-brand-700" />
