@@ -12,10 +12,11 @@ import {
   PanelLeft,
   Settings,
   Sun,
+  UserRound,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { api } from "@/lib/api-client";
+import { api, getApiBase } from "@/lib/api-client";
 import { useProfile, useWorkspace } from "@/hooks/use-growthx";
 import { useSubscription, DEFAULT_SUBSCRIPTION_LIMITS } from "@/lib/subscription-engine";
 import { useTheme } from "@/hooks/use-theme";
@@ -251,6 +252,16 @@ export function Sidebar({
                           {theme === "dark" ? "Night" : "Day"}
                         </span>
                       </button>
+
+                      {!user?.googlePhotoUrl && (
+                        <a
+                          href={`${getApiBase()}/auth/google`}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[12px] font-medium text-brand-700 transition hover:bg-surface-2 hover:text-brand-950"
+                        >
+                          <UserRound size={14} className="text-brand-400" />
+                          <span>Connect Google to show your photo</span>
+                        </a>
+                      )}
 
                       <button
                         type="button"
