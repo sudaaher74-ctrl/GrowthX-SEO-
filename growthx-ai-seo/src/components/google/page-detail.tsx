@@ -87,10 +87,10 @@ function Header({ d, days }: { d: GooglePageDetail; days: number }) {
         </div>
         <p className="break-all text-[11px] text-brand-400">{d.url}</p>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi label="Organic clicks" value={d.gsc ? count(d.gsc.clicks) : DASH} sub={d.gsc ? undefined : "No Search Console data for this page"} aside={<SourceBadge source="GSC" />} trend={d.history.length >= 2 ? d.history.map((h) => h.clicks) : null} />
-          <Kpi label="Organic users" value={d.ga ? count(d.ga.users) : DASH} sub={d.ga ? undefined : "Not among the top organic landing pages"} aside={<SourceBadge source="GA4" />} />
-          <Kpi label="Key events" value={d.ga ? count(d.ga.keyEvents) : DASH} sub={d.ga && d.ga.keyEvents === null ? "None set up in Google Analytics" : undefined} aside={<SourceBadge source="GA4" />} />
-          <Kpi label="Revenue" value={d.ga ? money(d.ga.revenue) : DASH} sub={d.ga && d.ga.revenue === null ? "None recorded in Google Analytics" : undefined} aside={<SourceBadge source="GA4" />} />
+          <Kpi domain="search" label="Organic clicks" value={d.gsc ? count(d.gsc.clicks) : DASH} sub={d.gsc ? undefined : "No Search Console data for this page"} aside={<SourceBadge source="GSC" />} trend={d.history.length >= 2 ? d.history.map((h) => h.clicks) : null} />
+          <Kpi domain="traffic" label="Organic users" value={d.ga ? count(d.ga.users) : DASH} sub={d.ga ? undefined : "Not among the top organic landing pages"} aside={<SourceBadge source="GA4" />} />
+          <Kpi domain="traffic" label="Key events" value={d.ga ? count(d.ga.keyEvents) : DASH} sub={d.ga && d.ga.keyEvents === null ? "None set up in Google Analytics" : undefined} aside={<SourceBadge source="GA4" />} />
+          <Kpi domain="traffic" label="Revenue" value={d.ga ? money(d.ga.revenue) : DASH} sub={d.ga && d.ga.revenue === null ? "None recorded in Google Analytics" : undefined} aside={<SourceBadge source="GA4" />} />
         </div>
         <p className="text-[11px] text-brand-400">Last {days} days.</p>
       </div>
@@ -143,10 +143,10 @@ function SearchSection({ d, days }: { d: GooglePageDetail; days: number }) {
     <Panel title="Search performance" subtitle={`Last ${days} days`} actions={<SourceBadge source="GSC" />}>
       <div className="space-y-4 p-4">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi label="Clicks" value={count(d.gsc.clicks)} aside={<ChangeText pct={d.gsc.clicksChangePct} />} />
-          <Kpi label="Impressions" value={count(d.gsc.impressions)} />
-          <Kpi label="CTR" value={percent(d.gsc.ctr)} />
-          <Kpi label="Average position" value={position(d.gsc.position)} />
+          <Kpi domain="search" label="Clicks" value={count(d.gsc.clicks)} aside={<ChangeText pct={d.gsc.clicksChangePct} />} />
+          <Kpi domain="search" label="Impressions" value={count(d.gsc.impressions)} />
+          <Kpi domain="search" label="CTR" value={percent(d.gsc.ctr)} />
+          <Kpi domain="search" label="Average position" value={position(d.gsc.position)} />
         </div>
         {d.history.length >= 2 && (
           <div>
@@ -238,14 +238,14 @@ function AnalyticsSection({ d, days }: { d: GooglePageDetail; days: number }) {
   return (
     <Panel title="Google Analytics performance" subtitle={`Organic Search visits only, last ${days} days`} actions={<SourceBadge source="GA4" />}>
       <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
-        <Kpi label="Organic users" value={count(d.ga.users)} />
-        <Kpi label="Organic sessions" value={count(d.ga.sessions)} />
-        <Kpi label="Engagement rate" value={percent(d.ga.engagementRate)} />
-        <Kpi label="Average engagement time" value={duration(d.ga.averageEngagementTimeSec)} />
-        <Kpi label="Engaged sessions" value={count(d.ga.engagedSessions)} />
-        <Kpi label="Views" value={count(d.ga.views)} />
-        <Kpi label="Key events" value={count(d.ga.keyEvents)} sub={d.ga.keyEvents === null ? "None set up" : undefined} />
-        <Kpi label="Revenue" value={money(d.ga.revenue)} sub={d.ga.revenue === null ? "None recorded" : undefined} />
+        <Kpi domain="traffic" label="Organic users" value={count(d.ga.users)} />
+        <Kpi domain="traffic" label="Organic sessions" value={count(d.ga.sessions)} />
+        <Kpi domain="traffic" label="Engagement rate" value={percent(d.ga.engagementRate)} />
+        <Kpi domain="traffic" label="Average engagement time" value={duration(d.ga.averageEngagementTimeSec)} />
+        <Kpi domain="traffic" label="Engaged sessions" value={count(d.ga.engagedSessions)} />
+        <Kpi domain="traffic" label="Views" value={count(d.ga.views)} />
+        <Kpi domain="traffic" label="Key events" value={count(d.ga.keyEvents)} sub={d.ga.keyEvents === null ? "None set up" : undefined} />
+        <Kpi domain="traffic" label="Revenue" value={money(d.ga.revenue)} sub={d.ga.revenue === null ? "None recorded" : undefined} />
       </div>
     </Panel>
   );

@@ -52,10 +52,10 @@ export function IndexView() {
             {inspect.error && <p className="rounded-lg border border-error-200 bg-error-50 px-3 py-2 text-[12px] text-error-700">{errorMessage(inspect.error)}</p>}
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label="Indexed" value={count(r.totals.indexed)} tone="good" aside={<SourceBadge source="GSC" />} sub={`of ${count(r.totals.asked)} inspected`} />
-              <Kpi label="Not indexed" value={count(r.totals.notIndexed)} tone={r.totals.notIndexed > 0 ? "danger" : "default"} aside={<SourceBadge source="GSC" />} />
-              <Kpi label="Could not check" value={count(r.totals.couldNotCheck)} aside={<SourceBadge source="GSC" />} />
-              <Kpi label="Not inspected yet" value={count(r.totals.notYetAsked)} aside={<SourceBadge source="GSC" />} />
+              <Kpi domain="search" label="Indexed" value={count(r.totals.indexed)} tone="good" aside={<SourceBadge source="GSC" />} sub={`of ${count(r.totals.asked)} inspected`} />
+              <Kpi domain="search" label="Not indexed" value={count(r.totals.notIndexed)} tone={r.totals.notIndexed > 0 ? "danger" : "default"} aside={<SourceBadge source="GSC" />} />
+              <Kpi domain="search" label="Could not check" value={count(r.totals.couldNotCheck)} aside={<SourceBadge source="GSC" />} />
+              <Kpi domain="search" label="Not inspected yet" value={count(r.totals.notYetAsked)} aside={<SourceBadge source="GSC" />} />
             </div>
 
             <Panel title="From crawled to receiving traffic" subtitle="Each step counts URLs; a big drop between steps is where pages are being lost.">

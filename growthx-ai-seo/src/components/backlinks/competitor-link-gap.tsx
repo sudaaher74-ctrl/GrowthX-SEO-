@@ -192,7 +192,7 @@ export function CompetitorLinkGap({
     <div className="space-y-5">
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi
+        <Kpi domain="search"
           label="Link Gap Domains"
           value={data ? fmtNumber(data.totalGapDomains) : "—"}
           sub={
@@ -201,17 +201,17 @@ export function CompetitorLinkGap({
               : "Domains linking to competitors only"
           }
         />
-        <Kpi
+        <Kpi domain="search"
           label="Multi-Competitor Overlap"
           value={data ? fmtNumber(data.multiCompetitorOverlapCount) : "—"}
           sub="Publishers linking to 2+ competitors"
         />
-        <Kpi
+        <Kpi domain="search"
           label="Reigel-Verified Sources"
           value={data ? fmtNumber(data.verifiedGapSourcesCount) : "—"}
           sub="Confirmed on live HTML by Reigel"
         />
-        <Kpi
+        <Kpi domain="search"
           label="Your Referring Domains"
           value={data ? fmtNumber(data.ownReferringDomainsCount) : "—"}
           sub="Excluded from Link Gap intersect"

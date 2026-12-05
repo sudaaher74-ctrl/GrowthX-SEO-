@@ -237,7 +237,7 @@ function Journey({ projectId }: { projectId: string }) {
         {/* ── GEO CITATION INDEX MULTI-LLM BREAKDOWN ── */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
           {/* ChatGPT */}
-          <div className="flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs">
+          <div className="platform-data-card flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs" data-tone="default" data-kpi="ai">
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">ChatGPT</span>
               <span className="text-base font-extrabold text-brand-950 font-mono">
@@ -253,7 +253,7 @@ function Journey({ projectId }: { projectId: string }) {
           </div>
 
           {/* Google AI / Gemini */}
-          <div className="flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs">
+          <div className="platform-data-card flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs" data-tone="default" data-kpi="ai">
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Gemini</span>
               <span className="text-base font-extrabold text-brand-950 font-mono">
@@ -269,7 +269,7 @@ function Journey({ projectId }: { projectId: string }) {
           </div>
 
           {/* Perplexity */}
-          <div className="flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs">
+          <div className="platform-data-card flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs" data-tone="default" data-kpi="ai">
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Perplexity</span>
               <span className="text-base font-extrabold text-brand-950 font-mono">
@@ -285,7 +285,7 @@ function Journey({ projectId }: { projectId: string }) {
           </div>
 
           {/* Claude */}
-          <div className="flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs">
+          <div className="platform-data-card flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left shadow-2xs" data-tone="default" data-kpi="ai">
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">Claude</span>
               <span className="text-base font-extrabold text-brand-950 font-mono">

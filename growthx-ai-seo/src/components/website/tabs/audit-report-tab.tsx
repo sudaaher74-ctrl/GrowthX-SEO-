@@ -122,14 +122,14 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
 
       {data && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Health Score</p>
             <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
               {data.facts.site?.healthScore != null ? `${data.facts.site.healthScore}/100` : "—"}
             </p>
             <p className="mt-1 text-[11px] text-brand-500">{data.facts.site?.domain || "Crawled site"}</p>
           </div>
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="search">
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Pages Audited</p>
             <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
               {data.facts.pages ? data.facts.pages.read.toLocaleString("en-US") : "—"}
@@ -140,7 +140,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                 : "Crawl required"}
             </p>
           </div>
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Critical &amp; High Issues</p>
             <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
               {((data.facts.problemsBySeverity.CRITICAL ?? 0) + (data.facts.problemsBySeverity.HIGH ?? 0)).toLocaleString("en-US")}
@@ -149,7 +149,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
               {data.facts.problems.length + data.facts.moreProblems} total issue groups found
             </p>
           </div>
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="ai">
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Schema &amp; Visibility</p>
             <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
               {data.facts.pages ? data.facts.pages.withGoogleDetails.toLocaleString("en-US") : "—"}

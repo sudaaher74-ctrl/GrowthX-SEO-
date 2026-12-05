@@ -261,10 +261,10 @@ export function RivalRadarTab({
           </div>
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label={`Changes in ${period}`} value={String(items.length)} sub={focus ? focus.name : "across all competitors"} />
-            <Kpi label="New pages" value={String(countOf("NEW_PAGE"))} sub="they started targeting new searches" />
-            <Kpi label="AI recommended them" value={String(countOf("AI_NAMED"))} sub="competitors named instead of you" />
-            <Kpi label="Pages not seen" value={String(countOf("PAGE_GONE"))} sub="verify source URLs; traffic impact unknown" />
+            <Kpi domain="traffic" label={`Changes in ${period}`} value={String(items.length)} sub={focus ? focus.name : "across all competitors"} />
+            <Kpi domain="search" label="New pages" value={String(countOf("NEW_PAGE"))} sub="they started targeting new searches" />
+            <Kpi domain="ai" label="AI recommended them" value={String(countOf("AI_NAMED"))} sub="competitors named instead of you" />
+            <Kpi domain="health" label="Pages not seen" value={String(countOf("PAGE_GONE"))} sub="verify source URLs; traffic impact unknown" />
           </div>
 
           <Panel

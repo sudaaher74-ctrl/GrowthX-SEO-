@@ -36,10 +36,10 @@ export function BacklinkAnalysis({ projectId, onAddSources, refreshing }: { proj
         <p className="text-xs text-brand-500">{data.coverage} Measured {when(data.measuredAt)}.</p>
         {view === 'overview' ? <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label="Verified backlinks" value={String(data.counts.verified)} sub="Own site · verified within seven days" />
-            <Kpi label="Referring domains" value={String(data.counts.referringDomains)} sub="Registrable domains, including private suffixes" />
-            <Kpi label="First observed" value={String(data.counts.newlyObserved)} sub={`Seen by GrowthX in the last ${days} UTC days`} />
-            <Kpi label="Confirmed losses" value={String(data.counts.confirmedLost)} sub="Awaiting verified recovery; blocks do not erase a confirmed loss" />
+            <Kpi domain="search" label="Verified backlinks" value={String(data.counts.verified)} sub="Own site · verified within seven days" />
+            <Kpi domain="search" label="Referring domains" value={String(data.counts.referringDomains)} sub="Registrable domains, including private suffixes" />
+            <Kpi domain="search" label="First observed" value={String(data.counts.newlyObserved)} sub={`Seen by GrowthX in the last ${days} UTC days`} />
+            <Kpi domain="search" label="Confirmed losses" value={String(data.counts.confirmedLost)} sub="Awaiting verified recovery; blocks do not erase a confirmed loss" />
           </div>
           {!data.counts.observed ? <QueryState isEmpty emptyTitle="Build your backlink profile" emptyBody="Add referring pages or import a Search Console Links export. GrowthX will discover and verify the exact destinations." emptyAction={<ActionButton onClick={onAddSources}>Add sources</ActionButton>} /> : null}
           <Trend profile={data} />

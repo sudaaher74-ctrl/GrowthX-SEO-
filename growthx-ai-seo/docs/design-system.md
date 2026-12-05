@@ -88,6 +88,10 @@ Semantic `data-tone="good|warn|danger|info"` remains for verified status:
 good uses health lime, warn uses search yellow, danger stays red, and info uses
 AI blue. Dark mode uses muted dark tints of the same hues. Keep large content
 panels neutral, and preserve chart/status colors where they encode meaning.
+For neutral shared `Kpi` tiles, pass a `domain` from `health | search | traffic
+| ai`; status tones take priority and keep their verified state color. Use the
+same `data-kpi` mapping on equivalent hand-built metric cards so domain colors
+stay consistent across dashboard sections.
 Body text stays `brand-950`. Supporting labels use stronger neutral grays now:
 day mode uses `brand-400` `#717784` for muted metadata and `brand-500`
 `#565b68` for secondary copy; night mode raises those tones to `#a5aab6` and

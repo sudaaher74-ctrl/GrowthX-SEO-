@@ -30,7 +30,7 @@ export function RealtimeActivity({
   if (compact && !expanded) {
     const unavailable = report.isError || report.data?.state !== "READY" || !live || !Number.isFinite(live.activeUsers);
     return (
-      <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/60 bg-brand-50/70 p-5 shadow-card" aria-live="polite">
+      <div className="platform-data-card flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/60 bg-brand-50/70 p-5 shadow-card" data-kpi="health" aria-live="polite">
         <div>
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">Realtime activity</p>

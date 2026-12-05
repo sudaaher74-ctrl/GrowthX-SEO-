@@ -996,35 +996,35 @@ export function GitHubFixesLogView({
 
       {/* 1. Complete KPI Overview Bar */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Kpi
+        <Kpi domain="health"
           label="Issues Across All Tabs"
           value={count(kpiStats.totalAcrossTabs)}
           sub="Audit, Traffic, Rivals, AI & Links"
         />
-        <Kpi
+        <Kpi domain="health"
           label="In Improvement Plan"
           value={count(kpiStats.inPlanCount)}
           tone={kpiStats.inPlanCount > 0 ? "good" : "default"}
           sub="Queued for GitHub or CMS"
         />
-        <Kpi
+        <Kpi domain="health"
           label="GitHub Pull Requests"
           value={count(kpiStats.prCount)}
           tone={kpiStats.prCount > 0 ? "good" : "default"}
           sub={`${kpiStats.cmsPublished} recorded CMS publications`}
         />
-        <Kpi
+        <Kpi domain="health"
           label="Before & After Records"
           value={count(kpiStats.beforeAfterCount)}
           sub="GitHub PRs & CMS updates"
         />
-        <Kpi
+        <Kpi domain="health"
           label="Recorded Live Matches"
           value={count(kpiStats.verifiedCount)}
           tone={kpiStats.verifiedCount > 0 ? "good" : "default"}
           sub="Distinct URL and field pairs"
         />
-        <Kpi
+        <Kpi domain="health"
           label="Pages & Files Tracked"
           value={count(kpiStats.pagesAndFiles)}
           sub="In PRs & CMS updates"

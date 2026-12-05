@@ -608,9 +608,9 @@ html.dark,
   --color-brand-100: #20222a;
   --color-brand-200: #292b33;
   --color-brand-300: #393b46;
-  --color-brand-400: #969baa;
-  --color-brand-500: #a9adba;
-  --color-brand-600: #c1c4cd;
+  --color-brand-400: #a5aab6;
+  --color-brand-500: #c1c4ce;
+  --color-brand-600: #d2d5dd;
   --color-brand-700: #d2d4db;
   --color-brand-800: #e2e3e8;
   --color-brand-900: #f0f1f4;
@@ -668,6 +668,10 @@ html.dark,
   --color-accent-500: #aac7e4;
   --color-accent-600: #c0d7ef;
   --color-accent-700: #d7e7f7;
+
+  --text-secondary: #c1c4ce;
+  --text-muted: #a5aab6;
+  --sidebar-text: #b9bdc8;
 
   color: var(--color-brand-950);
 }
@@ -818,6 +822,9 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --sidebar-item-hover: #f3f3f6;
   --sidebar-item-active: #11121a;
   --sidebar-text-active: #ffffff;
+  --sidebar-text: #454a57;
+  --text-secondary: #454a57;
+  --text-muted: #717784;
   --color-canvas: #f5f6f8;
   --color-surface-1: #ffffff;
   --color-surface-2: #f8f8fa;
@@ -828,9 +835,9 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-brand-100: #f0f1f4;
   --color-brand-200: #e2e4e9;
   --color-brand-300: #d0d3dc;
-  --color-brand-400: #999daa;
-  --color-brand-500: #707483;
-  --color-brand-600: #565a68;
+  --color-brand-400: #717784;
+  --color-brand-500: #565b68;
+  --color-brand-600: #454a57;
   --color-brand-700: #3c3f4b;
   --color-brand-800: #292b35;
   --color-brand-900: #1b1c24;

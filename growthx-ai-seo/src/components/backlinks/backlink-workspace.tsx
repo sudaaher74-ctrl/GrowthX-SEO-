@@ -387,11 +387,11 @@ function ProjectBacklinks({ projectId }: { projectId: string }) {
 
           {data ? (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-              <Kpi label="Monitored sources" value={String(data.summary.totalSources)} sub={`Limit ${data.limits.sources} per project`} />
-              <Kpi label="Verified backlinks" value={String(data.summary.verifiedLinks)} sub="Own site · verified within 7 days" />
-              <Kpi label="Referring hosts" value={String(data.summary.referringDomains)} sub="Own site · www aliases combined" />
-              <Kpi label="Confirmed lost" value={String(data.summary.confirmedLostLinks)} sub="Previously verified links" />
-              <Kpi label="Open actions" value={String(data.summary.openActions)} sub="In Opportunities queue" />
+              <Kpi domain="search" label="Monitored sources" value={String(data.summary.totalSources)} sub={`Limit ${data.limits.sources} per project`} />
+              <Kpi domain="search" label="Verified backlinks" value={String(data.summary.verifiedLinks)} sub="Own site · verified within 7 days" />
+              <Kpi domain="search" label="Referring hosts" value={String(data.summary.referringDomains)} sub="Own site · www aliases combined" />
+              <Kpi domain="search" label="Confirmed lost" value={String(data.summary.confirmedLostLinks)} sub="Previously verified links" />
+              <Kpi domain="search" label="Open actions" value={String(data.summary.openActions)} sub="In Opportunities queue" />
             </div>
           ) : null}
 
