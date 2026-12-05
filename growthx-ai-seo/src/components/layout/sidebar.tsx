@@ -21,6 +21,7 @@ import { useSubscription, DEFAULT_SUBSCRIPTION_LIMITS } from "@/lib/subscription
 import { useTheme } from "@/hooks/use-theme";
 import { resetTour } from "@/hooks/use-tour";
 import { SiteSwitcher } from "@/components/layout/site-switcher";
+import { UserAvatar } from "@/components/layout/user-avatar";
 import { useMainNav, type NavGroupKey, type NavItem } from "@/components/layout/nav-items";
 
 const NAV_GROUPS: { key: NavGroupKey; label: string }[] = [
@@ -296,10 +297,7 @@ export function Sidebar({
                   compact && "justify-center p-1",
                 )}
               >
-                <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal-400 font-mono text-[10.5px] font-black text-signal-ink shadow-xs">
-                  {userInitials}
-                  <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-success-500 ring-2 ring-surface-1" />
-                </span>
+                <UserAvatar photoUrl={user?.googlePhotoUrl} initials={userInitials} showStatus />
                 {!compact && (
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12px] font-bold leading-tight text-brand-950">

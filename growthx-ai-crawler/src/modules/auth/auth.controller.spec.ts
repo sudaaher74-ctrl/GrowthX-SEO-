@@ -86,6 +86,7 @@ describe('AuthController', () => {
       passwordHash: 'secret',
       firstName: 'Jane',
       lastName: 'Doe',
+      googlePhotoUrl: 'https://lh3.googleusercontent.com/a/jane?s=96',
     });
 
     const result = await controller.getMe({ user: { userId: 'u1' } });
@@ -94,6 +95,7 @@ describe('AuthController', () => {
       email: 'a@b.com',
       firstName: 'Jane',
       lastName: 'Doe',
+      googlePhotoUrl: 'https://lh3.googleusercontent.com/a/jane?s=96',
     });
     expect((result as any).passwordHash).toBeUndefined();
   });

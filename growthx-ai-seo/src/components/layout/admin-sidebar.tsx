@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
 import { useProfile } from "@/hooks/use-growthx";
+import { UserAvatar } from "@/components/layout/user-avatar";
 
 export type AdminSection =
   | "overview"
@@ -262,9 +263,12 @@ export function AdminSidebar({
             onClick={() => setMenuOpen((v) => !v)}
             className="flex w-full items-center gap-2 rounded-sm p-1.5 text-left transition hover:bg-surface-3/60 cursor-pointer"
           >
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-signal-400/40 bg-signal-400/15 font-mono text-[10px] font-bold text-signal-400">
-              OP
-            </span>
+            <UserAvatar
+              photoUrl={user?.googlePhotoUrl}
+              initials="OP"
+              size={24}
+              className="rounded-sm border border-signal-400/40 text-signal-400"
+            />
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate font-mono text-[11px] font-bold text-brand-950">
                 {displayName}

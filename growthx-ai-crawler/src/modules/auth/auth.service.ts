@@ -288,6 +288,7 @@ export class AuthService {
     emailVerified: boolean;
     firstName?: string;
     lastName?: string;
+    googlePhotoUrl?: string;
   }): Promise<any> {
     const googleSub = String(profile?.googleSub ?? '').trim();
     const email = normaliseEmail(profile?.email ?? '');
@@ -308,7 +309,10 @@ export class AuthService {
     const linkedUser = await this.usersService.findByGoogleSub?.(googleSub);
     if (linkedUser) {
       await this.ensureDefaultWorkspace(linkedUser.id, linkedUser.firstName || profile.firstName);
-      const { passwordHash: _passwordHash, ...result } = linkedUser;
+      const currentUser = profile.googlePhotoUrl && linkedUser.googlePhotoUrl !== profile.googlePhotoUrl
+        ? await this.usersService.updateUser(linkedUser.id, { googlePhotoUrl: profile.googlePhotoUrl })
+        : linkedUser;
+      const { passwordHash: _passwordHash, ...result } = currentUser;
       return result;
     }
 
@@ -324,6 +328,7 @@ export class AuthService {
         passwordHash,
         passwordAuthEnabled: false,
         googleSub,
+        googlePhotoUrl: profile.googlePhotoUrl,
         emailVerifiedAt: now,
         googleEmailVerifiedAt: now,
         isPlatformAdmin: false,
@@ -346,6 +351,7 @@ export class AuthService {
       const updated = await this.usersService.updateUser(existingByEmail.id, {
         googleSub,
         googleEmailVerifiedAt: now,
+        ...(profile.googlePhotoUrl ? { googlePhotoUrl: profile.googlePhotoUrl } : {}),
       });
       await this.ensureDefaultWorkspace(updated.id, updated.firstName || profile.firstName);
       const { passwordHash: _passwordHash, ...result } = updated;
@@ -367,6 +373,7 @@ export class AuthService {
         email,
         firstName: profile.firstName,
         lastName: profile.lastName,
+        googlePhotoUrl: profile.googlePhotoUrl,
         expiresAt: new Date(Date.now() + RECOVERY_CHALLENGE_TTL_MS),
       },
     });
@@ -418,6 +425,7 @@ export class AuthService {
       googleSub: challenge.providerSub,
       emailVerifiedAt: user.emailVerifiedAt ?? now,
       googleEmailVerifiedAt: now,
+      ...(challenge.googlePhotoUrl ? { googlePhotoUrl: challenge.googlePhotoUrl } : {}),
     });
     await this.ensureDefaultWorkspace(updated.id, updated.firstName || challenge.firstName);
     return this.issueTokens({ id: updated.id, email: updated.email });
@@ -479,6 +487,7 @@ export class AuthService {
       googleSub: challenge.providerSub,
       emailVerifiedAt: now,
       googleEmailVerifiedAt: now,
+      ...(challenge.googlePhotoUrl ? { googlePhotoUrl: challenge.googlePhotoUrl } : {}),
       passwordAuthEnabled: false,
       passwordHash: randomPasswordHash,
       sessionsInvalidatedAt: now,

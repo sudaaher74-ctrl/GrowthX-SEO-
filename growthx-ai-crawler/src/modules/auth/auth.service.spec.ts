@@ -420,11 +420,13 @@ describe('AuthService', () => {
         googleSub: 'google-sub-real-owner',
         emailVerified: true,
         firstName: 'Victim',
+        googlePhotoUrl: 'https://lh3.googleusercontent.com/a/example?s=96',
       });
 
       // Must NOT silently sign into the pre-registered password account.
       expect(googleOutcome.recoveryRequired).toBe(true);
       expect(typeof googleOutcome.recoveryToken).toBe('string');
+      expect(prisma.identityRecoveryChallenge.rows[0].googlePhotoUrl).toBe('https://lh3.googleusercontent.com/a/example?s=96');
       expect(storedUser.googleSub).toBeNull();
 
       // 3. Real mailbox owner reclaims the account through explicit recovery.
@@ -435,6 +437,7 @@ describe('AuthService', () => {
       expect(await service.validateUser('victim@example.com', attackerPassword)).toBeNull();
       expect(storedUser.passwordAuthEnabled).toBe(false);
       expect(storedUser.googleSub).toBe('google-sub-real-owner');
+      expect(storedUser.googlePhotoUrl).toBe('https://lh3.googleusercontent.com/a/example?s=96');
       expect(storedUser.emailVerifiedAt).toBeInstanceOf(Date);
       expect(storedUser.sessionsInvalidatedAt).toBeInstanceOf(Date);
 
@@ -480,6 +483,7 @@ describe('AuthService', () => {
         email: 'owner@example.com',
         googleSub: 'google-sub-owner',
         emailVerified: true,
+        googlePhotoUrl: 'https://lh3.googleusercontent.com/a/owner?s=96',
       });
       expect(outcome.recoveryRequired).toBe(true);
 
@@ -493,6 +497,7 @@ describe('AuthService', () => {
       const linked = await service.linkGoogleWithPassword(outcome.recoveryToken, 'owner-real-password');
       expect(linked.access_token).toBe('signed.jwt.token');
       expect(storedUser.googleSub).toBe('google-sub-owner');
+      expect(storedUser.googlePhotoUrl).toBe('https://lh3.googleusercontent.com/a/owner?s=96');
       expect(storedUser.emailVerifiedAt).toBeInstanceOf(Date);
     });
   });

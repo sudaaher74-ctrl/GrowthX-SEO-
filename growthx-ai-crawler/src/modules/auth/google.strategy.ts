@@ -21,6 +21,23 @@ export function googleSignInConfigured(): boolean {
   );
 }
 
+function verifiedGooglePhotoUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 2048) return undefined;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (
+      url.protocol !== 'https:' ||
+      !(host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com'))
+    ) {
+      return undefined;
+    }
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 @Injectable()
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   constructor(
@@ -74,7 +91,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     refreshToken: string,
     profile: any,
   ): Promise<any> {
-    const { name, emails } = profile || {};
+    const { name, emails, photos } = profile || {};
     const primaryEmail = emails?.[0];
     const email = typeof primaryEmail?.value === 'string' ? primaryEmail.value.trim() : '';
     const googleSub = String(profile?.id || profile?._json?.sub || '').trim();
@@ -105,6 +122,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       emailVerified: true,
       firstName,
       lastName,
+      googlePhotoUrl: verifiedGooglePhotoUrl(photos?.[0]?.value),
     });
 
     return user;

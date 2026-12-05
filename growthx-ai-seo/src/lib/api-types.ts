@@ -25,6 +25,7 @@ export interface UserProfile {
   firstName: string | null;
   lastName: string | null;
   googleId: string | null;
+  googlePhotoUrl?: string | null;
   businessDetails?: string | null;
 }
 

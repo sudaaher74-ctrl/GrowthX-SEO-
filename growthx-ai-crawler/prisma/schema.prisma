@@ -408,6 +408,7 @@ model User {
   passwordHash           String
   firstName              String?
   lastName               String?
+  googlePhotoUrl         String?
   emailVerifiedAt        DateTime?
   googleSub              String?                     @unique
   googleEmailVerifiedAt  DateTime?
@@ -436,7 +437,8 @@ model IdentityRecoveryChallenge {
   email       String
   firstName   String?
   lastName    String?
-  expiresAt   DateTime
+  googlePhotoUrl String?
+  expiresAt      DateTime
   usedAt      DateTime?
   createdAt   DateTime  @default(now())
 

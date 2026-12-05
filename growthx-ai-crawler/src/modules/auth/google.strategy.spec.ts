@@ -46,6 +46,7 @@ describe('GoogleStrategy', () => {
       id: 'google-sub-999',
       emails: [{ value: 'alice@example.com', verified: true }],
       name: { givenName: 'Alice', familyName: 'Smith' },
+      photos: [{ value: 'https://lh3.googleusercontent.com/a/example?s=96' }],
       _json: { sub: 'google-sub-999', email_verified: true },
     });
 
@@ -55,6 +56,21 @@ describe('GoogleStrategy', () => {
       emailVerified: true,
       firstName: 'Alice',
       lastName: 'Smith',
+      googlePhotoUrl: 'https://lh3.googleusercontent.com/a/example?s=96',
     });
+  });
+
+  it('ignores profile photos outside Google-hosted HTTPS URLs', async () => {
+    const { strategy, authService } = makeStrategy();
+    await strategy.validate('acc', 'ref', {
+      id: 'google-sub-999',
+      emails: [{ value: 'alice@example.com', verified: true }],
+      photos: [{ value: 'https://attacker.example/avatar.png' }],
+      _json: { sub: 'google-sub-999', email_verified: true },
+    });
+
+    expect(authService.validateGoogleUser).toHaveBeenCalledWith(
+      expect.objectContaining({ googlePhotoUrl: undefined }),
+    );
   });
 });
