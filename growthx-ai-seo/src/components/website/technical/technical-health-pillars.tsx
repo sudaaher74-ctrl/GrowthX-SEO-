@@ -44,9 +44,18 @@ export function TechnicalHealthPillars({
   onSwitchTab,
 }: TechnicalHealthPillarsProps) {
   const needsReview = healthScore != null && (severityCounts.HIGH > 0 || severityCounts.CRITICAL > 0 || summary.indexabilityUnknown > 0 || canonicalIssuesCount > 0);
-  const healthBadgeStyle = needsReview ? "bg-warning-50 text-warning-700 border-warning-200/50" : getHealthBadgeStyle(healthScore);
-  const healthStatusText = needsReview ? "Needs review" : getHealthStatusText(healthScore);
-  const healthTone = needsReview ? "warn" : getHealthTone(healthScore);
+  const hasCriticalIssues = severityCounts.CRITICAL > 0;
+  const healthBadgeStyle = hasCriticalIssues
+    ? "bg-error-50 text-error-700 border-error-200/50"
+    : needsReview
+      ? "bg-warning-50 text-warning-700 border-warning-200/50"
+      : getHealthBadgeStyle(healthScore);
+  const healthStatusText = hasCriticalIssues
+    ? "Critical issues"
+    : needsReview
+      ? "Needs review"
+      : getHealthStatusText(healthScore);
+  const healthTone = hasCriticalIssues ? "bad" : needsReview ? "warn" : getHealthTone(healthScore);
 
   const blockedCount = summary.blocked;
   const errorPagesCount = summary.errored;
@@ -70,7 +79,10 @@ export function TechnicalHealthPillars({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
       {/* Left Hero Card: Technical Health Score */}
-      <div className="kpi-card-tint kpi-tint-health lg:col-span-4 rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs flex flex-col justify-between">
+      <div className={cn(
+        "kpi-card-tint lg:col-span-4 rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs flex flex-col justify-between",
+        healthScore == null ? "kpi-tint-neutral" : healthTone === "good" ? "kpi-tint-success" : healthTone === "warn" ? "kpi-tint-warning" : "kpi-tint-error",
+      )}>
         <div className="flex items-center justify-between">
           <span className="text-[11.5px] font-bold uppercase tracking-wider text-brand-500">
             Site Health Score
@@ -91,7 +103,7 @@ export function TechnicalHealthPillars({
               healthScore == null
                 ? "Run an audit to score your website"
                 : severityCounts.CRITICAL > 0
-                ? `${severityCounts.CRITICAL} urgent issues need attention`
+                ? `${severityCounts.CRITICAL} critical issues need attention`
                 : needsReview ? "Fix key issues below to lift score" : "Strong technical foundation"
             }
             buttonText="Review Problems to Fix"
@@ -126,7 +138,7 @@ export function TechnicalHealthPillars({
       {/* Right Grid: 4 Core Pillars in tight, balanced 2x2 grid */}
       <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {/* Pillar 1: Bot Access */}
-        <div className="kpi-card-tint kpi-tint-bot rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className={cn("kpi-card-tint rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between", crawl ? (blockedCount || errorPagesCount ? "kpi-tint-error" : unreachableCount ? "kpi-tint-warning" : "kpi-tint-success") : "kpi-tint-neutral")}>
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
@@ -174,7 +186,7 @@ export function TechnicalHealthPillars({
         </div>
 
         {/* Pillar 2: Google Eligibility */}
-        <div className="kpi-card-tint kpi-tint-eligibility rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="kpi-card-tint kpi-tint-info rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
@@ -217,7 +229,10 @@ export function TechnicalHealthPillars({
         </div>
 
         {/* Pillar 3: Page Speed & Stability */}
-        <div className="kpi-card-tint kpi-tint-speed rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className={cn(
+          "kpi-card-tint rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between",
+          cwvOverallStatus === "Good" ? "kpi-tint-success" : cwvOverallStatus === "Needs Work" ? "kpi-tint-warning" : cwvOverallStatus === "No data" ? "kpi-tint-neutral" : "kpi-tint-error",
+        )}>
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
@@ -256,7 +271,7 @@ export function TechnicalHealthPillars({
 
           <div className="mt-3 pt-2.5 border-t border-brand-200/60 flex items-center justify-between">
             <span className="text-[11px] text-brand-500">
-              {avgLcpMs == null && avgInpMs == null && avgCls == null ? "Run a speed test to measure" : "Core Web Vitals"}
+                {avgLcpMs == null && avgInpMs == null && avgCls == null ? "Core Web Vitals not measured" : "Core Web Vitals"}
             </span>
             <button
               type="button"
@@ -270,7 +285,7 @@ export function TechnicalHealthPillars({
         </div>
 
         {/* Pillar 4: HTTPS & Safety */}
-        <div className="kpi-card-tint kpi-tint-safety rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className={cn("kpi-card-tint rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between", summary.pagesCrawled === 0 ? "kpi-tint-neutral" : securityGood ? "kpi-tint-success" : "kpi-tint-error")}>
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">

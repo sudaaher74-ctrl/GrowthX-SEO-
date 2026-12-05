@@ -141,6 +141,7 @@ function FixEngineClient() {
       otherOpenCount,
       noCodeCount,
       devCount,
+      unclassifiedCount: Math.max(0, active.length - noCodeCount - devCount),
       highImpactCount,
       confirmedCount,
     };
@@ -184,16 +185,18 @@ function FixEngineClient() {
 
       {/* 4-Card Summary Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div data-tone="warn" className="platform-data-card rounded-2xl border border-warning-200/80 bg-warning-50/50 p-4 shadow-2xs">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             High Impact
           </p>
-          <p className="mt-2 font-mono text-2xl font-bold text-brand-950 tabular-nums">
+          <p className="mt-2 font-mono text-2xl font-bold text-warning-700 tabular-nums">
             {stats.highImpactCount}
           </p>
           <p className="mt-0.5 text-[11.5px] text-brand-500">
             Of {stats.openCount} open action {stats.openCount === 1 ? "item" : "items"}
-            {stats.auditOpenCount > 0 ? ` (${stats.auditOpenCount} audit · ${stats.otherOpenCount} other)` : ""}
+          </p>
+          <p className="mt-0.5 text-[10.5px] text-brand-500">
+            Separate source split: {stats.auditOpenCount} audit · {stats.otherOpenCount} other
           </p>
         </div>
 
@@ -205,7 +208,9 @@ function FixEngineClient() {
             {stats.noCodeCount}
           </p>
           <p className="mt-0.5 text-[11.5px] text-brand-500">
-            Quick DIY steps in your CMS
+            {stats.unclassifiedCount > 0
+              ? `${stats.unclassifiedCount} open ${stats.unclassifiedCount === 1 ? "item needs" : "items need"} task classification`
+              : "DIY steps in your CMS"}
           </p>
         </div>
 
@@ -217,19 +222,23 @@ function FixEngineClient() {
             {stats.devCount}
           </p>
           <p className="mt-0.5 text-[11.5px] text-brand-500">
-            1-click copy or WhatsApp handoff
+            Task effort groups are exclusive; some open items may be unclassified
           </p>
         </div>
 
-        <div className="platform-data-card rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
+        <div data-tone="good" className="platform-data-card rounded-2xl border border-success-200/80 bg-success-50/50 p-4 shadow-2xs">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-400">
             Confirmed Fixed
           </p>
-          <p className="mt-2 font-mono text-2xl font-bold text-brand-950 tabular-nums">
+          <p className="mt-2 font-mono text-2xl font-bold text-success-700 tabular-nums">
             {stats.confirmedCount}
           </p>
           <p className="mt-0.5 text-[11.5px] text-brand-500">
-            {stagedTasksCount > 0 ? `${stagedTasksCount} staged in queue` : "Verified on live site"}
+            {stats.confirmedCount > 0
+              ? "Verified on live site"
+              : stagedTasksCount > 0
+                ? `${stagedTasksCount} staged · awaiting verification`
+                : "No verified fixes yet"}
           </p>
         </div>
       </div>

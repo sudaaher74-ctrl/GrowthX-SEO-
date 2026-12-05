@@ -180,8 +180,8 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
               </span>
             </div>
             <p className="text-xs text-brand-500 mt-1">
-              {pages.length - missingTitleCount} present in HTML
-              {multipleTitleCount > 0 ? ` · ${multipleTitleCount} have extra <title> tags after JS render` : ""}
+              {pages.length - missingTitleCount} present in initial HTML
+              {multipleTitleCount > 0 ? ` · ${multipleTitleCount} pages have extra <title> tags after JavaScript render` : ""}
               {duplicateTitleCount > 0 ? ` · ${duplicateTitleCount} duplicate across URLs` : ""}
             </p>
           </div>
@@ -234,8 +234,8 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
               </span>
             </div>
             <p className="text-xs text-brand-500 mt-1">
-              {pages.length - missingMetaDescCount} present in HTML
-              {multipleDescCount > 0 ? ` · ${multipleDescCount} have multiple tags after JS render` : ""}
+              {pages.length - missingMetaDescCount} present in initial HTML
+              {multipleDescCount > 0 ? ` · ${multipleDescCount} pages have extra description tags after JavaScript render` : ""}
               {duplicateDescCount > 0 ? ` · ${duplicateDescCount} duplicate across URLs` : ""}
             </p>
           </div>

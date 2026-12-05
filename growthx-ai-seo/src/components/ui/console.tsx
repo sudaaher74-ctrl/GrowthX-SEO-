@@ -86,7 +86,7 @@ export function Kpi({
   /** Which direction is an improvement. Issues going up is not good news. */
   deltaGood?: "up" | "down";
   sub?: React.ReactNode;
-  tone?: "default" | "danger" | "good";
+  tone?: "default" | "danger" | "good" | "warn" | "info";
   /** 0-100. Draws the value as a proportion beneath it. */
   meter?: number | null;
   /** Real historical values, oldest first. Two points minimum, or no line. */
@@ -95,13 +95,31 @@ export function Kpi({
   aside?: React.ReactNode;
 }) {
   return (
-    <div className="platform-data-card flex flex-col rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
+    <div
+      className={cn(
+        "platform-data-card flex flex-col rounded-2xl border p-4 shadow-2xs",
+        tone === "danger" && "border-error-200/80 bg-error-50/50",
+        tone === "warn" && "border-warning-200/80 bg-warning-50/50",
+        tone === "good" && "border-success-200/80 bg-success-50/50",
+        tone === "info" && "border-accent-200/80 bg-accent-50/50",
+        tone === "default" && "border-brand-200 bg-surface-1",
+      )}
+      data-tone={tone}
+    >
       <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-brand-400">{label}</p>
       <div className="mt-1.5 flex items-baseline gap-2">
         <span
           className={cn(
             "font-mono text-[24px] font-bold tracking-[-0.02em]",
-            tone === "danger" ? "text-error-600" : tone === "good" ? "text-success-600" : "text-brand-950",
+            tone === "danger"
+              ? "text-error-600"
+              : tone === "warn"
+                ? "text-warning-700"
+                : tone === "good"
+                  ? "text-success-600"
+                  : tone === "info"
+                    ? "text-accent-700"
+                    : "text-brand-950",
           )}
         >
           {value}

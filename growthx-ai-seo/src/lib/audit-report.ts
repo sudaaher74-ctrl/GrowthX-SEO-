@@ -7,7 +7,7 @@ import type { WebsiteAuditReport } from "@/lib/api-client";
 /** Downloads for the Website Audit report: Markdown to read, CSV to work in. Print goes through the shared renderer. */
 
 const SEVERITY_WORDS: Record<string, string> = {
-  CRITICAL: "urgent",
+  CRITICAL: "critical",
   HIGH: "important",
   MEDIUM: "worth fixing",
   LOW: "minor",

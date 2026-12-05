@@ -197,7 +197,7 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
         <div className="platform-data-card rounded-2xl border border-error-200/70 bg-surface-1 p-4 shadow-2xs">
           <div className="flex items-center justify-between text-brand-400">
             <span className="text-[10.5px] font-bold uppercase tracking-wider text-error-700">
-              Urgent &amp; Important
+              Critical &amp; High Priority
             </span>
             <AlertTriangle size={14} className="text-error-600" />
           </div>
@@ -308,7 +308,7 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
               className="h-8 rounded-lg border border-brand-200 bg-surface-1 px-2.5 text-xs font-medium text-brand-700 focus:outline-none focus:ring-1 focus:ring-signal-400"
             >
               <option value="ALL">All Priorities</option>
-              <option value="CRITICAL">Urgent</option>
+              <option value="CRITICAL">Critical</option>
               <option value="HIGH">Important</option>
               <option value="MEDIUM">Moderate</option>
               <option value="LOW">Minor</option>

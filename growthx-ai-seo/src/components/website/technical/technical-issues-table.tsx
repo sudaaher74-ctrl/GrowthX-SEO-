@@ -206,7 +206,7 @@ export function TechnicalIssuesTable({
             className="h-8 rounded-xl border border-brand-200/80 bg-surface-1 px-2.5 text-xs font-medium text-brand-950 focus:outline-none focus:ring-1 focus:ring-signal-400 cursor-pointer"
           >
             <option value="ALL">All Priorities</option>
-            <option value="CRITICAL">Urgent ({severityCounts.CRITICAL})</option>
+            <option value="CRITICAL">Critical ({severityCounts.CRITICAL})</option>
             <option value="HIGH">Important ({severityCounts.HIGH})</option>
             <option value="MEDIUM">Moderate ({severityCounts.MEDIUM})</option>
             <option value="LOW">Minor ({severityCounts.LOW})</option>

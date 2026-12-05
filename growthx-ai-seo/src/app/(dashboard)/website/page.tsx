@@ -282,7 +282,7 @@ function WebsiteAuditClient() {
                   <>
                     <span className="text-brand-300">·</span>
                     <span className="font-mono text-brand-700">
-                      {counts.openGroups} {counts.openGroups === 1 ? "issue" : "issues"}
+                      {counts.openGroups} {counts.openGroups === 1 ? "issue type" : "issue types"}
                     </span>
                   </>
                 )}

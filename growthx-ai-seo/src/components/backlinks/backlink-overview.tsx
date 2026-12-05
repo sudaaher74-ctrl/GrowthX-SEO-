@@ -607,13 +607,13 @@ export function BacklinkOverview({
               label="Safe Referring Domains"
               value={`${number(safeDomains.length)} (${safePct}%)`}
               sub="Spam score < 10% · Natural trust authority"
-              tone="good"
+              tone={safeDomains.length > 0 ? "good" : "default"}
             />
             <Kpi
               label="Suspicious Domains"
               value={`${number(suspiciousDomains.length)} (${suspPct}%)`}
               sub="Spam score 10%–30% · Requires verification"
-              tone={suspiciousDomains.length > 0 ? "default" : "good"}
+              tone={suspiciousDomains.length > 0 ? "warn" : "good"}
             />
             <Kpi
               label="High-Risk Toxic Domains"

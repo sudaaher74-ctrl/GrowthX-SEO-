@@ -68,7 +68,7 @@ const currentMonthKey = () => {
 export default function ClientsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { orgId, projectId, setProjectId } = useWorkspace();
+  const { orgId, projectId, setProjectId, projects } = useWorkspace();
   const portfolio = usePortfolio(orgId);
   const whiteLabelQuery = useWhiteLabel(orgId);
   const updateWhiteLabel = useUpdateWhiteLabel(orgId);
@@ -438,7 +438,7 @@ export default function ClientsPage() {
                   )}
                 </div>
                 <p className="mt-0.5 text-[11.5px] text-brand-500">
-                  Real-time health rollups, Regression Guard telemetry, and frozen monthly deliverables across every client.
+                  Client accounts are separate from monitored websites. Portfolio health, Regression Guard, and monthly deliverables appear here for managed clients.
                 </p>
               </div>
             </div>
@@ -458,13 +458,13 @@ export default function ClientsPage() {
             <Kpi
               label="Managed Clients"
               value={number(summary?.clientCount ?? clients.length)}
-              sub="Active agency properties"
+              sub={`${projects.length} monitored website${projects.length === 1 ? "" : "s"} in this workspace`}
             />
             <Kpi
               label="Avg Portfolio Health"
               value={avgHealth != null ? `${avgHealth}/100` : "—"}
               sub="Crawl audit composite"
-              tone={avgHealth != null && avgHealth >= 75 ? "good" : "default"}
+              tone={avgHealth == null ? "default" : avgHealth >= 75 ? "good" : avgHealth >= 50 ? "warn" : "danger"}
             />
             <Kpi
               label="AI Visibility Share"

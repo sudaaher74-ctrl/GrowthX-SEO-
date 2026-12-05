@@ -62,7 +62,7 @@ export function TechnicalAuditInsights({
         {/* Full labels without truncation */}
         <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-brand-200/60 text-[11px]">
           {donutData.map((d) => {
-            const pct = issues.length > 0 ? Math.round((d.value / issues.length) * 100) : 0;
+            const pct = issues.length > 0 ? ((d.value / issues.length) * 100).toFixed(1) : "0.0";
             return (
               <div
                 key={d.label}
@@ -94,7 +94,7 @@ export function TechnicalAuditInsights({
             <div className="space-y-2 max-h-[200px] overflow-y-auto pr-1">
               {categoryCounts.map(([cat, count]) => {
                 const isSelected = selectedCategory.toLowerCase() === cat.toLowerCase();
-                const pct = issues.length > 0 ? Math.round((count / issues.length) * 100) : 0;
+                const pct = issues.length > 0 ? ((count / issues.length) * 100).toFixed(1) : "0.0";
                 return (
                   <div
                     key={cat}

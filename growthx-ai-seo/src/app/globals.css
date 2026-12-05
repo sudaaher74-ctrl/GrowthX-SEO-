@@ -648,6 +648,10 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   color: var(--color-action-ink) !important;
   border-color: var(--color-action-bg) !important;
 }
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) *,
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) * {
+  color: inherit !important;
+}
 
 button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover,
 a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover {
@@ -660,11 +664,11 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   border-color: color-mix(in srgb, var(--kpi-tint) 24%, var(--color-line));
 }
 
-.kpi-tint-health { --kpi-tint: var(--color-warning-500); }
-.kpi-tint-bot { --kpi-tint: var(--color-success-500); }
-.kpi-tint-eligibility { --kpi-tint: var(--color-accent-500); }
-.kpi-tint-speed { --kpi-tint: var(--color-series-6); }
-.kpi-tint-safety { --kpi-tint: var(--color-series-7); }
+.kpi-tint-neutral { --kpi-tint: var(--color-brand-300); }
+.kpi-tint-success { --kpi-tint: var(--color-success-500); }
+.kpi-tint-warning { --kpi-tint: var(--color-warning-500); }
+.kpi-tint-error { --kpi-tint: var(--color-error-500); }
+.kpi-tint-info { --kpi-tint: var(--color-accent-500); }
 
 .dark .kpi-card-tint,
 .dash-dark .kpi-card-tint {
@@ -672,21 +676,27 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   border-color: color-mix(in srgb, var(--kpi-tint) 32%, var(--color-line));
 }
 
-/* KPI and analytics summary cards get a restrained five-colour rotation.
-   This adds grouping to metric-heavy screens while leaving content panels neutral. */
-.platform-data-card:nth-child(5n + 1) { --kpi-tint: var(--color-warning-500); }
-.platform-data-card:nth-child(5n + 2) { --kpi-tint: var(--color-success-500); }
-.platform-data-card:nth-child(5n + 3) { --kpi-tint: var(--color-accent-500); }
-.platform-data-card:nth-child(5n + 4) { --kpi-tint: var(--color-series-6); }
-.platform-data-card:nth-child(5n) { --kpi-tint: var(--color-series-7); }
+/* Data cards stay neutral by default. Semantic tints are opt-in per verified
+   state, never assigned by a card's position in a row. */
 .platform-data-card {
-  background-color: color-mix(in srgb, var(--kpi-tint) 5%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 16%, var(--color-line));
+  background-color: var(--color-surface-1);
+  border-color: var(--color-line);
 }
-.dark .platform-data-card,
-.dash-dark .platform-data-card {
-  background-color: color-mix(in srgb, var(--kpi-tint) 8%, var(--color-surface-1));
-  border-color: color-mix(in srgb, var(--kpi-tint) 22%, var(--color-line));
+.platform-data-card[data-tone="good"] {
+  background-color: color-mix(in srgb, var(--color-success-500) 8%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-success-500) 24%, var(--color-line));
+}
+.platform-data-card[data-tone="warn"] {
+  background-color: color-mix(in srgb, var(--color-warning-500) 8%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-warning-500) 24%, var(--color-line));
+}
+.platform-data-card[data-tone="danger"] {
+  background-color: color-mix(in srgb, var(--color-error-500) 7%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-error-500) 24%, var(--color-line));
+}
+.platform-data-card[data-tone="info"] {
+  background-color: color-mix(in srgb, var(--color-accent-500) 7%, var(--color-surface-1));
+  border-color: color-mix(in srgb, var(--color-accent-500) 22%, var(--color-line));
 }
 
 /* Matte Black Night Theme for tables, panels, cards and dropdowns */

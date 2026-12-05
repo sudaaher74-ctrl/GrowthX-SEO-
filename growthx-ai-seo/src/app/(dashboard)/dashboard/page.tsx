@@ -260,7 +260,9 @@ export default function UnifiedDashboardPage() {
   const priorityGroups = issueGroups.data?.groups ?? [];
   const reachAvailable = issueGroups.data?.reachAvailable ?? false;
 
-  const hasWebsite = Boolean(client?.domain);
+  // The active workspace project is authoritative even when it has not yet
+  // been added to the agency client portfolio.
+  const hasWebsite = Boolean(currentDomain);
   const hasCompetitors = Boolean((trackedCompetitors.data?.length ?? 0) > 0);
 
   const setupSteps: SetupStep[] = [
@@ -471,7 +473,7 @@ export default function UnifiedDashboardPage() {
                   </span>
                 </>
               ) : (
-                "Add your website to start tracking search health and traffic."
+                "Select a website to track search health and traffic."
               )}
             </p>
           </div>

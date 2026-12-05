@@ -4,6 +4,7 @@ import { useState, useMemo, type ReactNode } from "react";
 import { ArrowRight, Bot, CheckCircle2, Code2, Layers, ShieldCheck, Zap } from "lucide-react";
 import { ActionButton, Kpi, Panel, Pill } from "@/components/ui/console";
 import { QueryState } from "@/components/ui/query-state";
+import { formatRelativeTime } from "@/lib/utils";
 import { AnswerDocument, FormattedAnswer } from "./formatted-answer";
 import { stagingEngine } from "@/lib/staging-engine";
 import {
@@ -264,6 +265,11 @@ export function AnswerResults({ data, projectId }: { data: VisibilityJourneyResp
           sub="Of successfully classified answers"
         />
       </div>
+      {data.journey?.updatedAt && (
+        <p className="text-[11px] text-brand-500">
+          Measured {formatRelativeTime(data.journey.updatedAt)} · rates use successfully measured answers as the denominator; failed responses are excluded.
+        </p>
+      )}
 
       {/* ── MULTI-LLM HEAD-TO-HEAD BREAKDOWN ── */}
       {assistantStats.length > 0 && (

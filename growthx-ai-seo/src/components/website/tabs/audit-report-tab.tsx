@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Download, FileSpreadsheet, FileText, Loader2, Printer, X } from "lucide-react";
-import { ActionButton, Panel, Pill, relativeTime } from "@/components/ui/console";
+import { ActionButton, Panel, Pill, StatusNote, relativeTime } from "@/components/ui/console";
 import { api, type WebsiteAuditReport } from "@/lib/api-client";
 import { auditReportFilename, auditToCsv, auditToMarkdown, pageRows, severityWord } from "@/lib/audit-report";
 import { download } from "@/lib/competitor-report";
@@ -141,7 +141,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             </p>
           </div>
           <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Urgent &amp; High Issues</p>
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Critical &amp; High Issues</p>
             <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
               {((data.facts.problemsBySeverity.CRITICAL ?? 0) + (data.facts.problemsBySeverity.HIGH ?? 0)).toLocaleString("en-US")}
             </p>
@@ -161,6 +161,12 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             </p>
           </div>
         </div>
+      )}
+
+      {data?.facts.pages && (
+        <StatusNote tone="info">
+          Measured crawl: {data.facts.pages.read.toLocaleString("en-US")} pages fetched; {data.facts.pages.hiddenFromGoogle.toLocaleString("en-US")} pages marked hidden from Google. The narrative and recommendations below are AI-generated; use these measured findings to check broad claims about site visibility.
+        </StatusNote>
       )}
 
       {data?.facts.businessContext && <BusinessContextStrip ctx={data.facts.businessContext} />}

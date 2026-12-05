@@ -170,8 +170,24 @@ export function LocalSeoWorkspace() {
   const profile = profileQuery.data;
   const citations = citationsQuery.data;
   const listing = profile?.listing ?? null;
-  const audit = profile?.audit ?? null;
+  const rawAudit = profile?.audit ?? null;
   const ctx = profile?.businessContext ?? null;
+  const workspaceHost = (ctx?.domain || activeProject?.name || "")
+    .replace(/^https?:\/\//i, "")
+    .replace(/^www\./i, "")
+    .split("/")[0]
+    .toLowerCase();
+  const listingHost = (listing?.website || "")
+    .replace(/^https?:\/\//i, "")
+    .replace(/^www\./i, "")
+    .split("/")[0]
+    .toLowerCase();
+  const listingMatchesWorkspace = Boolean(
+    listing && workspaceHost && listingHost &&
+    (listingHost === workspaceHost || listingHost.endsWith(`.${workspaceHost}`)),
+  );
+  // Never score the selected site using a different or unlinked Maps listing.
+  const audit = listingMatchesWorkspace ? rawAudit : null;
   const savedListing = profileQuery.isError ? savedListingQuery.data : null;
   const placeId = profile?.placeId || savedListing?.placeId || null;
   const savedMapsUrl = savedListing?.placeId
@@ -488,7 +504,7 @@ export function LocalSeoWorkspace() {
               if (!hasMismatch) return null;
               return (
                 <StatusNote tone="warn">
-                  Connected Google Maps listing &ldquo;{listing.name || "Unknown"}&rdquo;{" "}
+                  Profile Health is paused until this listing is verified. The connected Google Maps listing &ldquo;{listing.name || "Unknown"}&rdquo;{" "}
                   {listingHost
                     ? `points to ${listingHost} instead of ${workspaceHost}.`
                     : `has no website URL linked to ${workspaceHost}.`}{" "}
