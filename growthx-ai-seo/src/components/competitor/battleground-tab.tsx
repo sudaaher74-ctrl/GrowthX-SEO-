@@ -218,7 +218,7 @@ export function BattlegroundTab({
       {/* ── EXECUTIVE 4-CARD SUMMARY STRIP (Real Live Numbers, Zero Fluff) ── */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {/* 1. Your Standing */}
-        <div className="rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone={yourHealth == null ? "default" : yourHealth >= 70 ? "good" : yourHealth >= 40 ? "warn" : "danger"}>
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Your Standing</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-signal-400 text-signal-ink">
@@ -242,7 +242,7 @@ export function BattlegroundTab({
         </div>
 
         {/* 2. Actionable Gaps (Real Count) */}
-        <div className="rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone="info">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Content & SEO Gaps</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2 border border-brand-200 text-brand-700">
@@ -267,7 +267,7 @@ export function BattlegroundTab({
         </div>
 
         {/* 3. Strongest Rival (1-Click Inspect) */}
-        <div className="rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone="info">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Top Rival to Watch</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2 border border-brand-200 text-brand-700">
@@ -298,7 +298,7 @@ export function BattlegroundTab({
         </div>
 
         {/* 4. Recent Rival Moves */}
-        <div className="rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
+        <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone="default">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Recent Rival Moves</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2 border border-brand-200 text-brand-700">

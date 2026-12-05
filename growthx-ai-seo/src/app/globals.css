@@ -49,8 +49,8 @@
 
   /* Signal - the single accent of the dashboard's dark theme (see .dash-dark).
      `signal-ink` is the text colour that sits on it. */
-  --color-signal-400: #27292d;
-  --color-signal-500: #36393f;
+  --color-signal-400: #2563eb;
+  --color-signal-500: #1d4ed8;
   --color-signal-ink: #ffffff;
 
   /* The page behind the panels. A faint cool tint, so white panels lift off it
@@ -62,10 +62,10 @@
   --color-accent-500: #3b82f6;
   --color-accent-600: #2563eb;
 
-  /* Blue success replaces green throughout the dashboard. */
-  --color-success-400: #60a5fa;
-  --color-success-500: #3b82f6;
-  --color-success-600: #2563eb;
+  /* Cyan marks positive states, keeping status separate from the blue action color. */
+  --color-success-400: #38bdf8;
+  --color-success-500: #0ea5e9;
+  --color-success-600: #0284c7;
 
   /* Amber warning */
   --color-warning-400: #fbbf24;
@@ -94,11 +94,11 @@
   --color-accent-100: #dbeafe;
   --color-accent-200: #bfdbfe;
   --color-accent-700: #1d4ed8;
-  --color-success-50: #eff6ff;
-  --color-success-100: #dbeafe;
-  --color-success-200: #bfdbfe;
-  --color-success-700: #1d4ed8;
-  --color-success-800: #1e40af;
+  --color-success-50: #f0f9ff;
+  --color-success-100: #e0f2fe;
+  --color-success-200: #bae6fd;
+  --color-success-700: #0369a1;
+  --color-success-800: #075985;
   --color-warning-50: #fffbeb;
   --color-warning-100: #fef3c7;
   --color-warning-200: #fde68a;
@@ -140,9 +140,9 @@
 
 /* ───── CSS Custom Properties for theming ───── */
 :root {
-  /* Shared charcoal for primary actions and the active sidebar item. */
-  --color-action-bg: #27292d;
-  --color-action-hover: #36393f;
+  /* Shared cobalt for primary actions and selected navigation. */
+  --color-action-bg: #2563eb;
+  --color-action-hover: #1d4ed8;
   --color-action-ink: #ffffff;
   /* Backgrounds */
   --bg-base: #ffffff;
@@ -150,6 +150,7 @@
   --bg-muted: #f4f4f5;
   --bg-overlay: rgba(255, 255, 255, 0.95);
   --bg-glass: rgba(255, 255, 255, 0.75);
+  --color-kpi-neutral: #f3f6fc;
 
   /* Borders */
   --border-color: var(--color-line);
@@ -607,13 +608,20 @@ html.dark,
   --color-surface-1: #0f1115;
   --color-surface-2: #14171d;
   --color-surface-3: #1a1d24;
+  --color-kpi-neutral: #171d29;
   --color-line: #1e222a;
   --color-line-strong: #282d38;
   --color-canvas: #090a0d;
   --border-color: #1e222a;
 
-  --color-success-50: #142238;
-  --color-success-700: #93c5fd;
+  --color-success-400: #38bdf8;
+  --color-success-500: #0ea5e9;
+  --color-success-600: #0284c7;
+  --color-success-50: #082f49;
+  --color-success-100: #0c4a6e;
+  --color-success-200: #075985;
+  --color-success-700: #7dd3fc;
+  --color-success-800: #bae6fd;
   --color-warning-50: #2a2010;
   --color-warning-700: #fbbf24;
   --color-error-50: #2b1513;
@@ -635,27 +643,16 @@ html.dark [data-nav-active="true"] {
   background-color: var(--color-action-bg) !important;
   color: var(--color-action-ink) !important;
 }
-.dash-dark [data-nav-active="true"] *,
-.dark [data-nav-active="true"] *,
-html.dark [data-nav-active="true"] * {
-  color: inherit;
-}
-
-/* Primary actions and selected controls share the charcoal active-sidebar colour.
+/* Primary actions and selected controls share the cobalt active-sidebar colour.
    Keep this element-scoped so chart bars and status markers retain their meaning. */
-button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action),
-a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) {
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action),
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action) {
   background-color: var(--color-action-bg) !important;
   color: var(--color-action-ink) !important;
   border-color: var(--color-action-bg) !important;
 }
-button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) *,
-a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action) * {
-  color: inherit !important;
-}
-
-button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover,
-a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .platform-primary-action):hover {
+button:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action):hover,
+a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue-600, .bg-signal-400, .bg-brand-950, .bg-brand-900, .platform-primary-action):hover {
   background-color: var(--color-action-hover) !important;
 }
 
@@ -680,7 +677,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
 /* Data cards stay neutral by default. Semantic tints are opt-in per verified
    state, never assigned by a card's position in a row. */
 .platform-data-card {
-  background-color: var(--color-surface-1);
+  background-color: var(--color-kpi-neutral);
   border-color: var(--color-line);
 }
 .platform-data-card[data-tone="good"] {
@@ -761,6 +758,7 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-surface-1: #ffffff;
   --color-surface-2: #fcfdfe;
   --color-surface-3: #f1f5f9;
+  --color-kpi-neutral: #f3f6fc;
 
   --color-brand-50: #ffffff;
   --color-brand-100: #f1f5f9;
@@ -778,19 +776,25 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   --color-primary-100: #e0e7ff;
   --color-primary-200: #c7d2fe;
   --color-primary-300: #a5b4fc;
-  --color-primary-600: #27292d;
-  --color-primary-700: #36393f;
+  --color-primary-600: #2563eb;
+  --color-primary-700: #1d4ed8;
 
-  --color-signal-400: #27292d;
-  --color-signal-500: #36393f;
+  --color-signal-400: #2563eb;
+  --color-signal-500: #1d4ed8;
   --color-signal-ink: #ffffff;
 
   --color-line: #e2e8f0;
   --color-line-strong: #cbd5e1;
   --border-color: #e2e8f0;
 
-  --color-success-50: #eff6ff;
-  --color-success-700: #1d4ed8;
+  --color-success-400: #38bdf8;
+  --color-success-500: #0ea5e9;
+  --color-success-600: #0284c7;
+  --color-success-50: #f0f9ff;
+  --color-success-100: #e0f2fe;
+  --color-success-200: #bae6fd;
+  --color-success-700: #0369a1;
+  --color-success-800: #075985;
   --color-warning-50: #fffbeb;
   --color-warning-700: #b45309;
   --color-error-50: #fef2f2;
@@ -805,7 +809,6 @@ a:is(.bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-accent-600, .bg-blue
   background-color: var(--color-action-bg) !important;
   color: var(--color-action-ink) !important;
 }
-.dash-light [data-nav-active="true"] * { color: inherit; }
 .dash-light .shadow-card {
   box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
 }

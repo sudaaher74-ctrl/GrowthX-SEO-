@@ -946,7 +946,7 @@ export default function MonthlyReport() {
             aria-label="Monthly results"
           >
             {/* KPI 1: Search Clicks */}
-            <div className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs transition hover:border-brand-300">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="info">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
@@ -1014,7 +1014,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 2: Search Impressions */}
-            <div className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs transition hover:border-brand-300">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
@@ -1082,7 +1082,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 3: Human Website Visits */}
-            <div className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs transition hover:border-brand-300">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
@@ -1171,7 +1171,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 4: Daily Active Visitors */}
-            <div className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs transition hover:border-brand-300">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="default">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
@@ -1203,7 +1203,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 5: Search CTR */}
-            <div className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs transition hover:border-brand-300">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="info">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
@@ -1235,7 +1235,7 @@ export default function MonthlyReport() {
             </div>
 
             {/* KPI 6: Merged PRs & Verified Fixes */}
-            <div className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-2xs transition hover:border-brand-300">
+            <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs transition hover:border-brand-300" data-tone="good">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
