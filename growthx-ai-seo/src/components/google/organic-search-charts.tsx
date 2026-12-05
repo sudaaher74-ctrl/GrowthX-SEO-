@@ -1,22 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { DonutChart } from "@/components/website/donut-chart";
-import {
-  CHART_AXIS_TICK,
-  CHART_CURSOR_BAR,
-  ChartTooltipCard,
-} from "@/components/ui/chart-primitives";
 import { cn } from "@/lib/utils";
 
 export interface SearchQueryRow {
@@ -37,11 +22,6 @@ export interface CtrOpportunityRow {
 }
 
 type ViewMode = "top" | "striking" | "ctr";
-
-function shortQuery(q: string): string {
-  const clean = q.trim();
-  return clean.length > 24 ? `${clean.slice(0, 23)}…` : clean;
-}
 
 export function OrganicSearchCharts({
   allQueries,
@@ -96,7 +76,6 @@ export function OrganicSearchCharts({
         .slice(0, 6)
         .map((q) => ({
           query: q.key,
-          shortQuery: shortQuery(q.key),
           metricValue: q.impressions,
           metricLabel: "Impressions",
           clicks: q.clicks,
@@ -113,7 +92,6 @@ export function OrganicSearchCharts({
         .slice(0, 6)
         .map((q) => ({
           query: q.key,
-          shortQuery: shortQuery(q.key),
           metricValue: Math.round(q.estimatedMissedClicks ?? 0),
           metricLabel: "Est. missed clicks",
           clicks: q.clicks,
@@ -127,7 +105,6 @@ export function OrganicSearchCharts({
     const hasClicks = sortedByClicks.some((q) => q.clicks > 0);
     return sortedByClicks.slice(0, 6).map((q) => ({
       query: q.key,
-      shortQuery: shortQuery(q.key),
       metricValue: hasClicks ? q.clicks : q.impressions,
       metricLabel: hasClicks ? "Clicks" : "Impressions",
       clicks: q.clicks,
@@ -178,7 +155,7 @@ export function OrganicSearchCharts({
         </div>
       </div>
 
-      {/* Right: Top Clicks / Striking / Missed Clicks Horizontal BarChart */}
+      {/* Right: Top Clicks / Striking / Missed Clicks */}
       <div className="lg:col-span-7 flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
         <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -229,78 +206,45 @@ export function OrganicSearchCharts({
         </div>
 
         {barRows.length > 0 ? (
-          <div style={{ height: Math.max(164, barRows.length * 34 + 22) }} className="w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={barRows}
-                layout="vertical"
-                margin={{ top: 2, right: 16, left: 4, bottom: 2 }}
-              >
-                <CartesianGrid
-                  stroke="var(--color-brand-100)"
-                  strokeDasharray="2 4"
-                  horizontal={false}
-                />
-                <XAxis
-                  type="number"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={CHART_AXIS_TICK}
-                  allowDecimals={false}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="shortQuery"
-                  width={148}
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 11.5, fill: "var(--color-brand-700)", fontWeight: 500 }}
-                />
-                <Tooltip
-                  cursor={CHART_CURSOR_BAR}
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const row = payload[0]?.payload as (typeof barRows)[number] | undefined;
-                    if (!row) return null;
-                    return (
-                      <ChartTooltipCard
-                        title={row.query}
-                        rows={[
-                          {
-                            label: row.metricLabel,
-                            value: row.metricValue.toLocaleString(),
-                            color: row.color,
-                            shape: "bar",
-                          },
-                          {
-                            label: "Clicks / Impr.",
-                            value: `${row.clicks.toLocaleString()} / ${row.impressions.toLocaleString()}`,
-                            color: "var(--color-brand-400)",
-                            shape: "dot",
-                          },
-                        ]}
-                        footer={{
-                          label: "Avg Position · CTR",
-                          value: `#${row.position.toFixed(1)} · ${row.ctrPct}%`,
-                        }}
-                      />
-                    );
-                  }}
-                />
-                <Bar
-                  dataKey="metricValue"
-                  barSize={13}
-                  radius={[0, 6, 6, 0]}
-                  background={{ fill: "var(--color-brand-100)", radius: 6 }}
+          <div className="space-y-2.5" role="list" aria-label={activeMode.label}>
+            {(() => {
+              const maxValue = Math.max(...barRows.map((row) => row.metricValue), 1);
+              return barRows.map((row, index) => (
+                <button
+                  key={row.query}
+                  type="button"
+                  role="listitem"
+                  title={row.query}
+                  aria-label={`${row.query}: ${row.metricValue.toLocaleString()} ${row.metricLabel}`}
                   onClick={() => onSelectTab?.(activeMode.tabTarget)}
-                  className={onSelectTab ? "cursor-pointer" : undefined}
+                  className={cn(
+                    "group grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-1.5 text-left transition-colors",
+                    onSelectTab && "cursor-pointer hover:bg-brand-50",
+                  )}
                 >
-                  {barRows.map((row) => (
-                    <Cell key={row.query} fill={row.color} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+                  <span className="text-[10px] font-semibold tabular-nums text-brand-400">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[12px] font-medium text-brand-800 group-hover:text-brand-950">
+                      {row.query}
+                    </span>
+                    <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-brand-100">
+                      <span
+                        className="block h-full rounded-full transition-[width]"
+                        style={{ width: `${Math.max((row.metricValue / maxValue) * 100, row.metricValue > 0 ? 3 : 0)}%`, backgroundColor: row.color }}
+                      />
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    <span className="block text-[12px] font-semibold tabular-nums text-brand-950">
+                      {row.metricValue.toLocaleString()}
+                    </span>
+                    <span className="block text-[9px] text-brand-400">{row.metricLabel}</span>
+                  </span>
+                </button>
+              ));
+            })()}
           </div>
         ) : (
           <p className="py-8 text-center text-xs text-brand-400">

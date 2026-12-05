@@ -5,6 +5,5 @@
   "components/settings/integration-logos.tsx": 9,
   "components/settings/white-label-settings-card.tsx": 11,
   "components/ui/query-state.tsx": 1,
-  "components/voice/aiva-orb.tsx": 1,
-  "components/website/pages/pages-kpis.tsx": 4
+  "components/voice/aiva-orb.tsx": 1
 }
