@@ -24,6 +24,7 @@ import {
   getApiBase,
 } from "@/lib/api-client";
 import { errorMessage } from "@/lib/error-message";
+import { getGitHubAuthorizationUrl } from "@/lib/github-oauth-client";
 
 export interface GitHubAgentConnectWorkflowProps {
   projectId: string | null;
@@ -379,12 +380,8 @@ export function GitHubAgentConnectWorkflow({
     setErrorText(null);
     setIsRedirectingToGitHub(true);
     try {
-      const res = await postGitHubOAuth({ action: "init_web_oauth", projectId });
-      const data = (await res.json()) as { authorizeUrl?: string; error?: string };
-      if (!res.ok || !data.authorizeUrl) {
-        throw new Error(data.error || "Could not start verified GitHub OAuth transaction.");
-      }
-      window.location.href = data.authorizeUrl;
+      const authorizeUrl = await getGitHubAuthorizationUrl(projectId);
+      window.location.assign(authorizeUrl);
     } catch (err) {
       setIsRedirectingToGitHub(false);
       setErrorText(errorMessage(err));
@@ -501,6 +498,13 @@ export function GitHubAgentConnectWorkflow({
       setIsConnectingRepo(false);
     }
   };
+
+  // When OAuth is available, skip the app-styled sign-in interstitial entirely.
+  // The click/mount starts the secure server transaction and navigates to GitHub;
+  // this component only needs to render the repository picker after the callback.
+  if (!ghUser && hasOneClickOAuth && !errorText) {
+    return null;
+  }
 
   return (
     <div
