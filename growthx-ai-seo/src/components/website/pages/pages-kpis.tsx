@@ -51,9 +51,9 @@ export function PagesKpis({
   canonicalizedCount,
 }: PagesKpisProps) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+    <div className="grid grid-cols-1 items-start sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       {/* 1. Total Pages Crawled */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Globe size={14} className="text-signal-400" />
@@ -76,11 +76,11 @@ export function PagesKpis({
             )}
           </div>
           <p className="text-xs text-brand-500 mt-1">
-            Pages recorded for this crawl. Status counts below describe the loaded pages.
+            Crawled pages and their response status.
           </p>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-brand-200/60 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-brand-600">
+        <div className="pt-3 border-t border-brand-200/60 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-brand-600">
           <span className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-success-500" />
             <b className="text-brand-950">{successfulCount}</b> OK
@@ -109,7 +109,7 @@ export function PagesKpis({
       </div>
 
       {/* 2. Total URLs Discovered */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Compass size={14} className="text-accent-500" />
@@ -124,13 +124,13 @@ export function PagesKpis({
             </span>
           </div>
           <p className="text-xs text-brand-500 mt-1">
-            Unique pages identified across sitemaps, DOM &amp; links.
+            Unique pages found across your sitemap and site links.
             {(inventory?.filesLinked ?? 0) > 0 &&
-              ` ${inventory!.filesLinked} linked file${inventory!.filesLinked === 1 ? "" : "s"} (PDF, images) not counted as pages.`}
+              ` ${inventory!.filesLinked} linked file${inventory!.filesLinked === 1 ? "" : "s"} excluded.`}
           </p>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-brand-200/60 flex items-center justify-between text-[11px] text-brand-600">
+        <div className="pt-3 border-t border-brand-200/60 flex items-center justify-between text-[11px] text-brand-600">
           <span className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-success-500" />
             <b className="text-brand-950">{urlsCrawledCount}</b> Crawled
@@ -143,7 +143,7 @@ export function PagesKpis({
       </div>
 
       {/* 3. Indexable Pages */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Layers size={14} className="text-emerald-500" />
@@ -162,7 +162,7 @@ export function PagesKpis({
           </p>
         </div>
 
-        <div className="mt-4">
+        <div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-brand-100 flex">
             <div
               className="h-full bg-success-500 transition-all duration-500"
@@ -197,7 +197,7 @@ export function PagesKpis({
       </div>
 
       {/* 4. Crawl Coverage */}
-      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col justify-between">
+      <div className="platform-data-card rounded-xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition-colors flex flex-col gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <LinkIcon size={14} className="text-brand-700" />
@@ -217,14 +217,14 @@ export function PagesKpis({
           </div>
           <p className="text-xs text-brand-500 mt-1">
             {crawlCoveragePct === null
-              ? "No URLs were discovered, so coverage cannot be measured."
+              ? "No discovered URLs to measure."
               : crawlIsPartial
                 ? `Partial crawl — ${notCrawledCount.toLocaleString()} discovered ${notCrawledCount === 1 ? "URL was" : "URLs were"} not fetched.`
                 : "Every discovered URL was fetched."}
           </p>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-brand-200/60 flex items-center justify-between text-[11px] text-brand-600">
+        <div className="pt-3 border-t border-brand-200/60 flex items-center justify-between text-[11px] text-brand-600">
           <span className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-accent-500" />
             <b className="text-brand-950">{duplicatesCount}</b> Deduplicated

@@ -217,31 +217,31 @@ function WebsiteAuditClient() {
   const headerContent = {
     "technical-seo": {
       title: "Technical Health",
-      subtitle: "Crawl health, indexability, and technical diagnostics.",
+      subtitle: "Crawl health, indexability, and SEO checks.",
     },
     "ai-readiness": {
       title: "AI Search & Link Architecture",
-      subtitle: "AI crawler access, /llms.txt generator, and internal link equity.",
+      subtitle: "AI crawler access, link equity, and llms.txt.",
     },
     performance: {
       title: "Speed & Vitals",
-      subtitle: "Core Web Vitals and page load speed.",
+      subtitle: "Core Web Vitals and page speed.",
     },
     pages: {
       title: "Pages",
-      subtitle: "Discovered pages, HTTP response status, and indexability.",
+      subtitle: "Discovered URLs, crawl status, and indexability.",
     },
     content: {
       title: "Content & Meta",
-      subtitle: "Titles, meta descriptions, headings, and page structure.",
+      subtitle: "Titles, descriptions, headings, and page structure.",
     },
     issues: {
       title: "Problems to Fix",
-      subtitle: "Every issue explained in plain English with step-by-step solutions for your website platform.",
+      subtitle: "Clear explanations and steps to fix each issue.",
     },
     report: {
       title: "Audit Report",
-      subtitle: "Executive summary and technical findings for this domain.",
+      subtitle: "Key findings and health metrics for this website.",
     },
   }[activeTab];
 
@@ -262,12 +262,12 @@ function WebsiteAuditClient() {
         </div>
 
         {/* Main Title & Action Buttons Row */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pt-1">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 pt-1">
           <div className="space-y-1 min-w-0">
             <h1 className="text-2xl font-bold tracking-tight text-brand-950">
               {headerContent.title}
             </h1>
-            <p className="text-[13px] text-brand-500">
+            <p className="max-w-2xl text-[13px] text-brand-500">
               {headerContent.subtitle}
             </p>
             {crawl.data?.finishedAt && (
@@ -291,7 +291,7 @@ function WebsiteAuditClient() {
           </div>
 
           {/* Action buttons toolbar */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 lg:pt-1">
             {crawlInProgress ? (
               <button
                 type="button"
