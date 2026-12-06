@@ -14,7 +14,6 @@ import { DomainAuditForm } from "@/components/marketing/domain-audit-form";
 import {
   TiltCard,
   AnimatedCounter,
-  AiScannerBeam,
   LiveTickerMarquee,
   FloatingMascot3D,
 } from "@/components/marketing/motion-primitives";
@@ -124,7 +123,6 @@ export function HeroSection() {
         <div className="mt-10 sm:mt-12">
           <TiltCard maxTilt={2.5}>
           <div className="relative overflow-hidden rounded-2xl border border-brand-200 bg-surface-1 shadow-xl">
-            <AiScannerBeam />
             {/* Window Top Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-surface-2 px-4 py-3 sm:px-5">
               <div className="flex items-center gap-2.5">
@@ -416,7 +414,7 @@ export function HeroSection() {
                     </div>
                     <a
                       href="/login?mode=signup"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-primary-400"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-brand-950 shadow-sm transition-colors hover:bg-primary-100"
                     >
                       <Globe size={13} aria-hidden="true" />
                       <span>Run your free audit now</span>
