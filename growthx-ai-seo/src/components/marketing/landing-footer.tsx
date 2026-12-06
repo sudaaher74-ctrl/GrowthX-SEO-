@@ -14,7 +14,7 @@ const COLUMNS = [
   {
     heading: "Resources",
     links: [
-      { label: "Free Website Audit", href: "/analyze" },
+      { label: "Free Website Audit", href: "/" },
       { label: "FAQ", href: "/#faq" },
       { label: "Help Center", href: "/help" },
       { label: "Sign in", href: "/login" },
