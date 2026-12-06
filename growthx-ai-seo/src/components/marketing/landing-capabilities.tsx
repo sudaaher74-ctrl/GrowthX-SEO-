@@ -61,16 +61,16 @@ export function LandingCapabilities() {
       {/* =================================================================
           SECTION 1: WEBSITE AUDIT + INDEXABILITY + AI READABILITY
       ================================================================= */}
-      <section className="bg-surface-1 py-20 sm:py-28">
+      <section className="bg-surface-1 py-14 sm:py-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Copy */}
             <Reveal className="lg:col-span-6 space-y-5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-kpi-health px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-brand-950">
                 <Eye size={13} aria-hidden="true" />
                 01 · Deep Website Audit &amp; AI Readability
               </span>
-              <h2 className="text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl leading-tight">
+              <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
                 We see the pages ChatGPT &amp; Claude miss—and check if Google can index you.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
@@ -180,9 +180,9 @@ export function LandingCapabilities() {
       {/* =================================================================
           SECTION 2: TRAFFIC, TARGET CITIES & BOT DETECTION (REVERSED)
       ================================================================= */}
-      <section className="bg-canvas py-20 sm:py-28">
+      <section className="bg-canvas py-14 sm:py-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Animated Chart */}
             <Reveal delay={0.1} className="order-2 lg:order-1 lg:col-span-6">
               <div className="rounded-3xl border border-brand-200 bg-surface-1 p-6 sm:p-7 shadow-md space-y-5">
@@ -252,7 +252,7 @@ export function LandingCapabilities() {
                 <TrendingUp size={13} aria-hidden="true" />
                 02 · Traffic, Target Cities &amp; Bot Detection
               </span>
-              <h2 className="text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl leading-tight">
+              <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
                 Know where real human buyers come from—and grow in your target cities.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
@@ -280,16 +280,16 @@ export function LandingCapabilities() {
       {/* =================================================================
           SECTION 3: AI VISIBILITY (LIVE CYCLING AI CHAT)
       ================================================================= */}
-      <section className="bg-surface-1 py-20 sm:py-28">
+      <section className="bg-surface-1 py-14 sm:py-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Copy */}
             <Reveal className="lg:col-span-6 space-y-5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-kpi-ai px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-brand-950">
                 <Sparkles size={13} aria-hidden="true" />
                 03 · AI Search Visibility
               </span>
-              <h2 className="text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl leading-tight">
+              <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
                 When buyers ask ChatGPT, Gemini, Claude &amp; Perplexity—are they naming you?
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
@@ -378,9 +378,9 @@ export function LandingCapabilities() {
       {/* =================================================================
           SECTION 4: COMPETITOR INTELLIGENCE (REVERSED)
       ================================================================= */}
-      <section className="bg-canvas py-20 sm:py-28">
+      <section className="bg-canvas py-14 sm:py-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Battleground Chart */}
             <Reveal delay={0.1} className="order-2 lg:order-1 lg:col-span-6">
               <div className="rounded-3xl border border-primary-200 bg-surface-1 p-6 sm:p-7 shadow-md space-y-5">
@@ -450,7 +450,7 @@ export function LandingCapabilities() {
                 <Swords size={13} aria-hidden="true" />
                 04 · Competitor Intelligence
               </span>
-              <h2 className="text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl leading-tight">
+              <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
                 See why competitors outrank you—and launch a counter-plan in minutes.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
@@ -478,16 +478,16 @@ export function LandingCapabilities() {
       {/* =================================================================
           SECTION 5: LOCAL MAPS, FIX ENGINE & WHITE-LABEL PORTALS
       ================================================================= */}
-      <section className="bg-surface-1 py-20 sm:py-28">
+      <section className="bg-surface-1 py-14 sm:py-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Copy */}
             <Reveal className="lg:col-span-6 space-y-5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-950 px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-surface-1">
                 <Zap size={13} className="text-primary-300" aria-hidden="true" />
                 05 · Local Maps, Fix Engine &amp; Client Portals
               </span>
-              <h2 className="text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl leading-tight">
+              <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
                 Own neighborhood Maps, ship fixes fast, and share live monthly proof.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">

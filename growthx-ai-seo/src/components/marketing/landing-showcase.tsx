@@ -84,7 +84,7 @@ export function LandingShowcase() {
   return (
     <section
       id="showcase"
-      className="relative overflow-hidden border-b border-brand-800 bg-brand-950 py-20 sm:py-24 text-surface-1"
+      className="relative overflow-hidden border-b border-brand-800 bg-brand-950 py-14 sm:py-20 text-surface-1"
     >
       {/* Ambient dark-section glows */}
       <div
@@ -101,7 +101,7 @@ export function LandingShowcase() {
           <span className="inline-flex items-center rounded-full border border-primary-400/30 bg-primary-500/15 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-300">
             See What Changes
           </span>
-          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.03em] text-white sm:text-4xl">
+          <h2 className="mt-3 text-2xl font-extrabold tracking-[-0.03em] text-white sm:text-3xl lg:text-[36px] leading-tight">
             Why businesses switch to Reigel in their first week.
           </h2>
         </div>
