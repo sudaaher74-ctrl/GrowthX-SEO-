@@ -1,86 +1,78 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, ArrowUpRight, Layers, Search, Shield, FileText } from "lucide-react";
+import { AlertCircle, CheckCircle2, ArrowUpRight, Sparkles, Search, Compass, Swords } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type ShowcaseId = "audit" | "search" | "competitors" | "reports";
+type ShowcaseId = "audit" | "traffic" | "ai" | "competitors";
 
 const SHOWCASE_ITEMS: {
   id: ShowcaseId;
   label: string;
-  icon: typeof Layers;
-  headline: string;
-  body: string;
-  bullets: string[];
-  metrics: { label: string; value: string; note: string }[];
+  icon: typeof Search;
+  problem: string;
+  solution: string;
+  outcome: string;
+  highlights: string[];
 }[] = [
   {
     id: "audit",
-    label: "Website Audit",
-    icon: Layers,
-    headline: "See exactly what crawlers and LLMs see—down to the source field.",
-    body: "Every finding cites the literal value observed on your page. When a page is blocked or returns 403, our cascade rule emits one clean alert instead of flooding you with false missing-title errors.",
-    bullets: [
-      "7 structured tabs: Audit Report, Technical Health, AI & Link Equity, Speed & Vitals, Pages, Content & Meta, Problems to Fix",
-      "100-point deterministic On-Page SEO Scorecard per URL with CSV export and bulk staging",
-      "Crawl Diff Ribbon highlights new, recurring, and resolved issues between crawls",
-    ],
-    metrics: [
-      { label: "Click Depth", value: "0 → 4+", note: "Surfaces buried & orphan pages" },
-      { label: "AI Access", value: "llms.txt", note: "GPTBot, ClaudeBot, PerplexityBot" },
-      { label: "Speed", value: "LCP · INP · CLS", note: "PageSpeed + crawl latency buckets" },
+    label: "1. Full Website Audit",
+    icon: Search,
+    problem:
+      "AI bots and basic crawlers skip interactive pages on modern websites—leaving half your catalog invisible while other tools just hand you a confusing error list.",
+    solution:
+      "Reigel reads your complete website like a real customer, understands your business, and pairs every single issue with a clear, ready-to-apply solution.",
+    outcome: "More pages discovered, faster mobile load times, and zero guesswork on what to fix first.",
+    highlights: [
+      "Finds dynamic pages that ChatGPT & Claude miss",
+      "Plain-English solutions for WordPress, Shopify, Webflow & custom sites",
+      "Re-checks your live website to verify every fix worked",
     ],
   },
   {
-    id: "search",
-    label: "Organic & Traffic",
-    icon: Search,
-    headline: "Spot striking-distance keywords and conversion leaks immediately.",
-    body: "Connect Google Search Console and GA4 to see page-2 opportunities (positions 11–20), low-CTR pages, keyword cannibalization, and your crawled-to-indexed funnel in one place.",
-    bullets: [
-      "One-click jump from any striking-distance query into the AI Content Writer",
-      "Dedicated Views for Pages, Data Explorer, Index Status, Changes, Conversions, and Engagement",
-      "Honest separation between GSC search data and GA4 website sessions",
+    id: "traffic",
+    label: "2. Traffic & Target Cities",
+    icon: Compass,
+    problem:
+      "You're getting impressions in Google, but visitors aren't clicking—or traffic is coming from outside the cities you actually serve.",
+    solution:
+      "Reigel connects your Google Search Console and Analytics 4 to pinpoint where buyers come from, surface Page-2 quick wins, and build a targeted growth plan for your cities.",
+    outcome: "Turn near-miss searches into Page-1 clicks and local customers.",
+    highlights: [
+      "Spots high-impression keywords stuck on Page 2 (positions 11–20)",
+      "Shows which pages get traffic without conversions",
+      "Maps buyer visits by city so you grow where you actually sell",
     ],
-    metrics: [
-      { label: "Striking Distance", value: "Pos 11–20", note: "High-impression Page-2 wins" },
-      { label: "Index Funnel", value: "Crawled → Live", note: "Grouped by Google's exact reason" },
-      { label: "Attribution", value: "Changes View", note: "Correlates fixes with traffic shifts" },
+  },
+  {
+    id: "ai",
+    label: "3. AI Visibility Plan",
+    icon: Sparkles,
+    problem:
+      "More buyers now ask ChatGPT, Gemini, Claude, and Perplexity who to buy from. If AI recommends your competitor, you lose the sale before anyone clicks Google.",
+    solution:
+      "Reigel tests real buyer questions across all 4 AI assistants, shows exactly how they describe your brand today, and creates the content plan to get you recommended.",
+    outcome: "Show up as the #1 recommended brand inside AI answers.",
+    highlights: [
+      "Tracks Branded, Best-of, and Competitor buyer prompts",
+      "Shows which rival websites AI is citing instead of you",
+      "1-click AI Content Writer drafts FAQs & guides built for AI citations",
     ],
   },
   {
     id: "competitors",
-    label: "Rivals & Backlinks",
-    icon: Shield,
-    headline: "Track rival moves and verify real backlinks without a paid link index.",
-    body: "Crawl up to 5 competitors per website to uncover content gaps and technical shifts. Import candidate referring URLs or GSC Links CSVs and verify live links directly from public pages.",
-    bullets: [
-      "4 competitor tabs: Battleground, Gaps, Rival Radar, and Full Report",
-      "Confirmed Lost links require repeat checks at least 24 hours apart—zero false alarms",
-      "Repairs broken destination pages on your site before drafting outreach recovery tasks",
-    ],
-    metrics: [
-      { label: "Rival Cap", value: "Up to 5 / site", note: "Direct crawl + gap analysis" },
-      { label: "Link Freshness", value: "7-day verify", note: "10-min rate-limited re-checks" },
-      { label: "Outreach", value: "Human-in-loop", note: "Drafted plans, never auto-spammed" },
-    ],
-  },
-  {
-    id: "reports",
-    label: "Reports & Portals",
-    icon: FileText,
-    headline: "Lock monthly proof and share zero-login white-label client portals.",
-    body: "Stop rebuilding slide decks every month. Freeze historical monthly snapshots with KPIs, verified fixes, AI visibility checks, and account manager commentary—branded with your agency logo and colors.",
-    bullets: [
-      "Zero-login shareable client links (/share/report/[token]) with CSV export",
-      "A4 print/PDF presets for Full Report, Traffic, AI Visibility, Fixes, and Audit",
-      "Agency Clients directory tracks portfolio health, open criticals, and 30-day regressions",
-    ],
-    metrics: [
-      { label: "Snapshots", value: "Frozen", note: "Historical KPIs locked per month" },
-      { label: "Client Access", value: "Zero-login", note: "Token-gated white-label portal" },
-      { label: "Exports", value: "PDF & CSV", note: "Ready for stakeholder handoff" },
+    label: "4. Competitor Counter-Attack",
+    icon: Swords,
+    problem:
+      "Your competitors are outranking you on high-value searches, and you're stuck guessing what they're doing differently on their website.",
+    solution:
+      "Reigel analyzes up to 5 competitors per website—showing why they rank, what content and links they have that you don't, and your exact plan to overtake them.",
+    outcome: "Stop guessing and systematically close every ranking gap.",
+    highlights: [
+      "Head-to-head Battleground comparison against your top rivals",
+      "Exact content & keyword gaps where competitors steal your buyers",
+      "Live Rival Radar alerts when competitors change their site",
     ],
   },
 ];
@@ -92,22 +84,32 @@ export function LandingShowcase() {
   return (
     <section
       id="showcase"
-      className="border-b border-brand-200/80 bg-canvas py-20 sm:py-24"
+      className="relative overflow-hidden border-b border-brand-800 bg-brand-950 py-20 sm:py-24 text-surface-1"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      {/* Ambient dark-section glows */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 right-0 h-[360px] w-[480px] rounded-full bg-primary-600/20 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 left-0 h-[320px] w-[420px] rounded-full bg-success-500/15 blur-3xl"
+      />
+
+      <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
-          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-primary-600">
-            Inside the Workspace
-          </p>
-          <h2 className="mt-2.5 text-3xl font-bold tracking-[-0.03em] text-brand-950 sm:text-4xl">
-            Built for clarity, not cluttered dashboards.
+          <span className="inline-flex items-center rounded-full border border-primary-400/30 bg-primary-500/15 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-300">
+            See What Changes
+          </span>
+          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.03em] text-white sm:text-4xl">
+            Why businesses switch to Reigel in their first week.
           </h2>
         </div>
 
-        {/* Tab Strip */}
+        {/* Interactive Tab Strip */}
         <div
           role="tablist"
-          aria-label="Workspace modules"
+          aria-label="Business outcomes"
           className="mt-8 flex flex-wrap gap-2"
         >
           {SHOWCASE_ITEMS.map((item) => {
@@ -123,8 +125,8 @@ export function LandingShowcase() {
                 className={cn(
                   "inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-all cursor-pointer",
                   active
-                    ? "border-brand-950 bg-brand-950 text-surface-1 shadow-2xs"
-                    : "border-brand-200 bg-surface-1 text-brand-600 hover:border-brand-300 hover:text-brand-950",
+                    ? "border-primary-400 bg-primary-600 text-white shadow-md"
+                    : "border-brand-700 bg-brand-900/70 text-brand-300 hover:border-brand-600 hover:text-white",
                 )}
               >
                 <Icon size={15} aria-hidden="true" />
@@ -134,56 +136,63 @@ export function LandingShowcase() {
           })}
         </div>
 
-        {/* Active Panel */}
-        <div className="mt-6 grid grid-cols-1 gap-6 rounded-2xl border border-brand-200 bg-surface-1 p-6 sm:p-8 lg:grid-cols-12 shadow-2xs">
+        {/* Active Walkthrough Card */}
+        <div className="mt-6 grid grid-cols-1 gap-6 rounded-2xl border border-brand-800 bg-brand-900/80 p-6 sm:p-8 lg:grid-cols-12 backdrop-blur-sm">
           <div className="lg:col-span-7 space-y-5">
-            <h3 className="text-2xl font-bold tracking-[-0.02em] text-brand-950">
-              {current.headline}
-            </h3>
-            <p className="text-sm sm:text-[15px] leading-relaxed text-brand-500">
-              {current.body}
-            </p>
+            {/* The Problem (FOMO) */}
+            <div className="rounded-xl border border-warning-500/30 bg-warning-500/10 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-warning-400">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>What&apos;s costing you customers right now</span>
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-brand-100">{current.problem}</p>
+            </div>
+
+            {/* What Reigel Does */}
+            <div>
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-300">
+                How Reigel Fixes It
+              </p>
+              <p className="mt-2 text-base font-medium leading-relaxed text-white">
+                {current.solution}
+              </p>
+            </div>
+
             <ul className="space-y-2.5 pt-1">
-              {current.bullets.map((b) => (
-                <li key={b} className="flex items-start gap-2.5 text-sm text-brand-700">
+              {current.highlights.map((h) => (
+                <li key={h} className="flex items-start gap-2.5 text-sm text-brand-200">
                   <CheckCircle2
                     size={16}
-                    className="mt-0.5 shrink-0 text-success-600"
+                    className="mt-0.5 shrink-0 text-success-400"
                     aria-hidden="true"
                   />
-                  <span>{b}</span>
+                  <span>{h}</span>
                 </li>
               ))}
             </ul>
           </div>
 
-          <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-xl border border-brand-200 bg-canvas/70 p-5">
-            <div className="space-y-3">
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-                Key Signals Measured
+          {/* Right Outcome Card */}
+          <div className="lg:col-span-5 flex flex-col justify-between gap-5 rounded-xl border border-primary-400/25 bg-brand-950 p-6">
+            <div>
+              <span className="inline-flex items-center rounded-full bg-success-500/15 px-3 py-1 font-mono text-[11px] font-bold uppercase text-success-400">
+                The Result
+              </span>
+              <p className="mt-4 text-xl font-bold leading-snug text-white">
+                {current.outcome}
               </p>
-              {current.metrics.map((m) => (
-                <div
-                  key={m.label}
-                  className="rounded-xl border border-brand-200 bg-surface-1 p-3.5 flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-xs font-medium text-brand-500">{m.label}</p>
-                    <p className="text-[11px] text-brand-400 mt-0.5">{m.note}</p>
-                  </div>
-                  <span className="font-mono text-sm font-bold text-brand-950 shrink-0">
-                    {m.value}
-                  </span>
-                </div>
-              ))}
+              <p className="mt-3 text-xs leading-relaxed text-brand-400">
+                Every recommendation is backed by real measurements from your website—never
+                guessed or invented.
+              </p>
             </div>
 
             <a
               href="/login?mode=signup"
-              className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-primary-700"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-500 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-primary-400"
             >
-              <span>Try this module on your site</span>
-              <ArrowUpRight size={14} aria-hidden="true" />
+              <span>Run this on your website free</span>
+              <ArrowUpRight size={15} aria-hidden="true" />
             </a>
           </div>
         </div>
