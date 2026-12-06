@@ -2,39 +2,39 @@ import { Check, Minus } from "lucide-react";
 
 const ROWS = [
   {
-    feature: "Deep HTML + Playwright JS crawl & cascade rule",
+    feature: "Reads every dynamic page (even pages ChatGPT & Claude miss)",
     reigel: "Included",
-    legacy: "Basic HTML crawl",
-    agency: "Manual / periodic",
-  },
-  {
-    feature: "AI Search Visibility (ChatGPT, Gemini, Claude, Perplexity)",
-    reigel: "Built-in",
-    legacy: "Add-on or missing",
+    legacy: "Misses dynamic pages",
     agency: "Manual spot-checks",
   },
   {
-    feature: "Plain-English 5-platform fix guides & WhatsApp handoff",
+    feature: "Tracks & improves AI recommendations (ChatGPT, Gemini, Claude, Perplexity)",
+    reigel: "Built-in",
+    legacy: "Missing or pricey add-on",
+    agency: "Rarely tracked",
+  },
+  {
+    feature: "Exact solutions & 5-platform fix guides (not just error lists)",
     reigel: "Included",
-    legacy: "Generic warnings",
+    legacy: "Generic warnings only",
     agency: "Billed hourly",
   },
   {
-    feature: "Automated GitHub PRs & WordPress/Shopify/Webflow publish",
-    reigel: "Agency plan",
+    feature: "1-click WhatsApp dev handoff or auto-publish (WordPress, Shopify, Webflow, GitHub)",
+    reigel: "Included / Agency",
     legacy: "None",
-    agency: "Slow dev queue",
+    agency: "Weeks of waiting",
   },
   {
-    feature: "Live URL verification & before/after impact tracking",
+    feature: "Live verification after every fix + target-city traffic growth",
     reigel: "Closed-loop",
     legacy: "None",
-    agency: "Monthly spreadsheet",
+    agency: "Static monthly PDF",
   },
   {
-    feature: "Zero-login white-label client portals & frozen snapshots",
+    feature: "Zero-login branded client portals & frozen monthly proof",
     reigel: "Agency plan",
-    legacy: "Static PDFs",
+    legacy: "Manual exports",
     agency: "Custom slide decks",
   },
 ];
@@ -47,33 +47,33 @@ export function LandingComparison() {
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
-          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-primary-600">
-            Why Reigel
-          </p>
-          <h2 className="mt-2.5 text-3xl font-bold tracking-[-0.03em] text-brand-950 sm:text-4xl">
-            Replace fragmented audits, rank trackers, and manual reporting.
+          <span className="inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-700">
+            Why Reigel Wins
+          </span>
+          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl">
+            One growth engine instead of 5 tools and an agency retainer.
           </h2>
         </div>
 
-        <div className="mt-10 overflow-x-auto rounded-2xl border border-brand-200 bg-surface-1 shadow-2xs">
+        <div className="mt-10 overflow-x-auto rounded-2xl border-2 border-primary-200 bg-surface-1 shadow-sm">
           <table className="w-full min-w-[640px] border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-brand-200 bg-surface-2/70">
-                <th className="py-4 px-5 font-semibold text-brand-700">Capability</th>
-                <th className="py-4 px-5 font-bold text-primary-700 bg-primary-50/60">
+              <tr className="border-b border-brand-200 bg-surface-2/80">
+                <th className="py-4 px-5 font-bold text-brand-800">What You Actually Get</th>
+                <th className="py-4 px-5 font-extrabold text-white bg-primary-600">
                   Reigel
                 </th>
-                <th className="py-4 px-5 font-semibold text-brand-600">Legacy SEO Tools</th>
-                <th className="py-4 px-5 font-semibold text-brand-600">Traditional Agencies</th>
+                <th className="py-4 px-5 font-semibold text-brand-600">Old SEO Tools</th>
+                <th className="py-4 px-5 font-semibold text-brand-600">Expensive Agencies</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-brand-100">
               {ROWS.map((row) => (
                 <tr key={row.feature} className="hover:bg-surface-2/40 transition-colors">
-                  <td className="py-4 px-5 font-medium text-brand-900">{row.feature}</td>
-                  <td className="py-4 px-5 font-semibold text-brand-950 bg-primary-50/35">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Check size={14} className="text-success-600 shrink-0" aria-hidden="true" />
+                  <td className="py-4 px-5 font-semibold text-brand-900">{row.feature}</td>
+                  <td className="py-4 px-5 font-bold text-brand-950 bg-primary-50/70">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-kpi-health px-2.5 py-0.5 text-xs font-bold text-brand-950">
+                      <Check size={13} className="text-success-600 shrink-0" aria-hidden="true" />
                       {row.reigel}
                     </span>
                   </td>

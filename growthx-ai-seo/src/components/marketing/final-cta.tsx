@@ -3,37 +3,44 @@ import { DomainAuditForm } from "@/components/marketing/domain-audit-form";
 
 export function FinalCTA() {
   return (
-    <section className="relative overflow-hidden bg-surface-1 py-20 sm:py-24">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_60%_at_50%_100%,rgba(140,112,238,0.11),transparent_70%)]"
-      />
-      <div className="relative mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-3xl border border-brand-200 bg-canvas/80 p-8 text-center shadow-sm sm:p-12">
-          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-primary-600">
-            Start in 60 seconds
-          </p>
-          <h2 className="mt-3 text-3xl font-bold tracking-[-0.03em] text-brand-950 sm:text-4xl">
-            See what Google and AI assistants see on your website.
-          </h2>
-          <p className="mx-auto mt-3 max-w-xl text-sm sm:text-base text-brand-500">
-            Enter your domain to run a measured crawl, inspect technical and AI-citation blockers,
-            and get a prioritized action plan.
-          </p>
+    <section className="bg-surface-1 py-20 sm:py-24">
+      <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+        <div className="relative overflow-hidden rounded-3xl border border-brand-800 bg-brand-950 p-8 text-center text-surface-1 shadow-xl sm:p-14">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 h-64 w-[520px] rounded-full bg-primary-500/25 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 right-0 h-56 w-72 rounded-full bg-success-500/20 blur-3xl"
+          />
 
-          <div className="mx-auto mt-8 max-w-xl">
-            <DomainAuditForm
-              buttonLabel="Analyze my site"
-              inputContainerClassName="bg-surface-1 border border-brand-300 focus-within:border-primary-500 shadow-sm"
-            />
+          <div className="relative">
+            <span className="inline-flex items-center rounded-full border border-primary-400/30 bg-primary-500/15 px-3.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-300">
+              Don&apos;t Let Rivals Own Your Market
+            </span>
+            <h2 className="mx-auto mt-4 max-w-2xl text-3xl font-extrabold tracking-[-0.03em] text-white sm:text-4xl">
+              Every day you wait, another buyer asks AI and finds your competitor.
+            </h2>
+            <p className="mx-auto mt-3 max-w-xl text-sm sm:text-base text-brand-300">
+              Enter your website to see every hidden blocker, uncover why rivals outrank you, and
+              get your prioritized action plan in minutes.
+            </p>
+
+            <div className="mx-auto mt-8 max-w-xl">
+              <DomainAuditForm
+                buttonLabel="Audit my website free"
+                inputContainerClassName="bg-surface-1 border-2 border-primary-400/60 focus-within:border-primary-400 shadow-lg"
+              />
+            </div>
+
+            <p className="mt-4 text-xs text-brand-400">
+              No credit card required ·{" "}
+              <Link href="/pricing" className="font-semibold text-primary-300 hover:underline">
+                Compare all plans →
+              </Link>
+            </p>
           </div>
-
-          <p className="mt-4 text-xs text-brand-500">
-            Plans start at ₹2,999/mo ($39/mo) ·{" "}
-            <Link href="/pricing" className="font-semibold text-primary-700 hover:underline">
-              View full pricing →
-            </Link>
-          </p>
         </div>
       </div>
     </section>
