@@ -449,15 +449,15 @@ export default function UnifiedDashboardPage() {
   const scoreGrade = healthScore != null && crawlCompleted ? gradeScore(healthScore) : null;
 
   return (
-    <div className="space-y-5 pb-14">
+    <div className="space-y-6 pb-16">
       {/* ── ZONE 1: BRANDED COMMAND HEADER ── */}
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-signal-400 text-signal-ink shadow-2xs">
+        <div className="flex items-center gap-3.5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-950 text-surface-1 shadow-2xs">
             <LayoutDashboard size={18} />
           </span>
           <div>
-            <h1 className="text-[22px] font-bold leading-tight tracking-tight text-brand-950">
+            <h1 className="text-2xl font-extrabold leading-tight tracking-[-0.025em] text-brand-950">
               Dashboard
             </h1>
             <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-brand-400">
@@ -516,7 +516,7 @@ export default function UnifiedDashboardPage() {
 
       {crawlRunning && (
         <StatusNote>
-          Checking your website now — metrics update automatically once complete.
+          Checking your website now. Metrics update automatically once complete.
         </StatusNote>
       )}
 
@@ -538,7 +538,7 @@ export default function UnifiedDashboardPage() {
             </span>
             <span className="h-3.5 w-px bg-brand-200" aria-hidden="true" />
             <span className="truncate text-brand-600">
-              Next: <strong className="font-semibold text-brand-950">{nextStep.label}</strong> — {nextStep.why}
+              Next: <strong className="font-semibold text-brand-950">{nextStep.label}.</strong> {nextStep.why}
             </span>
           </div>
           <Link

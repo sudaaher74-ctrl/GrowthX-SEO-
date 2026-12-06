@@ -169,14 +169,14 @@ export function ClosedLoopResultsCard() {
             type="button"
             onClick={() => loopMutation.mutate()}
             disabled={evaluating || !projectId}
-            className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-2 px-3 py-1.5 text-[11.5px] font-semibold text-brand-700 transition hover:bg-surface-1 hover:text-brand-950 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-2 px-3 py-1.5 text-[11.5px] font-semibold text-brand-700 transition hover:bg-surface-1 hover:text-brand-950 disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw size={11} className={evaluating ? "animate-spin" : undefined} />
             {evaluating ? "Evaluating…" : "Evaluate loop"}
           </button>
           <Link
             href="/fix-engine?tab=results"
-            className="inline-flex items-center gap-1.5 rounded-full bg-signal-400 px-3.5 py-1.5 text-[11.5px] font-bold text-signal-ink shadow-xs transition hover:bg-signal-500"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-signal-400 px-3.5 py-1.5 text-[11.5px] font-bold text-signal-ink shadow-xs transition hover:bg-signal-500"
           >
             View results ledger <ArrowRight size={11} />
           </Link>
