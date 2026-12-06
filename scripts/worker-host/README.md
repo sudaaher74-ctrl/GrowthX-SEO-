@@ -91,6 +91,20 @@ not passed. The unattended-networking guard above is prepared in source and
 must be installed once access returns. Do not perform another reboot without
 new approval. IMMUNITY03 remains the production API/worker host.
 
+### Production storage dependency
+
+Read-only DiskPart inspection on 6 December confirmed that the live
+`Reigel-Recovered` disk on C: has `Is Child: Yes` and names
+`D:\Reigel\Ubuntu\ext4.vhdx` as its parent. The stopped `Ubuntu` registration
+and `Get-DiskImage` reporting no ordinary attachment do not make that parent
+unused. The live Linux root and Docker storage share the recovered disk.
+
+Preserve the complete parent-child chain. Do not delete, move, or compact the
+D: parent independently. `compact-offline-ubuntu.ps1` is retired and refuses
+to run. Reclaiming capacity requires a separately reviewed maintenance or
+standalone-migration plan, verified backups and a recovery path. No production
+disk or service was changed during this inspection.
+
 ## Scope of permission
 
 The approved scope includes the new private TCP 2222 listener;
