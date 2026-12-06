@@ -1,3 +1,9 @@
+// These pipeline tests isolate monthly admission; its transaction and retry
+// behavior is covered in project-monthly-budget.spec.ts and staging PostgreSQL.
+jest.mock('./project-monthly-budget', () => ({
+  ...jest.requireActual('./project-monthly-budget'),
+  chargeProjectPage: jest.fn(async () => true),
+}));
 import { CrawlerService } from './crawler.service';
 
 /**

@@ -1,3 +1,4 @@
+import { PROJECT_MONTHLY_PAGE_LIMIT } from './project-monthly-budget';
 import { Controller, Post, Get, Body, Param, Query, Req, UseGuards, BadRequestException, ForbiddenException, UnauthorizedException, NotFoundException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { JobStatus, } from '@prisma/client';
@@ -400,6 +401,45 @@ export class CrawlController {
     await this.crawlJobForCaller(req, id, 'write');
     const cancelled = await this.crawlerService.cancelCrawlJob(id);
     return { success: true, cancelled };
+  }
+
+  private async crawlProgressProject(req: any, projectId: string, access: Access = 'read') {
+    const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { organizationId: true } });
+    if (!project) throw new NotFoundException('Project not found');
+    await this.assertAccess(req, project.organizationId, access);
+  }
+
+  @Get('projects/:projectId/crawl-progress')
+  @UseGuards(JwtAuthGuard)
+  async projectCrawlProgress(@Req() req: any, @Param('projectId') projectId: string) {
+    await this.crawlProgressProject(req, projectId);
+    const now = new Date();
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const rows = await this.prisma.$queryRaw<Array<{ used: bigint }>>`SELECT count(*) AS used FROM "ProjectCrawlPageCharge" WHERE "projectId"=${projectId} AND "month"=${month}`;
+    const used = Number(rows[0].used);
+    const jobs = await this.prisma.crawlJob.findMany({
+      where: { status: { in: ['PENDING', 'RUNNING'] }, website: { OR: [{ projectId }, { scope: `competitor:${projectId}` }] } },
+      orderBy: { createdAt: 'asc' }, take: 30,
+      select: { id: true, status: true, pagesCrawled: true, pagesDiscovered: true, issuesFound: true, startedAt: true, finishedAt: true,
+        website: { select: { domain: true, url: true } } },
+    });
+    const active = await Promise.all(jobs.map(async (job) => {
+      const counts = await this.prisma.crawlFrontier.groupBy({ by: ['state'], where: { crawlJobId: job.id }, _count: { _all: true } });
+      const count = (state: string) => counts.find((row) => row.state === state)?._count._all ?? 0;
+      return { ...job, progress: { discovered: counts.reduce((sum, row) => sum + row._count._all, 0),
+        completed: count('DONE'), failed: count('FAILED'), excluded: count('SKIPPED'), remaining: count('PENDING') + count('IN_PROGRESS') } };
+    }));
+    return { monthlyBudget: { used, limit: PROJECT_MONTHLY_PAGE_LIMIT, remaining: Math.max(0, PROJECT_MONTHLY_PAGE_LIMIT - used),
+      resetsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString() }, active };
+  }
+
+  @Post('projects/:projectId/crawls/:id/cancel')
+  @UseGuards(JwtAuthGuard)
+  async cancelProjectCrawl(@Req() req: any, @Param('projectId') projectId: string, @Param('id') id: string) {
+    await this.crawlProgressProject(req, projectId, 'write');
+    const job = await this.prisma.crawlJob.findFirst({ where: { id, website: { OR: [{ projectId }, { scope: `competitor:${projectId}` }] } }, select: { id: true } });
+    if (!job) throw new NotFoundException('Crawl job not found in this project');
+    return { success: true, cancelled: await this.crawlerService.cancelCrawlJob(id) };
   }
 
   @Get('websites/:domain/latest-crawl')

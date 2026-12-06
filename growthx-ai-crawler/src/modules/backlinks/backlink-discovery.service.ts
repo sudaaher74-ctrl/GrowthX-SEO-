@@ -1,3 +1,4 @@
+import { workerRoleEnabled } from '../../worker-roles';
 import {
   BadRequestException,
   Injectable,
@@ -66,7 +67,7 @@ export class BacklinkDiscovery implements OnModuleInit, OnModuleDestroy {
     this.jobs.on("error", (error) => this.logger.warn(error.message));
     await this.jobs.setGlobalConcurrency(1);
     if (
-      process.env.WORKER_MODE === "false" ||
+      !workerRoleEnabled('backlinks') ||
       process.env.DISABLE_WORKERS === "true"
     )
       return;

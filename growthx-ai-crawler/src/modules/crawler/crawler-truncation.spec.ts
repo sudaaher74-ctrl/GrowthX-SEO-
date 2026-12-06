@@ -1,3 +1,7 @@
+jest.mock('./project-monthly-budget', () => ({
+  ...jest.requireActual('./project-monthly-budget'),
+  chargeProjectPage: jest.fn(async () => true),
+}));
 import { CrawlerService } from './crawler.service';
 import { QueueService } from '../queue/queue.service';
 

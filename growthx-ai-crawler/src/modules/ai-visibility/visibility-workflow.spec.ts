@@ -365,6 +365,16 @@ function harness(failSarvam = false) {
 }
 
 describe("durable visibility workflow", () => {
+  it("refreshes missing website evidence after an audit finishes", async () => {
+    const h = harness();
+    h.row().context = { ...context, sources: context.sources.map((source) => ({ ...source, available: false })) };
+    h.row().brief = null;
+    await h.service.process({ id: "journey", phase: "PREPARE" });
+    expect(h.source.gather).toHaveBeenCalledWith("project");
+    expect(h.row().context.sources[0].available).toBe(true);
+    expect(h.row().status).toBe("READY");
+  });
+
   it("corrects missing locations and branded drafts once before saving ten buyer questions", async () => {
     const h = harness();
     h.row().brief = null;

@@ -95,7 +95,8 @@ describe("cross-channel business evidence", () => {
     expect(h.competitors.gatherFacts).toHaveBeenCalledWith("project");
     expect(h.prisma.crawlJob.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { websiteId: "own", status: "COMPLETED" },
+        where: { website: expect.objectContaining({ projectId: "project" }), status: "COMPLETED" },
+        orderBy: { finishedAt: "desc" },
       }),
     );
     expect(result.limitations.join(" ")).toContain(

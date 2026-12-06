@@ -1,3 +1,9 @@
+// These pipeline tests isolate monthly admission; its transaction and retry
+// behavior is covered in project-monthly-budget.spec.ts and staging PostgreSQL.
+jest.mock('./project-monthly-budget', () => ({
+  ...jest.requireActual('./project-monthly-budget'),
+  chargeProjectPage: jest.fn(async () => true),
+}));
 import { CrawlerService } from './crawler.service';
 
 /**
@@ -477,7 +483,7 @@ describe('CrawlerService is polite to the site it reads', () => {
 
     await service.processPageFetch({ ...payload, domain: 'fortuneexicom.com', rateLimitDelayMs: 1000 });
 
-    expect(wait).toHaveBeenCalledWith('fortuneexicom.com', 1000);
+    expect(wait).toHaveBeenCalledWith('fortuneexicom.com', 1000, null);
     expect(order).toEqual(['wait', 'fetch']);
   });
 });

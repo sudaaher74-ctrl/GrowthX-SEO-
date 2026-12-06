@@ -98,4 +98,33 @@ describe('StorageService — deleting snapshots', () => {
     const restored = await storage.readSnapshot(locator);
     expect(restored).toBe(html);
   });
+  it('refuses startup and local writes when the required shared mount is absent', async () => {
+    const before = { required: process.env.SNAPSHOT_REQUIRE_MOUNT, id: process.env.SNAPSHOT_MOUNT_ID };
+    process.env.SNAPSHOT_REQUIRE_MOUNT = 'true'; process.env.SNAPSHOT_MOUNT_ID = 'expected-volume';
+    try {
+      const shared = new StorageService();
+      await expect(shared.onModuleInit()).rejects.toThrow('worker startup refused');
+      expect(await shared.saveCompressedHtmlSnapshot('job', 'page', '<html>synthetic</html>')).toMatch(/^error:\/\//);
+      expect(fs.readdirSync(dir)).toEqual([]);
+    } finally {
+      if (before.required === undefined) delete process.env.SNAPSHOT_REQUIRE_MOUNT; else process.env.SNAPSHOT_REQUIRE_MOUNT = before.required;
+      if (before.id === undefined) delete process.env.SNAPSHOT_MOUNT_ID; else process.env.SNAPSHOT_MOUNT_ID = before.id;
+    }
+  });
+  it('rechecks the mount after earlier successful writes', async () => {
+    const before = { required: process.env.SNAPSHOT_REQUIRE_MOUNT, id: process.env.SNAPSHOT_MOUNT_ID };
+    process.env.SNAPSHOT_REQUIRE_MOUNT = 'true'; process.env.SNAPSHOT_MOUNT_ID = 'expected-volume';
+    const sentinel = path.join(dir, '.reigel-volume-id'); fs.writeFileSync(sentinel, 'expected-volume');
+    try {
+      const shared = new StorageService(); await shared.onModuleInit();
+      expect(await shared.saveCompressedHtmlSnapshot('job', 'first', '<html>synthetic</html>')).toMatch(/^file:\/\//);
+      fs.unlinkSync(sentinel);
+      expect(await shared.saveCompressedHtmlSnapshot('job', 'second', '<html>synthetic</html>')).toMatch(/^error:\/\//);
+      expect(fs.readdirSync(dir).filter(name => name.includes('second'))).toEqual([]);
+    } finally {
+      if (before.required === undefined) delete process.env.SNAPSHOT_REQUIRE_MOUNT; else process.env.SNAPSHOT_REQUIRE_MOUNT = before.required;
+      if (before.id === undefined) delete process.env.SNAPSHOT_MOUNT_ID; else process.env.SNAPSHOT_MOUNT_ID = before.id;
+    }
+  });
+
 });

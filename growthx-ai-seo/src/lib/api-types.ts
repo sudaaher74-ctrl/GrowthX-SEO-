@@ -743,6 +743,9 @@ export interface BacklinkOutreachWorkspace {
 }
 
 export interface CrawlJob {
+  monthlyBudget?: { used: number; limit: number; remaining: number; resetsAt: string } | null;
+  progress?: { discovered: number; completed: number; failed: number; excluded: number; remaining: number };
+  pagesDiscovered?: number;
   id: string;
   status: string;
   pagesCrawled: number;

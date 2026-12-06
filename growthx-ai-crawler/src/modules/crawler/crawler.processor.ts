@@ -1,3 +1,4 @@
+import { workerRoleEnabled } from '../../worker-roles';
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Worker, Job } from 'bullmq';
 import { QueueService, CrawlJobPayload, PageFetchPayload } from '../queue/queue.service';
@@ -23,7 +24,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       pageFetch: Boolean(this.pageFetchWorker?.isRunning()),
       pageRender: Boolean(this.pageRenderWorker?.isRunning()),
       splitRenderQueue: process.env.CRAWL_SPLIT_RENDER_QUEUE === 'true',
-      disabledByEnv: process.env.WORKER_MODE === 'false' || process.env.DISABLE_WORKERS === 'true',
+      disabledByEnv: !workerRoleEnabled('crawl') || process.env.DISABLE_WORKERS === 'true',
     };
   }
 
@@ -53,7 +54,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
   }
 
   private startWorkers(): void {
-    if (process.env.WORKER_MODE === 'false' || process.env.DISABLE_WORKERS === 'true') {
+    if (!workerRoleEnabled('crawl') || process.env.DISABLE_WORKERS === 'true') {
       this.logger.log('Workers explicitly disabled in this process.');
       return;
     }

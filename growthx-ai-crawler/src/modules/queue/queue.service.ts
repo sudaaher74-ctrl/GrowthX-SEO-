@@ -88,6 +88,26 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     this.markReady = resolve;
   });
 
+  /** Remove waiting work for one cancelled crawl; never touch another tenant's jobs. */
+  async removeWaitingCrawlTasks(crawlJobId: string): Promise<void> {
+    for (const queue of [this.crawlJobsQueue, this.pageFetchQueue, this.pageRenderQueue]) {
+      if (!queue) continue;
+      let offset = 0;
+      for (;;) {
+        const jobs = await queue.getJobs(['waiting', 'delayed', 'prioritized', 'paused'], offset, offset + 249);
+        if (!jobs.length) break;
+        let retained = 0;
+        for (const job of jobs) {
+          if (job.data.jobId !== crawlJobId) { retained++; continue; }
+          try { await job.remove(); }
+          catch { retained++; } // A worker acquired it; its cancellation guard will settle it.
+        }
+        offset += retained;
+        if (jobs.length < 250) break;
+      }
+    }
+  }
+
   async onModuleInit() {
     const redisUrl = process.env.REDIS_URL;
     const host = process.env.REDIS_HOST || 'localhost';

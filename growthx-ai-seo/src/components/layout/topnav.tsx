@@ -9,6 +9,7 @@ import { api } from "@/lib/api-client";
 import { useSubscription } from "@/lib/subscription-engine";
 
 import { SiteSwitcher } from "@/components/layout/site-switcher";
+import { CrawlProgress } from "@/components/layout/crawl-progress";
 import { PipelineStatusPill } from "@/components/layout/pipeline-status-pill";
 import {
   PERIOD_DAYS,
@@ -142,6 +143,7 @@ export function TopNav({
         <span className="shrink-0 text-brand-300">/</span>
         <span className="hidden truncate font-medium text-brand-600 sm:block" title={meta.title}>{meta.title}</span>
 
+        <CrawlProgress projectId={projectId} />
         <PipelineStatusPill
           projectId={projectId}
           isManualCrawling={isCrawling}

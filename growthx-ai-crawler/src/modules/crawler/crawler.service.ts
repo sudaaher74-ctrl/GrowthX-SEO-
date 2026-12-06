@@ -1,3 +1,4 @@
+import { chargeProjectPage, remainingProjectPages, PROJECT_MONTHLY_PAGE_LIMIT } from './project-monthly-budget';
 import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { claimScope, isClaimScope, isCompetitorScope, isOwnOrClaimScope, OWN_SCOPE } from './website-scope';
@@ -349,15 +350,16 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       return inFlight.id;
     }
 
+    const budgetProjectId = website.projectId ?? ((website.scope ?? '').startsWith('competitor:') ? website.scope.slice(11) : null);
+    const remaining = budgetProjectId ? await remainingProjectPages(this.prisma, budgetProjectId) : PROJECT_MONTHLY_PAGE_LIMIT;
+    if (remaining === 0) throw new HttpException('This project has used its 10,000-page monthly crawl allowance. It resets on the first day of the next month (UTC).', HttpStatus.TOO_MANY_REQUESTS);
     const limits = crawlLimits();
     const data = {
       websiteId: website.id,
       status: 'PENDING' as const,
       concurrency: clamp(options.maxConcurrency || website.maxConcurrency || 5, 1, limits.maxConcurrency),
       depthLimit: clamp(options.maxDepth || website.maxDepth || 10, 1, limits.maxDepth),
-      pageLimit: !publicAudit && limits.unlimitedPages && options.pageLimit === undefined
-        ? null
-        : clamp(options.pageLimit ?? limits.defaultPageLimit, 1, limits.maxPageLimit),
+      pageLimit: clamp(options.pageLimit ?? limits.defaultPageLimit, 1, Math.min(limits.maxPageLimit, remaining, PROJECT_MONTHLY_PAGE_LIMIT)),
       startedAt: new Date(),
     };
     // Serialize initial audit requests for this site. Keep queue I/O
@@ -446,6 +448,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const localQueue = this.localJobQueues.get(jobId);
     if (localQueue) localQueue.length = 0;
     this.releaseActiveCrawlMetric(jobId);
+    await this.prisma.crawlFrontier.updateMany({ where: { crawlJobId: jobId, state: { in: ['PENDING', 'QUEUED', 'DISCOVERED'] } },
+      data: { state: 'SKIPPED', reason: 'cancelled_by_user' } });
+    await this.queue.removeWaitingCrawlTasks(jobId);
     return true;
   }
 
@@ -595,6 +600,16 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`[JOB ${payload.jobId}] Total seed URLs to crawl: ${seedUrls.size} (${sitemapSet.size} from sitemaps, 1 homepage)`);
 
 
+    // Keep the discovered inventory, but never fill Redis with work beyond
+    // this job's allowance. Excluded URLs remain visible in coverage counts.
+    const limitedSeeds = [...seedUrls].slice(0, payload.pageLimit ?? PROJECT_MONTHLY_PAGE_LIMIT);
+    if (limitedSeeds.length < seedUrls.size) {
+      await this.prisma.crawlFrontier.updateMany({ where: { crawlJobId: payload.jobId, state: 'PENDING',
+        normalizedUrl: { notIn: limitedSeeds.map((url) => this.state.normalizeUrl(url)) } },
+        data: { state: 'SKIPPED', reason: 'crawl_budget_exceeded' } });
+      await this.state.setJobCrawlStatus(payload.jobId, 'LIMIT_REACHED');
+    }
+
     // If Redis is active, dispatch to BullMQ
     if (this.queue.pageFetchQueue) {
       this.logger.log(`[JOB ${payload.jobId}] Bulk-enqueueing ${seedUrls.size} seed URLs to Redis (atomic pre-increment)...`);
@@ -605,7 +620,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // were still being added — triggering completeJob() prematurely and
       // leaving the remainder of the sitemap uncrawled.
       const seedPayloads: import('../queue/queue.service').PageFetchPayload[] = [];
-      for (const targetUrl of seedUrls) {
+      for (const targetUrl of limitedSeeds) {
         seedPayloads.push({
           jobId: payload.jobId,
           websiteId: payload.websiteId,
@@ -621,7 +636,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       }
       try {
         await this.queue.bulkAddPageFetchTasks(seedPayloads, 0);
-        await this.inventory.markQueued(payload.jobId, [...seedUrls]);
+        await this.inventory.markQueued(payload.jobId, limitedSeeds);
         if (process.env.CRAWL_FAIR_SCHEDULING === 'true') {
           await this.prisma.crawlJob.update({ where: { id: payload.jobId }, data: {
             qualityDiagnostics: {
@@ -648,7 +663,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       const queue: PageFetchPayload[] = [];
       this.localJobQueues.set(payload.jobId, queue);
       
-      for (const targetUrl of seedUrls) {
+      for (const targetUrl of limitedSeeds) {
         queue.push({
           jobId: payload.jobId,
           websiteId: payload.websiteId,
@@ -662,7 +677,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           renderBudget: payload.renderBudget,
         });
       }
-      await this.inventory.markQueued(payload.jobId, [...seedUrls]);
+      await this.inventory.markQueued(payload.jobId, limitedSeeds);
 
       // Each in-flight worker holds a page's HTML — raw and rendered — plus its
       // extraction, so concurrency is a memory multiplier, not just a speed
@@ -1012,7 +1027,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // The politeness delay the crawl was started with, which nothing used to
       // wait on. Keyed by the website's domain rather than the URL's host, so
       // the www and bare spellings of one site share one queue.
-      await this.pacer.wait(payload.domain || new URL(normUrl).host, payload.rateLimitDelayMs);
+      await this.pacer.wait(payload.domain || new URL(normUrl).host, payload.rateLimitDelayMs, this.queue.getRedisClient());
       const priorPage = await this.loadPriorPageForDelta(payload.jobId, payload.websiteId, normUrl);
       const conditional = priorPage
         ? { etag: priorPage.httpEtag, lastModified: priorPage.httpLastModified }
@@ -1486,6 +1501,17 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // site published, and hiding it makes the sitemap and the crawl
       // disagree with no way to see why.
       await this.inventory.markExcluded(payload.jobId, normUrl, 'robots_blocked', { robotsAllowed: false });
+      return false;
+    }
+
+    if (!(await chargeProjectPage(this.prisma, payload.jobId, normUrl))) {
+      // Preserve already charged pages awaiting retry, while the frontier can
+      // discard unadmitted work without filling BullMQ with doomed requests.
+      await this.prisma.$executeRaw`UPDATE "CrawlFrontier" AS f SET state='SKIPPED', reason='project_monthly_budget_exceeded'
+        WHERE f."crawlJobId"=${payload.jobId} AND f.state='PENDING'
+        AND NOT EXISTS (SELECT 1 FROM "ProjectCrawlPageCharge" c WHERE c."crawlJobId"=f."crawlJobId" AND c."urlHash"=encode(sha256(convert_to(f."normalizedUrl", 'UTF8')), 'hex'))`;
+      await this.state.setJobCrawlStatus(payload.jobId, 'LIMIT_REACHED');
+      await this.inventory.markExcluded(payload.jobId, normUrl, 'project_monthly_budget_exceeded');
       return false;
     }
 
