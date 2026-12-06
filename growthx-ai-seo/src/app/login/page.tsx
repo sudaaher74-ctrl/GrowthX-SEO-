@@ -571,16 +571,9 @@ const PARTNER_LOGOS = [
 ];
 
 export default function LoginPage() {
-  const router = useRouter();
   const { isDark, toggleTheme } = useTheme();
 
-  useEffect(() => {
-    const referrer = typeof document !== "undefined" ? document.referrer : "";
-    const hasIntentQuery = typeof window !== "undefined" && window.location.search.length > 1;
-    if (!hasIntentQuery && /(^|\.)(google\.|bing\.|duckduckgo\.|yahoo\.|ecosia\.|search\.brave\.)/i.test(referrer)) {
-      router.replace("/");
-    }
-  }, [router]);
+
 
   return (
     <div
