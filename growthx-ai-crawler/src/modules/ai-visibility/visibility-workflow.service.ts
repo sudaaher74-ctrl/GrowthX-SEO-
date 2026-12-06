@@ -1,3 +1,4 @@
+import { workerRoleEnabled } from '../../worker-roles';
 import {
   BadRequestException,
   ConflictException,
@@ -100,7 +101,7 @@ export class VisibilityWorkflowService
       if (!connection) return;
       this.jobs = new Queue<JobData>("ai-visibility-journeys", { connection });
       if (
-        process.env.WORKER_MODE === "false" ||
+        !workerRoleEnabled('visibility') ||
         process.env.DISABLE_WORKERS === "true"
       )
         return;
@@ -370,9 +371,12 @@ export class VisibilityWorkflowService
       where: { id },
       data: { status: "PREPARING", progress: 5 },
     });
-    const ctx = previous.context
-      ? (previous.context as unknown as VisibilityContext)
-      : await this.context.gather(projectId);
+    let ctx = previous.context as unknown as VisibilityContext | null;
+    // A failed attempt may predate the completed audit. Refresh missing evidence
+    // on retry rather than keeping the journey permanently blocked by its cache.
+    if (!ctx?.sources.find((source) => source.id === "website")?.available) {
+      ctx = await this.context.gather(projectId);
+    }
     await this.prisma.aiVisibilityJourney.update({
       where: { id },
       data: { context: json(ctx), progress: 15 },

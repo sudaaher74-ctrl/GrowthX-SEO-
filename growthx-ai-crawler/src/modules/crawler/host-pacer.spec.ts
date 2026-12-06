@@ -62,4 +62,18 @@ describe('HostPacer', () => {
     await p.wait('example.com', 120_000);
     expect(slept).toEqual([MAX_GAP_MS]);
   });
+  it('uses a shared Redis reservation and waits for its assigned slot', async () => {
+    const { p, slept } = pacer();
+    const redis = { eval: jest.fn(async () => 1500) };
+    await p.wait('Example.COM', 500, redis);
+    expect(redis.eval.mock.calls[0]).toContain('crawl:host:example.com:next');
+    expect(slept).toEqual([1500]);
+  });
+  it('fails for retry instead of bypassing host pacing when Redis is unavailable', async () => {
+    const { p, slept } = pacer();
+    const redis = { eval: jest.fn(async () => { throw new Error('redis unavailable'); }) };
+    await expect(p.wait('example.com', 500, redis)).rejects.toThrow('redis unavailable');
+    expect(slept).toEqual([]);
+  });
+
 });

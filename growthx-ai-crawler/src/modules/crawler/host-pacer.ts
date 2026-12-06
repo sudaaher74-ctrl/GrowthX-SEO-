@@ -12,8 +12,8 @@ export const MAX_GAP_MS = 10_000;
  *
  * Each caller reserves the next free slot for the host before it sleeps, so
  * concurrent workers queue behind one another instead of all waking together.
- * Per process: one instance serves every worker in this process, which on a
- * single-instance deployment is every worker there is.
+ * Redis coordinates reservations across hosts; local memory is used only
+ * when no Redis client is configured. Redis failures propagate for retry.
  */
 export class HostPacer {
   private readonly nextFree = new Map<string, number>();
@@ -23,9 +23,24 @@ export class HostPacer {
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
 
-  async wait(host: string, gapMs: number | undefined): Promise<void> {
+  async wait(host: string, gapMs: number | undefined, redis?: { eval: (...args: any[]) => Promise<unknown> } | null): Promise<void> {
     if (!gapMs || gapMs <= 0) return;
     const gap = Math.min(gapMs, MAX_GAP_MS);
+    if (redis && typeof redis.eval === 'function') {
+      // Redis time avoids clock skew between PCs. Reservation and TTL are
+      // atomic, so independent worker processes obey the same host delay.
+      const delay = Number(await redis.eval(`
+        local stamp = redis.call('TIME')
+        local now = tonumber(stamp[1]) * 1000 + math.floor(tonumber(stamp[2]) / 1000)
+        local slot = math.max(now, tonumber(redis.call('GET', KEYS[1]) or '0'))
+        local gap = tonumber(ARGV[1])
+        redis.call('SET', KEYS[1], slot + gap, 'PX', slot + gap - now + 1000)
+        return slot - now
+      `, 1, `crawl:host:${host.toLowerCase()}:next`, gap));
+      if (!Number.isFinite(delay) || delay < 0) throw new Error('Shared host pacing returned an invalid delay');
+      if (delay > 0) await this.sleep(delay);
+      return;
+    }
     const now = this.now();
     const slot = Math.max(now, this.nextFree.get(host) ?? 0);
     this.nextFree.set(host, slot + gap);

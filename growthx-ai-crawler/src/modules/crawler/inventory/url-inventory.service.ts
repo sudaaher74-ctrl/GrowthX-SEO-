@@ -14,6 +14,7 @@ import { isCrawlablePage, crawlExclusionReason } from '../crawlable';
 export type ExclusionReason =
   | 'queued'
   | 'crawl_budget_exceeded'
+  | 'project_monthly_budget_exceeded'
   | 'robots_blocked'
   | 'duplicate'
   | 'canonicalized'

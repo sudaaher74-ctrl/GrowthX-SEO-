@@ -88,6 +88,26 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     this.markReady = resolve;
   });
 
+  /** Remove waiting work for one cancelled crawl; never touch another tenant's jobs. */
+  async removeWaitingCrawlTasks(crawlJobId: string): Promise<void> {
+    for (const queue of [this.crawlJobsQueue, this.pageFetchQueue, this.pageRenderQueue]) {
+      if (!queue) continue;
+      let offset = 0;
+      for (;;) {
+        const jobs = await queue.getJobs(['waiting', 'delayed', 'prioritized', 'paused'], offset, offset + 249);
+        if (!jobs.length) break;
+        let retained = 0;
+        for (const job of jobs) {
+          if (job.data.jobId !== crawlJobId) { retained++; continue; }
+          try { await job.remove(); }
+          catch { retained++; } // A worker acquired it; its cancellation guard will settle it.
+        }
+        offset += retained;
+        if (jobs.length < 250) break;
+      }
+    }
+  }
+
   async onModuleInit() {
     const redisUrl = process.env.REDIS_URL;
     const host = process.env.REDIS_HOST || 'localhost';
@@ -150,14 +170,14 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   /**
    * Makes sure Redis will never evict BullMQ's keys.
    *
-   * Under an LRU policy (Render's default is allkeys-lru), Redis frees memory
+   * Under an LRU policy (an allkeys-lru policy), Redis frees memory
    * by deleting whatever keys were used least recently, and a queued page, a
    * job's lock or a crawl's pending-task counter are all fair game. The crawl
    * then never finishes and nothing records why. `noeviction` makes a full
    * instance reject writes instead, which is loud rather than silent.
    *
    * The real fix is the server's configuration (`maxmemoryPolicy` in
-   * render.yaml, `--maxmemory-policy` in docker-compose). This corrects an
+   * the Redis server configuration, `--maxmemory-policy` in docker-compose). This corrects an
    * instance that was created before that setting existed, where the server
    * allows it. Managed Redis often disables CONFIG, and then all this can do is
    * say what to change. Set REDIS_ENFORCE_NOEVICTION=false to only report.
@@ -172,7 +192,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     } catch (err: any) {
       this.logger.warn(
         `Could not read the Redis eviction policy (${err?.message}). BullMQ requires "noeviction"; ` +
-          'confirm it in the Redis provider settings (render.yaml: maxmemoryPolicy: noeviction).',
+          'set `maxmemory-policy noeviction` in the Redis server configuration.',
       );
       return 'unknown';
     }
@@ -192,7 +212,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     this.logger.warn(
       `Redis eviction policy is "${policy}"; BullMQ needs "noeviction". Under memory pressure Redis may delete ` +
         'queued pages, job locks and crawl counters, and the affected crawls will never finish. Set ' +
-        '"maxmemoryPolicy: noeviction" on the Redis service (render.yaml) or "--maxmemory-policy noeviction" on the server.',
+        '"maxmemoryPolicy: noeviction" in the Redis server configuration or set "--maxmemory-policy noeviction" on the server.',
     );
     return 'wrong';
   }

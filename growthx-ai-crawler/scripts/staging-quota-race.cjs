@@ -1,0 +1,24 @@
+const assert = require('node:assert/strict');
+const { PrismaClient } = require('@prisma/client');
+const { chargeProjectPage } = require('/app/dist/modules/crawler/project-monthly-budget');
+const db = new URL(process.env.DATABASE_URL);
+assert.equal(db.hostname, 'db'); assert.equal(db.pathname, '/reigel_staging');
+const prisma = new PrismaClient();
+(async () => {
+ const org = await prisma.organization.upsert({ where: { slug: 'synthetic-budget' }, create: { slug: 'synthetic-budget', name: 'Synthetic quota tests' }, update: {} });
+ const project = await prisma.project.create({ data: { name: 'Synthetic quota race', organizationId: org.id } });
+ const website = await prisma.website.create({ data: { domain: 'quota.test', scope: `staging:${project.id}`, url: 'http://stage-fixture:8080/fast', isVerified: true, projectId: project.id } });
+ const job = await prisma.crawlJob.create({ data: { websiteId: website.id, status: 'PENDING' } });
+ const now = new Date(); const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+ await prisma.$executeRaw`INSERT INTO "ProjectCrawlPageCharge" ("crawlJobId", "urlHash", "projectId", "month") SELECT ${'seed-'+job.id}, md5(g::text), ${project.id}, ${month} FROM generate_series(1,9999) g`;
+ const results = await Promise.all(Array.from({ length: 20 }, (_, i) => chargeProjectPage(prisma, job.id, `https://quota.test/${i}`).then(ok => ({ i, ok }))));
+ const accepted = results.filter(r => r.ok); assert.equal(accepted.length, 1);
+ assert.equal(await chargeProjectPage(prisma, job.id, `https://quota.test/${accepted[0].i}`), true);
+ const rows = await prisma.$queryRaw`SELECT count(*) AS used FROM "ProjectCrawlPageCharge" WHERE "projectId"=${project.id} AND "month"=${month}`;
+ assert.equal(Number(rows[0].used), 10000);
+ const rival = await prisma.website.create({ data: { domain: 'rival.test', scope: `competitor:${project.id}`, url: 'http://stage-fixture:8080/fast', isVerified: true } });
+ const rivalJob = await prisma.crawlJob.create({ data: { websiteId: rival.id } });
+ assert.equal(await chargeProjectPage(prisma, rivalJob.id, 'https://rival.test/'), false);
+ console.log(JSON.stringify({ test: 'PostgreSQL monthly admission race', concurrentRequests: 20, admitted: accepted.length, used: Number(rows[0].used), retryChargedTwice: false, competitorSharesBudget: true }));
+ await prisma.crawlJob.updateMany({ where: { id: { in: [job.id, rivalJob.id] } }, data: { status: 'CANCELLED', finishedAt: new Date() } });
+})().catch(e => { console.error(e.message); process.exitCode=1; }).finally(() => prisma.$disconnect());

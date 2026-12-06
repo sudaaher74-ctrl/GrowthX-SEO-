@@ -141,6 +141,7 @@ describe('Google sign-in configuration', () => {
       const issuedState = initReq._googleOAuthOptions.state;
       const issuedNonce = initRes.cookie.mock.calls[0][1];
       expect(initReq._googleOAuthOptions.code_challenge_method).toBe('S256');
+      expect(initReq._googleOAuthOptions.prompt).toBe('select_account');
 
       // Mismatched browser cookie must be rejected BEFORE passport exchanges the code.
       const badCbReq: any = {

@@ -1120,13 +1120,6 @@ export const api = {
     auth.markSignedIn();
     return result;
   },
-  async completeGoogleRecovery(recoveryToken: string, password?: string) {
-    const result = password === undefined
-      ? await post<{ success: boolean; expires_in?: number }>("/auth/google/reclaim-account", { recoveryToken })
-      : await post<{ success: boolean; expires_in?: number }>("/auth/google/link-with-password", { recoveryToken, password });
-    auth.markSignedIn();
-    return result;
-  },
   getMe: () => get<UserProfile>('/auth/me'),
   logout: async () => {
     try {
@@ -1294,6 +1287,8 @@ export const api = {
     post<{ success: boolean; isVerified: boolean; message: string }>(`/api/websites/${encodeURIComponent(websiteId)}/verify`, {}),
     startCrawl: (params: { websiteId?: string; domain?: string; maxDepth?: number; maxConcurrency?: number; useSitemap?: boolean }) =>
     post<{ success: boolean; jobId: string }>("/api/crawls/start", params),
+    getProjectCrawlProgress: (projectId: string) => get<{ monthlyBudget: NonNullable<CrawlJob['monthlyBudget']>; active: CrawlJob[] }>(`/api/projects/${encodeURIComponent(projectId)}/crawl-progress`),
+    cancelProjectCrawl: (projectId: string, jobId: string) => post<{ success: boolean; cancelled: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/crawls/${encodeURIComponent(jobId)}/cancel`, {}),
     cancelCrawl: (jobId: string) => post<{ success: boolean; cancelled: boolean }>(`/api/crawls/${jobId}/cancel`, {}),
     getLatestCrawl: (domain: string) => get<CrawlJob | null>(`/api/websites/${domain}/latest-crawl`),
   getCrawlHistory: (domain: string, limit?: number) =>

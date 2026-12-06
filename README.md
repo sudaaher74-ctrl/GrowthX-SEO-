@@ -26,7 +26,6 @@ placeholder dataset is added.
 | --- | --- |
 | `growthx-ai-crawler/` | NestJS API and crawl worker (PostgreSQL via Prisma, Redis/BullMQ, Playwright) |
 | `growthx-ai-seo/` | Next.js dashboard and marketing site |
-| `render.yaml` | Render blueprint for the API, database and Redis |
 | `vercel.json` | Vercel settings for the dashboard |
 | `docker-compose.yml` | Whole stack on one machine |
 
@@ -50,9 +49,10 @@ this repository.
 
 For a replacement server, use [the server move guide](docs/operations/move-server.md). Deploy committed code from GitHub, restore the data and private settings, and keep the public API hostname stable.
 
-**API (Render).** `render.yaml` defines the API service, PostgreSQL and Redis.
-Every secret is `sync: false`, so Render asks for it on first deploy. Migrations
-run on boot from `growthx-ai-crawler/docker-entrypoint.sh`.
+**API and worker (IMMUNITY03).** Production runs as a Docker Compose stack on the
+office server. Follow the release procedure in the server move guide; keep
+PostgreSQL and Redis private to the host and store secrets only in its `.env`.
+Migrations run on API startup from `growthx-ai-crawler/docker-entrypoint.sh`.
 
 **Dashboard (Vercel).** Set `NEXT_PUBLIC_API_URL` to the API's public URL
 before building — `NEXT_PUBLIC_*` values are baked in at build time.
@@ -80,8 +80,7 @@ Each workspace has a token balance that AI use and geo-grid scans draw down, a
 monthly allowance that refills on the 1st (UTC), and bonus tokens an operator can
 add. Customers see it on the **Tokens** screen. It is on by default with a
 generous starting allowance; `TOKENS_ENFORCEMENT=shadow` counts usage without
-blocking anything while you decide the numbers, and `render.yaml` ships
-production in that mode until you change it. See
+blocking anything while you decide the numbers, and the production `.env` on IMMUNITY03 controls the mode. See
 [docs/tokens.md](docs/tokens.md) for how it works, what is and is not metered,
 and how to give tokens (`npx ts-node scripts/tokens.ts --list` in
 `growthx-ai-crawler`).

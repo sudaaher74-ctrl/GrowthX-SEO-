@@ -1,3 +1,4 @@
+import { workerRoleEnabled } from '../../worker-roles';
 import {
   Injectable,
   Logger,
@@ -35,7 +36,7 @@ export class BacklinkQueue implements OnModuleInit, OnModuleDestroy {
     });
     this.jobs.on("error", (error) => this.logger.warn(error.message));
     if (
-      process.env.WORKER_MODE === "false" ||
+      !workerRoleEnabled('backlinks') ||
       process.env.DISABLE_WORKERS === "true"
     )
       return;

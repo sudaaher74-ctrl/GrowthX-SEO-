@@ -15,6 +15,9 @@ function errorCode(error: unknown): string | undefined {
 export class StorageService implements OnModuleInit {
   private readonly logger = new Logger(StorageService.name);
   private readonly provider = process.env.STORAGE_PROVIDER || 'local';
+  private readonly requireMount = process.env.SNAPSHOT_REQUIRE_MOUNT === 'true';
+  private readonly mountId = process.env.SNAPSHOT_MOUNT_ID || '';
+  private readonly mountSentinel = process.env.SNAPSHOT_MOUNT_SENTINEL || '.reigel-volume-id';
 
   /**
    * Resolved once, at construction.
@@ -36,7 +39,8 @@ export class StorageService implements OnModuleInit {
     if (this.provider === 'local') {
       // Surfaced once at boot so a misconfigured volume is visible in the
       // deploy log rather than only in the first crawl that tries to use it.
-      await this.ensureDirectory();
+      const ready = await this.ensureDirectory();
+      if (this.requireMount && !ready) throw new Error('Required shared snapshot storage is unavailable; worker startup refused.');
     }
   }
 
@@ -54,7 +58,22 @@ export class StorageService implements OnModuleInit {
    * without a restart. A success is remembered, so the common path is a single
    * boolean rather than a syscall per page.
    */
+  private async mountedStorageAvailable(): Promise<boolean> {
+    if (!this.requireMount) return true;
+    if (!this.mountId || path.basename(this.mountSentinel) !== this.mountSentinel) return false;
+    try {
+      return (await fs.promises.readFile(path.join(this.localPath, this.mountSentinel), 'utf8')).trim() === this.mountId;
+    } catch { return false; }
+  }
+
   private async ensureDirectory(): Promise<boolean> {
+    // Check even after a successful write: an unmounted SSHFS directory must
+    // never become an accidental local replacement for the primary store.
+    if (!(await this.mountedStorageAvailable())) {
+      this.directoryReady = false;
+      this.logger.error('Required snapshot mount is unavailable; refusing local-directory fallback.');
+      return false;
+    }
     if (this.directoryReady) return true;
 
     try {
@@ -110,7 +129,7 @@ export class StorageService implements OnModuleInit {
     }
 
     try {
-      await fs.promises.writeFile(targetPath, payload);
+      await this.publishSnapshot(targetPath, payload);
       return `file://${targetPath}`;
     } catch (error) {
       // ENOENT after a successful mkdir means the directory went away between
@@ -120,7 +139,7 @@ export class StorageService implements OnModuleInit {
         this.directoryReady = false;
         if (await this.ensureDirectory()) {
           try {
-            await fs.promises.writeFile(targetPath, payload);
+            await this.publishSnapshot(targetPath, payload);
             this.logger.warn(`Recreated ${this.localPath}, which had gone missing, and stored ${filename}.`);
             return `file://${targetPath}`;
           } catch (retryError) {
@@ -132,6 +151,17 @@ export class StorageService implements OnModuleInit {
 
       this.logger.error(`Failed to write snapshot locally at ${targetPath}`, error);
       return `error://storage-failure/${filename}`;
+    }
+  }
+
+  /** Publish only completed bytes; readers never see a partially written gzip. */
+  private async publishSnapshot(targetPath: string, payload: string | Buffer): Promise<void> {
+    const temporary = `${targetPath}.${process.pid}.${Math.random().toString(16).slice(2)}.partial`;
+    try {
+      await fs.promises.writeFile(temporary, payload, { flag: 'wx' });
+      await fs.promises.rename(temporary, targetPath);
+    } finally {
+      await fs.promises.unlink(temporary).catch(() => undefined);
     }
   }
 
@@ -150,7 +180,7 @@ export class StorageService implements OnModuleInit {
    * all, and the caller only wants it not to be there.
    */
   async deleteSnapshot(fileUrl: string): Promise<boolean> {
-    if (!fileUrl.startsWith('file://')) return false;
+    if (!fileUrl.startsWith('file://') || !(await this.mountedStorageAvailable())) return false;
     const filePath = path.resolve(fileUrl.slice('file://'.length));
     if (path.dirname(filePath) !== this.localPath) {
       this.logger.warn(`Refusing to delete ${filePath}: it is outside the snapshot directory ${this.localPath}.`);
@@ -201,6 +231,7 @@ export class StorageService implements OnModuleInit {
   }
 
   async readSnapshot(fileUrl: string): Promise<string | null> {
+    if (!(await this.mountedStorageAvailable())) return null;
     if (fileUrl.startsWith('file://')) {
       const filePath = path.resolve(fileUrl.slice('file://'.length));
       if (path.dirname(filePath) !== this.localPath) {

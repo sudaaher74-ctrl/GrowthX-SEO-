@@ -1,0 +1,9 @@
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --uid 1000 --create-home --shell /bin/sh worker \
+ && usermod --password "$(openssl passwd -6 "$(openssl rand -hex 32)")" worker \
+ && mkdir -p /run/sshd /run/hostkeys /srv/sftp/app/storage/snapshots
+COPY snapshot-ssh-entrypoint.sh /usr/local/bin/reigel-snapshot-ssh
+RUN chmod 755 /usr/local/bin/reigel-snapshot-ssh
+ENTRYPOINT ["/usr/local/bin/reigel-snapshot-ssh"]

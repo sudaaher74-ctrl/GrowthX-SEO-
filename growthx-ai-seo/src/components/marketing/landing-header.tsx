@@ -122,17 +122,11 @@ export function LandingHeader() {
               <>
                 <Link
                   href="/login"
-                  className="hidden sm:inline-flex min-h-10 items-center justify-center rounded-full px-3.5 py-2 text-[13px] font-semibold text-brand-700 transition-colors hover:bg-surface-2 hover:text-brand-950 whitespace-nowrap"
+                  className="inline-flex min-h-10 items-center justify-center rounded-full px-3.5 py-2 text-[13px] font-semibold text-brand-700 transition-colors hover:bg-surface-2 hover:text-brand-950 whitespace-nowrap"
                 >
                   Log in
                 </Link>
-                <Link
-                  href="/login?mode=signup"
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-signal-400 px-3.5 sm:px-4 py-2 text-xs sm:text-[13px] font-bold text-signal-ink shadow-2xs transition-colors hover:bg-signal-500 whitespace-nowrap"
-                >
-                  <span>Free audit</span>
-                  <ArrowRight size={13} aria-hidden="true" />
-                </Link>
+
               </>
             )}
 
@@ -196,7 +190,7 @@ export function LandingHeader() {
           </div>
 
           {!signedIn && (
-            <div className="mt-3 grid grid-cols-2 gap-2 pt-2">
+            <div className="mt-3 grid gap-2 pt-2">
               <Link
                 href="/login"
                 onClick={() => setMobileOpen(false)}
@@ -204,13 +198,7 @@ export function LandingHeader() {
               >
                 Log in
               </Link>
-              <Link
-                href="/login?mode=signup"
-                onClick={() => setMobileOpen(false)}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-signal-400 text-sm font-bold text-signal-ink"
-              >
-                Start free audit
-              </Link>
+
             </div>
           )}
         </div>

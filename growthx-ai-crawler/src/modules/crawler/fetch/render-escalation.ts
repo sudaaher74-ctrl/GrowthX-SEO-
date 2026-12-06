@@ -69,7 +69,15 @@ export function shouldEscalateToRender(rawHtml: string, opts: { force?: boolean;
 
   if (opts.force) reasons.push('FORCED');
   if (bodyText.length < MIN_BODY_TEXT_CHARS) reasons.push('EMPTY_BODY_TEXT');
-  if (rawAnchorCount === 0) reasons.push('NO_ANCHORS');
+  // A complete static leaf page cannot reveal more links by executing a
+  // browser when it ships no executable JavaScript. Rendering every such
+  // page serialized otherwise fast crawls behind the Chromium lane.
+  const hasExecutableScript = $('script').toArray().some((script) => {
+    const type = ($(script).attr('type') || '').trim().toLowerCase();
+    return ['', 'module', 'text/javascript', 'application/javascript'].includes(type) &&
+      Boolean($(script).attr('src') || $(script).text().trim());
+  });
+  if (rawAnchorCount === 0 && hasExecutableScript) reasons.push('NO_ANCHORS');
   else if (
     rawAnchorCount < 5 &&
     (SPA_FINGERPRINTS.some((f) => f.test.test(html)) || /<script[^>]+src=["'][^"']*\/_next\/static\//i.test(html))

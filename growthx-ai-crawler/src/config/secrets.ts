@@ -13,7 +13,7 @@ function required(name: string): string {
   const value = process.env[name];
   if (!value || !value.trim()) {
     throw new Error(
-      `${name} is not set. Configure it in the environment (Render dashboard / .env) before starting the API.`,
+      `${name} is not set. Configure it in the server environment or local environment file before starting the API.`,
     );
   }
   return value;

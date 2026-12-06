@@ -29,13 +29,15 @@ export class VisibilityContextService {
       },
     });
     if (!project) throw new NotFoundException("Project not found");
-    const website = project.websites[0];
-    const crawl = website
+    const fallbackWebsite = project.websites[0];
+    const crawl = fallbackWebsite
       ? await this.prisma.crawlJob.findFirst({
-          where: { websiteId: website.id, status: "COMPLETED" },
+          where: { website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE }, status: "COMPLETED" },
           orderBy: { finishedAt: "desc" },
+          include: { website: true },
         })
       : null;
+    const website = crawl?.website ?? fallbackWebsite;
     const [pageCount, pages, googleResult, rivalsResult] = await Promise.all([
       crawl ? this.prisma.page.count({ where: { crawlJobId: crawl.id } }) : 0,
       crawl

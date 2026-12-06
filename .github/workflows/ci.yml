@@ -1,8 +1,8 @@
 # CI — the gate that did not exist when a hook bug reached production.
 #
-# `growthx-ai-seo` is what Vercel deploys and `growthx-ai-crawler` is what
-# Render deploys, so these are the checks that decide whether a commit is safe
-# to land on `main`. The API's Jest suite needs no database or Redis: every
+# `growthx-ai-seo` is deployed separately and `growthx-ai-crawler` runs on the
+# office Compose host. These checks decide whether a commit is safe to land on
+# `main`. The API's Jest suite needs no database or Redis: every
 # spec runs against in-memory fakes and local fixture servers.
 name: CI
 

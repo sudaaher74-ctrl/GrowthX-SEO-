@@ -39,16 +39,15 @@ run_optional_step() {
   fi
 }
 
-# DATABASE_URL is injected at runtime (on Render, from the linked database), so
-# it is present here but absent during the image build — `prisma generate` in
+# DATABASE_URL is supplied at runtime through the Compose environment, so it
+# is present here but absent during the image build — `prisma generate` in
 # the Dockerfile must never depend on it. If it is missing at this point the
 # Prisma CLI reports a schema validation error pointing at schema.prisma:7,
 # which reads as a code problem rather than a missing setting. Say what it is.
 if [ -z "$DATABASE_URL" ]; then
   echo "FATAL: DATABASE_URL is not set." >&2
   echo "The API cannot migrate or serve without a database connection string." >&2
-  echo "On Render this comes from the linked Postgres instance (see render.yaml);" >&2
-  echo "locally, copy .env.example to .env and fill it in." >&2
+  echo "Set DATABASE_URL in the server .env file used by Docker Compose." >&2
   exit 1
 fi
 

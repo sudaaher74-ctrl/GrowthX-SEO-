@@ -14,11 +14,11 @@ import { readTokenConfig } from './modules/tokens/token-rates';
  */
 const STARTED_AT = new Date().toISOString();
 
-/** The build serving this process. Render injects these; other hosts vary. */
+/** The build serving this process. Compose releases set GIT_COMMIT and GIT_BRANCH. */
 function buildInfo() {
   return {
-    commit: process.env.RENDER_GIT_COMMIT ?? process.env.GIT_COMMIT ?? 'unknown',
-    branch: process.env.RENDER_GIT_BRANCH ?? process.env.GIT_BRANCH ?? 'unknown',
+    commit: process.env.GIT_COMMIT ?? 'unknown',
+    branch: process.env.GIT_BRANCH ?? 'unknown',
     startedAt: STARTED_AT,
   };
 }

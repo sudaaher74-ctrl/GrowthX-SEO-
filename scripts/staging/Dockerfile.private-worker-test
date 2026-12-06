@@ -1,0 +1,8 @@
+# Isolated protocol test only. Production mounts SSHFS on the WSL host instead.
+FROM reigel-reliability-stage:candidate
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client sshfs fuse3 util-linux \
+ && rm -rf /var/lib/apt/lists/*
+COPY private-worker-test-entrypoint.sh /usr/local/bin/private-worker-test
+RUN chmod 755 /usr/local/bin/private-worker-test
+ENTRYPOINT ["/usr/local/bin/private-worker-test"]

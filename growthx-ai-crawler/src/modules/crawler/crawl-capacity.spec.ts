@@ -139,6 +139,7 @@ describe('crawl capacity', () => {
       const created: any[] = [];
       const self: any = {
         prisma: {
+          $queryRaw: jest.fn().mockResolvedValue([{ used: 0n }]),
           website: {
             findUnique: jest.fn().mockResolvedValue({
               id: 'w1',
@@ -171,6 +172,14 @@ describe('crawl capacity', () => {
       }));
       return { self, created, start: (opts: any = {}) => (CrawlerService.prototype.startCrawlJob as any).call(self, 'w1', opts) };
     }
+
+    it('rejects a new crawl when the shared monthly allowance is exhausted', async () => {
+      const { start, created, self } = fakeService(null, { projectId: 'project_1' });
+      self.prisma.$queryRaw.mockResolvedValue([{ used: 10000n }]);
+      await expect(start()).rejects.toThrow('10,000-page monthly crawl allowance');
+      expect(created).toHaveLength(0);
+      expect(self.queue.addCrawlJob).not.toHaveBeenCalled();
+    });
 
     it('uses the public site origin, reuses the initial audit reservation, and allows a repeat', async () => {
       const { start, created, self } = fakeService(null, {
@@ -212,7 +221,7 @@ describe('crawl capacity', () => {
       const { start, created } = fakeService(null);
       await start({ maxConcurrency: 500, maxDepth: 1000, pageLimit: 1_000_000 });
       const limits = crawlLimits();
-      expect(created[0]).toMatchObject({ concurrency: limits.maxConcurrency, depthLimit: limits.maxDepth, pageLimit: limits.maxPageLimit });
+      expect(created[0]).toMatchObject({ concurrency: limits.maxConcurrency, depthLimit: limits.maxDepth, pageLimit: Math.min(10000, limits.maxPageLimit) });
     });
 
     it('gives every crawl a page ceiling, even when none was asked for', async () => {
@@ -227,12 +236,12 @@ describe('crawl capacity', () => {
       expect(created[0].pageLimit).toBe(150);
     });
 
-    it('stores no page cap and sends no page cap to workers when enabled by the operator', async () => {
+    it('keeps a page cap even when the old unlimited flag is enabled', async () => {
       process.env.CRAWL_UNLIMITED_PAGES = 'true';
       const { start, created, self } = fakeService(null);
       await start();
-      expect(created[0].pageLimit).toBeNull();
-      expect(self.queue.addCrawlJob.mock.calls[0][0].pageLimit).toBeUndefined();
+      expect(created[0].pageLimit).toBe(crawlLimits().defaultPageLimit);
+      expect(self.queue.addCrawlJob.mock.calls[0][0].pageLimit).toBe(crawlLimits().defaultPageLimit);
       expect(created[0].concurrency).toBe(5);
       expect(created[0].depthLimit).toBe(10);
     });

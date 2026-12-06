@@ -1,3 +1,4 @@
+import { workerRoleEnabled } from '../../worker-roles';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Interval } from '@nestjs/schedule';
@@ -24,7 +25,7 @@ export class EngineerQueueService implements OnModuleInit, OnModuleDestroy {
     this.jobs.on('error', () => this.logger.warn('Engineer queue connection unavailable.'));
     // A shared limit applies across all worker processes, not once per replica.
     await this.jobs.setGlobalConcurrency(2);
-    if (process.env.WORKER_MODE === 'false' || process.env.DISABLE_WORKERS === 'true') return;
+    if (!workerRoleEnabled('engineer') || process.env.DISABLE_WORKERS === 'true') return;
     const { EngineerAgentService } = await import('./engineer-agent.service');
     const workerConnection = redis.duplicate({ maxRetriesPerRequest: null });
     this.workerConnection = workerConnection;

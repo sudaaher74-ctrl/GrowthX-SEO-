@@ -1,3 +1,4 @@
+import { workerRoleEnabled } from '../../worker-roles';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { QueueService, CrawlJobPayload, PageFetchPayload } from '../queue/queue.service';
@@ -17,7 +18,7 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
     private readonly frontier: FrontierService, private readonly crawler: CrawlerService) {}
 
   onModuleInit(): void {
-    if (process.env.CRAWL_FAIR_SCHEDULING !== 'true' || process.env.WORKER_MODE === 'false') return;
+    if (process.env.CRAWL_FAIR_SCHEDULING !== 'true' || !workerRoleEnabled('crawl')) return;
     void this.queue.ready.then(() => {
       this.timer = setInterval(() => { void this.pump(); }, 500);
       this.timer.unref?.();

@@ -4886,3 +4886,15 @@ model BacklinkOutreachItem {
   @@unique([projectId, sourceUrl])
   @@index([projectId, status])
 }
+
+// Durable admission ledger: retries of the same page never consume a second credit.
+// Retained independently of crawl detail retention for accurate monthly limits.
+model ProjectCrawlPageCharge {
+  crawlJobId String
+  urlHash String
+  projectId String
+  month DateTime
+  chargedAt DateTime @default(now())
+  @@id([crawlJobId, urlHash])
+  @@index([projectId, month])
+}

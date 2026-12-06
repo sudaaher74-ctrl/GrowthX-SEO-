@@ -30,10 +30,11 @@ tab, **Fetch now** does the first fetch by hand. Because the first fetch holds
 90 days, a 28-day comparison works at once, while a 90-day one has nothing
 earlier to compare with until more history has built up.
 
-Connecting only works if the API has Google credentials. On Render that is
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (which must
-also be registered as an authorised redirect URI on the OAuth client),
-`APP_BASE_URL` and `INTEGRATION_TOKEN_KEY`. If a credential is missing,
+Connecting only works if the API has Google credentials. Set
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (register this
+data-connector callback as an authorised redirect URI on the OAuth client),
+`APP_BASE_URL` and `INTEGRATION_TOKEN_KEY` in the IMMUNITY03 server environment.
+Google sign-in uses its separate `GOOGLE_CALLBACK_URL`. If a credential is missing,
 clicking **Connect** on Integrations (or **Fetch now**) says which. The Search
 Console and Analytics APIs must also be enabled on the Google Cloud project;
 Google's refusal is passed on with the API's name.

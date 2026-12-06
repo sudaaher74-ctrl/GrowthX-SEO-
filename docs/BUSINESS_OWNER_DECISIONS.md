@@ -26,7 +26,7 @@ Confirm the production hosting vendors and third-party vendors used to update th
 
 | Sub-processor | Purpose | Status in Code | Owner Confirmation Required |
 | :--- | :--- | :--- | :--- |
-| **Hosting & Cloud** | Application & API Hosting | Vercel / AWS / Render / GCP | [ ] `TODO: BUSINESS OWNER INPUT REQUIRED` |
+| **Hosting & Cloud** | Application & API Hosting | Self-hosted API on IMMUNITY03; dashboard on Vercel | Owner confirmed in Codex, 2026-12-06 |
 | **Database** | Managed PostgreSQL | PostgreSQL / Neon / Supabase | [ ] `TODO: BUSINESS OWNER INPUT REQUIRED` |
 | **Cache & Queues** | BullMQ & Redis | Redis / Upstash | [ ] `TODO: BUSINESS OWNER INPUT REQUIRED` |
 | **Anthropic PBC** | LLM Processing (Claude) | Configured in Multi-AI Router | [ ] `TODO: BUSINESS OWNER INPUT REQUIRED` |

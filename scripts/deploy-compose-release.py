@@ -182,6 +182,8 @@ def main(argv=None):
             # key stays absent forever because only the old container env is copied.
             config['services'][service]['environment'].update(source_config['services'][service]['environment'])
             config['services'][service]['environment'].update(GIT_COMMIT=sha, GIT_BRANCH='main', WORKER_MODE=str(service == 'worker').lower())
+            if os.environ.get('DEPLOY_ENABLE_FAIR_CRAWL') == 'true':
+                config['services'][service]['environment'].update(CRAWL_FAIR_SCHEDULING='true', CRAWL_UNLIMITED_PAGES='false')
         (runtime / 'compose.json').write_text(json.dumps(literal_config(config)))
         print(f'Prepared committed release {sha}; private settings preserved.')
     elif phase == 'build':

@@ -95,6 +95,7 @@ export class GoogleAuthGuard extends AuthGuard('google') {
         });
 
         req._googleOAuthOptions = {
+          prompt: 'select_account',
           state: tx.state,
           ...(tx.codeChallenge
             ? {
