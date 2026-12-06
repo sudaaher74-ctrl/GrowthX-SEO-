@@ -2,8 +2,6 @@ import type { Metadata } from "next";
 import { LandingHeader } from "@/components/marketing/landing-header";
 import { HeroSection } from "@/components/marketing/hero-section";
 import { LandingCapabilities } from "@/components/marketing/landing-capabilities";
-import { LandingShowcase } from "@/components/marketing/landing-showcase";
-import { LandingWorkflow } from "@/components/marketing/landing-workflow";
 import { LandingComparison } from "@/components/marketing/landing-comparison";
 import { LandingPricing } from "@/components/marketing/landing-pricing";
 import { FaqSection } from "@/components/marketing/faq-section";
@@ -76,9 +74,7 @@ export default function LandingPage() {
       <LandingHeader />
       <main>
         <HeroSection />
-        <LandingWorkflow />
         <LandingCapabilities />
-        <LandingShowcase />
         <LandingComparison />
         <LandingPricing />
         <FaqSection />

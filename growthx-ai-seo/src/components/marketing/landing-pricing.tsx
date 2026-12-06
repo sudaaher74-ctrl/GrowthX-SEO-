@@ -18,9 +18,9 @@ export function LandingPricing() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div className="max-w-xl">
-            <span className="inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-700">
-              Simple, Honest Pricing
-            </span>
+            <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-primary-600">
+              Pricing
+            </p>
             <h2 className="mt-3 text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
               Start free. Upgrade only when you&apos;re ready to scale.
             </h2>
