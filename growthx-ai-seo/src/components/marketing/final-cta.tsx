@@ -1,45 +1,39 @@
-"use client";
-
-import { CheckCircle } from "lucide-react";
+import Link from "next/link";
 import { DomainAuditForm } from "@/components/marketing/domain-audit-form";
 
 export function FinalCTA() {
   return (
-    <section className="py-16 sm:py-24 relative">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-surface-1 rounded-2xl sm:rounded-3xl px-5 sm:px-10 lg:px-14 py-10 sm:py-14 relative border border-brand-200 shadow-card">
-          <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-8 lg:gap-10">
-            {/* Left */}
-            <div className="max-w-xl space-y-3">
-              <p className="font-mono text-xs font-semibold uppercase tracking-widest text-brand-500">
-                Start your free audit
-              </p>
-              <h2 className="landing-h2 font-extrabold text-brand-950 leading-tight tracking-tight">
-                See what is holding your website back — in minutes.
-              </h2>
-              <p className="landing-prose text-sm sm:text-base text-brand-600 leading-relaxed">
-                Get deep plain-English diagnostics and visual Before/After previews on your live site. No credit card required.
-              </p>
-            </div>
+    <section className="relative overflow-hidden bg-surface-1 py-20 sm:py-24">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_60%_at_50%_100%,rgba(140,112,238,0.11),transparent_70%)]"
+      />
+      <div className="relative mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+        <div className="rounded-3xl border border-brand-200 bg-canvas/80 p-8 text-center shadow-sm sm:p-12">
+          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-primary-600">
+            Start in 60 seconds
+          </p>
+          <h2 className="mt-3 text-3xl font-bold tracking-[-0.03em] text-brand-950 sm:text-4xl">
+            See what Google and AI assistants see on your website.
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm sm:text-base text-brand-500">
+            Enter your domain to run a measured crawl, inspect technical and AI-citation blockers,
+            and get a prioritized action plan.
+          </p>
 
-            {/* Right */}
-            <div className="flex flex-col items-start lg:items-end gap-3 shrink-0 w-full lg:w-[420px]">
-              <DomainAuditForm
-                buttonLabel="Audit my website"
-                className="w-full"
-                inputContainerClassName="bg-surface-2 border border-brand-200 focus-within:border-brand-400 shadow-2xs"
-              />
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-brand-500">
-                {["Free account", "No card needed", "Ready in minutes"].map((item) => (
-                  <div key={item} className="flex items-center gap-1.5">
-                    <CheckCircle size={13} aria-hidden="true" className="text-success-500 shrink-0" />
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="mx-auto mt-8 max-w-xl">
+            <DomainAuditForm
+              buttonLabel="Analyze my site"
+              inputContainerClassName="bg-surface-1 border border-brand-300 focus-within:border-primary-500 shadow-sm"
+            />
           </div>
+
+          <p className="mt-4 text-xs text-brand-500">
+            Plans start at ₹2,999/mo ($39/mo) ·{" "}
+            <Link href="/pricing" className="font-semibold text-primary-700 hover:underline">
+              View full pricing →
+            </Link>
+          </p>
         </div>
       </div>
     </section>

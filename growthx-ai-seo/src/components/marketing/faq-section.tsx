@@ -1,82 +1,59 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { FAQS } from "@/lib/faqs";
+import { cn } from "@/lib/utils";
 
 export function FaqSection() {
-  const detailsRefs = useRef<(HTMLDetailsElement | null)[]>([]);
-  const [allExpanded, setAllExpanded] = useState(false);
-
-  const syncExpandedState = () => {
-    const items = detailsRefs.current.filter((el): el is HTMLDetailsElement => el !== null);
-    setAllExpanded(items.length > 0 && items.every((el) => el.open));
-  };
-
-  const toggleAll = () => {
-    const expand = !allExpanded;
-    for (const el of detailsRefs.current) {
-      if (el) el.open = expand;
-    }
-    setAllExpanded(expand);
-  };
+  const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
     <section
       id="faq"
-      aria-labelledby="faq-heading"
-      className="py-16 sm:py-24 border-b border-brand-200 relative"
+      className="border-b border-brand-200/80 bg-canvas py-20 sm:py-24"
     >
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-2 text-left">
-            <p className="font-mono text-xs font-semibold uppercase tracking-widest text-brand-500">
-              Frequently Asked Questions
-            </p>
-            <h2
-              id="faq-heading"
-              className="landing-h2 font-extrabold text-brand-950 leading-tight tracking-tight"
-            >
-              Everything you need to know.
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={toggleAll}
-            aria-expanded={allExpanded}
-            className="self-start sm:self-auto min-h-10 rounded-full border border-brand-200 bg-surface-1 hover:bg-surface-2 px-4 py-2 text-xs font-bold text-brand-800 transition-colors cursor-pointer shrink-0"
-          >
-            {allExpanded ? "Collapse all" : "Expand all"}
-          </button>
+      <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+        <div className="text-center">
+          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-primary-600">
+            Frequently Asked Questions
+          </p>
+          <h2 className="mt-2.5 text-3xl font-bold tracking-[-0.03em] text-brand-950 sm:text-4xl">
+            Clear answers before you connect your site.
+          </h2>
         </div>
 
-        <div className="space-y-3">
-          {FAQS.map((faq, idx) => (
-            <details
-              key={faq.q}
-              ref={(el) => {
-                detailsRefs.current[idx] = el;
-              }}
-              open={idx === 0}
-              onToggle={syncExpandedState}
-              className="faq-details group bg-surface-1 border border-brand-200 rounded-2xl overflow-hidden transition-colors hover:border-brand-300 shadow-2xs"
-            >
-              <summary className="list-none [&::-webkit-details-marker]:hidden w-full text-left p-5 sm:p-6 flex items-center gap-3 cursor-pointer select-none">
-                <ChevronRight
-                  size={17}
-                  aria-hidden="true"
-                  className="text-brand-500 shrink-0 motion-safe:transition-transform motion-safe:duration-200 group-open:rotate-90 group-open:text-brand-950"
-                />
-                <span className="text-sm sm:text-base font-bold text-brand-950 leading-snug">
-                  {faq.q}
-                </span>
-              </summary>
-              <div className="px-5 pb-5 sm:px-6 sm:pb-6 pl-12 sm:pl-14 text-xs sm:text-sm text-brand-600 leading-relaxed border-t border-brand-200 pt-3">
-                {faq.a}
+        <div className="mt-10 divide-y divide-brand-200 rounded-2xl border border-brand-200 bg-surface-1 shadow-2xs">
+          {FAQS.map((item, idx) => {
+            const isOpen = openIndex === idx;
+            return (
+              <div key={item.q}>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenIndex(isOpen ? null : idx)}
+                  className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-surface-2/50 cursor-pointer sm:px-6"
+                >
+                  <span className="text-[15px] font-semibold text-brand-950">
+                    {item.q}
+                  </span>
+                  <ChevronDown
+                    size={17}
+                    aria-hidden="true"
+                    className={cn(
+                      "shrink-0 text-brand-500 transition-transform duration-200",
+                      isOpen && "rotate-180 text-primary-600",
+                    )}
+                  />
+                </button>
+                {isOpen && (
+                  <div className="px-5 pb-5 text-sm leading-relaxed text-brand-500 sm:px-6">
+                    {item.a}
+                  </div>
+                )}
               </div>
-            </details>
-          ))}
+            );
+          })}
         </div>
       </div>
     </section>
