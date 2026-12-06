@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DomainAuditForm } from "@/components/marketing/domain-audit-form";
+import { FloatingMascot3D, Reveal } from "@/components/marketing/motion-primitives";
 
 export function FinalCTA() {
   return (
@@ -15,7 +16,10 @@ export function FinalCTA() {
             className="pointer-events-none absolute -bottom-24 right-0 h-56 w-72 rounded-full bg-success-500/20 blur-3xl"
           />
 
-          <div className="relative">
+          <Reveal className="relative">
+            <div className="mb-4 flex justify-center">
+              <FloatingMascot3D compact />
+            </div>
             <span className="inline-flex items-center rounded-full border border-primary-400/30 bg-primary-500/15 px-3.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-300">
               Don&apos;t Let Rivals Own Your Market
             </span>
@@ -40,7 +44,7 @@ export function FinalCTA() {
                 Compare all plans →
               </Link>
             </p>
-          </div>
+          </Reveal>
         </div>
       </div>
     </section>

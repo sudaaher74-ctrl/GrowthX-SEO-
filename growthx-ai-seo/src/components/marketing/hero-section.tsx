@@ -11,6 +11,13 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { DomainAuditForm } from "@/components/marketing/domain-audit-form";
+import {
+  TiltCard,
+  AnimatedCounter,
+  AiScannerBeam,
+  LiveTickerMarquee,
+  FloatingMascot3D,
+} from "@/components/marketing/motion-primitives";
 import { cn } from "@/lib/utils";
 
 type HeroTab = "audit" | "ai" | "fix";
@@ -52,64 +59,72 @@ export function HeroSection() {
       />
 
       <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        {/* Centered FOMO Copy */}
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary-200 bg-primary-50/90 px-4 py-1.5 text-xs font-semibold text-primary-800 shadow-2xs">
-            <span className="h-2 w-2 rounded-full bg-primary-600 animate-pulse" aria-hidden="true" />
-            <span>Every day you wait, competitors take your Google &amp; AI buyers</span>
-          </div>
+        {/* Hero Split: Copy + Floating 3D Reigel Mascot */}
+        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-8 text-center lg:text-left">
+            <div className="inline-flex items-center gap-2 rounded-full border border-primary-200 bg-primary-50/90 px-4 py-1.5 text-xs font-semibold text-primary-800 shadow-2xs">
+              <span className="h-2 w-2 rounded-full bg-primary-600 animate-pulse" aria-hidden="true" />
+              <span>Every day you wait, competitors take your Google &amp; AI buyers</span>
+            </div>
 
-          <h1 className="mt-6 text-4xl font-extrabold tracking-[-0.035em] text-brand-950 sm:text-5xl lg:text-[58px] lg:leading-[1.05]">
-            Your rivals are winning Google &amp; AI answers.{" "}
-            <span className="text-primary-600">Take them back.</span>
-          </h1>
+            <h1 className="mt-6 text-4xl font-extrabold tracking-[-0.035em] text-brand-950 sm:text-5xl lg:text-[54px] lg:leading-[1.06]">
+              Your rivals are winning Google &amp; AI answers.{" "}
+              <span className="text-primary-600">Take them back.</span>
+            </h1>
 
-          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-brand-600 sm:text-[17.5px]">
-            See every page AI assistants miss, uncover why competitors outrank you, and turn every
-            website blocker into a verified fix—without hiring an expensive agency.
-          </p>
+            <p className="mx-auto lg:mx-0 mt-5 max-w-2xl text-base leading-relaxed text-brand-600 sm:text-[17px]">
+              See every page AI assistants miss, uncover why competitors outrank you, and turn every
+              website blocker into a verified fix—without hiring an expensive agency.
+            </p>
 
-          {/* Inline Live Domain Audit Form */}
-          <div className="mx-auto mt-8 max-w-xl">
-            <DomainAuditForm
-              buttonLabel="See what's costing you traffic"
-              inputContainerClassName="bg-surface-1 border-2 border-primary-300/80 focus-within:border-primary-600 shadow-md"
-            />
-            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs font-medium text-brand-600">
-              <span className="inline-flex items-center gap-1.5">
-                <Check size={13} className="text-success-600" aria-hidden="true" />
-                No credit card required
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Check size={13} className="text-success-600" aria-hidden="true" />
-                Exact solutions, not just errors
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Check size={13} className="text-success-600" aria-hidden="true" />
-                Live proof after every fix
-              </span>
+            {/* Inline Live Domain Audit Form */}
+            <div className="mx-auto lg:mx-0 mt-8 max-w-xl">
+              <DomainAuditForm
+                buttonLabel="See what's costing you traffic"
+                inputContainerClassName="bg-surface-1 border-2 border-primary-300/80 focus-within:border-primary-600 shadow-md"
+              />
+              <div className="mt-3.5 flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-1.5 text-xs font-medium text-brand-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <Check size={13} className="text-success-600" aria-hidden="true" />
+                  No credit card required
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Check size={13} className="text-success-600" aria-hidden="true" />
+                  Exact solutions, not just errors
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Check size={13} className="text-success-600" aria-hidden="true" />
+                  Live proof after every fix
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Colorful Integration Strip */}
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
-            {INTEGRATIONS.map((item) => (
-              <span
-                key={item.name}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-[11.5px] font-semibold",
-                  item.tone,
-                )}
-              >
-                {item.name}
-              </span>
-            ))}
+          <div className="lg:col-span-4 flex justify-center">
+            <FloatingMascot3D />
           </div>
         </div>
 
-        {/* Colorful Interactive Product Window */}
-        <div className="mt-12 sm:mt-14">
-          <div className="overflow-hidden rounded-2xl border border-brand-200 bg-surface-1 shadow-xl">
+        {/* Colorful Integration Strip */}
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
+          {INTEGRATIONS.map((item) => (
+            <span
+              key={item.name}
+              className={cn(
+                "rounded-full border px-3 py-1 text-[11.5px] font-semibold",
+                item.tone,
+              )}
+            >
+              {item.name}
+            </span>
+          ))}
+        </div>
+
+        {/* Colorful Interactive Product Window with 3D Tilt + AI Scanner Beam */}
+        <div className="mt-10 sm:mt-12">
+          <TiltCard maxTilt={2.5}>
+          <div className="relative overflow-hidden rounded-2xl border border-brand-200 bg-surface-1 shadow-xl">
+            <AiScannerBeam />
             {/* Window Top Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-surface-2 px-4 py-3 sm:px-5">
               <div className="flex items-center gap-2.5">
@@ -166,7 +181,8 @@ export function HeroSection() {
                   Site Health
                 </p>
                 <p className="mt-1 font-mono text-2xl font-extrabold text-brand-950 tabular-nums">
-                  84<span className="text-sm font-semibold text-brand-600">/100</span>
+                  <AnimatedCounter target={84} />
+                  <span className="text-sm font-semibold text-brand-600">/100</span>
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-brand-700">
                   Every dynamic page scanned
@@ -177,7 +193,7 @@ export function HeroSection() {
                   Page-2 Quick Wins
                 </p>
                 <p className="mt-1 font-mono text-2xl font-extrabold text-brand-950 tabular-nums">
-                  18
+                  <AnimatedCounter target={18} />
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-brand-700">
                   Keywords ready for Page 1
@@ -188,7 +204,7 @@ export function HeroSection() {
                   Target Area Traffic
                 </p>
                 <p className="mt-1 font-mono text-2xl font-extrabold text-brand-950 tabular-nums">
-                  +42%
+                  <AnimatedCounter target={42} prefix="+" suffix="%" />
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-brand-700">
                   Local buyer visits tracked
@@ -411,7 +427,13 @@ export function HeroSection() {
               )}
             </div>
           </div>
+          </TiltCard>
         </div>
+      </div>
+
+      {/* Infinite Live AI & SEO Wins Ticker */}
+      <div className="relative mt-14">
+        <LiveTickerMarquee />
       </div>
     </section>
   );
