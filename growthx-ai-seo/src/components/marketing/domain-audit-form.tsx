@@ -55,7 +55,12 @@ export function DomainAuditForm({
     e.preventDefault();
     const trimmed = value.trim();
 
-    if (trimmed.length > 0 && !check.valid) {
+    if (trimmed.length === 0) {
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (!check.valid) {
       setTouched(true);
       inputRef.current?.focus();
       return;
