@@ -689,24 +689,23 @@ function AnalyzeOnboardingInner() {
 
         {/* Centerpiece Onboarding Command Card */}
         <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-8">
-          <div className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-surface-1 px-4 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-brand-600 shadow-xs">
-            <Radar size={13} className="text-signal-400" />
-            <span>Autonomous Website Structure &amp; SEO Crawler</span>
-          </div>
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary-600">
+            Website Audit &amp; AI Readability Check
+          </p>
 
-          <h1 className="mt-5 text-center text-3xl font-extrabold tracking-tight text-brand-950 sm:text-5xl sm:leading-[1.12]">
-            Enter your website to start{" "}
-            <span className="text-signal-400">a live technical audit.</span>
+          <h1 className="mt-4 text-center text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-5xl sm:leading-[1.08]">
+            Enter your website to see what{" "}
+            <span className="text-primary-600">Google and AI see.</span>
           </h1>
 
-          <p className="mt-3.5 max-w-xl text-center text-sm leading-relaxed text-brand-500 sm:text-base">
-            Add your domain below. Our crawler connects to your root domain, maps
-            every discovered page step by step, checks speed and SEO health, and
-            opens your <strong className="font-semibold text-brand-800">Website Audit</strong> report automatically.
+          <p className="mt-4 max-w-xl text-center text-sm leading-relaxed text-brand-500 sm:text-base">
+            We read every page of your website, check Google indexability, speed, and AI
+            readability, and open your <strong className="font-semibold text-brand-800">Website Audit</strong>{" "}
+            report automatically.
           </p>
 
           {/* Elevated Command Bar Card */}
-          <div className="mt-8 w-full rounded-3xl border border-brand-200 bg-surface-1/95 p-4 shadow-2xl backdrop-blur-xl sm:p-5">
+          <div className="mt-8 w-full rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-md sm:p-5">
             <form onSubmit={handleStartAudit} noValidate>
               {error && (
                 <div
@@ -761,16 +760,16 @@ function AnalyzeOnboardingInner() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-signal-400 hover:bg-signal-500 active:scale-[0.98] px-7 py-4 text-sm font-extrabold text-signal-ink shadow-xs transition-all disabled:opacity-60 cursor-pointer"
+                  className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 active:scale-[0.98] px-6 py-3.5 text-sm font-extrabold text-signal-ink shadow-xs transition-all disabled:opacity-60 cursor-pointer"
                 >
                   {submitting ? (
                     <>
                       <Loader2 size={16} className="animate-spin text-signal-ink" />
-                      <span>Starting Crawler…</span>
+                      <span>Starting Audit…</span>
                     </>
                   ) : (
                     <>
-                      <span>Start Website Audit</span>
+                      <span>Start Free Audit</span>
                       <ArrowRight size={16} />
                     </>
                   )}
@@ -780,15 +779,15 @@ function AnalyzeOnboardingInner() {
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-brand-200/80 pt-3.5 text-xs text-brand-500">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 size={13} className="text-success-500" />
-                  Starts from your root domain &amp; maps pages step by step
+                  Reads dynamic pages AI bots miss
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <Zap size={13} className="text-signal-400" />
-                  Technical SEO, speed, schema &amp; indexability checks
+                  <Zap size={13} className="text-primary-600" />
+                  Indexability, speed &amp; AI readability checks
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck size={13} className="text-success-500" />
-                  Opens Website Audit automatically
+                  Read-only &amp; safe for your site
                 </span>
               </div>
             </form>
@@ -796,39 +795,39 @@ function AnalyzeOnboardingInner() {
 
           {/* 3 Compact Feature Pillars Below Card */}
           <div className="mt-6 grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border border-brand-200/80 bg-surface-1/80 p-4 backdrop-blur-md">
+            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
               <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-surface-2 text-signal-400">
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-surface-2 text-primary-600">
                   <Radar size={13} />
                 </span>
-                <span>01 · Live Sitemap Spider</span>
+                <span>01 / Full Page Discovery</span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
-                Discovers your homepage, core folders, and sub-pages one by one in real time.
+                Reads your homepage, categories, and dynamic pages that basic bots skip.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-brand-200/80 bg-surface-1/80 p-4 backdrop-blur-md">
+            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
               <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-surface-2 text-signal-400">
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-surface-2 text-primary-600">
                   <Search size={13} />
                 </span>
-                <span>02 · Technical &amp; Speed Audit</span>
+                <span>02 / Indexability &amp; AI Check</span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
-                Checks HTTP status, response speed, titles, meta descriptions, and headings on every file.
+                Checks if Google can index every page and whether AI models can read your content.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-brand-200/80 bg-surface-1/80 p-4 backdrop-blur-md">
+            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
               <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-surface-2 text-signal-400">
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-surface-2 text-primary-600">
                   <ShieldCheck size={13} />
                 </span>
-                <span>03 · Instant Audit Dashboard</span>
+                <span>03 / Ready-Made Solutions</span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
-                Takes you straight to your Website Audit report as soon as the scan completes.
+                Opens your Website Audit with plain-English fixes prioritized by business impact.
               </p>
             </div>
           </div>
