@@ -52,7 +52,13 @@ not authorize stopping IMMUNITY03 or changing database/Redis loopback bindings.
 3. On IMMUNITY03 run `provision-primary.py SOURCE IMAGE PUBLIC_KEY`. This creates
    a non-superuser PostgreSQL role and Redis ACL credential, persists the Redis
    ACL file path in the active Compose configuration, publishes the snapshot
-   sentinel, and starts the restricted endpoint. It never restarts the databases.
+   sentinel, and starts the restricted endpoint. By default it does not restart
+   API, PostgreSQL or Redis.
+   Apply `--apply-redis-startup` once during a quiet queue window to reconcile
+   Redis's container command with the saved ACL setting. A Docker restart of an
+   old container does not load a newly edited Compose command. This flag checks
+   that queues are empty, preserves the data volume/AOF and loopback binding,
+   recreates only Redis, and verifies the dedicated credential after startup.
 4. Through trusted SSH, transfer `worker.env`, `host.conf`, and `known_hosts`
    from IMMUNITY03's private worker09 directory to `/etc/reigel-worker` on
    IMMUNITY09, mode 600. Keep the private worker key on IMMUNITY09. Install
@@ -61,6 +67,9 @@ not authorize stopping IMMUNITY03 or changing database/Redis loopback bindings.
    Keep Windows OpenSSH and Tailscale set to Automatic. Confirm task execution,
    dependency readiness, restricted role, shared snapshot readback and no extra
    provider secrets before claiming commissioning succeeded.
+   The installer also enables and verifies Tailscale's `ForceDaemon` unattended
+   mode. Automatic service startup alone is insufficient after Windows logoff;
+   see the [Tailscale unattended-mode documentation](https://tailscale.com/docs/how-to/run-unattended).
 6. Run the approved one-page crawl on an existing owned-site project. Confirm
    exactly one charge/page, no duplicate rows, and API snapshot readback from
    IMMUNITY03. Record the worker identity that processed the task.
@@ -72,6 +81,15 @@ not authorize stopping IMMUNITY03 or changing database/Redis loopback bindings.
 The supervisor holds WSL open, monitors the tunnel and snapshot sentinel, and
 stops the extra worker when dependencies disappear. It grants the Node worker no
 Linux capabilities; only the host supervisor can access its SSH private key.
+
+### Current reboot result
+
+The approved single reboot on 6 December exposed an access gap: IMMUNITY09 did
+not return over Tailscale or its known LAN SSH address. Its task, dependency
+checks and owned-page test passed before reboot, but unattended recovery has
+not passed. The unattended-networking guard above is prepared in source and
+must be installed once access returns. Do not perform another reboot without
+new approval. IMMUNITY03 remains the production API/worker host.
 
 ## Scope of permission
 

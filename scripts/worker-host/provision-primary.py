@@ -12,7 +12,8 @@ import subprocess
 import sys
 
 os.umask(0o077)
-source, image, public_key = sys.argv[1:]
+source, image, public_key = sys.argv[1:4]
+apply_redis_startup = '--apply-redis-startup' in sys.argv[4:]
 assert image.startswith('growthx-crawler:') and len(image.split(':')[1]) == 40
 private = Path.home() / 'growthx-desktop/private/worker09'
 private.mkdir(parents=True, exist_ok=True)
@@ -59,19 +60,60 @@ def redis_command(*args):
     return run(['docker', 'exec', *auth, 'growthx-desktop-redis-1', 'redis-cli', *args])
 assert redis_command('ACL', 'SETUSER', role, 'reset', 'on', '>' + values['redis'], '~*', '&*', '+@all',
     '-acl', '-config', '-flushall', '-flushdb', '-shutdown', '-debug', '-module', '-replicaof', '-slaveof', '-migrate', '-restore') == 'OK'
-assert redis_command('CONFIG', 'SET', 'aclfile', '/data/worker-users.acl') == 'OK'
-assert redis_command('ACL', 'SAVE') == 'OK'
-# Persist the ACL path for the next ordinary Redis restart without restarting it now.
+# Redis 7's aclfile setting is immutable at runtime. Export the current ACLs
+# (including the existing default user) without restarting the live queue.
+# The persisted Compose argument below loads this file after applying the
+# changed Redis container configuration, not merely restarting its old container.
+acl = redis_command('ACL', 'LIST')
+assert any(line.startswith('user ' + role + ' ') for line in acl.splitlines())
+run(['docker', 'exec', '-i', '--user', 'redis', 'growthx-desktop-redis-1', 'sh', '-c',
+     'umask 077; cat > /data/worker-users.acl'], acl + '\n')
+# Persist the ACL path before reconciling the existing container startup command.
 release = Path((Path.home() / 'growthx-desktop/runtime/release.txt').read_text().strip())
 if not release.is_absolute():
     release = Path.home() / 'growthx-desktop/releases' / str(release)
-config_path = release / 'runtime/compose.json'
-config = json.loads(config_path.read_text())
-command = config['services']['redis']['command']
-assert isinstance(command, list)
-if '--aclfile' not in command:
-    command += ['--aclfile', '/data/worker-users.acl']
-    config_path.write_text(json.dumps(config))
+# A release may already be prepared while its predecessor is still live.
+# Persist in both so the next API activation cannot lose the Redis boot setting.
+target = Path.home() / 'growthx-desktop/releases' / image.split(':')[1]
+for candidate in {release, target}:
+    config_path = candidate / 'runtime/compose.json'
+    if not config_path.exists():
+        continue
+    config = json.loads(config_path.read_text())
+    command = config['services']['redis']['command']
+    assert isinstance(command, list)
+    if '--aclfile' not in command:
+        command += ['--aclfile', '/data/worker-users.acl']
+        config_path.write_text(json.dumps(config))
+
+if apply_redis_startup and '--aclfile' not in (redis['Config'].get('Cmd') or []):
+    # Reconcile the live container only with empty queues. Existing Redis data
+    # and append-only persistence stay on the same volume; API/PostgreSQL stay up.
+    probe = """const {Queue}=require('bullmq');const Redis=require('ioredis');
+const c=new Redis(process.env.REDIS_URL,{maxRetriesPerRequest:null});
+(async()=>{for(const n of ['crawl-jobs','page-fetch','page-render','github-engineer','ai-visibility-journeys','backlink-verification']){
+const q=new Queue(n,{connection:c});const x=await q.getJobCounts('waiting','active','delayed','prioritized');
+await q.close();if(Object.values(x).some(n=>n>0))throw Error('Queues are not idle');}
+await c.quit();})().catch(()=>process.exit(1));"""
+    run(['docker', 'exec', 'growthx-desktop-api-1', 'node', '-e', probe])
+    live_config = release / 'runtime/compose.json'
+    project_name = json.loads(live_config.read_text())['name']
+    run(['docker', 'compose', '-p', project_name, '-f', str(live_config), 'up', '-d', '--no-deps', 'redis'])
+    import time
+    for _ in range(30):
+        try:
+            if redis_command('PING') == 'PONG':
+                break
+        except SystemExit:
+            pass
+        time.sleep(1)
+    else:
+        raise SystemExit('Redis did not recover; inspect the protected runtime configuration.')
+    applied = inspect('growthx-desktop-redis-1')
+    assert '--aclfile' in applied['Config']['Cmd']
+    assert applied['HostConfig']['PortBindings'] == redis['HostConfig']['PortBindings']
+    assert run(['docker', 'exec', '-e', 'REDISCLI_AUTH=' + values['redis'],
+                'growthx-desktop-redis-1', 'redis-cli', '--user', role, 'PING']) == 'PONG'
 
 key_path = private / 'authorized_keys'
 key_path.write_text(Path(public_key).read_text())
