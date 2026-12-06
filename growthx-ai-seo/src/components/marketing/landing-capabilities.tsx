@@ -66,12 +66,11 @@ export function LandingCapabilities() {
           <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Copy */}
             <Reveal className="lg:col-span-6 space-y-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-kpi-health px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-brand-950">
-                <Eye size={13} aria-hidden="true" />
-                01 · Deep Website Audit &amp; AI Readability
-              </span>
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-success-600">
+                01 / Website Audit &amp; AI Readability
+              </p>
               <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
-                We see the pages ChatGPT &amp; Claude miss—and check if Google can index you.
+                See every page ChatGPT and Claude miss. Check if Google can index you.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
                 Many modern websites look great to humans, but appear blank to AI assistants
@@ -248,12 +247,11 @@ export function LandingCapabilities() {
 
             {/* Right Copy */}
             <Reveal className="order-1 lg:order-2 lg:col-span-6 space-y-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-kpi-search px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-brand-950">
-                <TrendingUp size={13} aria-hidden="true" />
-                02 · Traffic, Target Cities &amp; Bot Detection
-              </span>
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-warning-600">
+                02 / Traffic, Target Cities &amp; Bot Detection
+              </p>
               <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
-                Know where real human buyers come from—and grow in your target cities.
+                Filter out bot noise. Grow real human traffic in your target cities.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
                 Fake bot spikes distort analytics and waste your time. Reigel separates real human
@@ -285,12 +283,11 @@ export function LandingCapabilities() {
           <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Copy */}
             <Reveal className="lg:col-span-6 space-y-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-kpi-ai px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-brand-950">
-                <Sparkles size={13} aria-hidden="true" />
-                03 · AI Search Visibility
-              </span>
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-accent-600">
+                03 / AI Search Visibility
+              </p>
               <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
-                When buyers ask ChatGPT, Gemini, Claude &amp; Perplexity—are they naming you?
+                Find out if ChatGPT, Gemini, Claude, and Perplexity recommend you.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
                 Buyers don&apos;t just search Google anymore—they ask AI assistants who to trust.
@@ -446,12 +443,11 @@ export function LandingCapabilities() {
 
             {/* Right Copy */}
             <Reveal className="order-1 lg:order-2 lg:col-span-6 space-y-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-kpi-traffic px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-primary-900">
-                <Swords size={13} aria-hidden="true" />
-                04 · Competitor Intelligence
-              </span>
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-primary-600">
+                04 / Competitor Intelligence
+              </p>
               <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
-                See why competitors outrank you—and launch a counter-plan in minutes.
+                See why competitors outrank you and close every gap.
               </h2>
               <p className="text-base leading-relaxed text-brand-600">
                 Stop guessing what your competitors are doing. Reigel analyzes their websites side
@@ -483,10 +479,9 @@ export function LandingCapabilities() {
           <div className="grid grid-cols-1 items-center gap-8 lg:gap-12 lg:grid-cols-12">
             {/* Left Copy */}
             <Reveal className="lg:col-span-6 space-y-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-950 px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-surface-1">
-                <Zap size={13} className="text-primary-300" aria-hidden="true" />
-                05 · Local Maps, Fix Engine &amp; Client Portals
-              </span>
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-brand-600">
+                05 / Local Maps, Fix Engine &amp; Portals
+              </p>
               <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
                 Own neighborhood Maps, ship fixes fast, and share live monthly proof.
               </h2>
