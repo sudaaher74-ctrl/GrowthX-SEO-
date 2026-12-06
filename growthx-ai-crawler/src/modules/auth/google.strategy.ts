@@ -74,6 +74,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   /** Forward PKCE S256 challenge parameters attached by GoogleAuthGuard. */
   authorizationParams(options: Record<string, any>): Record<string, string> {
     const params: Record<string, string> = {};
+    if (options?.prompt === 'select_account') params.prompt = 'select_account';
     if (options?.code_challenge) params.code_challenge = String(options.code_challenge);
     if (options?.code_challenge_method) params.code_challenge_method = String(options.code_challenge_method);
     return params;
