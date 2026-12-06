@@ -94,7 +94,6 @@ function WebsiteAuditClient() {
   }, [tabParam, pathname, router, searchParams]);
   const [crawling, setCrawling] = useState(false);
   const [crawlActionError, setCrawlActionError] = useState<string | null>(null);
-  const [crawlActionMessage, setCrawlActionMessage] = useState<string | null>(null);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [xrayPage, setXrayPage] = useState<CrawlPage | null>(null);
 
@@ -142,7 +141,6 @@ function WebsiteAuditClient() {
   async function handleReCrawl() {
     if (!auditDomain || crawling || crawlInProgress) return;
     setCrawlActionError(null);
-    setCrawlActionMessage(null);
     setCrawling(true);
     try {
       await api.startCrawl({
@@ -151,13 +149,8 @@ function WebsiteAuditClient() {
         maxConcurrency: 10,
         useSitemap: true,
       });
-      const latest = await crawl.refetch();
+      await crawl.refetch();
       await history.refetch();
-      if (latest.data?.status === "PENDING" || latest.data?.status === "RUNNING") {
-        setCrawlActionMessage("The website check for " + auditDomain + " has started. This page will update while it runs.");
-      } else {
-        setCrawlActionMessage("The website check for " + auditDomain + " was accepted. Refresh the page in a moment to see its progress.");
-      }
     } catch (error) {
       setCrawlActionError(
         error instanceof Error ? error.message : "The website check could not start. Please try again.",
@@ -170,11 +163,9 @@ function WebsiteAuditClient() {
   async function handleStopCrawl() {
     if (!crawl.data?.id || cancelCrawl.isPending) return;
     setCrawlActionError(null);
-    setCrawlActionMessage(null);
     try {
-      const result = await cancelCrawl.mutateAsync(crawl.data.id);
+      await cancelCrawl.mutateAsync(crawl.data.id);
       await crawl.refetch();
-      setCrawlActionMessage(result.cancelled ? "The website check has been stopped." : "The website check had already finished.");
     } catch (error) {
       setCrawlActionError(error instanceof Error ? error.message : "The website check could not be stopped. Please try again.");
     }
@@ -394,11 +385,6 @@ function WebsiteAuditClient() {
           <StatusNote tone="bad">Could not update the website check: {crawlActionError}</StatusNote>
         </div>
       ) : null}
-      {crawlActionMessage && !crawlActionError && (
-        <div role="status">
-          <StatusNote>{crawlActionMessage}</StatusNote>
-        </div>
-      )}
       {crawl.data?.latestAttempt && (
         <div
           role="status"
@@ -414,7 +400,6 @@ function WebsiteAuditClient() {
       )}
 
       {/* Main Tab View Router with Real Query State */}
-      {crawlInProgress && <div role="status"><StatusNote>Reading your website: {totalPages.toLocaleString()} URLs audited so far. Results update as the crawl finishes; you can leave and return.</StatusNote></div>}
       <QueryState
         isLoading={
           portfolio.isLoading ||
@@ -435,10 +420,7 @@ function WebsiteAuditClient() {
         }
       >
         {qualityDiagnostics?.crawlStatus && qualityDiagnostics.crawlStatus !== "COMPLETED" && (
-          <StatusNote>This is a partial website audit. The findings cover the URLs successfully audited, not every page on the website.</StatusNote>
-        )}
-        {totalPages > allPages.length && (
-          <StatusNote>Loaded {allPages.length.toLocaleString()} of {totalPages.toLocaleString()} crawled pages. Page details and breakdowns use this sample; the crawl total covers the whole job.</StatusNote>
+          <StatusNote tone="warn">This is a partial website audit. The findings cover the URLs successfully audited, not every page on the website.</StatusNote>
         )}
         <CrawlDiffRibbon
           historyRuns={historyRuns}
