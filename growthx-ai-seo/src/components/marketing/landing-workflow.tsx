@@ -1,4 +1,5 @@
 import { Search, Compass, Sparkles, Swords, Rocket } from "lucide-react";
+import { Reveal } from "@/components/marketing/motion-primitives";
 
 const STEPS = [
   {
@@ -67,32 +68,31 @@ export function LandingWorkflow() {
           />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            {STEPS.map((step) => {
+            {STEPS.map((step, idx) => {
               const Icon = step.icon;
               return (
-                <div
-                  key={step.num}
-                  className="relative flex flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex h-8 items-center rounded-lg border px-2.5 font-mono text-xs font-extrabold ${step.badgeTone}`}
-                      >
-                        {step.num}
-                      </span>
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-brand-200 bg-surface-2 text-brand-700">
-                        <Icon size={16} aria-hidden="true" />
-                      </span>
+                <Reveal key={step.num} delay={idx * 0.07} className="h-full">
+                  <div className="relative flex h-full flex-col justify-between rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex h-8 items-center rounded-lg border px-2.5 font-mono text-xs font-extrabold ${step.badgeTone}`}
+                        >
+                          {step.num}
+                        </span>
+                        <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-brand-200 bg-surface-2 text-brand-700">
+                          <Icon size={16} aria-hidden="true" />
+                        </span>
+                      </div>
+                      <h3 className="mt-4 text-[15.5px] font-bold tracking-tight text-brand-950">
+                        {step.title}
+                      </h3>
+                      <p className="mt-2 text-[13px] leading-relaxed text-brand-600">
+                        {step.desc}
+                      </p>
                     </div>
-                    <h3 className="mt-4 text-[15.5px] font-bold tracking-tight text-brand-950">
-                      {step.title}
-                    </h3>
-                    <p className="mt-2 text-[13px] leading-relaxed text-brand-600">
-                      {step.desc}
-                    </p>
                   </div>
-                </div>
+                </Reveal>
               );
             })}
           </div>
