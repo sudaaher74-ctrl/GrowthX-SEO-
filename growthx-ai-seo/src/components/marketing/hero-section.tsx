@@ -18,10 +18,12 @@ export function HeroSection() {
   const [activeTab, setActiveTab] = useState<HeroTab>("audit");
 
   return (
-    <section className="border-b border-brand-200/80 bg-surface-1 pt-24 pb-16 sm:pt-32 sm:pb-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        {/* Clean Editorial Header */}
-        <div className="mx-auto max-w-3xl text-center">
+    <>
+      {/* 1ST SCREEN: Full-viewport focused Hero */}
+      <section className="flex min-h-[calc(100svh-4rem)] items-center border-b border-brand-200/80 bg-surface-1 pt-24 pb-16">
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+          {/* Clean Editorial Header */}
+          <div className="mx-auto max-w-3xl text-center">
           <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary-600">
             Google SEO &amp; AI Search Workspace
           </p>
@@ -59,14 +61,17 @@ export function HeroSection() {
           </div>
 
           {/* Quiet Integration Row */}
-          <p className="mt-7 text-xs text-brand-400">
+          <p className="mt-8 text-xs text-brand-400">
             Connects with Google Search Console · Google Analytics 4 · Google Maps · ChatGPT ·
             Gemini · Claude · Perplexity
           </p>
+          </div>
         </div>
+      </section>
 
-        {/* Crisp Product Preview Window */}
-        <div className="mt-12">
+      {/* 2ND SCROLL: Crisp Product Preview Window */}
+      <section id="preview" className="border-b border-brand-200/80 bg-canvas py-16 sm:py-24">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="overflow-hidden rounded-2xl border border-brand-200 bg-surface-1 shadow-lg">
             {/* Window Top Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-surface-2 px-4 py-3 sm:px-5">
@@ -352,7 +357,7 @@ export function HeroSection() {
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }
