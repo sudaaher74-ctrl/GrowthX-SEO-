@@ -14,6 +14,13 @@ function CallbackContent() {
   const started = useRef(false);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setError("Sign-in is taking too long. Please try signing in again.");
+    }, 60000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     const code = searchParams.get("code");
     if (code) window.history.replaceState(null, "", window.location.pathname);
 
@@ -26,33 +33,18 @@ function CallbackContent() {
         () =>
           api
             .listOrganizations()
-            .then(async (orgs) => {
+            .then((orgs) => {
               const orgId = orgs?.[0]?.id;
               if (orgId) {
                 auth.setOrgId(orgId);
               }
 
-              let pendingDomain = "";
-              try {
-                pendingDomain = (localStorage.getItem("growthx_pending_domain") || "").trim();
-              } catch {}
-
-              if (pendingDomain) {
-                router.push(`/analyze?url=${encodeURIComponent(pendingDomain)}`);
-                return;
-              }
-
-              const existingProjects = orgId ? await api.listProjects(orgId).catch(() => []) : [];
-              if (!existingProjects || existingProjects.length === 0) {
-                router.push("/analyze");
-                return;
-              }
-
-              router.push("/dashboard");
+              try { localStorage.removeItem("growthx_pending_domain"); } catch {}
+              router.replace("/dashboard");
             })
             .catch((err) => {
               console.error("Failed to list orgs after google login", err);
-              router.push("/analyze");
+              setError("Signed in, but your workspace could not load. Please try again.");
             }),
         (err) => {
           console.error("Could not complete Google sign-in", err);

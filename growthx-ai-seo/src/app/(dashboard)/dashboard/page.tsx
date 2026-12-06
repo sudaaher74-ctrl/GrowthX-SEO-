@@ -134,15 +134,7 @@ export default function UnifiedDashboardPage() {
       router.replace(`/analyze?url=${encodeURIComponent(pendingDomain)}`);
       return;
     }
-    if (
-      !workspaceLoading &&
-      !portfolio.isLoading &&
-      orgId &&
-      projects.length === 0 &&
-      (portfolio.data?.clients.length ?? 0) === 0
-    ) {
-      router.replace("/analyze");
-    }
+
   }, [workspaceLoading, portfolio.isLoading, portfolio.data?.clients.length, orgId, projects.length, router]);
 
   const crawl = useLatestCrawl(currentDomain);
