@@ -43,14 +43,14 @@ export function LandingComparison() {
   return (
     <section
       id="compare"
-      className="border-b border-brand-200/80 bg-surface-1 py-20 sm:py-24"
+      className="border-b border-brand-200/80 bg-surface-1 py-14 sm:py-20"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <span className="inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-700">
             Why Reigel Wins
           </span>
-          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl">
+          <h2 className="mt-3 text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
             One growth engine instead of 5 tools and an agency retainer.
           </h2>
         </div>

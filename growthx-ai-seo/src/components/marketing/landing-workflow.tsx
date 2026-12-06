@@ -55,14 +55,14 @@ export function LandingWorkflow() {
   return (
     <section
       id="how-it-works"
-      className="border-b border-brand-200/80 bg-canvas py-20 sm:py-24"
+      className="border-b border-brand-200/80 bg-canvas py-14 sm:py-20"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <span className="inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-700">
             How Reigel Works
           </span>
-          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl">
+          <h2 className="mt-3 text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
             From invisible to #1 on Google and AI—in five clear steps.
           </h2>
         </div>
@@ -114,7 +114,7 @@ export function LandingWorkflow() {
           </div>
 
           {/* Right: Animated Live Visual Stage */}
-          <div className="lg:col-span-7 rounded-2xl border border-brand-200 bg-surface-1 p-6 sm:p-8 shadow-sm min-h-[360px] flex flex-col justify-between">
+          <div className="lg:col-span-7 rounded-2xl border border-brand-200 bg-surface-1 p-5 sm:p-7 shadow-sm min-h-[320px] flex flex-col justify-between">
             <AnimatePresence mode="wait">
               <motion.div
                 key={current.num}

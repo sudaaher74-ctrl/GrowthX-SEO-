@@ -42,7 +42,7 @@ export function HeroSection() {
   const [activeTab, setActiveTab] = useState<HeroTab>("audit");
 
   return (
-    <section className="relative overflow-hidden border-b border-brand-200/80 bg-surface-1 pt-28 pb-20 sm:pt-36 sm:pb-24">
+    <section className="relative overflow-hidden border-b border-brand-200/80 bg-surface-1 pt-24 pb-12 sm:pt-32 sm:pb-16">
       {/* Subtle dot grid + dual ambient glows (lavender + sky) */}
       <div
         aria-hidden="true"
@@ -66,7 +66,7 @@ export function HeroSection() {
               <span>Every day you wait, competitors take your Google &amp; AI buyers</span>
             </div>
 
-            <h1 className="mt-6 text-4xl font-extrabold tracking-[-0.035em] text-brand-950 sm:text-5xl lg:text-[54px] lg:leading-[1.06]">
+            <h1 className="mt-5 text-[32px] leading-[1.1] font-extrabold tracking-[-0.035em] text-brand-950 sm:text-5xl lg:text-[54px] lg:leading-[1.06]">
               Your rivals are winning Google &amp; AI answers.{" "}
               <span className="text-primary-600">Take them back.</span>
             </h1>
@@ -139,7 +139,7 @@ export function HeroSection() {
               <div
                 role="tablist"
                 aria-label="Product preview modules"
-                className="inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-surface-1 p-1"
+                className="inline-flex max-w-full overflow-x-auto items-center gap-1 rounded-xl border border-brand-200 bg-surface-1 p-1"
               >
                 {HERO_TABS.map((t) => {
                   const active = activeTab === t.id;
@@ -430,7 +430,7 @@ export function HeroSection() {
       </div>
 
       {/* Infinite Live AI & SEO Wins Ticker */}
-      <div className="relative mt-14">
+      <div className="relative mt-10 sm:mt-12">
         <LiveTickerMarquee />
       </div>
     </section>
