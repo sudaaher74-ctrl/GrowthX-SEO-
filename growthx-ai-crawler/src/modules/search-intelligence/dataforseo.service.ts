@@ -59,7 +59,7 @@ export class DataForSeoError extends Error {
 
 export const NOT_CONFIGURED_MESSAGE =
   'Google results are not connected. Add the DataForSEO login and password (DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD) ' +
-  'to the API service settings on Render to turn this on.';
+  'to the API server environment to turn this on.';
 
 /**
  * Google results and rankings, from DataForSEO.

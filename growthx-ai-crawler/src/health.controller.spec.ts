@@ -34,7 +34,7 @@ describe('HealthController', () => {
   });
 
   it('reports the build that is serving, so a deploy is verifiable', async () => {
-    const { controller, restore } = await build({ RENDER_GIT_COMMIT: 'abc1234', RENDER_GIT_BRANCH: 'main' });
+    const { controller, restore } = await build({ GIT_COMMIT: 'abc1234', GIT_BRANCH: 'main' });
 
     const body = controller.check();
     expect(body.status).toBe('ok');

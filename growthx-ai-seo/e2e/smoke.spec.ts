@@ -70,62 +70,13 @@ test.describe("public routes render", () => {
   }
 });
 
-test.describe("Google account recovery", () => {
-  const recoveryUrl = "/login?recovery=google&token=fixture-token&email=owner%40example.com";
-
-  test("keeps the recovery challenge across reload and links Google with the Reigel password", async ({ page }) => {
-    await page.route("**/auth/csrf", (route) => route.fulfill({ json: { csrfToken: "fixture-csrf" } }));
-    await page.route("**/organizations", (route) => route.fulfill({ json: [{ id: "existing-workspace" }] }));
-    await page.route("**/projects/org/existing-workspace", (route) => route.fulfill({ json: [{ id: "existing-project" }] }));
-    await page.route("**/auth/google/link-with-password", (route) => route.fulfill({ json: { success: true } }));
-    await page.goto(recoveryUrl);
-    await expect(page).toHaveURL(/\/login\?recovery=google$/);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Finish Google sign-in" })).toBeVisible();
-    await expect(page.getByText("owner@example.com", { exact: true })).toBeVisible();
-    await page.getByLabel("Current Reigel password").fill("fixture-password");
-    const request = page.waitForRequest("**/auth/google/link-with-password");
-    await page.getByRole("button", { name: "Link Google and sign in" }).click();
-    expect((await request).postDataJSON()).toEqual({
-      recoveryToken: "fixture-token",
-      password: "fixture-password",
-    });
-    await expect(page).toHaveURL(/\/dashboard$/);
-    await page.goto("/login?recovery=google");
-    await expect(page.getByText(/This recovery link is incomplete or expired/)).toBeVisible();
-  });
-
-  test("shows the recovery consequences and requires confirmation before submitting", async ({ page }) => {
-    let requests = 0;
-    await page.route("**/auth/csrf", (route) => route.fulfill({ json: { csrfToken: "fixture-csrf" } }));
-    await page.route("**/auth/google/reclaim-account", (route) => {
-      requests++;
-      expect(route.request().postDataJSON()).toEqual({ recoveryToken: "fixture-token" });
-      return route.fulfill({ status: 401, json: { message: "This recovery link has expired." } });
-    });
-    await page.goto(recoveryUrl);
-    await page.getByRole("button", { name: "Recover with Google instead" }).click();
-    await expect(page.getByText(/disables your old Reigel password/)).toBeVisible();
-    expect(requests).toBe(0);
-    await page.getByRole("button", { name: "Confirm Google recovery" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "This recovery link has expired." })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Start again with Google" })).toBeVisible();
-    expect(requests).toBe(1);
-  });
-
-  test("continues with Google after reload without a Reigel password", async ({ page }) => {
-    await page.route("**/auth/csrf", (route) => route.fulfill({ json: { csrfToken: "fixture-csrf" } }));
-    await page.route("**/organizations", (route) => route.fulfill({ json: [{ id: "existing-workspace" }] }));
-    await page.route("**/projects/org/existing-workspace", (route) => route.fulfill({ json: [{ id: "existing-project" }] }));
-    await page.route("**/auth/google/reclaim-account", (route) => route.fulfill({ json: { success: true } }));
-    await page.goto(recoveryUrl);
-    await expect(page).toHaveURL(/\/login\?recovery=google$/);
-    await page.reload();
-    await page.getByRole("button", { name: "Recover with Google instead" }).click();
-    const request = page.waitForRequest("**/auth/google/reclaim-account");
-    await page.getByRole("button", { name: "Confirm Google recovery" }).click();
-    expect((await request).postDataJSON()).toEqual({ recoveryToken: "fixture-token" });
-    await expect(page).toHaveURL(/\/dashboard$/);
+test.describe("Google sign-in recovery URL compatibility", () => {
+  test("old recovery links show the standard login without the extra password screen", async ({ page }) => {
+    await page.goto("/login?recovery=google&token=fixture-token&email=owner%40example.com");
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Finish Google sign-in" })).toHaveCount(0);
+    await expect(page.getByLabel("Current Reigel password")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Continue with Google" })).toBeVisible();
   });
 });
 

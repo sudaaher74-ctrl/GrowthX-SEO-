@@ -12,7 +12,6 @@ The repository is organized as an npm workspaces monorepo containing two core se
 GrowthX-SEO/
 ├── package.json              # Monorepo root workspace configuration & unified scripts
 ├── docker-compose.yml        # Full-stack orchestrator (PostgreSQL, Redis, NestJS, Next.js)
-├── render.yaml               # Cloud infrastructure blueprint
 ├── ARCHITECTURE.md           # This developer architecture handbook
 ├── README.md                 # Project overview and deployment guide
 │

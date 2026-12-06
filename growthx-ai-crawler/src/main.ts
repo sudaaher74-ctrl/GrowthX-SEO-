@@ -26,14 +26,14 @@ async function bootstrap() {
   // webhook consumes it since billing was removed; it is kept for the next one.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
 
-  // Render terminates TLS at its own proxy. Without this, `req.ip` is the
-  // proxy's address for every caller, so the rate limiter would put all traffic
-  // in a single shared bucket — one busy client would lock everyone out.
+  // Production is behind a trusted reverse proxy. Without this, `req.ip` is
+  // the proxy's address for every caller, so the rate limiter would put all
+  // traffic in a single shared bucket — one busy client would lock everyone out.
   app.set('trust proxy', 1);
 
   // This is a JSON API, so the page-oriented CSP is not needed except for
   // Swagger UI (dev only), which uses inline scripts. HSTS is only meaningful
-  // over HTTPS, which Render terminates in production.
+  // over HTTPS, which the production reverse proxy terminates.
   const swaggerOn = process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER_DOCS === 'true';
   app.use(
     helmet({

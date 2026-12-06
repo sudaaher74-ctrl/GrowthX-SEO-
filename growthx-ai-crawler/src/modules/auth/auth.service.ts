@@ -10,9 +10,6 @@ import { refreshLifetimeDays } from './session-lifetime';
 /** How long the Google sign-in redirect's one-time code may be exchanged. */
 const LOGIN_CODE_TTL_MS = 60_000;
 
-/** How long a Google account-linking / recovery challenge stays valid. */
-const RECOVERY_CHALLENGE_TTL_MS = 10 * 60_000;
-
 /**
  * A refresh token presented again this soon after it was rotated is taken for
  * two tabs racing, not theft: that request is refused, nothing else is revoked.
@@ -345,47 +342,51 @@ export class AuthService {
       throw new UnauthorizedException('This email address is already linked to a different Google account.');
     }
 
-    // 3. Existing account with no bound googleSub:
-    // If it was created as a verified passwordless account, bind the subject directly.
-    if (existingByEmail.emailVerifiedAt && existingByEmail.passwordAuthEnabled === false) {
-      const updated = await this.usersService.updateUser(existingByEmail.id, {
-        googleSub,
-        googleEmailVerifiedAt: now,
-        ...(profile.googlePhotoUrl ? { googlePhotoUrl: profile.googlePhotoUrl } : {}),
-      });
-      await this.ensureDefaultWorkspace(updated.id, updated.firstName || profile.firstName);
-      const { passwordHash: _passwordHash, ...result } = updated;
-      return result;
+    // Google has verified this exact normalized email. Bind its immutable
+    // subject directly so users can sign in without a password-linking screen.
+    // An already-verified Reigel account keeps its existing password and
+    // sessions. If the account was never verified, treat Google as the mailbox
+    // proof: revoke the old password and sessions and detach any shared
+    // pre-registration workspace before handing the account to its owner.
+    const wasUnverified = !existingByEmail.emailVerifiedAt;
+    const randomPasswordHash = wasUnverified
+      ? await bcrypt.hash(randomBytes(32).toString('hex'), 10)
+      : undefined;
+    if (wasUnverified) {
+      await this.revokeAllSessions(existingByEmail.id);
+      if (this.prisma.organizationMember?.findMany) {
+        const memberships = await this.prisma.organizationMember.findMany({
+          where: { userId: existingByEmail.id },
+          select: { organizationId: true },
+        });
+        for (const membership of memberships) {
+          const otherMembers = await this.prisma.organizationMember.count({
+            where: { organizationId: membership.organizationId, userId: { not: existingByEmail.id } },
+          });
+          if (otherMembers > 0) {
+            await this.prisma.organizationMember.deleteMany({
+              where: { userId: existingByEmail.id, organizationId: membership.organizationId },
+            });
+          }
+        }
+      }
     }
-
-    // 4. Existing unverified or password-enabled account without googleSub:
-    // Never silently merge and leave the previously registered password active.
-    // Issue a short-lived single-use recovery challenge requiring either proof of
-    // password control (`link-with-password`) or explicit account reclaim
-    // (`reclaim-account`) that disables the old password and revokes all sessions.
-    const recoveryToken = randomBytes(32).toString('base64url');
-    await this.prisma.identityRecoveryChallenge.create({
-      data: {
-        id: sha256(recoveryToken),
-        userId: existingByEmail.id,
-        provider: 'google',
-        providerSub: googleSub,
-        email,
-        firstName: profile.firstName,
-        lastName: profile.lastName,
-        googlePhotoUrl: profile.googlePhotoUrl,
-        expiresAt: new Date(Date.now() + RECOVERY_CHALLENGE_TTL_MS),
-      },
+    const updated = await this.usersService.updateUser(existingByEmail.id, {
+      googleSub,
+      emailVerifiedAt: existingByEmail.emailVerifiedAt ?? now,
+      googleEmailVerifiedAt: now,
+      ...(wasUnverified ? {
+        passwordAuthEnabled: false,
+        passwordHash: randomPasswordHash,
+        sessionsInvalidatedAt: now,
+        isPlatformAdmin: false,
+      } : {}),
+      ...(profile.googlePhotoUrl ? { googlePhotoUrl: profile.googlePhotoUrl } : {}),
     });
-    void this.prisma.identityRecoveryChallenge
-      .deleteMany({ where: { expiresAt: { lt: new Date(Date.now() - 3_600_000) } } })
-      .catch(() => undefined);
+    await this.ensureDefaultWorkspace(updated.id, updated.firstName || profile.firstName);
+    const { passwordHash: _passwordHash, ...result } = updated;
+    return result;
 
-    return {
-      recoveryRequired: true,
-      recoveryToken,
-      email,
-    };
   }
 
   /**

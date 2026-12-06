@@ -53,7 +53,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     // the redirect_uri sent during token exchange exactly matches authorization.
     const defaultCallback =
       process.env.NODE_ENV === 'production'
-        ? 'https://growthx-crawler-api.onrender.com/auth/google/callback'
+        ? 'https://api.reigel.in/auth/google/callback'
         : '/auth/google/callback';
 
     const callbackURL =
