@@ -64,11 +64,21 @@ function cleanStringList(v: unknown, max = 12): string[] {
   return out;
 }
 
+const BOGUS_LOCATION_RE = /^(?:a|an|the|your|our|my|this|that|these|those|any|all|every|some|each|new|best|top|free|online|home|shop|store|bag|box|set|pack|kit)\b/i;
+
+function isPlausibleLocation(val: string): boolean {
+  const trimmed = val.trim();
+  if (trimmed.length < 3) return false;
+  if (BOGUS_LOCATION_RE.test(trimmed)) return false;
+  if (/\b(?:bag|box|towel|sheet|pillow|mattress|curtain|product|order|cart|checkout)\b/i.test(trimmed)) return false;
+  return true;
+}
+
 function extractServiceAreasFromSignals(signals: string[] | null | undefined, primaryCity?: string | null): string[] {
   const seen = new Map<string, string>();
   const add = (val: string | null | undefined) => {
     const clean = cleanStr(val, 50);
-    if (!clean) return;
+    if (!clean || !isPlausibleLocation(clean)) return;
     const key = clean.toLowerCase();
     if (!seen.has(key)) seen.set(key, clean);
   };

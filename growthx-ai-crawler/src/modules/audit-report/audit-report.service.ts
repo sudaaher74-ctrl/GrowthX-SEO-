@@ -44,7 +44,9 @@ export interface AuditProblem {
 export interface AuditFacts {
   site: { name: string; domain: string; crawledAt: string | null; healthScore: number | null } | null;
   pages: {
+    attempted?: number;
     read: number;
+    blocked?: number;
     broken: number;
     slow: number;
     averageResponseMs: number | null;
@@ -198,10 +200,14 @@ export class AuditReportService {
           },
         });
         const ok = rows.filter((p) => p.statusCode >= 200 && p.statusCode < 300);
+        const blocked = rows.filter((p) => p.statusCode === 403 || p.statusCode === 429).length;
+        const broken = rows.filter((p) => p.statusCode >= 400 && p.statusCode !== 403 && p.statusCode !== 429).length;
         const times = ok.map((p) => p.responseTimeMs).filter((t) => t > 0);
         pages = {
+          attempted: rows.length,
           read: ok.length,
-          broken: rows.filter((p) => p.statusCode >= 400).length,
+          blocked,
+          broken,
           slow: ok.filter((p) => p.responseTimeMs > SLOW_MS).length,
           averageResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
           thin: ok.filter((p) => p.wordCount > 0 && p.wordCount < THIN_WORDS).length,
@@ -372,7 +378,7 @@ export function buildAuditPrompt(f: AuditFacts): string {
   const pages = p
     ? [
         `pages read: ${p.read}`,
-        `broken pages (error when opened): ${p.broken}`,
+        `total URLs attempted: ${p.attempted ?? p.read}; healthy pages read: ${p.read}; blocked by WAF/rate-limit (403/429): ${p.blocked ?? 0}; broken pages (404/410/5xx): ${p.broken}`,
         `slow pages (over ${SLOW_MS / 1000} second to respond): ${p.slow}; average response ${p.averageResponseMs ?? 'unknown'} ms`,
         `thin pages (under ${THIN_WORDS} words): ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
         `pages with no title: ${p.missingTitle}; no search description: ${p.missingDescription}; no main headline: ${p.missingHeadline}`,
@@ -409,7 +415,7 @@ ${f.moreProblems ? `\n...and ${f.moreProblems} smaller problems not listed.` : '
 
 Return JSON exactly in this shape:
 {
-  "summary": "4-6 simple sentences tailored to this exact business and location: how healthy the website is, how the biggest problems cost real local buyers/orders, and what to do first",
+  "summary": "4-6 plain, factual sentences grounded ONLY in measured crawl evidence: state crawl scope (attempted vs read vs WAF-blocked if any), the biggest confirmed technical findings, and what to fix first. Never claim visitors are leaving, bounce rates are high, or Google is penalizing the site unless analytics/Search Console data is present.",
   "scoreExplained": "what the health score means for this business, in 1-2 sentences",
   "fixes": [
     {
@@ -437,7 +443,9 @@ Return JSON exactly in this shape:
 
 Rules:
 - One fix per problem listed, most harmful first. Steps must be concrete, 2-5 each, in simple words.
-- Translate every problem into this business's real world (their actual products, city, and uncovered nearby neighborhoods when provided).
+- Distinguish WAF/anti-bot blocks (403/429) from genuine broken pages (404/410/5xx). Never call blocked URLs "broken pages".
+- Never claim Google has excluded or penalized pages unless Search Console data is provided; crawl-level non-indexable signals must be described as crawl checks to verify in Search Console.
+- Translate every problem into this business's real world (their actual products and verified city/areas ONLY when provided; never invent a location).
 - whoCanFix is "you" when it can be done in a website builder's page settings or editor, otherwise "developer".
 - Never use jargon like canonical, schema, meta, H1, crawl, indexing, 4xx or 5xx in the main summary/fixes. Say what it means instead.
 - Use only the facts above. If something is unknown, say it was not measured.`;

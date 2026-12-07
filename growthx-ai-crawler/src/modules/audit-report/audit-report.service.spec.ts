@@ -128,7 +128,8 @@ describe('buildAuditPrompt', () => {
     const { service } = setup({ generate: jest.fn() });
     const prompt = buildAuditPrompt(await service.gatherFacts('p1'));
     expect(prompt).toContain('health score 72/100');
-    expect(prompt).toContain('broken pages (error when opened): 1');
+    expect(prompt).toContain('broken pages (404/410/5xx): 1');
+    expect(prompt).toContain('blocked by WAF/rate-limit (403/429): 0');
     expect(prompt).toContain('(12 pages)');
     expect(prompt).toContain('Never use jargon');
   });
