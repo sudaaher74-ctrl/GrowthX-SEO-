@@ -90,28 +90,35 @@ export function SiteSwitcher({ variant = "block", onDone }: { variant?: "block" 
           setClientFilter("");
         }}
         className={cn(
-          "flex min-w-0 items-center gap-2.5 border text-left transition-all focus-visible:outline-2 focus-visible:outline-primary-600",
+          "flex min-w-0 items-center border text-left transition-all focus-visible:outline-2 focus-visible:outline-primary-600 cursor-pointer",
           chip
-            ? "h-9 max-w-[140px] rounded-xl bg-surface-1 py-1 pl-1.5 pr-2 hover:bg-surface-2 sm:max-w-[165px] xl:max-w-[195px]"
-            : "w-full rounded-xl bg-surface-2/80 px-2.5 py-2 shadow-2xs hover:border-brand-300 hover:bg-surface-2",
+            ? "h-8 max-w-[148px] gap-2 rounded-lg bg-surface-1 px-2 hover:bg-surface-2"
+            : "w-full gap-2.5 rounded-xl bg-surface-2/80 px-2.5 py-2 shadow-2xs hover:border-brand-300 hover:bg-surface-2",
         )}
         style={{ borderColor: "var(--border-color)" }}
       >
-        <span className="relative block h-7 w-7 shrink-0">
-          <DomainLogo domain={clientRow?.domain ?? selected?.name} name={selected?.name ?? "Website"} size={28} className="h-full w-full rounded-lg" />
-          {selected && (
+        <span className={cn("relative block shrink-0", chip ? "h-4.5 w-4.5" : "h-7 w-7")}>
+          <DomainLogo
+            domain={clientRow?.domain ?? selected?.name}
+            name={selected?.name ?? "Website"}
+            size={chip ? 18 : 28}
+            className={cn("h-full w-full", chip ? "rounded-sm" : "rounded-lg")}
+          />
+          {selected && !chip && (
             <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-success-500 ring-2 ring-surface-1" />
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12px] font-bold leading-tight text-brand-950">
-            {selected?.name ?? "No projects yet"}
+          <span className={cn("block truncate font-semibold leading-tight text-brand-950", chip ? "text-[12px]" : "text-[12px] font-bold")}>
+            {(selected?.name ?? "No projects").replace(/^www\./i, "")}
           </span>
-          <span className="mt-0.5 block truncate font-mono text-[10px] leading-tight text-brand-400">
-            {clientRow?.domain ?? "add a website"}
-          </span>
+          {!chip && (
+            <span className="mt-0.5 block truncate font-mono text-[10px] leading-tight text-brand-400">
+              {clientRow?.domain ?? "add a website"}
+            </span>
+          )}
         </span>
-        <ChevronsUpDown size={13} className="shrink-0 text-brand-400" />
+        <ChevronsUpDown size={chip ? 12 : 13} className="shrink-0 text-brand-400" />
       </button>
 
       {switcherOpen && (
