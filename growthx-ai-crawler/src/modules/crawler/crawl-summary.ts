@@ -160,9 +160,11 @@ export function computeCrawlSummary(params: {
     (p) => typeof p.statusCode === 'number' && p.statusCode >= 400 && !p.blockedSuspected,
   ).length;
 
-  const indexable = pages.filter((p) => p.indexability === 'INDEXABLE').length;
-  const nonIndexable = pages.filter((p) => p.indexability === 'NOT_INDEXABLE').length;
-  const indexabilityUnknown = pages.filter((p) => !p.indexability || (p.indexability as Indexability) === 'UNKNOWN').length;
+  // Pages that were WAF-blocked or failed to fetch cannot have their indexability determined — count them as unknown, never NOT_INDEXABLE.
+  const isUnassessed = (p: SummaryPage) => p.blockedSuspected === true || p.fetchFailed === true || noResponse(p);
+  const indexable = pages.filter((p) => !isUnassessed(p) && p.indexability === 'INDEXABLE').length;
+  const nonIndexable = pages.filter((p) => !isUnassessed(p) && p.indexability === 'NOT_INDEXABLE').length;
+  const indexabilityUnknown = pages.filter((p) => isUnassessed(p) || !p.indexability || (p.indexability as Indexability) === 'UNKNOWN').length;
 
   // The crawler's own per-source tally wins outright when it has one.
   //

@@ -30,18 +30,26 @@ export function issueKey(issue: { dedupKey?: string | null; issueType: string; a
   return issue.dedupKey || `${issue.page?.url || issue.affectedUrl}::${issue.issueType}`;
 }
 
-/** Status-code buckets ("2xx", "other") and the mean response time over pages that reported one. */
+/** Status-code buckets ("2xx", "other") and the mean response time excluding WAF 403/429 challenge responses when non-blocked timings exist. */
 export function responseStats(pages: { statusCode: number | null; responseTimeMs: number | null }[]) {
   const statusCodes: Record<string, number> = {};
-  let total = 0;
-  let timed = 0;
+  let unblockedTotal = 0;
+  let unblockedTimed = 0;
+  let allTotal = 0;
+  let allTimed = 0;
   for (const p of pages) {
     const bucket = p.statusCode ? `${Math.floor(p.statusCode / 100)}xx` : 'other';
     statusCodes[bucket] = (statusCodes[bucket] || 0) + 1;
     if (p.responseTimeMs && p.responseTimeMs > 0) {
-      total += p.responseTimeMs;
-      timed++;
+      allTotal += p.responseTimeMs;
+      allTimed++;
+      if (p.statusCode !== 403 && p.statusCode !== 429) {
+        unblockedTotal += p.responseTimeMs;
+        unblockedTimed++;
+      }
     }
   }
-  return { statusCodes, avgResponseTimeMs: timed > 0 ? Math.round(total / timed) : 0 };
+  const avgResponseTimeMs =
+    unblockedTimed > 0 ? Math.round(unblockedTotal / unblockedTimed) : allTimed > 0 ? Math.round(allTotal / allTimed) : 0;
+  return { statusCodes, avgResponseTimeMs };
 }

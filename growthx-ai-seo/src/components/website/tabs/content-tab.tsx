@@ -26,14 +26,20 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIssueType, setSelectedIssueType] = useState("ALL");
 
-  // Content analysis from real crawled pages
-  const thinPages = useMemo(() => pages.filter((p) => p.wordCount < 350), [pages]);
-  const veryThinPages = useMemo(() => pages.filter((p) => p.wordCount < 250), [pages]);
-  const optimalPages = useMemo(
-    () => pages.filter((p) => p.wordCount >= 350 && p.wordCount <= 2000),
-    [pages]
+  // Restrict content & metadata audit strictly to healthy 2xx fetched pages (never score WAF-blocked/403 empty shells as thin content)
+  const contentPages = useMemo(
+    () => pages.filter((p) => !p.blockedSuspected && p.statusCode >= 200 && p.statusCode < 300),
+    [pages],
   );
-  const deepPages = useMemo(() => pages.filter((p) => p.wordCount > 2000), [pages]);
+
+  // Content analysis from real crawled pages
+  const thinPages = useMemo(() => contentPages.filter((p) => p.wordCount < 350), [contentPages]);
+  const veryThinPages = useMemo(() => contentPages.filter((p) => p.wordCount < 250), [contentPages]);
+  const optimalPages = useMemo(
+    () => contentPages.filter((p) => p.wordCount >= 350 && p.wordCount <= 2000),
+    [contentPages]
+  );
+  const deepPages = useMemo(() => contentPages.filter((p) => p.wordCount > 2000), [contentPages]);
 
   // Real issue counts from backend IssueEngineService so Content Audit never contradicts Problems to Fix
   const multipleTitleCount = useMemo(
@@ -65,16 +71,16 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
     ];
   }, [optimalPages, deepPages, thinPages]);
 
-  // Meta tag coverage
-  const missingTitleCount = pages.filter((p) => !p.title || p.title.trim() === "").length;
-  const missingMetaDescCount = pages.filter((p) => !p.metaDescription || p.metaDescription.trim() === "").length;
-  const missingH1Count = pages.filter((p) => !p.h1 || p.h1.length === 0).length;
-  const multipleH1Count = pages.filter((p) => p.h1 && p.h1.length > 1).length;
+  // Meta tag coverage (healthy fetched pages only)
+  const missingTitleCount = contentPages.filter((p) => !p.title || p.title.trim() === "").length;
+  const missingMetaDescCount = contentPages.filter((p) => !p.metaDescription || p.metaDescription.trim() === "").length;
+  const missingH1Count = contentPages.filter((p) => !p.h1 || p.h1.length === 0).length;
+  const multipleH1Count = contentPages.filter((p) => p.h1 && p.h1.length > 1).length;
 
   const totalMetadataIssues = missingTitleCount + missingMetaDescCount + missingH1Count + multipleH1Count;
 
   const filteredPages = useMemo(() => {
-    let result = [...pages];
+    let result = [...contentPages];
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       result = result.filter(
@@ -91,7 +97,7 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
       result = result.filter((p) => !p.h1 || p.h1.length !== 1);
     }
     return result;
-  }, [pages, searchQuery, selectedIssueType]);
+  }, [contentPages, searchQuery, selectedIssueType]);
 
   return (
     <div className="space-y-4">

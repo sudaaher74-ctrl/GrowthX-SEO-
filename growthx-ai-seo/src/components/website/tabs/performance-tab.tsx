@@ -401,9 +401,11 @@ export function PerformanceTab({
     [historyRuns, metric],
   );
 
-  // 3. Response Time Distribution Across All Crawled Pages
+  // 3. Response Time Distribution Across Healthy 2xx Crawled Pages (exclude fast 403/429 WAF rejections)
   const { latencyStats, distributionData } = useMemo(() => {
-    const validTimings = pages
+    const healthyPages = pages.filter((p) => !p.blockedSuspected && p.statusCode >= 200 && p.statusCode < 300);
+    const sourcePages = healthyPages.length > 0 ? healthyPages : pages;
+    const validTimings = sourcePages
       .map((p) => p.responseTimeMs)
       .filter(measured);
 

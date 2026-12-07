@@ -219,14 +219,18 @@ export function TechnicalSeoTab({
     return "—";
   }, [crawl, qualityDiagnostics]);
 
-  const avgLatency =
-    qualityDiagnostics?.avgResponseTimeMs != null
-      ? `${qualityDiagnostics.avgResponseTimeMs.toLocaleString()} ms`
-      : pages.length > 0
-      ? `${Math.round(
-          pages.reduce((acc, p) => acc + (p.responseTimeMs || 0), 0) / pages.length
-        ).toLocaleString()} ms`
-      : "—";
+  const avgLatency = useMemo(() => {
+    const healthyTimed = pages.filter((p) => !p.blockedSuspected && p.statusCode >= 200 && p.statusCode < 300 && (p.responseTimeMs ?? 0) > 0);
+    if (healthyTimed.length > 0) {
+      return `${Math.round(
+        healthyTimed.reduce((acc, p) => acc + (p.responseTimeMs || 0), 0) / healthyTimed.length
+      ).toLocaleString()} ms`;
+    }
+    if (qualityDiagnostics?.avgResponseTimeMs != null) {
+      return `${qualityDiagnostics.avgResponseTimeMs.toLocaleString()} ms`;
+    }
+    return "—";
+  }, [pages, qualityDiagnostics]);
 
   // Top Opportunities
   const topOpportunities = useMemo(() => {
@@ -258,11 +262,22 @@ export function TechnicalSeoTab({
       });
     }
 
-    const brokenLinksCount = pages.filter((p) => p.statusCode >= 400).length;
+    const blockedCount = pages.filter((p) => p.blockedSuspected || p.statusCode === 403 || p.statusCode === 429).length;
+    if (blockedCount > 0) {
+      opps.push({
+        id: "waf",
+        title: `Allowlist crawler in WAF/CDN (${blockedCount.toLocaleString()} pages blocked by 403/429)`,
+        count: blockedCount,
+      });
+    }
+
+    const brokenLinksCount = pages.filter(
+      (p) => p.statusCode >= 400 && !p.blockedSuspected && p.statusCode !== 403 && p.statusCode !== 429
+    ).length;
     if (brokenLinksCount > 0) {
       opps.push({
         id: "links",
-        title: `Fix broken internal links (${brokenLinksCount} pages returning errors)`,
+        title: `Fix broken pages (${brokenLinksCount} URLs returning 404/5xx errors)`,
         count: brokenLinksCount,
       });
     }
@@ -271,16 +286,17 @@ export function TechnicalSeoTab({
     if (duplicateMeta > 0) {
       opps.push({
         id: "meta",
-        title: `Resolve duplicate and missing meta descriptions (${duplicateMeta} pages)`,
+        title: `Resolve duplicate and missing meta descriptions (${duplicateMeta} occurrences)`,
         count: duplicateMeta,
       });
     }
 
-    const thinCount = pages.filter((p) => p.wordCount < 300).length;
+    const healthyPages = pages.filter((p) => !p.blockedSuspected && p.statusCode >= 200 && p.statusCode < 300);
+    const thinCount = healthyPages.filter((p) => p.wordCount > 0 && p.wordCount < 250).length;
     if (thinCount > 0) {
       opps.push({
         id: "thin",
-        title: `Review page content (${thinCount} pages flagged)`,
+        title: `Expand thin content (${thinCount} crawled pages under 250 words)`,
         count: thinCount,
       });
     }
