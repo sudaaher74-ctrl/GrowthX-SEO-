@@ -133,20 +133,24 @@ export function TopNav({
       </div>
 
       {/* Breadcrumb with persistent Selected Project */}
-      <div className="flex min-w-0 shrink items-center gap-2 text-[13px]">
-        {selectedProject ? (
-          <SiteSwitcher variant="chip" />
-        ) : (
-          <span className="font-semibold text-brand-950">Reigel AI</span>
-        )}
-        <span className="shrink-0 text-brand-300">/</span>
-        <span className="hidden truncate font-medium text-brand-600 sm:block" title={meta.title}>{meta.title}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
+        <div className="min-w-0 max-w-[175px] overflow-hidden shrink">
+          {selectedProject ? (
+            <SiteSwitcher variant="chip" />
+          ) : (
+            <span className="font-semibold text-brand-950 truncate block">Reigel AI</span>
+          )}
+        </div>
+        <span className="hidden shrink-0 text-brand-300 2xl:inline">/</span>
+        <span className="hidden truncate font-medium text-brand-600 2xl:block" title={meta.title}>{meta.title}</span>
 
-        <PipelineStatusPill
-          projectId={projectId}
-          isManualCrawling={isCrawling}
-          manualCrawlPages={latestCrawl.data?.pagesCrawled}
-        />
+        <div className="shrink-0">
+          <PipelineStatusPill
+            projectId={projectId}
+            isManualCrawling={isCrawling}
+            manualCrawlPages={latestCrawl.data?.pagesCrawled}
+          />
+        </div>
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5 md:gap-2">
@@ -161,7 +165,7 @@ export function TopNav({
           onClick={() => setPaletteOpen(true)}
           aria-label="Search pages and commands"
           title="Search pages and commands (⌘K)"
-          className="hidden h-8 items-center gap-2 rounded-lg border px-2.5 text-left text-brand-500 transition-colors hover:bg-brand-50 hover:text-brand-950 focus-visible:outline-2 focus-visible:outline-primary-600 md:flex xl:min-w-56"
+          className="hidden h-8 items-center gap-2 rounded-lg border px-2.5 text-left text-brand-500 transition-colors hover:bg-brand-50 hover:text-brand-950 focus-visible:outline-2 focus-visible:outline-primary-600 md:flex 2xl:min-w-52"
           style={{ borderColor: "var(--border-color)" }}
         >
           <Search size={15} className="shrink-0" />
