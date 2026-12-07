@@ -124,6 +124,8 @@ export function renderAiVisibilityExecutivePdfHtml(
   const ins = data.insights;
   const grade = aiGrade(data.summary.citationSharePct, data.summary.checked);
   const missed = data.questions.filter((q) => q.outcome === 'NOT_CITED');
+  const citedQuestions = data.questions.filter((q) => q.outcome === 'CITED' || q.outcome === 'MENTIONED');
+  const pendingQuestions = Math.max(0, data.questions.length - missed.length - citedQuestions.length);
 
   const sections: string[] = [];
 
@@ -144,7 +146,11 @@ export function renderAiVisibilityExecutivePdfHtml(
         alert: data.summary.checked > 0 && data.summary.cited === 0,
       },
       { label: 'AI Engines Audited', value: fmtNum(data.byAssistant.length), sub: data.byAssistant.map((a) => a.assistant).slice(0, 3).join(', ') || 'Pending' },
-      { label: 'Buyer Prompts Audited', value: fmtNum(data.questions.length), sub: `${missed.length} missed · ${data.questions.length - missed.length} cited` },
+      {
+        label: 'Buyer Prompts Audited',
+        value: fmtNum(data.questions.length),
+        sub: `${citedQuestions.length} cited · ${missed.length} missed${pendingQuestions > 0 ? ` · ${pendingQuestions} pending` : ''}`,
+      },
       { label: 'Rivals Cited in AI', value: fmtNum(data.shareOfVoice.filter((s) => !s.isOwn).length), sub: data.shareOfVoice.filter((s) => !s.isOwn).slice(0, 2).map((s) => s.label).join(', ') || 'None yet' },
     ]),
   );

@@ -205,7 +205,12 @@ export function BacklinksReport() {
                 {
                   label: "Broken targets",
                   value: String(brokenTargetCount),
-                  sub: brokenTargetCount > 0 ? "Need 301 redirect or fix" : "All targets healthy",
+                  sub:
+                    data.summary.verifiedLinks === 0
+                      ? "No verified links yet"
+                      : brokenTargetCount > 0
+                        ? "Need 301 redirect or fix"
+                        : "All verified targets healthy",
                 },
               ]}
             />

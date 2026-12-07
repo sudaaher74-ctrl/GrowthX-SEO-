@@ -14,6 +14,23 @@ const GENERIC_TITLE_RE =
   /^(home|homepage|about|about us|contact|contact us|privacy policy|terms|login|sign in|cart|checkout|404|page not found)$/i;
 
 const NON_LOCATION_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'your',
+  'our',
+  'my',
+  'this',
+  'that',
+  'these',
+  'those',
+  'any',
+  'all',
+  'every',
+  'some',
+  'each',
+  'new',
+  'top',
   'home',
   'online',
   'india',
@@ -27,6 +44,42 @@ const NON_LOCATION_WORDS = new Set([
   'english',
   'marathi',
   'bulk',
+  'bag',
+  'bags',
+  'box',
+  'boxes',
+  'set',
+  'sets',
+  'kit',
+  'kits',
+  'cotton',
+  'fabric',
+  'color',
+  'colors',
+  'colour',
+  'colours',
+  'size',
+  'sizes',
+  'style',
+  'styles',
+  'gift',
+  'gifting',
+  'towel',
+  'towels',
+  'sheet',
+  'sheets',
+  'bed',
+  'bath',
+  'kitchen',
+  'luxury',
+  'premium',
+  'soft',
+  'quality',
+  'design',
+  'designs',
+  'collection',
+  'cart',
+  'checkout',
   'glass',
   'bottles',
   'bottle',
@@ -63,14 +116,6 @@ const NON_LOCATION_WORDS = new Set([
   'cities',
   'location',
   'locations',
-  'your',
-  'our',
-  'the',
-  'this',
-  'that',
-  'all',
-  'new',
-  'top',
   '2024',
   '2025',
   '2026',
@@ -132,10 +177,12 @@ export function extractLocationsFromPages(
   };
 
   for (const page of pages) {
-    // 1. Title pattern: "... in <Area Name>" (e.g. "Fresh Milk Delivery in <Area> | Brand")
-    const titleMatches = page.title.matchAll(/\bin\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z0-9]*){0,2})/gi);
-    for (const m of titleMatches) {
-      add(normalizeLocationCandidate(m[1]));
+    // 1. Title pattern: "... in <Area Name>" — skip PRODUCT pages so product copy like "Bed Sheet in a Bag" never parses as a city
+    if (page.pageType !== 'PRODUCT') {
+      const titleMatches = page.title.matchAll(/\bin\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z0-9]*){0,2})/gi);
+      for (const m of titleMatches) {
+        add(normalizeLocationCandidate(m[1]));
+      }
     }
 
     // 2. URL slug patterns: /...-in-<area>, /locations/<area>, /areas/<area>, /service-areas/<area>
@@ -390,10 +437,6 @@ export class UnifiedReportContextService {
       const ownDetectedAreas = extractLocationsFromPages(commercialPages, excludeFromSubAreas);
       const rivalDetectedAreas = extractLocationsFromPages(rivalCommercialPages, excludeFromSubAreas);
 
-      for (const area of ownDetectedAreas) {
-        if (!primaryCity) addArea(area);
-      }
-
       const coveredLower = new Set(ownDetectedAreas.map((a) => a.toLowerCase()));
       const missingAreas: string[] = [];
       const missingLower = new Set<string>();
@@ -406,8 +449,9 @@ export class UnifiedReportContextService {
         }
       }
 
+      // Only use explicitly configured profile/settings cities for primaryCity & serviceAreas — never promote raw page-title regex hits.
       const serviceAreas = [...serviceAreasMap.values()].slice(0, 12);
-      const resolvedPrimaryCity = primaryCity || ownDetectedAreas[0] || null;
+      const resolvedPrimaryCity = primaryCity || null;
 
       // Build clean commercial offerings list (respect operator-confirmed catalog first, case-insensitive dedup)
       const isOperatorConfirmed = Boolean(

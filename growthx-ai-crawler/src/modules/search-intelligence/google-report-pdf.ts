@@ -72,6 +72,9 @@ function computeTrafficGrade(facts: GoogleReportFacts): {
   label: string;
   tone: 'emerald' | 'amber' | 'rose';
 } {
+  if (!facts.searchConsole.hasData && !facts.analytics.hasData) {
+    return { grade: '—', label: 'Not Measured', tone: 'amber' };
+  }
   let score = 70;
   const diag = facts.diagnostics;
   if (diag) {
@@ -109,7 +112,7 @@ function renderBotSplitSvg(facts: GoogleReportFacts): string {
   return `
   <div class="chart-card">
     <div class="chart-title">Traffic Quality Split — Human vs. Datacenter Noise</div>
-    <div class="chart-sub">Total GA4 sessions (${fmtNum(total)}) segmented by verified human cities vs. suspected cloud/bot hubs</div>
+    <div class="chart-sub">Total GA4 sessions (${fmtNum(total)}) segmented by non-datacenter cities (estimated) vs. known cloud/bot hubs</div>
     <svg viewBox="0 0 520 34" width="100%" height="34" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:10px 0 8px;">
       <rect x="0" y="6" width="${w}" height="20" rx="6" fill="rgb(241,245,249)"/>
       ${humanW > 0 ? `<rect x="0" y="6" width="${humanW}" height="20" rx="6" fill="rgb(16,185,129)"/>` : ''}

@@ -68,7 +68,7 @@ function renderOnPageReadinessSvg(pages: WebsiteAuditReport["facts"]["pages"]): 
   const total = pages.read;
   const pctOk = (bad: number) => Math.max(0, Math.min(100, Math.round(((total - bad) / total) * 100)));
   const metrics = [
-    { label: "Indexable by Google", pct: pctOk(pages.hiddenFromGoogle) },
+    { label: "Crawl-Indexable", pct: pctOk(pages.hiddenFromGoogle) },
     { label: "Fast Response (<1s)", pct: pctOk(pages.slow) },
     { label: "Has SEO Title Tag", pct: pctOk(pages.missingTitle) },
     { label: "Has Meta Description", pct: pctOk(pages.missingDescription) },
@@ -130,7 +130,15 @@ export function renderAuditExecutivePrintHtml(
   sections.push(
     renderKpiCards([
       { label: "Site Health Score", value: score != null ? `${score}/100` : "—", sub: grade.label },
-      { label: "Pages Audited", value: p ? fmtNum(p.read) : "—", sub: p ? `${p.broken} broken · ${p.slow} slow` : "Crawl required" },
+      {
+        label: "Pages Audited",
+        value: p ? fmtNum(p.read) : "—",
+        sub: p
+          ? (p.blocked ?? 0) > 0
+            ? `${fmtNum(p.attempted ?? p.read)} attempted · ${fmtNum(p.blocked ?? 0)} blocked · ${fmtNum(p.broken)} errors`
+            : `${fmtNum(p.broken)} broken · ${fmtNum(p.slow)} slow`
+          : "Crawl required",
+      },
       {
         label: "Avg Response Time",
         value: p?.averageResponseMs != null ? `${p.averageResponseMs} ms` : "—",
@@ -143,9 +151,9 @@ export function renderAuditExecutivePrintHtml(
         alert: urgentCount > 0,
       },
       {
-        label: "Hidden From Google",
+        label: "Non-Indexable (Crawl)",
         value: p ? fmtNum(p.hiddenFromGoogle) : "—",
-        sub: p ? `${p.missingTitle} missing title · ${p.missingDescription} missing meta` : "Indexability",
+        sub: p ? `${p.missingTitle} missing title · ${p.missingDescription} missing meta` : "Crawl check only",
         alert: Boolean(p && p.hiddenFromGoogle > 0),
       },
       {
