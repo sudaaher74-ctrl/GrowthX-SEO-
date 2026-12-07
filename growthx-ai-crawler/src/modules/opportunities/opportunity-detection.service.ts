@@ -4,6 +4,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { SearchConsoleInsightsService } from '../integrations/google/search-console-insights.service';
 import { AnalyticsInsightsService } from '../integrations/google/analytics-insights.service';
 import { canonicalUrl } from '../crawler/canonical-url';
+import { HEALTHY_PAGE } from '../crawler/page-outcome';
 import { closestMatch, distinctiveTokens, MATCH_THRESHOLD, siteBoilerplate, topicTokens } from '../content-intelligence/topic-match';
 import { BacklinksService } from '../backlinks/backlinks.service';
 
@@ -143,18 +144,43 @@ export class OpportunityDetectionService {
     const issues = this.prisma.issue
       ? await this.prisma.issue.findMany({
           where: { crawlJobId: job.id, status: 'OPEN' },
-          take: 100,
+          take: 2000,
         })
       : [];
 
     const found: Detected[] = [];
 
+    const blockedIssues = issues.filter((i) => i.issueType === 'FETCH_BLOCKED_SUSPECTED');
+    if (blockedIssues.length > 0) {
+      const blockedUrls = Array.from(new Set(blockedIssues.map((i) => i.affectedUrl))).slice(0, 10);
+      found.push({
+        fingerprint: fingerprint('tech-waf-blocked', projectId, String(blockedIssues.length)),
+        source: 'WEBSITE',
+        category: 'TECHNICAL',
+        title: `Allow crawler through firewall / rate limits (${blockedIssues.length} blocked URL${blockedIssues.length === 1 ? '' : 's'})`,
+        summary: `The site firewall or CDN rate-limiter refused ${blockedIssues.length} URL(s) during the audit. These URLs are not confirmed broken, but could not be inspected.`,
+        evidence: [
+          { label: 'Blocked URLs', value: `${blockedIssues.length} refused by WAF or rate-limiter`, source: 'Website Crawl Audit' },
+          { label: 'Sample Blocked URLs', value: blockedUrls.slice(0, 3).join(', ') || 'Multiple pages', source: 'Website Crawl Audit' },
+        ],
+        recommendedAction: 'Allowlist the Reigel crawler in your WAF/CDN bot rules (Cloudflare, Sucuri, Shopify, etc.) and re-run the audit for complete coverage.',
+        potential: 'HIGH',
+        effort: 'LOW',
+        confidence: 80,
+        affectedPages: blockedUrls,
+      });
+    }
+
     const brokenLinks = issues.filter(
       (i) =>
-        i.issueType?.includes('BROKEN') ||
-        i.issueType?.includes('4XX') ||
-        i.issueType?.includes('5XX') ||
-        i.severity === 'CRITICAL',
+        i.issueType !== 'FETCH_BLOCKED_SUSPECTED' &&
+        i.issueType !== 'FETCH_FAILED' &&
+        (i.issueType?.includes('BROKEN') ||
+          i.issueType?.includes('4XX') ||
+          i.issueType?.includes('5XX') ||
+          i.issueType === 'SITEMAP_DEAD_URL' ||
+          i.issueType === 'SOFT_404' ||
+          i.issueType === 'REDIRECT_LOOP'),
     );
     if (brokenLinks.length > 0) {
       const urls = Array.from(new Set(brokenLinks.map((i) => i.affectedUrl))).slice(0, 10);
@@ -163,7 +189,7 @@ export class OpportunityDetectionService {
         source: 'WEBSITE',
         category: 'TECHNICAL',
         title: `Fix ${brokenLinks.length} critical crawl error${brokenLinks.length === 1 ? '' : 's'} and broken links`,
-        summary: `The site audit identified ${brokenLinks.length} broken links or server errors that waste crawl budget and harm user experience.`,
+        summary: `The site audit identified ${brokenLinks.length} broken links or server errors (excluding firewall/rate-limit blocks) that waste crawl budget and harm user experience.`,
         evidence: [
           { label: 'Broken / Error URLs', value: `${brokenLinks.length} detected during latest site crawl`, source: 'Website Crawl Audit' },
           { label: 'Sample Affected Pages', value: urls.slice(0, 3).join(', ') || 'Multiple pages', source: 'Website Crawl Audit' },
@@ -211,14 +237,14 @@ export class OpportunityDetectionService {
     if (!job) return [];
 
     const pages = await this.prisma.page.findMany({
-      where: { crawlJobId: job.id, statusCode: { gte: 200, lt: 300 } },
+      where: { crawlJobId: job.id, ...HEALTHY_PAGE },
       select: {
         url: true,
         pageType: true,
         aeoMetrics: { select: { hasStructuredJsonLd: true, citationProbability: true } },
         schemas: { select: { schemaType: true } },
       },
-      take: 100,
+      take: 250,
     });
 
     const pagesWithoutSchema = pages.filter(
@@ -267,15 +293,16 @@ export class OpportunityDetectionService {
     if (!job) return [];
 
     const pages = await this.prisma.page.findMany({
-      where: { crawlJobId: job.id, statusCode: { gte: 200, lt: 300 } },
-      select: { url: true, title: true, metaDescription: true, h1: true, wordCount: true, pageType: true },
-      take: 200,
+      where: { crawlJobId: job.id, ...HEALTHY_PAGE },
+      select: { url: true, title: true, metaDescription: true, robotsMeta: true, h1: true, wordCount: true, pageType: true },
+      take: 500,
     });
-    if (pages.length === 0) return [];
+    const indexablePages = pages.filter((p) => !/(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(p.robotsMeta || ''));
+    if (indexablePages.length === 0) return [];
 
     const found: Detected[] = [];
 
-    const missingMeta = pages.filter((p) => !p.metaDescription || p.metaDescription.trim().length < 40);
+    const missingMeta = indexablePages.filter((p) => !p.metaDescription || p.metaDescription.trim().length < 40);
     if (missingMeta.length > 0) {
       const urls = missingMeta.map((p) => p.url).slice(0, 10);
       found.push({
@@ -285,7 +312,7 @@ export class OpportunityDetectionService {
         title: `Write compelling meta descriptions for ${missingMeta.length} page${missingMeta.length === 1 ? '' : 's'}`,
         summary: `${missingMeta.length} indexable pages have missing or generic meta descriptions, lowering organic click-through rates.`,
         evidence: [
-          { label: 'Pages Missing Description', value: `${missingMeta.length} of ${pages.length} crawled pages`, source: 'Website Crawl Audit' },
+          { label: 'Pages Missing Description', value: `${missingMeta.length} of ${indexablePages.length} readable indexable pages`, source: 'Website Crawl Audit' },
           { label: 'CTR Impact', value: 'Search engines generate arbitrary snippets when descriptions are absent', source: 'Search Engine Best Practices' },
         ],
         recommendedAction: 'Generate concise, benefit-driven 150-160 character meta descriptions with primary keywords and clear calls to action.',
@@ -296,7 +323,7 @@ export class OpportunityDetectionService {
       });
     }
 
-    const missingH1 = pages.filter((p) => !p.h1 || p.h1.length === 0 || (p.h1.length === 1 && !p.h1[0]?.trim()));
+    const missingH1 = indexablePages.filter((p) => !p.h1 || p.h1.length === 0 || (p.h1.length === 1 && !p.h1[0]?.trim()));
     if (missingH1.length > 0) {
       const urls = missingH1.map((p) => p.url).slice(0, 10);
       found.push({
@@ -334,7 +361,7 @@ export class OpportunityDetectionService {
     if (!job) return [];
 
     const pages = await this.prisma.page.findMany({
-      where: { crawlJobId: job.id, statusCode: { gte: 200, lt: 300 } },
+      where: { crawlJobId: job.id, ...HEALTHY_PAGE },
       select: { url: true, title: true, wordCount: true, pageType: true },
     });
     if (pages.length === 0) return [];
@@ -867,7 +894,7 @@ export class OpportunityDetectionService {
     if (!job) return [];
 
     const rows = await this.prisma.page.findMany({
-      where: { crawlJobId: job.id, statusCode: { gte: 200, lt: 300 } },
+      where: { crawlJobId: job.id, ...HEALTHY_PAGE },
       select: { url: true, title: true, pageType: true },
     });
 

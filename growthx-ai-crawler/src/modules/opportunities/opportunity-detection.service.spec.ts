@@ -199,6 +199,42 @@ describe('OpportunityDetectionService', () => {
       expect(metaOpp.category).toBe('SEO');
     });
 
+    it('separates FETCH_BLOCKED_SUSPECTED into a firewall/rate-limit opportunity instead of broken links', async () => {
+      const { service, written } = build({
+        issues: [
+          { id: 'i1', issueType: 'FETCH_BLOCKED_SUSPECTED', severity: 'CRITICAL', affectedUrl: 'https://aiva.com/products/a' },
+          { id: 'i2', issueType: 'FETCH_BLOCKED_SUSPECTED', severity: 'HIGH', affectedUrl: 'https://aiva.com/products/b' },
+        ],
+      });
+
+      await service.detect('o1', 'p1');
+
+      const titles = created(written).map((o: any) => o.title);
+      expect(titles.some((t: string) => /firewall|rate limit/i.test(t))).toBe(true);
+      expect(titles.some((t: string) => /broken links/i.test(t))).toBe(false);
+    });
+
+    it('excludes explicit noindex pages from missing meta description opportunities', async () => {
+      const customPages = [
+        {
+          url: 'https://aiva.com/checkout',
+          title: 'Checkout',
+          pageType: 'OTHER',
+          metaDescription: '',
+          h1: [],
+          wordCount: 300,
+          indexability: 'NOT_INDEXABLE',
+          robotsMeta: 'noindex, nofollow',
+        },
+      ];
+      const { service, written } = build({ customOurPages: customPages });
+
+      await service.detect('o1', 'p1');
+
+      expect(created(written).some((o: any) => /meta description/i.test(o.title))).toBe(false);
+      expect(created(written).some((o: any) => /missing H1/i.test(o.title))).toBe(false);
+    });
+
     it('detects local SEO and business opportunities', async () => {
       const { service, written } = build();
 

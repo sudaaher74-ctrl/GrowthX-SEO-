@@ -2,6 +2,7 @@ import { FetchService, FetchOutcome } from './fetch/fetch.service';
 import { DiscoveryService, DiscoverySource, SitemapFinding } from './discovery/discovery.service';
 import { HostRateLimiter } from './frontier/rate-limiter';
 import { contentFingerprint, findDuplicateClusters, DuplicateCluster } from './frontier/duplicate-clusters';
+import { isBlockedOutcome } from './page-outcome';
 import { extractPage, ExtractedPage } from './page-extract';
 import { computeIndexability, IndexabilityResult } from './indexability';
 import { evaluatePage, evaluateSite, Finding } from './issue-rules';
@@ -267,14 +268,26 @@ export class CrawlEngine {
     if (stoppedBecause === 'FRONTIER_EMPTY' && hitPageCeiling) stoppedBecause = 'MAX_PAGES';
 
     const deadSitemapUrls = pages
-      .filter((p) => sitemapUrls.has(normalizeUrl(p.url, { trailingSlash })) && !p.blockedSuspected && (p.fetchFailed || (p.statusCode ?? 0) >= 400))
+      .filter(
+        (p) =>
+          sitemapUrls.has(normalizeUrl(p.url, { trailingSlash })) &&
+          !isBlockedOutcome(p.statusCode, p.blockedSuspected) &&
+          (p.fetchFailed || (p.statusCode ?? 0) >= 400),
+      )
       .map((p) => ({
         url: p.url,
         status: p.statusCode,
         reason: p.fetchFailed ? `${p.fetchErrorKind}: could not be fetched` : `HTTP ${p.statusCode}`,
       }));
 
-    const duplicateClusters = findDuplicateClusters(pages.map((p) => ({ url: p.url, contentHash: p.contentHash })));
+    const healthyPages = pages.filter(
+      (p) =>
+        !p.fetchFailed &&
+        (p.statusCode ?? 0) >= 200 &&
+        (p.statusCode ?? 0) < 300 &&
+        !isBlockedOutcome(p.statusCode, p.blockedSuspected),
+    );
+    const duplicateClusters = findDuplicateClusters(healthyPages.map((p) => ({ url: p.url, contentHash: p.contentHash })));
     const clusterByUrl = new Map<string, DuplicateCluster>();
     for (const cluster of duplicateClusters) for (const url of cluster.urls) clusterByUrl.set(url, cluster);
 

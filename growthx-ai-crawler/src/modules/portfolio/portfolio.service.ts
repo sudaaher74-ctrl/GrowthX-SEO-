@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AiVisibilityService } from '../ai-visibility/ai-visibility.service';
 import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
+import { OPENED_PAGE } from '../crawler/page-outcome';
 import { calculateHealthScore } from '../issues/health-score.util';
 import { IssueCountService } from '../issues/issue-count.service';
 import { MonthlyReportsService } from '../monthly-reports/monthly-reports.service';
@@ -160,11 +161,16 @@ export class PortfolioService {
         } else if (latestCrawl.healthScore != null) {
           health = latestCrawl.healthScore;
         } else {
-          const issues = await this.prisma.issue.findMany({
-            where: { crawlJobId: latestCrawl.id, status: 'OPEN' },
-            select: { severity: true, confidence: true, affectedUrl: true, dedupKey: true },
-          });
-          health = this.healthScore(issues, latestCrawl.pagesCrawled);
+          const [issues, openedCount] = await Promise.all([
+            this.prisma.issue.findMany({
+              where: { crawlJobId: latestCrawl.id, status: 'OPEN' },
+              select: { severity: true, confidence: true, affectedUrl: true, dedupKey: true },
+            }),
+            typeof (this.prisma as any).page?.count === 'function'
+              ? this.prisma.page.count({ where: { crawlJobId: latestCrawl.id, ...OPENED_PAGE } })
+              : Promise.resolve(0),
+          ]);
+          health = this.healthScore(issues, openedCount > 0 ? openedCount : latestCrawl.pagesCrawled);
         }
       }
 

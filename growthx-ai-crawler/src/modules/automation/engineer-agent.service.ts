@@ -1228,7 +1228,7 @@ export class EngineerAgentService {
         const matchedFinding = findingsContext.find(f => f.id === findingId && !!targetUrl && f.affectedPages.includes(targetUrl));
         editIndex += 1;
         const metadataUrl = action.tool === 'metadata' && siteOrigin && action.pattern?.startsWith('/') && !action.pattern.startsWith('//') ? new URL(action.pattern, siteOrigin).href : '';
-        const baseline = metadataUrl ? await this.prisma.page?.findFirst({ where: { url: metadataUrl, statusCode: 200, crawlJob: { website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE }, status: 'COMPLETED' } }, orderBy: { crawledAt: 'desc' }, select: { title: true, crawledAt: true } }) : null;
+        const baseline = metadataUrl ? await this.prisma.page?.findFirst({ where: { url: metadataUrl, statusCode: 200, blockedSuspected: false, crawlJob: { website: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE }, status: 'COMPLETED' } }, orderBy: { crawledAt: 'desc' }, select: { title: true, crawledAt: true } }) : null;
         stepEntry.change = {
           issueId: matchedFinding?.id ?? `engineer:${runId}:${action.path}:${editIndex}`,
           url: metadataUrl || (matchedFinding ? targetUrl! : ''),

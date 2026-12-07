@@ -132,13 +132,14 @@ export function HealthSummary({
   pagesChecked: number | null;
 }) {
   const grade = score != null ? gradeScore(score) : null;
+  const blockedPages = counts?.blockedPages ?? 0;
 
   return (
     <div className="flex flex-1 flex-col justify-between gap-5">
       <div className="flex items-center gap-4">
         <CircularScoreGauge score={score} />
         <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {grade && (
               <span
                 className={cn(
@@ -162,7 +163,12 @@ export function HealthSummary({
             )}
             {pagesChecked != null && (
               <span className="font-mono text-[11px] text-brand-400">
-                {pagesChecked} pages
+                {pagesChecked.toLocaleString()} {blockedPages > 0 ? "readable" : "pages"}
+              </span>
+            )}
+            {blockedPages > 0 && (
+              <span className="rounded-full bg-warning-50 px-2 py-0.5 font-mono text-[10.5px] font-medium text-warning-700">
+                {blockedPages.toLocaleString()} blocked
               </span>
             )}
           </div>
@@ -171,7 +177,10 @@ export function HealthSummary({
               counts.openFindings === 0 ? (
                 <>
                   Nothing to fix
-                  {pagesChecked != null && <> across the {pagesChecked} pages we checked</>}.
+                  {pagesChecked != null && (
+                    <> across the {pagesChecked.toLocaleString()} {blockedPages > 0 ? "readable " : ""}pages we checked</>
+                  )}
+                  .
                 </>
               ) : (
                 <>
@@ -179,7 +188,10 @@ export function HealthSummary({
                     {counts.openGroups} {counts.openGroups === 1 ? "problem" : "problems"} to fix
                   </strong>
                   , showing up {counts.openFindings} {counts.openFindings === 1 ? "time" : "times"}
-                  {pagesChecked != null && <> across the {pagesChecked} pages we checked</>}.
+                  {pagesChecked != null && (
+                    <> across the {pagesChecked.toLocaleString()} {blockedPages > 0 ? "readable " : ""}pages we checked</>
+                  )}
+                  .
                 </>
               )
             ) : (
@@ -196,6 +208,11 @@ export function HealthSummary({
         {counts && score != null && counts.openFindings > 0 && (
           <p className="text-[11px] leading-relaxed text-brand-400">
             {explainHealthScore(score, counts.openFindings, counts.bySeverity)}
+          </p>
+        )}
+        {blockedPages > 0 && (
+          <p className="text-[11px] leading-relaxed text-warning-700">
+            {blockedPages.toLocaleString()} additional {blockedPages === 1 ? "URL was" : "URLs were"} blocked by firewall or rate limits and excluded from page-quality checks.
           </p>
         )}
         {counts && counts.openGroups > 0 && (

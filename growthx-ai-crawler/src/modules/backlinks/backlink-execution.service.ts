@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { isBlockedOutcome } from '../crawler/page-outcome';
 import { bareDomain } from '../search-intelligence/own-site';
 import { BacklinkIntelligenceV2Service } from './backlink-intelligence-v2.service';
 import {
@@ -134,12 +135,16 @@ export class BacklinkExecutionService {
           crawlJob: { website: { projectId }, status: 'COMPLETED' },
         },
         orderBy: { crawlJob: { createdAt: 'desc' } },
-        select: { statusCode: true, indexability: true, indexabilityReason: true },
+        select: { statusCode: true, blockedSuspected: true, indexability: true, indexabilityReason: true },
       });
       if (targetPage) {
-        const isBroken = targetPage.statusCode >= 400;
-        const isNotIndexable = targetPage.indexability === 'NOT_INDEXABLE';
-        if (isBroken || isNotIndexable) {
+        const isWafBlocked = isBlockedOutcome(targetPage.statusCode, targetPage.blockedSuspected);
+        const isBroken = !isWafBlocked && targetPage.statusCode >= 400;
+        const isNotIndexable = !isWafBlocked && targetPage.indexability === 'NOT_INDEXABLE';
+        if (isWafBlocked) {
+          readinessState = 'UNKNOWN';
+          readinessReason = `Destination returned HTTP ${targetPage.statusCode} (blocked or rate-limited by firewall) in latest crawl — verify live page before outreach.`;
+        } else if (isBroken || isNotIndexable) {
           readinessState = 'NEEDS_FIX';
           readinessReason = isBroken
             ? `Destination returned HTTP ${targetPage.statusCode} in latest crawl — fix or redirect before outreach.`

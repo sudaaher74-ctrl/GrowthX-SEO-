@@ -9,6 +9,7 @@ import {
   RecommendationImpact,
   } from '@prisma/client';
 import { USABLE_CRAWL } from '../crawler/crawl-selection';
+import { HEALTHY_PAGE, OPENED_PAGE } from '../crawler/page-outcome';
 import { isLegalOrUtilityPage } from '../crawler/audit-xray.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AgentRunService } from '../agents/agent-run.service';
@@ -85,13 +86,16 @@ export class StrategyService {
 
     let criticalIssues = 0;
     let highIssues = 0;
+    let readablePages = latestCrawl?.pagesCrawled ?? 0;
+    let blockedPages = 0;
     let topIssueTypes: { issueType: string; count: number }[] = [];
     let samplePages: StrategyEvidence['site']['samplePages'] = [];
 
     if (latestCrawl) {
-      const [critical, high, grouped, pages] = await Promise.all([
-        this.prisma.issue.count({ where: { crawlJobId: latestCrawl.id, severity: IssueSeverity.CRITICAL } }),
-        this.prisma.issue.count({ where: { crawlJobId: latestCrawl.id, severity: IssueSeverity.HIGH } }),
+      const canCountPages = typeof (this.prisma as any).page?.count === 'function';
+      const [critical, high, grouped, pages, totalStored, openedCount, blockedCount] = await Promise.all([
+        this.prisma.issue.count({ where: { crawlJobId: latestCrawl.id, status: 'OPEN', severity: IssueSeverity.CRITICAL } }),
+        this.prisma.issue.count({ where: { crawlJobId: latestCrawl.id, status: 'OPEN', severity: IssueSeverity.HIGH } }),
         this.prisma.issue.groupBy({
           by: ['issueType'],
           where: { crawlJobId: latestCrawl.id, status: 'OPEN' },
@@ -100,15 +104,31 @@ export class StrategyService {
           take: 8,
         }),
         this.prisma.page.findMany({
-          where: { crawlJobId: latestCrawl.id },
+          where: { crawlJobId: latestCrawl.id, ...HEALTHY_PAGE },
           select: { url: true, title: true, wordCount: true, pageType: true },
           orderBy: { wordCount: 'desc' },
           take: SAMPLE_PAGE_LIMIT * 2,
         }),
+        canCountPages ? this.prisma.page.count({ where: { crawlJobId: latestCrawl.id } }) : Promise.resolve(0),
+        canCountPages
+          ? this.prisma.page.count({ where: { crawlJobId: latestCrawl.id, ...OPENED_PAGE } })
+          : Promise.resolve(0),
+        canCountPages
+          ? this.prisma.page.count({
+              where: {
+                crawlJobId: latestCrawl.id,
+                OR: [{ blockedSuspected: true }, { statusCode: { in: [401, 403, 429] } }],
+              },
+            })
+          : Promise.resolve(0),
       ]);
 
       criticalIssues = critical;
       highIssues = high;
+      if (totalStored > 0) {
+        readablePages = openedCount;
+        blockedPages = blockedCount;
+      }
       topIssueTypes = grouped.map((g: any) => ({ issueType: g.issueType, count: g._count.issueType }));
       const nonUtilityPages = pages.filter((p) => !isLegalOrUtilityPage(p.url, p.pageType));
       samplePages = (nonUtilityPages.length > 0 ? nonUtilityPages : pages)
@@ -345,7 +365,8 @@ export class StrategyService {
       },
       site: {
         crawlJobId: latestCrawl?.id ?? null,
-        pagesCrawled: latestCrawl?.pagesCrawled ?? 0,
+        pagesCrawled: readablePages,
+        ...(blockedPages > 0 ? { blockedPages } : {}),
         lastCrawledAt: latestCrawl?.finishedAt?.toISOString() ?? null,
         criticalIssues,
         highIssues,

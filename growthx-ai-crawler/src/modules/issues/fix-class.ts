@@ -49,6 +49,7 @@ export const FIX_CLASS: Readonly<Record<string, FixClass>> = {
   ORPHAN_PAGE: 'APPROVAL',
 
   // Lives outside the site's code, or needs words in the owner's own voice.
+  FETCH_BLOCKED_SUSPECTED: 'MANUAL',
   REDIRECT_LOOP: 'MANUAL',
   SERVER_ERROR_5XX: 'MANUAL',
   HTTPS_ISSUE: 'MANUAL',

@@ -23,6 +23,7 @@ export interface StrategyEvidence {
     /** The crawl these figures came from, so evidence can point back at it. */
     crawlJobId: string | null;
     pagesCrawled: number;
+    blockedPages?: number;
     lastCrawledAt: string | null;
     criticalIssues: number;
     highIssues: number;
@@ -181,9 +182,13 @@ export function buildEvidenceRecords(evidence: StrategyEvidence): KeyedEvidence[
       source: 'CRAWL_PAGE',
       reference: `crawlJob:${site.crawlJobId}`,
       observedAt: crawledAt,
-      summary: `Crawled ${site.pagesCrawled} pages: ${site.criticalIssues} critical and ${site.highIssues} high-severity issues open.`,
+      summary:
+        `Crawled ${site.pagesCrawled} readable pages` +
+        (site.blockedPages ? ` (${site.blockedPages} URLs blocked by firewall/rate limits)` : '') +
+        `: ${site.criticalIssues} critical and ${site.highIssues} high-severity issues open.`,
       payload: {
         pagesCrawled: site.pagesCrawled,
+        ...(site.blockedPages ? { blockedPages: site.blockedPages } : {}),
         criticalIssues: site.criticalIssues,
         highIssues: site.highIssues,
       },
@@ -365,7 +370,11 @@ export function buildStrategyPrompt(evidence: StrategyEvidence, records: KeyedEv
   const sections = [
     `# Business\n${businessLines.join('\n')}`,
 
-    `# Site audit\nPages crawled: ${site.pagesCrawled}\nLast crawled: ${site.lastCrawledAt ?? 'never'}\n` +
+    `# Site audit\nReadable pages crawled: ${site.pagesCrawled}\n` +
+      (site.blockedPages
+        ? `Firewall/rate-limit blocked URLs: ${site.blockedPages} (these were refused by WAF/CDN and are NOT confirmed broken pages or missing content)\n`
+        : '') +
+      `Last crawled: ${site.lastCrawledAt ?? 'never'}\n` +
       `Critical issues: ${site.criticalIssues}\nHigh issues: ${site.highIssues}\n` +
       `Most common issues:\n${bullet(site.topIssueTypes.map((i) => `${i.issueType} (${i.count} pages)`))}`,
 

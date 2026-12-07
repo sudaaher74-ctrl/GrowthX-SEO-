@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { isBlockedOutcome } from '../crawler/page-outcome';
 import { bareDomain } from '../search-intelligence/own-site';
 import { referringDomain } from './backlink-analytics.helpers';
 import { evaluateGooglePolicies, PolicyFinding, GooglePolicyRuleDefinition } from './google-policy-engine';
@@ -205,10 +206,12 @@ export class BacklinkIntelligenceV2Service {
               title: true,
               pageType: true,
               statusCode: true,
+              blockedSuspected: true,
               indexability: true,
               wordCount: true,
             },
-            take: 250,
+            orderBy: { id: 'asc' },
+            take: 2000,
           })
         : Promise.resolve([]),
       this.prisma.backlink.findMany({
@@ -294,6 +297,7 @@ export class BacklinkIntelligenceV2Service {
       title: string | null;
       pageType: string | null;
       statusCode: number | null;
+      blockedSuspected?: boolean | null;
       indexability: string | null;
       wordCount: number | null;
     }) => {
@@ -309,9 +313,10 @@ export class BacklinkIntelligenceV2Service {
       const referringDomains = bl?.domains.size ?? 0;
       const followedLinks = bl?.followed ?? 0;
 
-      const isBrokenOrBlocked =
-        (p.statusCode !== null && p.statusCode >= 400) ||
-        p.indexability === 'NOT_INDEXABLE';
+      const isWafBlocked = isBlockedOutcome(p.statusCode, p.blockedSuspected);
+      const isRealHttpError = !isWafBlocked && p.statusCode !== null && p.statusCode >= 400;
+      const isBrokenOrNotIndexable =
+        isRealHttpError || (!isWafBlocked && p.indexability === 'NOT_INDEXABLE');
       const isCommercial = ['PRODUCT', 'SERVICE', 'LOCATION', 'HOME'].includes((p.pageType || '').toUpperCase());
 
       let classification: PageAuthorityItem['classification'] = 'GROWTH_CANDIDATE';
@@ -319,19 +324,22 @@ export class BacklinkIntelligenceV2Service {
         'Strengthen internal links and enrich editorial usefulness so the page can attract natural references.';
       let priorityScore = 30;
 
-      if (verifiedBacklinks > 0 && isBrokenOrBlocked) {
+      if (verifiedBacklinks > 0 && isWafBlocked) {
+        classification = 'GROWTH_CANDIDATE';
+        recommendedAction = `Destination was blocked or rate-limited (HTTP ${p.statusCode ?? '—'}) during the last crawl, so live status could not be confirmed. Verify the URL directly before making redirect or outreach changes.`;
+        priorityScore = 45;
+      } else if (verifiedBacklinks > 0 && isBrokenOrNotIndexable) {
         classification = 'BROKEN_LINK_MAGNET';
-        recommendedAction =
-          p.statusCode !== null && p.statusCode >= 400
-            ? 'Destination returns an HTTP error while receiving live backlinks. Restore the page or add a relevant 301 redirect via Fix Engine.'
-            : 'Destination is marked non-indexable while receiving live backlinks. Verify whether noindex/canonical is intentional before pursuing more links.';
+        recommendedAction = isRealHttpError
+          ? 'Destination returns an HTTP error while receiving live backlinks. Restore the page or add a relevant 301 redirect via Fix Engine.'
+          : 'Destination is marked non-indexable while receiving live backlinks. Verify whether noindex/canonical is intentional before pursuing more links.';
         priorityScore = 95;
       } else if ((isCommercial || (gsc?.impressions ?? 0) >= 100) && referringDomains < 3) {
         classification = 'HIGH_PRIORITY_UNDERLINKED';
         recommendedAction =
           'High-value page with search demand or commercial intent and few referring domains. Verify page readiness first, then prioritize relevant industry/editorial citations.';
         priorityScore = 78 + Math.min(15, Math.floor((gsc?.impressions ?? 0) / 500));
-      } else if (referringDomains >= 3 && !isBrokenOrBlocked) {
+      } else if (referringDomains >= 3 && !isBrokenOrNotIndexable && !isWafBlocked) {
         classification = 'STRONG_AUTHORITY_HUB';
         recommendedAction =
           'Healthy authority hub receiving multiple referring domains. Pass equity via contextual internal links to priority commercial pages.';

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
+import { OPENED_PAGE } from '../crawler/page-outcome';
 import { fingerprintFor, fingerprintScope, issueGroupKey } from './fingerprint.util';
 import { fixClassFor } from './fix-class';
 
@@ -32,6 +33,8 @@ export interface IssueCounts {
   resolvedThisPeriod: number;
   regressedThisPeriod: number;
   pagesCrawled: number;
+  /** URLs blocked or rate-limited by WAF/CDN across the latest crawls. */
+  blockedPages?: number;
   /**
    * The stored score for a single site; a page-weighted average across several.
    * Null when no crawl has produced one — not zero, which would read as the
@@ -84,6 +87,26 @@ export class IssueCountService {
       if (f.regressionCount > 0 && crawledSince(latest, f.websiteId, since)) regressed++;
     }
 
+    let pagesCrawled = latest.reduce((sum, c) => sum + c.pagesCrawled, 0);
+    let blockedPages = 0;
+    if (latest.length > 0 && typeof (this.prisma as any).page?.count === 'function') {
+      const jobIds = latest.map((c) => c.id);
+      const [totalStored, openedCount, blockedCount] = await Promise.all([
+        this.prisma.page.count({ where: { crawlJobId: { in: jobIds } } }),
+        this.prisma.page.count({ where: { crawlJobId: { in: jobIds }, ...OPENED_PAGE } }),
+        this.prisma.page.count({
+          where: {
+            crawlJobId: { in: jobIds },
+            OR: [{ blockedSuspected: true }, { statusCode: { in: [401, 403, 429] } }],
+          },
+        }),
+      ]);
+      if (totalStored > 0) {
+        pagesCrawled = openedCount;
+        blockedPages = blockedCount;
+      }
+    }
+
     const counts: IssueCounts = {
       openFindings: open.length,
       openGroups: groups.size,
@@ -91,7 +114,8 @@ export class IssueCountService {
       autoFixable,
       resolvedThisPeriod: await this.resolvedSince(projectId, since),
       regressedThisPeriod: regressed,
-      pagesCrawled: latest.reduce((sum, c) => sum + c.pagesCrawled, 0),
+      pagesCrawled,
+      ...(blockedPages > 0 ? { blockedPages } : {}),
       healthScore: combinedHealthScore(latest),
       crawledAt: newest(latest),
     };

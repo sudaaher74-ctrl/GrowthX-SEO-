@@ -199,6 +199,14 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     fixClass: FIX_CLASS.BROKEN_LINK_4XX ?? 'APPROVAL',
     technical: 'Internal anchor href points to a destination returning HTTP 4xx.',
   },
+  FETCH_BLOCKED_SUSPECTED: {
+    title: '{n} pages blocked our site check behind a firewall or rate limit',
+    cost: 'These pages may work normally for human visitors, but automated checks could not read them. If search engines hit the same block, those pages can lose visibility',
+    action:
+      'Ask your web developer or hosting provider to allow verified audit and search bots through your firewall or rate limits, then re-run the site check',
+    fixClass: FIX_CLASS.FETCH_BLOCKED_SUSPECTED ?? 'MANUAL',
+    technical: 'HTTP 401/403/429 response or WAF/anti-bot challenge prevented reading page content.',
+  },
   BROKEN_IMAGE: {
     title: "{n} images don't load",
     cost: 'Visitors see a broken icon where a product photo should be. On a product page this kills the sale',
@@ -327,6 +335,7 @@ const SINGULAR_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\{n\}\s+images\s+don't\b/gi, "1 image doesn't"],
   [/\{n\}\s+pages\s+bounce\b/gi, '1 page bounces'],
   [/\{n\}\s+pages\s+send\b/gi, '1 page sends'],
+  [/\{n\}\s+pages\s+blocked\b/gi, '1 page blocked'],
   [/\{n\}\s+secure\s+pages\s+are\b/gi, '1 secure page is'],
   [/\{n\}\s+page\s+addresses\s+are\b/gi, '1 page address is'],
 ];
