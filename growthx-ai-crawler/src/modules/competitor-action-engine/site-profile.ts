@@ -1,3 +1,5 @@
+import { isBlockedOutcome } from '../crawler/page-outcome';
+
 /**
  * What one crawled site looks like, reduced to the handful of numbers a
  * competitor comparison actually turns on.
@@ -10,13 +12,19 @@ export interface SiteProfile {
   domain: string;
   /** Null for a site that has never been crawled — not the same as a site with no pages. */
   crawledAt: Date | null;
+  /** Reachable, non-blocked 2xx pages. */
   totalPages: number;
+  /** Reachable, non-blocked 2xx pages without a noindex directive. */
+  indexablePages: number;
+  /** Pages blocked or rate-limited by a WAF/firewall (401/403/429 or blockedSuspected). */
+  blockedPages: number;
   /** Pages by `pageType`, which is what makes "they have six city pages" answerable. */
   byType: Record<string, number>;
   pagesMissingMetaDescription: number;
   pagesMissingH1: number;
   pagesNoindex: number;
   pagesWithSchema: number;
+  /** Real 4xx/5xx error pages (404, 410, 5xx) — excluding WAF/rate-limit blocks. */
   brokenLinks: number;
   /**
    * The crawl's own health score, 0-100, or null when the crawl did not
@@ -49,6 +57,8 @@ export interface SiteProfile {
 export const EMPTY_PROFILE: Omit<SiteProfile, 'domain'> = {
   crawledAt: null,
   totalPages: 0,
+  indexablePages: 0,
+  blockedPages: 0,
   byType: {},
   pagesMissingMetaDescription: 0,
   pagesMissingH1: 0,
@@ -64,6 +74,7 @@ export const EMPTY_PROFILE: Omit<SiteProfile, 'domain'> = {
 export interface ProfilePage {
   url: string;
   statusCode: number;
+  blockedSuspected?: boolean;
   title: string | null;
   metaDescription: string | null;
   robotsMeta: string | null;
@@ -76,16 +87,24 @@ export interface ProfilePage {
 /**
  * Folds a site's crawled pages into the comparison shape.
  *
- * Only 2xx pages count towards coverage: a 404 that still carries a title is
- * not a service page anyone can reach, and counting it would invent coverage
- * the customer does not have.
+ * Only non-blocked 2xx pages count towards coverage: a 404 or a soft-200 WAF
+ * challenge page is not a real service page anyone can reach, and counting it
+ * would invent coverage or pollute metadata counts. Similarly, WAF/rate-limit
+ * responses (401/403/429 or blockedSuspected) are tracked in `blockedPages`
+ * rather than miscounted as `brokenLinks`.
  */
 export function buildSiteProfile(
   domain: string,
   pages: ProfilePage[],
   crawl?: { healthScore: number | null; issuesBySeverity: Record<string, number> },
 ): SiteProfile {
-  const reachable = pages.filter((page) => page.statusCode >= 200 && page.statusCode < 300);
+  const reachable = pages.filter(
+    (page) => page.statusCode >= 200 && page.statusCode < 300 && !isBlockedOutcome(page.statusCode, page.blockedSuspected),
+  );
+  const blockedPages = pages.filter((page) => isBlockedOutcome(page.statusCode, page.blockedSuspected)).length;
+  const brokenLinks = pages.filter(
+    (page) => page.statusCode >= 400 && !isBlockedOutcome(page.statusCode, page.blockedSuspected),
+  ).length;
 
   const byType: Record<string, number> = {};
   const exampleUrlByType: Record<string, string> = {};
@@ -111,12 +130,14 @@ export function buildSiteProfile(
     domain,
     crawledAt,
     totalPages: reachable.length,
+    indexablePages: Math.max(0, reachable.length - pagesNoindex),
+    blockedPages,
     byType,
     pagesMissingMetaDescription,
     pagesMissingH1,
     pagesNoindex,
     pagesWithSchema,
-    brokenLinks: pages.filter((page) => page.statusCode >= 400).length,
+    brokenLinks,
     healthScore: crawl?.healthScore ?? null,
     issuesBySeverity: crawl?.issuesBySeverity ?? {},
     exampleUrlByType,
@@ -131,4 +152,9 @@ export function issuesOf(profile: SiteProfile, severity: string): number {
 /** How many pages of a kind a site has, treating absent as zero. */
 export function countOf(profile: SiteProfile, pageType: string): number {
   return profile.byType[pageType] ?? 0;
+}
+
+/** Reachable, non-blocked 2xx pages that do not carry a noindex directive. */
+export function indexableOf(profile: SiteProfile): number {
+  return Math.max(0, profile.totalPages - profile.pagesNoindex);
 }

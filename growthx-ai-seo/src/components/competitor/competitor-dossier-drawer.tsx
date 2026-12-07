@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
@@ -191,7 +192,12 @@ export function CompetitorDossierDrawer({
   const displayName = competitor.name || competitor.label || competitor.domain;
   const reading = competitor.crawlStatus === "RUNNING" || competitor.crawlStatus === "PENDING";
   const health = site?.healthScore ?? competitor.healthScore ?? null;
-  const pagesRead = site?.pagesRead ?? competitor.pagesCrawled ?? (allPages.length || null);
+  const pagesRead = site ? site.pagesRead : competitor.pagesCrawled ?? (allPages.length || null);
+  const notOpened = site?.notOpened ?? null;
+  const refusedCount = notOpened?.refused ?? 0;
+  const erroredCount = notOpened?.errored ?? 0;
+  const noAnswerCount = notOpened?.noAnswer ?? 0;
+  const totalNotOpened = refusedCount + erroredCount + noAnswerCount;
   const healthDelta = health != null && yourHealth != null ? health - yourHealth : null;
   const pagesDelta = pagesRead != null && yourPages != null ? pagesRead - yourPages : null;
   const medianWords = rivalFacts?.advantages?.depth?.theirMedianWords ?? null;
@@ -324,6 +330,27 @@ export function CompetitorDossierDrawer({
           {/* ── TAB 1: OVERVIEW & VERDICT ── */}
           {tab === "overview" && (
             <>
+              {totalNotOpened > 0 && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-3.5 py-2.5 text-[11.5px] text-warning-700">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning-600" />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-warning-700">
+                      Partial crawl: {totalNotOpened.toLocaleString()} {totalNotOpened === 1 ? "URL was" : "URLs were"} not readable
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed">
+                      {[
+                        refusedCount > 0 ? `${refusedCount.toLocaleString()} blocked by firewall/rate limit` : null,
+                        erroredCount > 0 ? `${erroredCount.toLocaleString()} returned 4xx/5xx error` : null,
+                        noAnswerCount > 0 ? `${noAnswerCount.toLocaleString()} timed out` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      . Numbers below reflect only the {(pagesRead ?? 0).toLocaleString()} readable pages.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* 4 Key Stat Tiles */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-brand-200 bg-surface-2/50 p-3.5">
@@ -347,7 +374,7 @@ export function CompetitorDossierDrawer({
                 </div>
 
                 <div className="rounded-xl border border-brand-200 bg-surface-2/50 p-3.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">Pages Crawled</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">Readable Pages</p>
                   <p className="mt-1 font-mono text-xl font-black text-brand-950">
                     {pagesRead != null ? pagesRead.toLocaleString() : "—"}
                   </p>
@@ -657,6 +684,12 @@ export function CompetitorDossierDrawer({
                   <option value="title">Sort: Title (A–Z)</option>
                 </select>
               </div>
+
+              {pagesRead != null && allPages.length > 0 && pagesRead > allPages.length && (
+                <p className="text-[11px] text-brand-500">
+                  Showing the first {allPages.length.toLocaleString()} of {pagesRead.toLocaleString()} readable pages stored from the latest crawl.
+                </p>
+              )}
 
               {/* Page Type Filter Pills */}
               {pageTypeCounts.length > 0 && (

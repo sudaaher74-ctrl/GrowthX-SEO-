@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { buildSiteProfile, ProfilePage, SiteProfile } from './site-profile';
 
-/** How many of a crawl's pages the profile is built from. */
-const PAGE_SAMPLE = 500;
+/** Safety ceiling per crawl job while avoiding arbitrary 500-row truncation on normal sites. */
+const MAX_PROFILE_PAGES = 10_000;
 
 /**
  * Loads a crawled site into the shape every comparison here reads.
@@ -29,26 +29,34 @@ export class SiteProfileLoader {
   }
 
   /**
-   * One site's newest completed crawl, or null when it has never had one.
+   * One site's newest usable completed crawl, or null when it has never had one.
    *
    * Null rather than an empty profile throughout: a site nobody has crawled
    * and a site with nothing on it are different statements, and every caller
    * here has to be able to tell them apart.
    */
   async forWebsite(websiteId: string, domain: string): Promise<SiteProfile | null> {
-    const job = await this.prisma.crawlJob.findFirst({
-      where: { websiteId, status: 'COMPLETED' },
-      orderBy: { finishedAt: 'desc' },
-      select: { id: true, healthScore: true },
-    });
+    const job =
+      (await this.prisma.crawlJob.findFirst({
+        where: { websiteId, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+        orderBy: { finishedAt: 'desc' },
+        select: { id: true, healthScore: true },
+      })) ??
+      (await this.prisma.crawlJob.findFirst({
+        where: { websiteId, status: 'COMPLETED' },
+        orderBy: { finishedAt: 'desc' },
+        select: { id: true, healthScore: true },
+      }));
     if (!job) return null;
 
     const [pages, issues] = await Promise.all([
       this.prisma.page.findMany({
         where: { crawlJobId: job.id },
+        orderBy: { id: 'asc' },
         select: {
           url: true,
           statusCode: true,
+          blockedSuspected: true,
           title: true,
           metaDescription: true,
           robotsMeta: true,
@@ -57,7 +65,7 @@ export class SiteProfileLoader {
           crawledAt: true,
           _count: { select: { schemas: true } },
         },
-        take: PAGE_SAMPLE,
+        take: MAX_PROFILE_PAGES,
       }),
       this.prisma.issue.findMany({
         where: { crawlJobId: job.id, status: 'OPEN' },
@@ -68,6 +76,7 @@ export class SiteProfileLoader {
     const shaped: ProfilePage[] = pages.map((page) => ({
       url: page.url,
       statusCode: page.statusCode,
+      blockedSuspected: page.blockedSuspected,
       title: page.title,
       metaDescription: page.metaDescription,
       robotsMeta: page.robotsMeta,

@@ -80,4 +80,21 @@ describe('seoQualityFindings', () => {
     );
     expect(findings).toEqual([]);
   });
+
+  it('skips health-score lead claims for heavily blocked tiny competitor samples and lowers confidence when your crawl was blocked', () => {
+    const blockedTinyRival = rival('BlockedCo', { healthScore: 98, totalPages: 4, blockedPages: 150 });
+    expect(
+      seoQualityFindings(site('you.com', { healthScore: 55 }), [blockedTinyRival]).filter(
+        (f) => f.metricName === 'health_score',
+      ),
+    ).toEqual([]);
+
+    const findings = seoQualityFindings(
+      site('you.com', { healthScore: 41, totalPages: 365, blockedPages: 2028 }),
+      [rival('Alpha', { healthScore: 85, totalPages: 100, blockedPages: 0 })],
+    );
+    const score = findings.find((f) => f.metricName === 'health_score')!;
+    expect(score.confidence).toBe('LOW');
+    expect(score.detail).toContain('firewall/rate limits');
+  });
 });

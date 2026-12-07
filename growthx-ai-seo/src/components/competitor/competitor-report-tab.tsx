@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronDown, Download, ExternalLink, FileSpreadsheet, FileText, Loader2, Printer } from "lucide-react";
+import { AlertTriangle, Bot, ChevronDown, Download, ExternalLink, FileSpreadsheet, FileText, Loader2, Printer } from "lucide-react";
 import { ActionButton, Panel, Pill, relativeTime } from "@/components/ui/console";
 import { DomainLogo } from "@/components/ui/domain-logo";
 import { ContentIdeasPanels } from "@/components/content/content-ideas-panels";
@@ -175,6 +175,22 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
           </div>
         )}
       </Panel>
+
+      {activeFacts &&
+        ((activeFacts.you?.blockedPages ?? 0) > 0 ||
+          activeFacts.rivals.some((r) => (r.blockedPages ?? 0) > (r.pagesCrawled ?? 0))) && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-4 py-3 text-[12px] text-warning-700">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning-600" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-semibold text-warning-700">Crawl coverage caveat</p>
+              <p className="text-[11.5px] leading-relaxed">
+                {(activeFacts.you?.blockedPages ?? 0) > 0
+                  ? `Your site (${activeFacts.you?.domain}) blocked ${(activeFacts.you?.blockedPages ?? 0).toLocaleString()} URLs during the crawl (${(activeFacts.you?.pagesCrawled ?? 0).toLocaleString()} readable). Comparisons and topic gaps reflect only readable pages.`
+                  : "One or more competitor crawls were partially blocked by firewall/rate limits; comparisons reflect only readable pages."}
+              </p>
+            </div>
+          </div>
+        )}
 
       {!data && liveFacts.data && liveFacts.data.rivals.length > 0 && (() => {
         const rivals = liveFacts.data.rivals;

@@ -52,4 +52,30 @@ describe('ProgrammaticDecompilerService', () => {
     expect(clusters[0].variables[0].exampleValues).toEqual(['pune', 'nashik']);
     expect(clusters[0]).not.toHaveProperty('estimatedMonthlyVisits');
   });
+
+  it('deduplicates repeated URLs across crawls and pins to the latest completed crawl job', async () => {
+    const prisma: any = {
+      website: { findFirst: jest.fn().mockResolvedValue({ id: 'w1', domain: 'client.com' }) },
+      competitorDomain: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'c1', domain: 'rival.com', websiteId: 'w2' }]),
+      },
+      crawlJob: { findFirst: jest.fn().mockResolvedValue({ id: 'job-latest' }) },
+      page: {
+        findMany: jest.fn().mockResolvedValue([
+          { url: 'https://rival.com/locations/pune', title: null, h1: null },
+          { url: 'https://rival.com/locations/pune/', title: null, h1: null },
+          { url: 'https://rival.com/locations/nashik', title: null, h1: null },
+        ]),
+      },
+    };
+    const { scoreboard, clusters } = await new ProgrammaticDecompilerService(prisma).getProgrammaticMatrix('p1');
+
+    expect(prisma.page.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ crawlJobId: 'job-latest', blockedSuspected: false }),
+      }),
+    );
+    expect(scoreboard.totalCompetitorPagesIndexed).toBe(2);
+    expect(clusters[0].pageCount).toBe(2);
+  });
 });

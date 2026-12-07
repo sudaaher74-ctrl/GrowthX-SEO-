@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { canonicalUrl } from '../crawler/canonical-url';
+import { HEALTHY_PAGE } from '../crawler/page-outcome';
 
 export interface ProgrammaticVariable {
   name: string;
@@ -92,13 +94,31 @@ export class ProgrammaticDecompilerService {
       let pages: Array<{ url: string; title: string | null; h1: any }> = [];
 
       if (comp.websiteId) {
-        pages = await this.prisma.page.findMany({
+        const latestJob =
+          typeof (this.prisma as any).crawlJob?.findFirst === 'function'
+            ? await this.prisma.crawlJob.findFirst({
+                where: { websiteId: comp.websiteId, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+                orderBy: { finishedAt: 'desc' },
+                select: { id: true },
+              })
+            : null;
+        const rawPages = await this.prisma.page.findMany({
           where: {
-            crawlJob: { websiteId: comp.websiteId, status: 'COMPLETED' },
-            statusCode: { gte: 200, lt: 300 },
+            ...(latestJob
+              ? { crawlJobId: latestJob.id }
+              : { crawlJob: { websiteId: comp.websiteId, status: 'COMPLETED' } }),
+            ...HEALTHY_PAGE,
           },
           select: { url: true, title: true, h1: true },
-          take: 300,
+          orderBy: { id: 'asc' },
+          take: 2000,
+        });
+        const seen = new Set<string>();
+        pages = rawPages.filter((p) => {
+          const key = canonicalUrl(p.url);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
         });
       }
 

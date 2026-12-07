@@ -91,4 +91,20 @@ describe('RivalSnapshotService.snapshotDomain', () => {
     const callSource = fetcher.fetch.mock.calls.length ? fetcher.fetch : fetcher.fetchPage;
     expect(callSource).toHaveBeenCalledTimes(RivalSnapshotService.MAX_PAGES);
   });
+
+  it('skips WAF-blocked and soft-200 challenge pages and trips circuit breaker after consecutive blocks', async () => {
+    const urls = Array.from({ length: 20 }, (_, i) => `https://rival.in/p${i}`);
+    const { service, prisma, fetcher } = setup({ urls });
+    fetcher.fetch.mockResolvedValue({
+      html: '<html><head><title>Verifying your connection...</title></head><body>Please wait</body></html>',
+      statusCode: 200,
+      blockedSuspected: true,
+    });
+
+    const r = await service.snapshotDomain('rival.in');
+    expect(r.written).toBe(0);
+    expect(r.skippedBlocked).toBe(RivalSnapshotService.MAX_CONSECUTIVE_BLOCKS);
+    expect(fetcher.fetch).toHaveBeenCalledTimes(RivalSnapshotService.MAX_CONSECUTIVE_BLOCKS);
+    expect(prisma.rivalPageSnapshot.create).not.toHaveBeenCalled();
+  });
 });

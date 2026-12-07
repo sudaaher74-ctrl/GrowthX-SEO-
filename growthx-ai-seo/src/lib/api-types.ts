@@ -3175,6 +3175,7 @@ export interface IntelReportRival {
   domain: string;
   crawledAt: string | null;
   pagesCrawled: number | null;
+  blockedPages?: number;
   aiMentions: number | null;
   googleRating: number | null;
   googleReviews: number | null;
@@ -3198,7 +3199,7 @@ export interface IntelReportGap {
 export interface CompetitorIntelReport {
   generatedAt: string;
   facts: {
-    you: { name: string; domain: string; crawledAt: string | null; pagesCrawled: number | null } | null;
+    you: { name: string; domain: string; crawledAt: string | null; pagesCrawled: number | null; blockedPages?: number } | null;
     aiAnswers: { asked: number; namedYou: number };
     rivals: IntelReportRival[];
     notIncluded: string[];

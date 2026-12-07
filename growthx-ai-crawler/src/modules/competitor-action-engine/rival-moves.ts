@@ -54,8 +54,17 @@ const EXPANDED_WORDS = 150;
 const ok = (status: number) => status >= 200 && status < 300;
 const headline = (s: Pick<SnapshotRow, 'title' | 'h1'>) => (s.title ?? s.h1 ?? '').trim();
 
-const errorHeadline = /^(?:(?:error|http)\s+)?(?:40[134]|429|50[0-4])(?:\s|$)|^(?:access denied|forbidden|bad gateway|service unavailable)$/i;
-const readable = (row: SnapshotRow) => ok(row.statusCode) && ![row.title, row.h1].some(value => errorHeadline.test(value?.trim() ?? ''));
+const errorHeadline =
+  /^(?:(?:error|http)\s+)?(?:40[134]|429|50[0-4])(?:\s|$)|^(?:access denied|access to this page has been denied|forbidden|bad gateway|service unavailable|request blocked|just a moment\.{0,3}|verifying your connection\.{0,3}|checking your browser(?:\s+before\s+accessing)?|attention required!?|security check|verify you are human|are you a robot\??|robot or human\??|pardon our interruption|please wait\.{0,3}|one more step|enable javascript and cookies)/i;
+
+export function isChallengeOrErrorHeadline(value: string | null | undefined): boolean {
+  const trimmed = value?.trim() ?? '';
+  if (!trimmed) return false;
+  return errorHeadline.test(trimmed) || /\battention required!\s*\|\s*cloudflare\b/i.test(trimmed);
+}
+
+const readable = (row: SnapshotRow) =>
+  ok(row.statusCode) && ![row.title, row.h1].some((value) => isChallengeOrErrorHeadline(value));
 
 /**
  * Moves between consecutive snapshots of each page.
@@ -170,7 +179,7 @@ export function movesFromCrawls(
     if (!prev) {
       if (trustAdds) moves.push(base('NEW_PAGE', page));
     }
-    else if (prev.title && page.title && ![prev.title, page.title].some(t => errorHeadline.test(t.trim())) && prev.title.trim().toLowerCase() !== page.title.trim().toLowerCase()) {
+    else if (prev.title && page.title && ![prev.title, page.title].some((t) => isChallengeOrErrorHeadline(t)) && prev.title.trim().toLowerCase() !== page.title.trim().toLowerCase()) {
       moves.push({ ...base('RETITLED', page), from: prev.title, to: page.title });
     }
   }

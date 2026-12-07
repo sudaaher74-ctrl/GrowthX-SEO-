@@ -21,11 +21,19 @@ export type PageOutcome =
   /** Nothing answered at all: DNS, timeout, connection reset. */
   | 'noAnswer';
 
+export function isBlockedOutcome(statusCode: number | null | undefined, blockedSuspected: boolean | null | undefined): boolean {
+  if (blockedSuspected) return true;
+  return statusCode === 401 || statusCode === 403 || statusCode === 429;
+}
+
 export function pageOutcome(statusCode: number | null | undefined, blockedSuspected: boolean | null | undefined): PageOutcome {
-  if (blockedSuspected) return 'refused';
+  if (isBlockedOutcome(statusCode, blockedSuspected)) return 'refused';
   if (typeof statusCode !== 'number' || statusCode < 200) return 'noAnswer';
   return statusCode < 400 ? 'opened' : 'errored';
 }
 
 /** Prisma `where` for the pages `pageOutcome` calls opened. */
 export const OPENED_PAGE = { statusCode: { gte: 200, lt: 400 }, blockedSuspected: false } as const;
+
+/** Prisma `where` for healthy 2xx pages that were not blocked by a WAF/challenge. */
+export const HEALTHY_PAGE = { statusCode: { gte: 200, lt: 300 }, blockedSuspected: false } as const;

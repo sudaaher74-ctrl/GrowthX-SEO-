@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { FULL_CRAWL } from '../crawler/crawl-selection';
+import { HEALTHY_PAGE, OPENED_PAGE } from '../crawler/page-outcome';
 import { PrismaService } from '../../database/prisma.service';
 import { CrawlerService } from '../crawler/crawler.service';
 import { PageType } from '../crawler/page-type';
@@ -397,7 +398,7 @@ export class CompetitorCrawlService {
 
   private async pagesFor(crawlJobId: string) {
     const pages = await this.prisma.page.findMany({
-      where: { crawlJobId, statusCode: { gte: 200, lt: 300 } },
+      where: { crawlJobId, ...HEALTHY_PAGE },
       select: { url: true, title: true, pageType: true },
     });
 
@@ -466,12 +467,12 @@ export class CompetitorCrawlService {
     return this.prisma.page.findMany({
       where: {
         crawlJobId: job.id,
-        statusCode: { gte: 200, lt: 300 },
+        ...HEALTHY_PAGE,
         ...(options.pageType ? { pageType: options.pageType } : {}),
       },
       select: { url: true, title: true, metaDescription: true, h1: true, h2: true, pageType: true, wordCount: true, statusCode: true, responseTimeMs: true },
       orderBy: { url: 'asc' },
-      take: Math.min(options.limit ?? 100, 300),
+      take: Math.min(options.limit ?? 300, 500),
     });
   }
 
@@ -528,8 +529,12 @@ export class CompetitorCrawlService {
           const key = i.dedupKey || `${i.affectedUrl}::${i.issueType}`;
           if (!uniqueMap.has(key)) uniqueMap.set(key, i);
         }
+        const openedPagesCount =
+          typeof (this.prisma as any).page?.count === 'function'
+            ? await this.prisma.page.count({ where: { crawlJobId: job.id, ...OPENED_PAGE } })
+            : job.pagesCrawled || 1;
         const scoreRes = calculateHealthScore({
-          pagesCrawled: job.pagesCrawled || 1,
+          pagesCrawled: Math.max(1, openedPagesCount || 1),
           issues: Array.from(uniqueMap.values()).map((i) => ({
             severity: i.severity,
             confidence: i.confidence || 'CONFIRMED',

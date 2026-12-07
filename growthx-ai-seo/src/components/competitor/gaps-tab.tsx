@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { PlanModal } from "@/components/competitor/plan-modal";
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   Zap,
   ExternalLink,
   Loader2,
@@ -356,6 +357,21 @@ export function GapsTab({
         </div>
       ) : (
         <>
+          {((facts.data?.you?.blockedPages ?? 0) > 0 ||
+            rivals.some((r) => (r.blockedPages ?? 0) > (r.pagesCrawled ?? 0))) && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-4 py-3 text-[12px] text-warning-700">
+              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning-600" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold text-warning-700">Partial crawl coverage detected</p>
+                <p className="text-[11.5px] leading-relaxed">
+                  {(facts.data?.you?.blockedPages ?? 0) > 0
+                    ? `Your site (${facts.data?.you?.domain}) had ${(facts.data?.you?.blockedPages ?? 0).toLocaleString()} URLs blocked by firewall/rate limits (${(facts.data?.you?.pagesCrawled ?? 0).toLocaleString()} readable). Some "missing topics" below may already exist on pages our crawler could not read.`
+                    : "One or more competitors blocked a majority of crawl requests. Gap counts reflect only the pages that could be read."}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* ── COMPACT CLICKABLE KPI STRIP (Acts as Quick Filter) ── */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <GapMetricCard

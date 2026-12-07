@@ -22,6 +22,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { VisibilityWorkflowService } from './visibility-workflow.service';
 import { AiVisibilityInsightsService } from './ai-visibility-insights.service';
 import { SubscriptionQuotaService } from '../organizations/subscription-quota.service';
+import { OPENED_PAGE, pageOutcome } from '../crawler/page-outcome';
+import { PAGE_TYPE_LABELS } from '../crawler/page-type';
 
 @Controller(['api/projects/:projectId/ai-visibility', 'projects/:projectId/ai-visibility'])
 @UseGuards(JwtAuthGuard)
@@ -345,17 +347,58 @@ export class AiVisibilityController {
 
   @Get('competitors')
   async listCompetitors(@Param('projectId') projectId: string) {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      include: { competitors: true },
+    const competitors = await this.prisma.competitorDomain.findMany({
+      where: { projectId },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        website: {
+          select: {
+            crawlJobs: {
+              orderBy: { createdAt: 'desc' },
+              take: 5,
+              select: {
+                id: true,
+                status: true,
+                healthScore: true,
+                pagesCrawled: true,
+                errorMessage: true,
+                finishedAt: true,
+              },
+            },
+          },
+        },
+      },
     });
-    return project?.competitors || [];
+
+    return Promise.all(
+      competitors.map(async ({ website, ...comp }) => {
+        const jobs = website?.crawlJobs ?? [];
+        const latest = jobs[0] ?? null;
+        const completed =
+          jobs.find((job) => job.status === 'COMPLETED' && job.pagesCrawled > 0) ??
+          jobs.find((job) => job.status === 'COMPLETED') ??
+          null;
+        const openedCount = completed
+          ? await this.prisma.page.count({ where: { crawlJobId: completed.id, ...OPENED_PAGE } })
+          : undefined;
+
+        return {
+          ...comp,
+          crawlStatus: latest?.status,
+          crawlError: latest?.status === 'FAILED' ? latest.errorMessage ?? 'Crawl failed' : null,
+          healthScore: completed?.healthScore ?? null,
+          pagesCrawled: openedCount,
+          rating: comp.localRating ?? null,
+          reviewCount: comp.localReviewCount ?? null,
+        };
+      }),
+    );
   }
 
   /**
    * Website coverage for the Battleground panel. This path is called by the
    * frontend directly; returning real crawl data here avoids a 404 and keeps
-   * unmeasured pages distinct from a site that has no pages.
+   * unmeasured or WAF-refused pages distinct from healthy opened pages.
    */
   @Get('competitors/websites')
   async listCompetitorWebsites(@Param('projectId') projectId: string) {
@@ -375,7 +418,7 @@ export class AiVisibilityController {
       this.prisma.competitorDomain.findMany({
         where: { projectId },
         orderBy: { createdAt: 'asc' },
-        take: 5,
+        take: 20,
         select: { id: true, domain: true, name: true, label: true, localRating: true, localReviewCount: true,
           website: { select: { id: true, domain: true, crawlJobs: {
             orderBy: { createdAt: 'desc' },
@@ -397,16 +440,68 @@ export class AiVisibilityController {
     ) => {
       const jobs = website?.crawlJobs ?? [];
       const latest = jobs[0] ?? null;
-      const completed = jobs.find((job) => job.status === 'COMPLETED') ?? null;
+      const completed =
+        jobs.find((job) => job.status === 'COMPLETED' && (job._count.pages > 0 || job.pagesCrawled > 0)) ??
+        jobs.find((job) => job.status === 'COMPLETED') ??
+        null;
       const active = latest?.status === 'RUNNING' || latest?.status === 'PENDING';
-      const pageTypes = completed
-        ? await this.prisma.page.groupBy({
-            by: ['pageType'],
-            where: { crawlJobId: completed.id },
-            _count: { _all: true },
-          })
-        : [];
-      const pagesRead = completed?._count.pages ?? null;
+
+      let pagesRead: number | null = null;
+      let notOpened: { refused: number; errored: number; noAnswer: number } | null = null;
+      const pageTypeCounts = new Map<string, number>();
+
+      if (completed && completed._count.pages > 0) {
+        const grouped = await this.prisma.page.groupBy({
+          by: ['statusCode', 'blockedSuspected', 'pageType'],
+          where: { crawlJobId: completed.id },
+          _count: { _all: true },
+        });
+
+        let opened = 0;
+        let refused = 0;
+        let errored = 0;
+        let noAnswer = 0;
+
+        for (const row of grouped) {
+          const count = row._count._all;
+          const outcome = pageOutcome(row.statusCode, row.blockedSuspected);
+          if (outcome === 'opened') {
+            opened += count;
+            pageTypeCounts.set(row.pageType, (pageTypeCounts.get(row.pageType) ?? 0) + count);
+          } else if (outcome === 'refused') {
+            refused += count;
+          } else if (outcome === 'errored') {
+            errored += count;
+          } else {
+            noAnswer += count;
+          }
+        }
+
+        pagesRead = opened;
+        notOpened = { refused, errored, noAnswer };
+      }
+
+      let pagesSoFar: number | null = null;
+      let notOpenedSoFar: number | null = null;
+      if (active && latest) {
+        const activeGrouped = await this.prisma.page.groupBy({
+          by: ['statusCode', 'blockedSuspected'],
+          where: { crawlJobId: latest.id },
+          _count: { _all: true },
+        });
+        let openedActive = 0;
+        let blockedOrFailedActive = 0;
+        for (const row of activeGrouped) {
+          const count = row._count._all;
+          if (pageOutcome(row.statusCode, row.blockedSuspected) === 'opened') {
+            openedActive += count;
+          } else {
+            blockedOrFailedActive += count;
+          }
+        }
+        pagesSoFar = openedActive;
+        notOpenedSoFar = blockedOrFailedActive;
+      }
 
       return {
         role,
@@ -416,22 +511,26 @@ export class AiVisibilityController {
         status: active
           ? latest.status === 'RUNNING' ? 'READING' : 'QUEUED'
           : latest?.status === 'FAILED' && !completed ? 'FAILED'
-          : completed ? (latest?.status === 'FAILED' ? 'FAILED' : 'READ')
+          : completed ? 'READ'
           : 'WAITING',
         pagesRead,
-        // Not-opened counts require the crawl frontier; leave them unknown when
-        // the historical frontier has been pruned instead of reporting a guess.
-        notOpened: null,
-        pagesSoFar: active ? latest.pagesCrawled : null,
-        notOpenedSoFar: active ? Math.max(0, latest.pagesDiscovered - latest.pagesCrawled) : null,
+        notOpened,
+        pagesSoFar,
+        notOpenedSoFar,
         readingStartedAt: active ? latest.startedAt?.toISOString() ?? null : null,
         lastReadAt: completed?.finishedAt?.toISOString() ?? null,
         error: latest?.status === 'FAILED' ? latest.errorMessage : null,
         healthScore: completed?.healthScore ?? null,
         rating,
         reviewCount,
-        pageTypes: pageTypes
-          .map((row) => ({ type: row.pageType, label: row.pageType.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase()), count: row._count._all }))
+        pageTypes: [...pageTypeCounts.entries()]
+          .map(([type, count]) => ({
+            type,
+            label:
+              PAGE_TYPE_LABELS[type] ??
+              type.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase()),
+            count,
+          }))
           .sort((a, b) => b.count - a.count),
       };
     };
