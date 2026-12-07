@@ -10,8 +10,14 @@ $prefs = (& $tailscale debug prefs) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $prefs.ForceDaemon -ne $true) { throw 'Unattended networking was not verified; do not reboot.' }
 $network = (& $tailscale status --json) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $network.BackendState -ne 'Running') { throw 'Tailscale is not connected; do not reboot.' }
-Set-Service -Name sshd -StartupType Automatic
 Set-Service -Name Tailscale -StartupType Automatic
+# sshd binds the Tailscale address. At boot that address can arrive after the
+# service's first start attempt, causing "Cannot bind any address" (event 7034).
+# Delay the initial start and retry a transient failure without rebooting.
+& sc.exe config sshd start= delayed-auto | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not set delayed SSH startup.' }
+& sc.exe failure sshd reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not configure SSH service recovery.' }
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest
 $action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\wsl.exe' -Argument '-d Ubuntu-24.04 -u root -- /usr/local/sbin/reigel-worker-supervisor /etc/reigel-worker'
 $trigger = New-ScheduledTaskTrigger -AtStartup

@@ -84,12 +84,19 @@ Linux capabilities; only the host supervisor can access its SSH private key.
 
 ### Current reboot result
 
-The approved single reboot on 6 December exposed an access gap: IMMUNITY09 did
-not return over Tailscale or its known LAN SSH address. Its task, dependency
-checks and owned-page test passed before reboot, but unattended recovery has
-not passed. The unattended-networking guard above is prepared in source and
-must be installed once access returns. Do not perform another reboot without
-new approval. IMMUNITY03 remains the production API/worker host.
+The approved reboot on 6 December exposed an access gap: IMMUNITY09 did not
+return over Tailscale until Windows sign-in. On 7 December, enabling unattended
+Tailscale restored networking before sign-in, but SSH still failed: its fixed
+Tailscale-IP bind ran before the address was ready, then exited with Windows
+event 7034 and OpenSSH "Cannot bind any address."
+
+Delayed SSH startup and service recovery were applied from this script. A
+separately approved final 7 December reboot then passed without Windows
+sign-in: Tailscale and SSH returned, the S4U boot task stayed Running, WSL was
+already running, and the crawl-only worker started within a minute of boot.
+The database, Redis and shared snapshot readiness probe passed after reboot;
+the public site and API both returned HTTP 200. No further reboot is authorized
+by those completed approvals. IMMUNITY03 remains the production API/worker host.
 
 ### Production storage dependency
 
