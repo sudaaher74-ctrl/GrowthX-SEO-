@@ -284,7 +284,9 @@ export function renderMonthlyReportHtml(
     {
       label: 'AI Mention Share',
       value: kpis.aiCitationSharePct != null ? `${kpis.aiCitationSharePct}%` : '—',
-      sub: '<span class="kpi-note">ChatGPT, Gemini, Perplexity</span>',
+      sub: kpis.aiCitationSharePct != null
+        ? '<span class="kpi-note">Across checked AI assistants</span>'
+        : '<span class="kpi-note">Not measured yet</span>',
     },
     {
       label: 'Referring Domains',
@@ -297,9 +299,9 @@ export function renderMonthlyReportHtml(
       sub: '<span class="kpi-note">Confirmed live on site</span>',
     },
     {
-      label: 'Issues Prevented',
+      label: 'Regressions Detected',
       value: fmtNum(kpis.regressions ?? 0),
-      sub: kpis.rollbacks ? `<span class="kpi-note">${fmtNum(kpis.rollbacks)} rolled back safely</span>` : '<span class="kpi-note">Regression guard active</span>',
+      sub: kpis.rollbacks ? `<span class="kpi-note">${fmtNum(kpis.rollbacks)} rolled back safely</span>` : '<span class="kpi-note">Regression guard monitoring</span>',
     },
   ];
 

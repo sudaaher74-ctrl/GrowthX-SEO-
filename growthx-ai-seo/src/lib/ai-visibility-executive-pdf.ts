@@ -57,10 +57,15 @@ function renderAssistantChartSvg(byAssistant: VisibilityReport["byAssistant"]): 
   </div>`;
 }
 
-function isOwnVoice(item: { domain: string | null; label: string }, ownDomain: string): boolean {
-  if (item.domain == null) return true;
+function isOwnVoice(item: { domain: string | null; label: string; isOwn?: boolean }, ownDomain: string): boolean {
+  if (item.isOwn === true) return true;
+  if (item.isOwn === false) return false;
   const norm = (s: string) => s.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
-  return Boolean(ownDomain && norm(item.domain) === norm(ownDomain));
+  if (item.domain != null) {
+    return Boolean(ownDomain && norm(item.domain) === norm(ownDomain));
+  }
+  const ownSlug = norm(ownDomain).split(".")[0] ?? "";
+  return Boolean(ownSlug && ownSlug.length >= 3 && item.label.toLowerCase().replace(/[^a-z0-9]/g, "").includes(ownSlug));
 }
 
 function renderShareOfVoiceSvg(sov: VisibilityReport["shareOfVoice"], ownDomain: string): string {
@@ -110,6 +115,8 @@ export function renderAiVisibilityExecutivePrintHtml(opts: {
   const grade = aiGrade(citationPct, checked);
   const questions = qa?.questions ?? [];
   const missed = questions.filter((q) => q.outcome === "NOT_CITED");
+  const citedQuestions = questions.filter((q) => q.outcome === "CITED");
+  const pendingQuestions = Math.max(0, questions.length - missed.length - citedQuestions.length);
   const dateLabel = (ins?.generatedAt || new Date().toISOString()).slice(0, 10);
 
   const sections: string[] = [];
@@ -138,7 +145,7 @@ export function renderAiVisibilityExecutivePrintHtml(opts: {
       {
         label: "Buyer Prompts Audited",
         value: fmtNum(questions.length),
-        sub: `${missed.length} missed · ${questions.length - missed.length} cited`,
+        sub: `${citedQuestions.length} cited · ${missed.length} missed${pendingQuestions > 0 ? ` · ${pendingQuestions} pending` : ""}`,
       },
       {
         label: "Rivals Cited in AI",

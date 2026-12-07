@@ -506,7 +506,9 @@ export class MonthlyReportsService {
     const wins: string[] = [];
     for (const w of confirmedWins.slice(0, 3)) wins.push(w.title);
     if (newLinks.length > 0) wins.push(`${newLinks.length} new backlink source${newLinks.length === 1 ? '' : 's'} discovered this month.`);
-    if (latestCrawl?.healthScore != null) wins.push(`Website technical health measured at ${latestCrawl.healthScore}/100 across ${latestCrawl.pagesCrawled} crawled pages.`);
+    if (latestCrawl?.healthScore != null && latestCrawl.healthScore >= 80) {
+      wins.push(`Website technical health measured at ${latestCrawl.healthScore}/100 across ${latestCrawl.pagesCrawled} crawled pages.`);
+    }
 
     const workCompleted: string[] = [];
     if (verifiedEvents.length > 0) {

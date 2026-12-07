@@ -145,7 +145,8 @@ export function renderPlaybookHtml(playbook?: ReportGrowthPlaybook | null): stri
 
   if (playbook.possibilities.length > 0) {
     parts.push(`
-      <h2 class="sec-title">Modeled 30 / 60 / 90-Day Growth Scenarios <span class="sec-tag">Directional · Grounded in Baseline</span></h2>
+      <h2 class="sec-title">Modeled 30 / 60 / 90-Day Growth Scenarios <span class="sec-tag">Illustrative · Not Guaranteed Forecasts</span></h2>
+      <p style="font-size:9.5px;color:rgb(100,116,139);margin:-4px 0 8px;">These directional scenarios illustrate possible outcomes assuming confirmed technical fixes are shipped; actual traffic, rankings, and conversions require Search Console and Analytics tracking.</p>
       <div class="grid-3">
         ${playbook.possibilities
           .map((sc) => {

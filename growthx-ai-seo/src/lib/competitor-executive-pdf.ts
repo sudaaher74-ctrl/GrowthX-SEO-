@@ -14,9 +14,11 @@ import {
 
 function competitiveGrade(facts: CompetitorIntelReport["facts"]): { letter: string; label: string } {
   const youPages = facts.you?.pagesCrawled ?? 0;
-  const maxRivalPages = Math.max(...facts.rivals.map((r) => r.pagesCrawled ?? 0), 0);
-  const missingTotal = facts.rivals.reduce((s, r) => s + (r.advantages?.missingTopicsTotal ?? 0), 0);
+  const crawledRivals = facts.rivals.filter((r) => r.advantages != null);
   if (facts.rivals.length === 0) return { letter: "—", label: "Add Rivals" };
+  if (crawledRivals.length === 0) return { letter: "—", label: "Crawl Required" };
+  const maxRivalPages = Math.max(...crawledRivals.map((r) => r.pagesCrawled ?? 0), 0);
+  const missingTotal = crawledRivals.reduce((s, r) => s + (r.advantages?.missingTopicsTotal ?? 0), 0);
   if (youPages >= maxRivalPages && missingTotal <= 5) return { letter: "A", label: "Category Leader" };
   if (missingTotal <= 15) return { letter: "B", label: "Strong Challenger" };
   if (missingTotal <= 40) return { letter: "C", label: "Content & Area Gaps" };
@@ -54,7 +56,7 @@ function renderSiteFootprintSvg(facts: CompetitorIntelReport["facts"]): string {
   return `
   <div class="chart-card">
     <div class="chart-title">Audited Site Footprint — Your Website vs. Tracked Rivals</div>
-    <div class="chart-sub">Emerald marks your website; slate bars compare indexed/crawled page scale across competitors</div>
+    <div class="chart-sub">Emerald marks your website; slate bars compare healthy crawled page scale across competitors</div>
     <svg viewBox="0 0 520 ${h}" width="100%" height="${h}" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-top:8px;">
       ${rows}
     </svg>

@@ -234,13 +234,13 @@ export class CompetitorIntelReportService {
     const website = project?.websites[0];
     if (website) {
       const job = await this.latestCrawl(website.id);
+      yourPages = job ? await this.pagesOf(job.id) : null;
       you = {
         name: project?.name ?? website.domain,
         domain: website.domain,
         crawledAt: job?.finishedAt?.toISOString() ?? null,
-        pagesCrawled: job?.pagesCrawled ?? null,
+        pagesCrawled: yourPages ? yourPages.length : (job?.pagesCrawled ?? null),
       };
-      yourPages = job ? await this.pagesOf(job.id) : null;
     }
 
     const mentions = await this.aiMentions(projectId, project?.name, website ? [website.domain] : []);
@@ -286,7 +286,7 @@ export class CompetitorIntelReportService {
         name: r.competitor.name,
         domain: r.competitor.domain,
         crawledAt: r.crawl.crawledAt,
-        pagesCrawled: r.crawl.pagesCrawled,
+        pagesCrawled: theirPages ? theirPages.length : r.crawl.pagesCrawled,
         aiMentions: mentions.asked ? (mentions.byDomain.get(normalizeDomain(c.domain)) ?? 0) : null,
         googleRating: hasReviews ? (c.localRating ?? null) : null,
         googleReviews: hasReviews ? c.localReviewCount : null,

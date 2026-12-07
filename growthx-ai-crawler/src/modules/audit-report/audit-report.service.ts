@@ -422,7 +422,7 @@ Return JSON exactly in this shape:
       "title": "the problem in plain words",
       "priority": "high|medium|low",
       "whatIsWrong": "what is wrong, with the number of pages and an example address",
-      "whyItMatters": "how it loses this specific business real customers, orders, or local visibility on Google",
+      "whyItMatters": "factual technical impact on search crawlability, snippet clarity, or user experience — never claim visitors are leaving, bounce rates are high, or Google is penalizing the site unless analytics/Search Console data confirms it",
       "steps": ["step 1", "step 2", "step 3"],
       "whoCanFix": "you|developer",
       "effort": "low|medium|high",

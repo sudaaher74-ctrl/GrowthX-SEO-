@@ -3063,7 +3063,9 @@ export interface WebsiteAuditReport {
   facts: {
     site: { name: string; domain: string; crawledAt: string | null; healthScore: number | null } | null;
     pages: {
+      attempted?: number;
       read: number;
+      blocked?: number;
       broken: number;
       slow: number;
       averageResponseMs: number | null;
