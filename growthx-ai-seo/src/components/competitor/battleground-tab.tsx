@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowUpRight,
   BarChart3,
   Crown,
@@ -99,7 +100,8 @@ export function BattlegroundTab({
   const sites = useMemo(() => websitesQuery.data?.sites ?? [], [websitesQuery.data]);
   const youSite = sites.find((s) => s.role === "you");
   const yourHealth = youSite?.healthScore ?? (ourFigures?.healthScore != null ? Math.round(ourFigures.healthScore) : null);
-  const yourPages = youSite?.pagesRead ?? ourFigures?.pagesCrawled ?? null;
+  const yourPages = youSite ? youSite.pagesRead : ourFigures?.pagesCrawled ?? null;
+  const yourBlocked = youSite?.notOpened?.refused ?? 0;
 
   const aiAnswers = advantagesQuery.data?.aiAnswers;
   const yourAiSharePct =
@@ -153,9 +155,12 @@ export function BattlegroundTab({
     for (const c of rivals) {
       const s = sites.find((x) => x.competitorId === c.id || x.domain === c.domain);
       const h = s?.healthScore ?? c.healthScore ?? null;
-      if (h != null) scored.push({ id: c.id, score: h });
+      const refused = s?.notOpened?.refused ?? 0;
+      const opened = s?.pagesRead ?? c.pagesCrawled ?? 0;
+      const unreliableSample = refused > opened && opened < 10;
+      if (h != null && !unreliableSample) scored.push({ id: c.id, score: h });
       const gapCount = gapsByDomain.get(c.domain.toLowerCase())?.total ?? 0;
-      const threatWeight = (h ?? 0) + gapCount * 2;
+      const threatWeight = (unreliableSample ? 0 : h ?? 0) + gapCount * 2;
       if (threatWeight > topScore) {
         topScore = threatWeight;
         topRival = c;
@@ -169,6 +174,20 @@ export function BattlegroundTab({
       strongestRival: topRival,
     };
   }, [yourHealth, rivals, sites, gapsByDomain]);
+
+  const blockedSitesSummary = useMemo(() => {
+    const list: Array<{ name: string; refused: number; read: number }> = [];
+    if (youSite && (youSite.notOpened?.refused ?? 0) > 0) {
+      list.push({ name: brand || domain || "Your site", refused: youSite.notOpened!.refused, read: youSite.pagesRead ?? 0 });
+    }
+    for (const c of rivals) {
+      const s = sites.find((x) => x.competitorId === c.id || x.domain === c.domain);
+      if (s && (s.notOpened?.refused ?? 0) > 0) {
+        list.push({ name: c.name || c.label || c.domain, refused: s.notOpened!.refused, read: s.pagesRead ?? 0 });
+      }
+    }
+    return list;
+  }, [youSite, brand, domain, rivals, sites]);
 
   const toggleRival = (id: string) => {
     const current = selectedIds;
@@ -237,7 +256,11 @@ export function BattlegroundTab({
             )}
           </div>
           <p className="mt-1 text-[11px] text-brand-500 truncate">
-            {yourPages != null ? `${yourPages.toLocaleString()} pages audited` : "Run Website Audit for baseline"}
+            {yourPages != null
+              ? yourBlocked > 0
+                ? `${yourPages.toLocaleString()} readable · ${yourBlocked.toLocaleString()} blocked`
+                : `${yourPages.toLocaleString()} readable pages audited`
+              : "Run Website Audit for baseline"}
           </p>
         </div>
 
@@ -386,6 +409,24 @@ export function BattlegroundTab({
         </span>
       </div>
 
+      {/* ── PARTIAL / FIREWALL-BLOCKED CRAWL NOTICE ── */}
+      {blockedSitesSummary.length > 0 && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-4 py-3 text-[12px] text-warning-700">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning-600" />
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-semibold text-warning-700">
+              Firewall or rate-limit blocking affected {blockedSitesSummary.length === 1 ? "1 crawl" : `${blockedSitesSummary.length} crawls`}
+            </p>
+            <p className="text-[11.5px] leading-relaxed text-warning-700">
+              {blockedSitesSummary
+                .map((b) => `${b.name} (${b.read.toLocaleString()} readable, ${b.refused.toLocaleString()} blocked)`)
+                .join(" · ")}
+              . Page counts, gaps, and health score comparisons below only reflect readable pages — blocked URLs are excluded from page totals.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* ── UNIFIED COMPETITIVE INTELLIGENCE MATRIX (Replaces 2 Duplicate Sections) ── */}
       {rivals.length > 0 && (
         <>
@@ -475,9 +516,19 @@ export function BattlegroundTab({
                     </td>
                     <td className="px-3 py-3.5">
                       <div className="space-y-1">
-                        <span className="font-mono text-[12.5px] font-semibold text-brand-950">
-                          {yourPages != null ? `${yourPages.toLocaleString()} pages` : "—"}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[12.5px] font-semibold text-brand-950">
+                            {yourPages != null ? `${yourPages.toLocaleString()} pages` : "—"}
+                          </span>
+                          {yourBlocked > 0 && (
+                            <span
+                              className="rounded-md bg-warning-50 border border-warning-200/70 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-warning-700"
+                              title={`${yourBlocked.toLocaleString()} URLs were blocked by firewall/rate limits`}
+                            >
+                              {yourBlocked.toLocaleString()} blocked
+                            </span>
+                          )}
+                        </div>
                         <InlineArchitectureBar pageTypes={youSite?.pageTypes ?? []} />
                       </div>
                     </td>
@@ -503,7 +554,8 @@ export function BattlegroundTab({
                     const name = c.name || c.label || c.domain;
                     const site = sites.find((s) => s.competitorId === c.id || s.domain === c.domain);
                     const health = site?.healthScore ?? c.healthScore ?? null;
-                    const pages = site?.pagesRead ?? c.pagesCrawled ?? null;
+                    const pages = site ? site.pagesRead : c.pagesCrawled ?? null;
+                    const rivalBlocked = site?.notOpened?.refused ?? 0;
                     const reading = c.crawlStatus === "RUNNING" || c.crawlStatus === "PENDING";
                     const healthDelta = health != null && yourHealth != null ? health - yourHealth : null;
                     const pagesDelta = pages != null && yourPages != null ? pages - yourPages : null;
@@ -594,6 +646,14 @@ export function BattlegroundTab({
                                 {pagesDelta != null && pagesDelta > 0 && (
                                   <span className="rounded-md bg-warning-50 border border-warning-200/60 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-warning-700">
                                     +{pagesDelta.toLocaleString()}
+                                  </span>
+                                )}
+                                {rivalBlocked > 0 && (
+                                  <span
+                                    className="rounded-md bg-warning-50 border border-warning-200/70 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-warning-700"
+                                    title={`${rivalBlocked.toLocaleString()} URLs were blocked by firewall/rate limits`}
+                                  >
+                                    {rivalBlocked.toLocaleString()} blocked
                                   </span>
                                 )}
                               </div>

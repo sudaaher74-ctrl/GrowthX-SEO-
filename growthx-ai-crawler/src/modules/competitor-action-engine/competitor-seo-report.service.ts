@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { SiteProfile, countOf, issuesOf } from './site-profile';
+import { SiteProfile, countOf, indexableOf, issuesOf } from './site-profile';
 import { SiteProfileLoader } from './site-profile.loader';
 import { PAGE_TYPE_LABELS } from '../crawler/page-type';
 
@@ -125,6 +125,18 @@ export class CompetitorSeoReportService {
           'The next crawl records one.',
       );
     }
+    if (theirs && theirs.blockedPages > 0) {
+      notes.push(
+        `${competitor.domain} blocked or rate-limited ${theirs.blockedPages} URL(s) during the crawl ` +
+          `(${theirs.totalPages} healthy pages were read). Coverage and comparisons reflect only readable pages.`,
+      );
+    }
+    if (yours && yours.blockedPages > 0) {
+      notes.push(
+        `Your site (${yours.domain}) blocked or rate-limited ${yours.blockedPages} URL(s) during the crawl ` +
+          `(${yours.totalPages} healthy pages were read), so some gaps may reflect pages the crawler could not reach.`,
+      );
+    }
 
     return {
       competitor: {
@@ -246,9 +258,9 @@ const COMPARISON_ROWS: Array<{
   },
   {
     label: 'Indexable pages',
-    whatItMeans: 'How much of the site a crawler could reach and read.',
+    whatItMeans: 'Reachable, unblocked pages without a noindex tag that a crawler could read.',
     higherIsBetter: true,
-    read: (p) => p.totalPages,
+    read: (p) => indexableOf(p),
   },
   {
     label: 'Service pages',
@@ -319,10 +331,14 @@ export function verdictFor(theirs: SiteProfile | null, yours: SiteProfile | null
   }
 
   const gap = theirs.healthScore - yours.healthScore;
+  const blockedCaveat =
+    theirs.blockedPages > theirs.totalPages || yours.blockedPages > yours.totalPages
+      ? ' Note: one or both crawls were heavily restricted by firewall/rate limits, so treat score differences cautiously.'
+      : '';
   if (gap === 0) {
-    return `${theirs.domain} and your site both score ${theirs.healthScore} out of 100.`;
+    return `${theirs.domain} and your site both score ${theirs.healthScore} out of 100.${blockedCaveat}`;
   }
   return gap > 0
-    ? `${theirs.domain} scores ${theirs.healthScore} against your ${yours.healthScore} — ${gap} points ahead. The problems below are what that gap is made of.`
-    : `${theirs.domain} scores ${theirs.healthScore} against your ${yours.healthScore} — you are ${-gap} points ahead. Their coverage gaps are the better place to press.`;
+    ? `${theirs.domain} scores ${theirs.healthScore} against your ${yours.healthScore} — ${gap} points ahead. The problems below are what that gap is made of.${blockedCaveat}`
+    : `${theirs.domain} scores ${theirs.healthScore} against your ${yours.healthScore} — you are ${-gap} points ahead. Their coverage gaps are the better place to press.${blockedCaveat}`;
 }

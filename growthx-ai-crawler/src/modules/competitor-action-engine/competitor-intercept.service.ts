@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { canonicalUrl } from '../crawler/canonical-url';
+import { HEALTHY_PAGE } from '../crawler/page-outcome';
 
 export interface InterceptDefect {
   type: 'NO_SCHEMA' | 'SLOW_CWV' | 'THIN_CONTENT' | 'WEAK_TITLE' | 'NO_DIRECT_ANSWER';
@@ -148,13 +150,24 @@ export class CompetitorInterceptService {
 
     let ourPageTitles: string[] = [];
     if (website?.id) {
+      const ourLatestJob =
+        typeof (this.prisma as any).crawlJob?.findFirst === 'function'
+          ? await this.prisma.crawlJob.findFirst({
+              where: { websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+              orderBy: { finishedAt: 'desc' },
+              select: { id: true },
+            })
+          : null;
       const ourPages = await this.prisma.page.findMany({
         where: {
-          crawlJob: { websiteId: website.id, status: 'COMPLETED' },
-          statusCode: { gte: 200, lt: 300 },
+          ...(ourLatestJob
+            ? { crawlJobId: ourLatestJob.id }
+            : { crawlJob: { websiteId: website.id, status: 'COMPLETED' } }),
+          ...HEALTHY_PAGE,
         },
         select: { title: true, h1: true, url: true },
-        take: 200,
+        orderBy: { id: 'asc' },
+        take: 1000,
       });
       ourPageTitles = ourPages
         .flatMap((p) => [
@@ -201,10 +214,20 @@ export class CompetitorInterceptService {
       const compName = competitor.name || competitor.label || competitor.domain;
       if (!competitor.websiteId) continue;
 
-      const pages = await this.prisma.page.findMany({
+      const compLatestJob =
+        typeof (this.prisma as any).crawlJob?.findFirst === 'function'
+          ? await this.prisma.crawlJob.findFirst({
+              where: { websiteId: competitor.websiteId, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+              orderBy: { finishedAt: 'desc' },
+              select: { id: true },
+            })
+          : null;
+      const rawPages = await this.prisma.page.findMany({
         where: {
-          crawlJob: { websiteId: competitor.websiteId, status: 'COMPLETED' },
-          statusCode: { gte: 200, lt: 300 },
+          ...(compLatestJob
+            ? { crawlJobId: compLatestJob.id }
+            : { crawlJob: { websiteId: competitor.websiteId, status: 'COMPLETED' } }),
+          ...HEALTHY_PAGE,
         },
         select: {
           id: true,
@@ -219,7 +242,16 @@ export class CompetitorInterceptService {
           schemas: { select: { schemaType: true } },
           issues: { select: { issueType: true, severity: true } },
         },
-        take: 100,
+        orderBy: { id: 'asc' },
+        take: 500,
+      });
+
+      const compSeen = new Set<string>();
+      const pages = rawPages.filter((p) => {
+        const key = canonicalUrl(p.url);
+        if (compSeen.has(key)) return false;
+        compSeen.add(key);
+        return true;
       });
 
       totalAuditedPages += pages.length;
@@ -231,9 +263,10 @@ export class CompetitorInterceptService {
         }
 
         // Avoid duplicate URLs and ignore utility/navigation pages
-        if (seenUrls.has(page.url)) continue;
+        const pageKey = canonicalUrl(page.url);
+        if (seenUrls.has(pageKey)) continue;
         if (this.isUtilityOrBoilerplatePath(page.url)) continue;
-        seenUrls.add(page.url);
+        seenUrls.add(pageKey);
 
         const keyword = this.extractKeyword(page);
         if (!keyword || keyword.length < 3) continue;
@@ -361,7 +394,7 @@ export class CompetitorInterceptService {
     // there is nothing measured to cite, so none are claimed.
     const page = input.competitorUrl
       ? await this.prisma.page.findFirst({
-          where: { url: input.competitorUrl, statusCode: { gte: 200, lt: 300 } },
+          where: { url: input.competitorUrl, ...HEALTHY_PAGE },
           orderBy: { crawledAt: 'desc' },
           select: {
             title: true,
@@ -401,7 +434,7 @@ export class CompetitorInterceptService {
 
     const targetH1 = `The Complete Guide to ${cleanKeyword} in ${new Date().getFullYear()}`;
     const targetSlug = `/solutions/${slug}`;
-    const targetWordCount = Math.max(1600, wordCount * 3);
+    const targetWordCount = Math.min(2500, Math.max(800, Math.round((wordCount || 600) * 1.25)));
     const defectLabels = defects.map((d) => d.label.toLowerCase()).join(', ');
     const attackThesis = defects.length
       ? `The crawled page on ${competitorDomain} shows these measured weaknesses: ${defectLabels}. A page on ${customerDomain} that covers the topic in more depth, loads quickly and carries valid JSON-LD addresses each of them.`
@@ -537,7 +570,7 @@ ${jsonLdSchema}
         type: 'SLOW_CWV',
         label: `Slow Server Response (${responseTime}ms)`,
         severity: responseTime > 1500 ? 'CRITICAL' : 'HIGH',
-        description: `Server TTFB is ${responseTime}ms, failing Google Core Web Vitals threshold for optimal indexing.`,
+        description: `Measured crawl fetch time was ${responseTime}ms (exceeds 800ms target; verify live Core Web Vitals via PageSpeed Insights/CrUX).`,
         points: responseTime > 1500 ? 25 : 20,
       });
       score += responseTime > 1500 ? 25 : 20;

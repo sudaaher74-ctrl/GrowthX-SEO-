@@ -5,6 +5,7 @@ import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { brandTerms, questionGroup } from '../ai-visibility/questions/question-group';
 import { normalizeDomain } from '../ai-visibility/citation/citation-detector';
+import { HEALTHY_PAGE } from '../crawler/page-outcome';
 import { CompetitorSeoReportService, SideBySide } from './competitor-seo-report.service';
 import { AdvantagePage, CompetitorComparisonScope, LONG_PAGE_WORDS, OfferingScopeContext, RivalAdvantages, computeAdvantages, dedupePages } from './rival-advantages';
 import { ContentIdeas, ContentIdeasService } from '../content-ideas/content-ideas.service';
@@ -42,6 +43,7 @@ export interface ReportYou {
   domain: string;
   crawledAt: string | null;
   pagesCrawled: number | null;
+  blockedPages?: number;
 }
 
 export interface ReportRival {
@@ -49,6 +51,7 @@ export interface ReportRival {
   domain: string;
   crawledAt: string | null;
   pagesCrawled: number | null;
+  blockedPages?: number;
   /** Buyer questions to AI assistants whose answer named this rival. Null when none were asked. */
   aiMentions: number | null;
   googleRating: number | null;
@@ -234,12 +237,16 @@ export class CompetitorIntelReportService {
     const website = project?.websites[0];
     if (website) {
       const job = await this.latestCrawl(website.id);
-      yourPages = job ? await this.pagesOf(job.id) : null;
+      const [fetchedYourPages, yourBlocked] = job
+        ? await Promise.all([this.pagesOf(job.id), this.blockedCountOf(job.id)])
+        : [null, 0];
+      yourPages = fetchedYourPages;
       you = {
         name: project?.name ?? website.domain,
         domain: website.domain,
         crawledAt: job?.finishedAt?.toISOString() ?? null,
         pagesCrawled: yourPages ? yourPages.length : (job?.pagesCrawled ?? null),
+        ...(yourBlocked > 0 ? { blockedPages: yourBlocked } : {}),
       };
     }
 
@@ -261,7 +268,9 @@ export class CompetitorIntelReportService {
     for (const c of competitors.slice(0, MAX_RIVALS)) {
       const r = await this.seoReport.report(projectId, c.id);
       const theirJob = c.websiteId ? await this.latestCrawl(c.websiteId) : null;
-      const theirPages = theirJob ? await this.pagesOf(theirJob.id) : null;
+      const [theirPages, theirBlocked] = theirJob
+        ? await Promise.all([this.pagesOf(theirJob.id), this.blockedCountOf(theirJob.id)])
+        : [null, 0];
       const hasReviews = (c.localReviewCount ?? 0) > 0;
       const catalogHighlights = rivalCatalogRows
         .filter((row) => row.competitorId === c.id && Boolean(row.name?.trim()))
@@ -287,6 +296,7 @@ export class CompetitorIntelReportService {
         domain: r.competitor.domain,
         crawledAt: r.crawl.crawledAt,
         pagesCrawled: theirPages ? theirPages.length : r.crawl.pagesCrawled,
+        ...(theirBlocked > 0 ? { blockedPages: theirBlocked } : {}),
         aiMentions: mentions.asked ? (mentions.byDomain.get(normalizeDomain(c.domain)) ?? 0) : null,
         googleRating: hasReviews ? (c.localRating ?? null) : null,
         googleReviews: hasReviews ? c.localReviewCount : null,
@@ -316,9 +326,19 @@ export class CompetitorIntelReportService {
     });
   }
 
+  private async blockedCountOf(crawlJobId: string): Promise<number> {
+    if (typeof (this.prisma as any).page?.count !== 'function') return 0;
+    return this.prisma.page.count({
+      where: {
+        crawlJobId,
+        OR: [{ blockedSuspected: true }, { statusCode: { in: [401, 403, 429] } }],
+      },
+    });
+  }
+
   private async pagesOf(crawlJobId: string): Promise<AdvantagePage[]> {
     const pages = await this.prisma.page.findMany({
-      where: { crawlJobId, statusCode: { gte: 200, lt: 300 } },
+      where: { crawlJobId, ...HEALTHY_PAGE },
       select: {
         url: true,
         title: true,
@@ -556,7 +576,7 @@ function rivalBlock(r: ReportRival, facts: ReportFacts): string {
     : '';
   return (
     `${r.name} (${r.domain})\n` +
-    `  crawled: ${r.crawledAt ?? 'never'}; pages: ${r.pagesCrawled ?? 'unknown'}\n` +
+    `  crawled: ${r.crawledAt ?? 'never'}; healthy pages: ${r.pagesCrawled ?? 'unknown'}${r.blockedPages ? `; WAF/rate-limit blocked: ${r.blockedPages} URL(s)` : ''}\n` +
     `  side by side: ${cmp || 'not measured'}\n` +
     `  AI assistants: ${ai}\n  Google reviews: ${reviews}` +
     catalogLine +
@@ -569,7 +589,7 @@ function rivalBlock(r: ReportRival, facts: ReportFacts): string {
 
 export function buildPrompt(facts: ReportFacts): string {
   const you = facts.you
-    ? `${facts.you.name} (${facts.you.domain}); crawled: ${facts.you.crawledAt ?? 'never'}; pages: ${facts.you.pagesCrawled ?? 'unknown'}`
+    ? `${facts.you.name} (${facts.you.domain}); crawled: ${facts.you.crawledAt ?? 'never'}; healthy pages: ${facts.you.pagesCrawled ?? 'unknown'}${facts.you.blockedPages ? `; WAF/rate-limit blocked: ${facts.you.blockedPages} URL(s)` : ''}`
     : 'Not crawled yet.';
   const rivals = facts.rivals.map((r) => rivalBlock(r, facts)).join('\n\n');
   const bizBlock = formatBusinessContextForPrompt(facts.businessContext);
@@ -619,5 +639,6 @@ Rules:
 - Name the specific missing topics and URLs to build pages for. Give 3-5 concrete steps per gap to match and then beat them.
 - The plan is 4 weeks, highest impact first.
 - These facts come from crawling the sites, not from search rankings. Say that actual rankings need Search Console or rank tracking, and list it in dataGaps.
+- CRAWL-BLOCKING RULE: When my site or a rival shows WAF/rate-limit blocked URLs, note this explicitly in dataGaps and never claim that pages on my site do not exist solely because the crawler was blocked.
 - Use only the facts above. If something is "unknown", "never" or "not measured", say it is not measured instead of guessing.`;
 }

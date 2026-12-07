@@ -111,4 +111,20 @@ describe('CompetitorInterceptService', () => {
     expect(blueprint.deliverableCode).not.toMatch(/sub-second|within 14 to 28 days/i);
     expect(blueprint.targetH1).toContain(String(new Date().getFullYear()));
   });
+
+  it('keeps targetWordCount realistic and avoids misclaiming Google CrUX CWV failure from crawl latency', async () => {
+    const { service } = build({ pageFindFirst: { ...weakPage, wordCount: 2200 } });
+
+    const blueprint = await service.generateBlueprint('p1', {
+      keyword: 'cold storage',
+      competitorDomain: 'rival.com',
+      competitorUrl: weakPage.url,
+    });
+    expect(blueprint.targetWordCount).toBeLessThanOrEqual(2500);
+
+    const { opportunities } = await service.getInterceptOpportunities('p1');
+    const slowDefect = opportunities[0].defects.find((d) => d.type === 'SLOW_CWV')!;
+    expect(slowDefect.description).toContain('Measured crawl fetch time');
+    expect(slowDefect.description).not.toContain('failing Google Core Web Vitals');
+  });
 });

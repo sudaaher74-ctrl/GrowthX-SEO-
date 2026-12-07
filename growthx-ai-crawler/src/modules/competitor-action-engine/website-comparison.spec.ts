@@ -103,4 +103,24 @@ describe('buildComparisonRows', () => {
     expect(rows.every((row) => row.whatItMeans.length > 40)).toBe(true);
     expect(rows.find((row) => row.key === 'location_pages')!.whatItMeans).toContain('service + city');
   });
+
+  it('excludes WAF/rate-limit blocks from broken URLs and excludes noindex pages from indexable count', () => {
+    const blockedAndNoindex = site('mine.com', [
+      page({ url: 'https://mine.com/a', statusCode: 200 }),
+      page({ url: 'https://mine.com/b', statusCode: 200, robotsMeta: 'noindex, follow' }),
+      page({ url: 'https://mine.com/waf1', statusCode: 403 }),
+      page({ url: 'https://mine.com/waf2', statusCode: 429 }),
+      page({ url: 'https://mine.com/soft-waf', statusCode: 200, blockedSuspected: true }),
+      page({ url: 'https://mine.com/dead', statusCode: 404 }),
+    ]);
+
+    expect(blockedAndNoindex.totalPages).toBe(2);
+    expect(blockedAndNoindex.indexablePages).toBe(1);
+    expect(blockedAndNoindex.blockedPages).toBe(3);
+    expect(blockedAndNoindex.brokenLinks).toBe(1);
+
+    const rows = buildComparisonRows(blockedAndNoindex, []);
+    expect(rows.find((r) => r.key === 'total_pages')!.you).toBe(1);
+    expect(rows.find((r) => r.key === 'broken_urls')!.you).toBe(1);
+  });
 });

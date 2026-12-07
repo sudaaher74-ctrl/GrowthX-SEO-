@@ -239,7 +239,11 @@ export function CompetitorBenchmarkChart({
                   <span
                     className={cn(
                       "text-[9.5px] font-semibold tabular-nums",
-                      delta != null && delta > 0 ? "text-success-700 dark:text-success-400" : "text-brand-500",
+                      delta != null && delta > 0
+                        ? "text-warning-700"
+                        : delta != null && delta < 0
+                          ? "text-success-700 dark:text-success-400"
+                          : "text-brand-500",
                     )}
                   >
                     {deltaLabel} vs you

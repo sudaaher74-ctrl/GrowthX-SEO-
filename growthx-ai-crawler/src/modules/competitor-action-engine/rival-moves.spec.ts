@@ -57,6 +57,16 @@ describe('movesFromSnapshots', () => {
       .toMatchObject([{ kind: 'RETITLED', from: 'Cow milk', comparedWith: day(1).toISOString() }]);
   });
 
+  it.each(['Just a moment...', 'Verifying your connection...', 'Attention Required! | Cloudflare', 'Security Check'])(
+    'ignores soft-200 WAF challenge headline "%s"',
+    (challengeTitle) => {
+      const u = 'https://example.org/page';
+      const challenged = snap(u, 3, { statusCode: 200, title: challengeTitle, wordCount: 8, schemaTypes: [] });
+      expect(movesFromSnapshots([challenged, snap(u, 5, { title: 'Cotton Bedsheets', wordCount: 900, schemaTypes: ['Product'] })], rival, since)).toEqual([]);
+      expect(movesFromSnapshots([snap(u, 1), challenged, snap(u, 5)], rival, since)).toEqual([]);
+    },
+  );
+
   it('ignores small edits and anything older than the window', () => {
     const u = 'https://countrydelight.in/a';
     expect(movesFromSnapshots([snap(u, 2), snap(u, 5, { wordCount: 450 })], rival, since)).toEqual([]);

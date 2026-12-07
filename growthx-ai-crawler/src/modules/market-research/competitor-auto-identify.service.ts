@@ -300,7 +300,7 @@ export class CompetitorAutoIdentifyService {
 
     const [recentPages, existingCompetitors] = await Promise.all([
       this.prisma.page.findMany({
-        where: { crawlJob: { website: { projectId } }, statusCode: 200, title: { not: null } },
+        where: { crawlJob: { website: { projectId } }, statusCode: 200, blockedSuspected: false, title: { not: null } },
         orderBy: { crawledAt: 'desc' },
         select: { url: true, title: true, metaDescription: true },
         take: 20,

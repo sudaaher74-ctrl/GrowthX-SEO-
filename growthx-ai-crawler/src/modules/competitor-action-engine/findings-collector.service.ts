@@ -77,10 +77,24 @@ export class FindingsCollectorService {
 
     if (!customerProfile || customerProfile.totalPages === 0) {
       coverageGaps.push(
-        'Your own website has not been crawled yet, so nothing can be compared against it. Run a site crawl first.',
+        customerProfile && customerProfile.blockedPages > 0
+          ? `Your website (${customerProfile.domain}) blocked or rate-limited ${customerProfile.blockedPages} URL(s) and returned 0 readable pages, so no website comparison was possible.`
+          : 'Your own website has not been crawled yet, so nothing can be compared against it. Run a site crawl first.',
       );
     } else {
       drafts.push(...technicalFindings(customerProfile));
+      if (customerProfile.blockedPages > 0) {
+        coverageGaps.push(
+          `Your website (${customerProfile.domain}) blocked or rate-limited ${customerProfile.blockedPages} URL(s) during the crawl (${customerProfile.totalPages} healthy pages were read), so some competitor coverage gaps may be pages the crawler could not reach.`,
+        );
+      }
+    }
+
+    const blockedRivals = competitors.filter((entry) => entry.profile.blockedPages > entry.profile.totalPages);
+    for (const r of blockedRivals) {
+      coverageGaps.push(
+        `${r.name} (${r.profile.domain}) blocked or rate-limited ${r.profile.blockedPages} URL(s) (${r.profile.totalPages} readable pages), so comparison figures for this rival are partial.`,
+      );
     }
 
     const crawledRivals = competitors.filter((entry) => entry.profile.totalPages > 0);
@@ -373,11 +387,14 @@ export function seoQualityFindings(
   const findings: DraftFinding[] = [];
   const observedAt = customer.crawledAt ?? new Date();
 
-  // Health score. Skipped entirely when either side has none: a crawl that
-  // finished before the score was recorded has no opinion to compare, and
-  // treating its absence as zero would report every such competitor as far
-  // behind.
-  const scored = competitors.filter((entry) => entry.profile.healthScore != null);
+  // Health score. Skipped when either side has none, or when a rival's crawl was
+  // heavily blocked on a tiny sample (<10 readable pages with more blocks than
+  // pages read), which would make a blocked rival look artificially healthier.
+  const scored = competitors.filter(
+    (entry) =>
+      entry.profile.healthScore != null &&
+      !(entry.profile.blockedPages > entry.profile.totalPages && entry.profile.totalPages < 10),
+  );
   if (customer.healthScore != null && scored.length > 0) {
     const ahead = scored
       .filter((entry) => entry.profile.healthScore! > customer.healthScore!)
@@ -386,6 +403,8 @@ export function seoQualityFindings(
     if (ahead.length > 0) {
       const leader = ahead[0];
       const gap = leader.profile.healthScore! - customer.healthScore;
+      const blockedDistortion =
+        customer.blockedPages > customer.totalPages || leader.profile.blockedPages > leader.profile.totalPages;
       findings.push({
         competitorId: leader.id,
         category: 'TECHNICAL_SEO',
@@ -394,12 +413,15 @@ export function seoQualityFindings(
           `${ahead.map((entry) => `${entry.name} (${entry.profile.healthScore})`).join(', ')} ` +
           `${plural(ahead.length, 'is', 'are')} ahead of ${customer.domain} on the crawler's own health score, ` +
           `which weights each problem found by what it costs. Closing the ${gap}-point gap to ${leader.name} means ` +
-          'clearing the problems listed in the findings below, heaviest first.',
+          'clearing the problems listed in the findings below, heaviest first.' +
+          (blockedDistortion
+            ? ' Note: one or both crawls were heavily restricted by firewall/rate limits, so treat this gap cautiously.'
+            : ''),
         sourcePlatform: 'WEBSITE',
         metricName: 'health_score',
         metricValue: leader.profile.healthScore!,
         customerValue: customer.healthScore,
-        confidence: 'HIGH',
+        confidence: blockedDistortion ? 'LOW' : 'HIGH',
         observedAt,
       });
     }
@@ -482,7 +504,7 @@ export function technicalFindings(customer: SiteProfile): DraftFinding[] {
     findings.push({
       category: 'TECHNICAL_SEO',
       summary: `${count} ${plural(count, 'URL on your site returned', 'URLs on your site returned')} an error`,
-      detail: 'Pages returning 4xx or 5xx waste crawl budget and lose any links pointing at them.',
+      detail: 'Pages returning 404/410/5xx errors (excluding firewall/rate-limit blocks) waste crawl budget and lose any links pointing at them.',
       sourcePlatform: 'WEBSITE',
       metricName: 'broken_urls',
       customerValue: customer.brokenLinks,

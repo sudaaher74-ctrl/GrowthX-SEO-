@@ -77,4 +77,21 @@ describe('compare', () => {
     const rows = compare(profile({ healthScore: 70 }), profile({ domain: 'you.com', healthScore: 70 }));
     expect(rows.find((row) => row.label === 'SEO health score')!.leader).toBe('level');
   });
+
+  it('excludes noindex pages from Indexable pages comparison and notes heavy WAF blocking in verdict', () => {
+    const rows = compare(
+      profile({ totalPages: 20, pagesNoindex: 15 }),
+      profile({ domain: 'you.com', totalPages: 12, pagesNoindex: 0 }),
+    );
+    const indexable = rows.find((row) => row.label === 'Indexable pages')!;
+    expect(indexable.them).toBe(5);
+    expect(indexable.you).toBe(12);
+    expect(indexable.leader).toBe('you');
+
+    const verdict = verdictFor(
+      profile({ healthScore: 95, totalPages: 10, blockedPages: 200 }),
+      profile({ domain: 'you.com', healthScore: 41, totalPages: 365, blockedPages: 2028 }),
+    );
+    expect(verdict).toContain('firewall/rate limits');
+  });
 });

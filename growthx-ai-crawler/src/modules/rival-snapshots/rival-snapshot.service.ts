@@ -4,6 +4,8 @@ import * as cheerio from 'cheerio';
 import { PrismaService } from '../../database/prisma.service';
 import { DiscoveryService } from '../crawler/discovery/discovery.service';
 import { FetchService } from '../crawler/fetch/fetch.service';
+import { isBlockedOutcome } from '../crawler/page-outcome';
+import { isChallengeOrErrorHeadline } from '../competitor-action-engine/rival-moves';
 
 export interface PageFacts {
   statusCode: number;
@@ -72,6 +74,8 @@ export class RivalSnapshotService {
 
   static readonly MAX_PAGES = 50;
   static readonly PAUSE_MS = 1000;
+  /** Stop hammering a rival's server once this many URLs in a row hit a WAF/rate-limit challenge. */
+  static readonly MAX_CONSECUTIVE_BLOCKS = 5;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -84,7 +88,12 @@ export class RivalSnapshotService {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async snapshotDomain(domain: string): Promise<{ fetched: number; written: number; skippedByRobots: number }> {
+  async snapshotDomain(domain: string): Promise<{
+    fetched: number;
+    written: number;
+    skippedByRobots: number;
+    skippedBlocked: number;
+  }> {
     const start = `https://${domain.replace(/^https?:\/\//, '').replace(/\/+$/, '')}/`;
     const host = new URL(start).hostname.replace(/^www\./, '');
     const seeds = await this.discovery.discoverSeeds(start, { useSitemap: true });
@@ -103,6 +112,8 @@ export class RivalSnapshotService {
     let fetched = 0;
     let written = 0;
     let skippedByRobots = 0;
+    let skippedBlocked = 0;
+    let consecutiveBlocks = 0;
     for (const url of urls) {
       if (this.discovery.isAllowed(seeds.robots, url)?.allowed === false) {
         skippedByRobots += 1;
@@ -113,16 +124,34 @@ export class RivalSnapshotService {
           ? await this.fetcher.fetch(url)
           : await (this.fetcher as any).fetchPage(url, false);
         fetched += 1;
-        const facts = extractPageFacts(res.html, res.statusCode ?? 0);
-        const contentHash = factsHash(facts);
-        const last = await this.prisma.rivalPageSnapshot.findFirst({
-          where: { domain: host, url },
-          orderBy: { capturedAt: 'desc' },
-          select: { contentHash: true },
-        });
-        if (last?.contentHash !== contentHash) {
-          await this.prisma.rivalPageSnapshot.create({ data: { domain: host, url, contentHash, ...facts } });
-          written += 1;
+        const statusCode = res.statusCode ?? 0;
+        const facts = extractPageFacts(res.html, statusCode);
+        const blocked =
+          isBlockedOutcome(statusCode, res.blockedSuspected) ||
+          isChallengeOrErrorHeadline(facts.title) ||
+          isChallengeOrErrorHeadline(facts.h1);
+
+        if (blocked) {
+          skippedBlocked += 1;
+          consecutiveBlocks += 1;
+          if (consecutiveBlocks >= RivalSnapshotService.MAX_CONSECUTIVE_BLOCKS) {
+            this.logger.warn(
+              `[${host}] Stopping daily snapshot early after ${consecutiveBlocks} consecutive WAF/rate-limit blocks.`,
+            );
+            break;
+          }
+        } else {
+          consecutiveBlocks = 0;
+          const contentHash = factsHash(facts);
+          const last = await this.prisma.rivalPageSnapshot.findFirst({
+            where: { domain: host, url },
+            orderBy: { capturedAt: 'desc' },
+            select: { contentHash: true },
+          });
+          if (last?.contentHash !== contentHash) {
+            await this.prisma.rivalPageSnapshot.create({ data: { domain: host, url, contentHash, ...facts } });
+            written += 1;
+          }
         }
       } catch (err) {
         this.logger.warn(`[${host}] ${url} could not be snapshotted: ${(err as Error).message}`);
@@ -130,6 +159,6 @@ export class RivalSnapshotService {
       await this.pause(Math.max(RivalSnapshotService.PAUSE_MS, seeds.crawlDelayMs ?? 0));
     }
 
-    return { fetched, written, skippedByRobots };
+    return { fetched, written, skippedByRobots, skippedBlocked };
   }
 }

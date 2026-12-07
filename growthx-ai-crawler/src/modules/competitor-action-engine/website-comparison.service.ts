@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { SiteProfile, countOf, issuesOf } from './site-profile';
+import { SiteProfile, countOf, indexableOf, issuesOf } from './site-profile';
 import { SiteProfileLoader } from './site-profile.loader';
 
 /** One thing worth comparing, and how each site does on it. */
@@ -29,6 +29,8 @@ export interface SiteSummary {
   crawledAt: string | null;
   /** Null when the site has never been crawled — not the same as zero pages. */
   totalPages: number | null;
+  /** Pages blocked or rate-limited by WAF/firewall during the crawl. */
+  blockedPages: number | null;
 }
 
 export interface WebsiteComparison {
@@ -118,6 +120,7 @@ function summarize(
     domain: profile?.domain ?? domain,
     crawledAt: profile?.crawledAt?.toISOString() ?? null,
     totalPages: profile ? profile.totalPages : null,
+    blockedPages: profile ? profile.blockedPages : null,
   };
 }
 
@@ -223,10 +226,10 @@ const ROWS: Array<{
   {
     key: 'total_pages',
     label: 'Indexable pages crawled',
-    whatItMeans: 'How much of each site a crawler could actually reach and read.',
+    whatItMeans: 'Reachable, unblocked pages without a noindex tag that a crawler could read.',
     higherIsBetter: true,
     noun: { one: 'indexable page', many: 'indexable pages' },
-    read: (p) => p.totalPages,
+    read: (p) => indexableOf(p),
   },
   {
     key: 'missing_meta',
@@ -240,7 +243,8 @@ const ROWS: Array<{
   {
     key: 'broken_urls',
     label: 'Broken URLs',
-    whatItMeans: 'Pages returning an error. They waste crawl budget and lose any links pointing at them.',
+    whatItMeans:
+      'Pages returning real 4xx/5xx errors (excluding firewall/rate-limit blocks). They waste crawl budget and lose any links pointing at them.',
     higherIsBetter: false,
     noun: { one: 'broken URL', many: 'broken URLs' },
     read: (p) => p.brokenLinks,

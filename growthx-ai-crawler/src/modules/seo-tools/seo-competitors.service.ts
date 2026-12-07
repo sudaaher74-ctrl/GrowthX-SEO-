@@ -230,7 +230,7 @@ export class SeoCompetitorsService {
     // Last resort. The crawl still knows what the site is about, even if the
     // titles read as a catalogue.
     const pages = await this.prisma.page.findMany({
-      where: { crawlJob: { website: { projectId } }, statusCode: 200, title: { not: null } },
+      where: { crawlJob: { website: { projectId } }, statusCode: 200, blockedSuspected: false, title: { not: null } },
       orderBy: { crawledAt: 'desc' },
       select: { title: true },
       take: 40,

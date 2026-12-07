@@ -105,6 +105,7 @@ export function CompetitorWebsitesPanel({
   const yourSite = sites.find((s) => s.role === "you");
   const yourPages = yourSite?.pagesRead ?? null;
   const yourHealth = yourSite?.healthScore ?? null;
+  const yourHeavilyBlocked = (yourSite?.notOpened?.refused ?? 0) > (yourPages ?? 0);
 
   const handleRecrawlAll = async () => {
     const toCrawl = competitorSites.filter((s) => !ACTIVE.includes(s.status));
@@ -189,6 +190,7 @@ export function CompetitorWebsitesPanel({
               site={site}
               yourPages={yourPages}
               yourHealth={yourHealth}
+              yourHeavilyBlocked={yourHeavilyBlocked}
               onRecrawl={handleRecrawl}
               isRecrawling={crawlingCompId === site.competitorId}
               onCancel={(competitorId) => cancelMutation.mutate(competitorId)}
@@ -205,6 +207,7 @@ function SiteCard({
   site,
   yourPages,
   yourHealth,
+  yourHeavilyBlocked,
   onRecrawl,
   isRecrawling,
   onCancel,
@@ -213,6 +216,7 @@ function SiteCard({
   site: CompetitorWebsite;
   yourPages: number | null;
   yourHealth: number | null;
+  yourHeavilyBlocked?: boolean;
   onRecrawl?: (competitorId: string, domain: string) => void;
   isRecrawling?: boolean;
   onCancel?: (competitorId: string) => void;
@@ -224,6 +228,8 @@ function SiteCard({
   const pageTypes = Array.isArray(site.pageTypes) ? site.pageTypes : [];
   const diffPages =
     !you && site.pagesRead != null && yourPages != null ? site.pagesRead - yourPages : null;
+  const partialComparison =
+    !you && (yourHeavilyBlocked || (site.notOpened?.refused ?? 0) > (site.pagesRead ?? 0));
 
   return (
     <div
@@ -320,7 +326,7 @@ function SiteCard({
                   <span className="text-brand-500 font-mono">Equal footprint</span>
                 )
               ) : (
-                <span>Indexed pages</span>
+                <span>Readable pages</span>
               )}
             </div>
           </div>
@@ -350,7 +356,11 @@ function SiteCard({
                   <span className="text-warning-700 font-semibold">Issues</span>
                 )
               ) : yourHealth != null ? (
-                site.healthScore < yourHealth ? (
+                partialComparison ? (
+                  <span className="inline-flex items-center gap-0.5 text-warning-700 font-semibold">
+                    <AlertTriangle size={10} /> Partial crawl · compare cautiously
+                  </span>
+                ) : site.healthScore < yourHealth ? (
                   <span className="inline-flex items-center gap-0.5 text-success-700 font-semibold">
                     <CheckCircle2 size={10} /> You lead by +{yourHealth - site.healthScore} pts
                   </span>
