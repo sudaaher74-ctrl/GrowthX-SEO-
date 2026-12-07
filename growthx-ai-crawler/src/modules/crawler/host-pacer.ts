@@ -17,15 +17,37 @@ export const MAX_GAP_MS = 10_000;
  */
 export class HostPacer {
   private readonly nextFree = new Map<string, number>();
+  private readonly blockStrikes = new Map<string, number>();
 
   constructor(
     private readonly now: () => number = Date.now,
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
 
+  /** Record a WAF/rate-limit block (403/429) so subsequent requests to this host back off exponentially. */
+  recordBlock(host: string): void {
+    const strikes = Math.min(6, (this.blockStrikes.get(host) ?? 0) + 1);
+    this.blockStrikes.set(host, strikes);
+  }
+
+  /** Record a clean 2xx response to gradually clear any prior WAF backoff. */
+  recordSuccess(host: string): void {
+    const strikes = this.blockStrikes.get(host) ?? 0;
+    if (strikes <= 1) this.blockStrikes.delete(host);
+    else this.blockStrikes.set(host, strikes - 1);
+  }
+
+  /** True once a host has repeatedly answered with WAF/rate-limit blocks (3+ strikes). */
+  isUnderBackoff(host: string): boolean {
+    return (this.blockStrikes.get(host) ?? 0) >= 3;
+  }
+
   async wait(host: string, gapMs: number | undefined): Promise<void> {
-    if (!gapMs || gapMs <= 0) return;
-    const gap = Math.min(gapMs, MAX_GAP_MS);
+    const strikes = this.blockStrikes.get(host) ?? 0;
+    const baseGap = gapMs && gapMs > 0 ? gapMs : strikes > 0 ? 500 : 0;
+    if (baseGap <= 0) return;
+    const multiplier = strikes > 0 ? Math.pow(2, Math.min(strikes, 4)) : 1;
+    const gap = Math.min(baseGap * multiplier, MAX_GAP_MS);
     const now = this.now();
     const slot = Math.max(now, this.nextFree.get(host) ?? 0);
     this.nextFree.set(host, slot + gap);
@@ -36,7 +58,10 @@ export class HostPacer {
   /** Hosts whose next slot has already passed carry no state worth keeping. */
   private forgetIdle(now: number): void {
     for (const [host, next] of this.nextFree) {
-      if (next <= now) this.nextFree.delete(host);
+      if (next <= now) {
+        this.nextFree.delete(host);
+        this.blockStrikes.delete(host);
+      }
     }
   }
 }

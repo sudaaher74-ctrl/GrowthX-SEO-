@@ -175,6 +175,8 @@ export class CrawlEngine {
     const sitemapUrls = new Set(seeds.urls.filter((u) => u.source === 'sitemap').map((u) => u.normalizedUrl));
     const pages: CrawledPage[] = [];
     let renderedPages = 0;
+    let consecutiveBlocked = 0;
+    let wafCircuitTripped = false;
     let stoppedBecause: CrawlReport['stoppedBecause'] = 'FRONTIER_EMPTY';
 
     while (queue.length > 0) {
@@ -206,12 +208,14 @@ export class CrawlEngine {
 
         if (page.statusCode && page.statusCode >= 200 && page.statusCode < 300) {
           successfulURLs.add(page.url);
+          consecutiveBlocked = 0;
         } else if (page.fetchFailed || (page.statusCode && page.statusCode >= 400 && !page.blockedSuspected)) {
           failedURLs.add(page.url);
           recordDiscoveredNotCrawled(page.url, 'error');
         } else if (page.blockedSuspected) {
           blockedURLs.add(page.url);
           recordDiscoveredNotCrawled(page.url, 'blocked');
+          consecutiveBlocked++;
         }
 
         if (page.indexability?.reasons?.some((r) => r.code === 'ROBOTS_TXT_DISALLOW')) {
@@ -242,20 +246,28 @@ export class CrawlEngine {
           enqueue(item.url, page.depth + 1, item.source, page.url);
         }
       }
+
+      // WAF circuit breaker: stop hammering an origin that is actively blocking automated clients.
+      if (consecutiveBlocked >= 25 && pages.length >= 25 && successfulURLs.size / pages.length < 0.1) {
+        wafCircuitTripped = true;
+        stoppedBecause = 'MAX_DURATION';
+        break;
+      }
     }
 
     if (queue.length > 0) {
       for (const remaining of queue) {
-        recordDiscoveredNotCrawled(remaining.url, 'crawl limit');
+        recordDiscoveredNotCrawled(remaining.url, wafCircuitTripped ? 'blocked' : 'crawl limit');
       }
     }
 
     // Sitemap URLs that turned out not to exist are a finding about the
     // sitemap, so they are read back off the crawl rather than guessed at.
+    // Exclude WAF-blocked (403/429) responses so anti-bot challenges are never misreported as dead sitemap URLs.
     if (stoppedBecause === 'FRONTIER_EMPTY' && hitPageCeiling) stoppedBecause = 'MAX_PAGES';
 
     const deadSitemapUrls = pages
-      .filter((p) => sitemapUrls.has(normalizeUrl(p.url, { trailingSlash })) && (p.fetchFailed || (p.statusCode ?? 0) >= 400))
+      .filter((p) => sitemapUrls.has(normalizeUrl(p.url, { trailingSlash })) && !p.blockedSuspected && (p.fetchFailed || (p.statusCode ?? 0) >= 400))
       .map((p) => ({
         url: p.url,
         status: p.statusCode,
@@ -368,6 +380,8 @@ export class CrawlEngine {
 
     if ((outcome.statusCode === 429 || outcome.statusCode === 503) && outcome.headers['retry-after']) {
       this.limiter.backOff(host, 1, Number(outcome.headers['retry-after']));
+    } else if (outcome.blockedSuspected || outcome.statusCode === 429) {
+      this.limiter.backOff(host, 1);
     }
 
     const isHtml = !outcome.contentType || /html|xhtml/i.test(outcome.contentType);
@@ -384,6 +398,7 @@ export class CrawlEngine {
       renderUnavailable: outcome.renderUnavailable,
       pageUrl: outcome.finalUrl,
       fetchFailed: Boolean(outcome.error),
+      blockedSuspected: outcome.blockedSuspected,
     });
 
     const page: CrawledPage = {

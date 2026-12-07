@@ -136,7 +136,9 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             </p>
             <p className="mt-1 text-[11px] text-brand-500">
               {data.facts.pages
-                ? `${data.facts.pages.broken} broken · ${data.facts.pages.slow} slow (>1s)`
+                ? (data.facts.pages.blocked ?? 0) > 0
+                  ? `${(data.facts.pages.attempted ?? data.facts.pages.read).toLocaleString("en-US")} attempted · ${(data.facts.pages.blocked ?? 0).toLocaleString("en-US")} blocked · ${data.facts.pages.broken} errors`
+                  : `${data.facts.pages.broken} broken · ${data.facts.pages.slow} slow (>1s)`
                 : "Crawl required"}
             </p>
           </div>
@@ -156,7 +158,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             </p>
             <p className="mt-1 text-[11px] text-brand-500">
               {data.facts.pages
-                ? `pages with schema · ${data.facts.pages.hiddenFromGoogle} hidden`
+                ? `pages with schema · ${data.facts.pages.hiddenFromGoogle} non-indexable (crawl)`
                 : "Not measured"}
             </p>
           </div>
@@ -165,7 +167,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
 
       {data?.facts.pages && (
         <StatusNote tone="info">
-          Measured crawl: {data.facts.pages.read.toLocaleString("en-US")} pages fetched; {data.facts.pages.hiddenFromGoogle.toLocaleString("en-US")} pages marked hidden from Google. The narrative and recommendations below are AI-generated; use these measured findings to check broad claims about site visibility.
+          Measured crawl: {data.facts.pages.read.toLocaleString("en-US")} healthy pages fetched{(data.facts.pages.blocked ?? 0) > 0 ? ` (${(data.facts.pages.blocked ?? 0).toLocaleString("en-US")} blocked by WAF/rate-limit)` : ""}; {data.facts.pages.hiddenFromGoogle.toLocaleString("en-US")} flagged non-indexable by crawl checks (verify actual Google indexing in Search Console). The narrative and recommendations below are AI-generated; rely on the measured findings first.
         </StatusNote>
       )}
 

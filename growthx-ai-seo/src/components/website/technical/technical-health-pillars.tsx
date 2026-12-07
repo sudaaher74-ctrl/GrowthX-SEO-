@@ -111,28 +111,35 @@ export function TechnicalHealthPillars({
           />
         </div>
 
-        {healthScore != null && (
-          <div className="border-t border-brand-200/60 pt-3 mt-1 text-[11.5px]">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-brand-400 mb-1.5">
-              <span>Score breakdown</span>
-              <span className="font-mono text-brand-400">{summary.health.pagesScored} pages scored</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="rounded-lg bg-surface-2 p-2 border border-brand-200/60">
-                <span className="text-brand-400 block text-[10px] uppercase font-mono">High impact</span>
-                <span className="font-mono font-bold text-error-600">
-                  {severityCounts.HIGH} findings · -{((summary.health.penalties.find((p) => p.severity === "HIGH")?.penalty ?? 0) / Math.max(summary.health.pagesScored, 1)).toFixed(1)} points
-                </span>
+        {healthScore != null && (() => {
+          const maxPenalty = Math.max(summary.health.pagesScored, 1) * 20;
+          const highBucket = summary.health.penalties.find((p) => p.severity === "HIGH");
+          const medBucket = summary.health.penalties.find((p) => p.severity === "MEDIUM");
+          const highPts = ((highBucket?.penalty ?? 0) / maxPenalty) * 100;
+          const medPts = ((medBucket?.penalty ?? 0) / maxPenalty) * 100;
+          return (
+            <div className="border-t border-brand-200/60 pt-3 mt-1 text-[11.5px]">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-brand-400 mb-1.5">
+                <span>Score breakdown</span>
+                <span className="font-mono text-brand-400">{summary.health.pagesScored} pages scored</span>
               </div>
-              <div className="rounded-lg bg-surface-2 p-2 border border-brand-200/60">
-                <span className="text-brand-400 block text-[10px] uppercase font-mono">Medium impact</span>
-                <span className="font-mono font-bold text-warning-600">
-                  {severityCounts.MEDIUM} findings · -{((summary.health.penalties.find((p) => p.severity === "MEDIUM")?.penalty ?? 0) / Math.max(summary.health.pagesScored, 1)).toFixed(1)} points
-                </span>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="rounded-lg bg-surface-2 p-2 border border-brand-200/60">
+                  <span className="text-brand-400 block text-[10px] uppercase font-mono">High impact (scored)</span>
+                  <span className="font-mono font-bold text-error-600">
+                    {highBucket?.count ?? 0} findings · -{highPts.toFixed(1)} pts
+                  </span>
+                </div>
+                <div className="rounded-lg bg-surface-2 p-2 border border-brand-200/60">
+                  <span className="text-brand-400 block text-[10px] uppercase font-mono">Medium impact (scored)</span>
+                  <span className="font-mono font-bold text-warning-600">
+                    {medBucket?.count ?? 0} findings · -{medPts.toFixed(1)} pts
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Right Grid: 4 Core Pillars in tight, balanced 2x2 grid */}

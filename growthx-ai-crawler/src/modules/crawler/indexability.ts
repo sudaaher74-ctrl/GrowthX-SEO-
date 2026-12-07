@@ -38,6 +38,8 @@ export interface IndexabilitySignals {
   pageUrl: string;
   /** True when no origin response was obtained at all. */
   fetchFailed?: boolean;
+  /** True when an anti-bot/WAF challenge (e.g. HTTP 403/429) refused the crawler. */
+  blockedSuspected?: boolean;
 }
 
 export interface IndexabilityResult {
@@ -94,6 +96,18 @@ export function computeIndexability(signals: IndexabilitySignals): IndexabilityR
     return {
       indexability: 'UNKNOWN',
       reasons: [{ code: 'FETCH_FAILED', evidence: 'No response was obtained from the origin, so no indexability signal could be read.' }],
+    };
+  }
+
+  if (signals.blockedSuspected) {
+    return {
+      indexability: 'UNKNOWN',
+      reasons: [
+        {
+          code: 'FETCH_FAILED',
+          evidence: `HTTP ${signals.statusCode ?? 'blocked'}: origin anti-bot/WAF refused the crawler, so indexability could not be determined.`,
+        },
+      ],
     };
   }
 

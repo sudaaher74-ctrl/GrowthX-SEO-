@@ -1012,7 +1012,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // The politeness delay the crawl was started with, which nothing used to
       // wait on. Keyed by the website's domain rather than the URL's host, so
       // the www and bare spellings of one site share one queue.
-      await this.pacer.wait(payload.domain || new URL(normUrl).host, payload.rateLimitDelayMs);
+      const hostKey = payload.domain || new URL(normUrl).host;
+      await this.pacer.wait(hostKey, payload.rateLimitDelayMs);
       const priorPage = await this.loadPriorPageForDelta(payload.jobId, payload.websiteId, normUrl);
       const conditional = priorPage
         ? { etag: priorPage.httpEtag, lastModified: priorPage.httpLastModified }
@@ -1023,7 +1024,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         Boolean(this.queue.pageRenderQueue) &&
         typeof this.queue.handoffToPageRender === 'function' &&
         !payload.renderLane;
-      const renderAllowed = splitRenderActive ? false : hasRenderBudget;
+      // Avoid launching Playwright repeatedly once a host is actively answering with WAF 403/429 challenges.
+      const renderAllowed = splitRenderActive ? false : (hasRenderBudget && !this.pacer.isUnderBackoff(hostKey));
       const outcome = await this.fetchSvc.fetch(
         normUrl,
         conditional
@@ -1145,6 +1147,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         // from `statusCode >= 400`, which is how a page carrying none of those
         // directives came to be labelled "Noindex".
         const robotsDecision = this.discovery.isAllowed(crawlState.robots, normUrl);
+        if (outcome.blockedSuspected || outcome.statusCode === 429) {
+          this.pacer.recordBlock(hostKey);
+        } else if (outcome.statusCode && outcome.statusCode >= 200 && outcome.statusCode < 300) {
+          this.pacer.recordSuccess(hostKey);
+        }
         const indexability = computeIndexability({
           statusCode: outcome.statusCode,
           robotsTxtAllows: robotsDecision?.allowed,
@@ -1156,6 +1163,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           renderUnavailable: outcome.renderUnavailable,
           pageUrl: outcome.finalUrl,
           fetchFailed: Boolean(outcome.error),
+          blockedSuspected: outcome.blockedSuspected,
         });
 
         // Offload large page HTML out of PostgreSQL into gzipped snapshot storage
