@@ -9,6 +9,7 @@ import { ValidatedSchema } from '../analyzer/schema-validator.service';
 import { fingerprintFor, fingerprintScope, issueGroupKey } from './fingerprint.util';
 import { detectSoft404 } from './soft-404';
 import { normalizeUrl } from '../crawler/url/url-normalizer';
+import { isBlockedOutcome } from '../crawler/page-outcome';
 import type { IndexabilityReasonCode } from '../crawler/indexability';
 
 export interface DetectedIssueInput {
@@ -502,6 +503,23 @@ export class IssueEngineService {
         dedupKey: `${pageUrl}::SERVER_ERROR_5XX`,
         aiFixAvailable: false,
       });
+    } else if (isBlockedOutcome(statusCode, false)) {
+      issues.push({
+        issueType: 'FETCH_BLOCKED_SUSPECTED',
+        severity: 'HIGH',
+        confidence: 'LIKELY',
+        category: 'TECHNICAL',
+        affectedUrl: pageUrl,
+        description: `The origin answered HTTP ${statusCode} (access denied or rate limited).`,
+        explanation:
+          'A firewall, CDN bot-protection rule, or rate limiter refused the crawler request, so this page could not be inspected.',
+        impact:
+          'This does not prove the page is broken for real visitors or Googlebot, but content and link findings for this URL cannot be verified until it is reachable.',
+        recommendation: 'Allow our crawler in your WAF or CDN rate-limit rules, then re-run the audit.',
+        evidence: `HTTP Status Code: ${statusCode}`,
+        dedupKey: `${pageUrl}::FETCH_BLOCKED_SUSPECTED`,
+        aiFixAvailable: false,
+      });
     } else if (statusCode >= 400) {
       issues.push({
         issueType: 'BROKEN_LINK_4XX',
@@ -766,7 +784,7 @@ export class IssueEngineService {
     // 19. Duplicate Title check across crawl job (indexable public pages with distinct pathnames only)
     if (htmlData.title && statusCode === 200 && searchContent) {
       const dupTitle = await this.prisma.page.findFirst({
-        where: { crawlJobId, title: htmlData.title, NOT: { id: pageId } },
+        where: { crawlJobId, title: htmlData.title, statusCode: 200, blockedSuspected: false, NOT: { id: pageId } },
       });
       if (dupTitle && isDistinctIndexableCandidate(dupTitle.url)) {
         issues.push({
@@ -789,7 +807,7 @@ export class IssueEngineService {
     // 20. Duplicate Meta Description check across crawl job (indexable public pages with distinct pathnames only)
     if (htmlData.metaDescription && statusCode === 200 && searchContent) {
       const dupDesc = await this.prisma.page.findFirst({
-        where: { crawlJobId, metaDescription: htmlData.metaDescription, NOT: { id: pageId } },
+        where: { crawlJobId, metaDescription: htmlData.metaDescription, statusCode: 200, blockedSuspected: false, NOT: { id: pageId } },
       });
       if (dupDesc && isDistinctIndexableCandidate(dupDesc.url)) {
         issues.push({

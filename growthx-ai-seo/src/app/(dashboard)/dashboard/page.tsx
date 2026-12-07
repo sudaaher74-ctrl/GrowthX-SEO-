@@ -588,7 +588,9 @@ export default function UnifiedDashboardPage() {
                 )}
               </div>
               <p className="mt-2 text-[11.5px] text-brand-400">
-                {counts ? `${counts.openGroups} problem types · ${counts.openFindings} findings · ${shownCrawl?.pagesCrawled ?? 0} pages` : "Run an audit to score"}
+                {counts
+                  ? `${counts.openGroups} problem types · ${counts.openFindings} findings · ${(counts.pagesCrawled ?? shownCrawl?.pagesCrawled ?? 0).toLocaleString()} ${(counts.blockedPages ?? 0) > 0 ? `readable (${(counts.blockedPages ?? 0).toLocaleString()} blocked)` : "pages"}`
+                  : "Run an audit to score"}
               </p>
             </div>
             <MiniHealthRing score={crawlCompleted ? healthScore : null} />
@@ -912,7 +914,7 @@ export default function UnifiedDashboardPage() {
               }
             />
           ) : (
-            <HealthSummary score={healthScore} counts={counts} pagesChecked={shownCrawl?.pagesCrawled ?? null} />
+            <HealthSummary score={healthScore} counts={counts} pagesChecked={counts?.pagesCrawled ?? shownCrawl?.pagesCrawled ?? null} />
           )}
         </section>
       </div>

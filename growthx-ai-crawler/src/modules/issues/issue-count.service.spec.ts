@@ -285,6 +285,26 @@ describe('IssueCountService', () => {
     expect(counts.healthScore).toBeNull();
     expect(counts.crawledAt).toBeNull();
   });
+
+  it('counts readable pages and firewall-blocked URLs separately when page rows exist', async () => {
+    const prisma: any = fakePrisma({
+      websites: single,
+      crawls: [{ id: 'job_1', websiteId: 'site_1', status: 'COMPLETED', createdAt: daysAgo(1), pagesCrawled: 2406 }],
+      issues: [],
+    });
+    prisma.page = {
+      count: jest
+        .fn()
+        .mockResolvedValueOnce(2406) // total stored
+        .mockResolvedValueOnce(365)  // opened readable
+        .mockResolvedValueOnce(2028), // blocked
+    };
+
+    const counts = await new IssueCountService(prisma).countsForProject(project);
+
+    expect(counts.pagesCrawled).toBe(365);
+    expect(counts.blockedPages).toBe(2028);
+  });
 });
 
 describe('assertSeveritiesSum', () => {

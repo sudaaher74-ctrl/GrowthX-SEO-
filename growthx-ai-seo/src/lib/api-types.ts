@@ -1713,6 +1713,8 @@ export interface IssueCounts {
   resolvedThisPeriod: number;
   regressedThisPeriod: number;
   pagesCrawled: number;
+  /** URLs blocked by firewall, anti-bot challenge, or rate limit on the latest crawl. */
+  blockedPages?: number;
   /** Null when no crawl has produced one — not zero. */
   healthScore: number | null;
   crawledAt: string | null;

@@ -1,5 +1,6 @@
 import { evaluateGooglePolicies, GOOGLE_POLICY_VERSION } from './google-policy-engine';
 import { scoreBacklink, SCORING_VERSION } from './backlink-scoring-engine';
+import { BacklinkIntelligenceV2Service } from './backlink-intelligence-v2.service';
 
 describe('Backlink Intelligence 2.0 — Google Policy Engine & 3-Axis Scoring', () => {
   describe('Engine 5: evaluateGooglePolicies', () => {
@@ -150,6 +151,65 @@ describe('Backlink Intelligence 2.0 — Google Policy Engine & 3-Axis Scoring', 
 
       expect(score.policyRiskLevel).toBe('HIGH');
       expect(score.policyRiskScore).toBeGreaterThanOrEqual(60);
+    });
+  });
+
+  describe('Engine 2: getPageLevelAuthority WAF guard', () => {
+    it('does not classify WAF-blocked (403/blockedSuspected) backlinked pages as BROKEN_LINK_MAGNET', async () => {
+      const prisma: any = {
+        website: { findMany: jest.fn().mockResolvedValue([{ id: 'w1', domain: 'biancahome.com', scope: 'own' }]) },
+        crawlJob: { findFirst: jest.fn().mockResolvedValue({ id: 'job1' }) },
+        page: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              url: 'https://biancahome.com/products/cotton-sheets',
+              title: 'Verify you are human',
+              pageType: 'PRODUCT',
+              statusCode: 403,
+              blockedSuspected: true,
+              indexability: 'NOT_INDEXABLE',
+              wordCount: 10,
+            },
+            {
+              url: 'https://biancahome.com/old-promo',
+              title: '404 Not Found',
+              pageType: 'OTHER',
+              statusCode: 404,
+              blockedSuspected: false,
+              indexability: 'NOT_INDEXABLE',
+              wordCount: 15,
+            },
+          ]),
+        },
+        backlink: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              targetUrl: 'https://biancahome.com/products/cotton-sheets',
+              followState: 'FOLLOWED',
+              source: { sourceUrl: 'https://decor.example/bedding' },
+            },
+            {
+              targetUrl: 'https://biancahome.com/old-promo',
+              followState: 'FOLLOWED',
+              source: { sourceUrl: 'https://deals.example/home' },
+            },
+          ]),
+        },
+        gscDailyMetric: { groupBy: jest.fn().mockResolvedValue([]) },
+        ga4DailyMetric: { groupBy: jest.fn().mockResolvedValue([]) },
+        internalGraph: { groupBy: jest.fn().mockResolvedValue([]) },
+      };
+
+      const svc = new BacklinkIntelligenceV2Service(prisma);
+      const res = await svc.getPageLevelAuthority('proj_1');
+
+      const wafPage = res.pages.find((p) => p.url.includes('cotton-sheets'));
+      const deadPage = res.pages.find((p) => p.url.includes('old-promo'));
+
+      expect(wafPage?.classification).not.toBe('BROKEN_LINK_MAGNET');
+      expect(wafPage?.recommendedAction).toMatch(/blocked|rate-limited/i);
+      expect(deadPage?.classification).toBe('BROKEN_LINK_MAGNET');
+      expect(res.summary.brokenLinkMagnets).toBe(1);
     });
   });
 });

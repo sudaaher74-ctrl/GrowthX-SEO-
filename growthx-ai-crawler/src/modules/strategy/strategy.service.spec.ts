@@ -204,6 +204,28 @@ describe('StrategyService', () => {
       expect(prompt).toContain('Organic Search: 190 sessions');
       expect(prompt).toContain('Lost backlinks: 1');
     });
+
+    it('reports readable pages and firewall-blocked URLs separately when page counts exist', async () => {
+      prisma.page.count = jest
+        .fn()
+        .mockResolvedValueOnce(2406) // total stored
+        .mockResolvedValueOnce(365)  // opened readable
+        .mockResolvedValueOnce(2028); // blocked
+
+      const evidence = await service.gatherEvidence('proj_1');
+      expect(evidence.site.pagesCrawled).toBe(365);
+      expect(evidence.site.blockedPages).toBe(2028);
+      expect(prisma.issue.count).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ status: 'OPEN' }) }),
+      );
+      expect(prisma.page.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ blockedSuspected: false }) }),
+      );
+
+      const prompt = buildStrategyPrompt(evidence);
+      expect(prompt).toContain('Readable pages crawled: 365');
+      expect(prompt).toContain('Firewall/rate-limit blocked URLs: 2028');
+    });
   });
 
   describe('generate', () => {

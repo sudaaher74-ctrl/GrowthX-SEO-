@@ -7,6 +7,7 @@ import { extractSocialProfiles } from './social-links';
 import { FetchOutcome } from './fetch/fetch.service';
 import { evaluateSite } from './issue-rules';
 import { findDuplicateClusters } from './frontier/duplicate-clusters';
+import { isBlockedOutcome } from './page-outcome';
 
 import { CrawlJobState } from './crawl-job-state';
 
@@ -95,18 +96,26 @@ export class CrawlFindingsRecorder {
 
       const pages = await this.prisma.page.findMany({
         where: { crawlJobId: jobId },
-        select: { url: true, statusCode: true, contentHash: true, fetchErrorKind: true },
+        select: { url: true, statusCode: true, blockedSuspected: true, contentHash: true, fetchErrorKind: true },
       });
 
       const deadSitemapUrls = pages
-        .filter((p) => sitemapSet.has(p.url) && (p.statusCode === 0 || p.statusCode >= 400))
+        .filter(
+          (p) =>
+            sitemapSet.has(p.url) &&
+            !isBlockedOutcome(p.statusCode, p.blockedSuspected) &&
+            (p.statusCode === 0 || p.statusCode >= 400),
+        )
         .map((p) => ({
           url: p.url,
           status: p.statusCode,
           reason: p.statusCode === 0 ? `${p.fetchErrorKind ?? 'unknown'}: could not be fetched` : `HTTP ${p.statusCode}`,
         }));
 
-      const duplicateClusters = findDuplicateClusters(pages.map((p) => ({ url: p.url, contentHash: p.contentHash })));
+      const healthyPages = pages.filter(
+        (p) => p.statusCode >= 200 && p.statusCode < 300 && !isBlockedOutcome(p.statusCode, p.blockedSuspected),
+      );
+      const duplicateClusters = findDuplicateClusters(healthyPages.map((p) => ({ url: p.url, contentHash: p.contentHash })));
 
       const findings = evaluateSite({ siteUrl, sitemapFindings, duplicateClusters, deadSitemapUrls });
       for (const finding of findings) {

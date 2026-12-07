@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { SearchConsoleInsightsService } from '../integrations/google/search-console-insights.service';
 import { AnalyticsInsightsService } from '../integrations/google/analytics-insights.service';
+import { OPENED_PAGE } from '../crawler/page-outcome';
 
 /**
  * The brief the AI consultant reasons over.
@@ -102,7 +103,9 @@ export class GrowthContextService {
     section('The site itself');
     lines.push(
       crawl
-        ? `Last crawled ${crawl.crawledAt?.toISOString().slice(0, 10) ?? 'unknown'}: ${crawl.pagesCrawled} pages, ${crawl.criticalIssues} critical issues, ${crawl.totalIssues} issues in total.`
+        ? `Last crawled ${crawl.crawledAt?.toISOString().slice(0, 10) ?? 'unknown'}: ${crawl.pagesCrawled} readable pages` +
+            (crawl.blockedPages ? ` (${crawl.blockedPages} URLs blocked by firewall/rate limits)` : '') +
+            `, ${crawl.criticalIssues} critical issues, ${crawl.totalIssues} open issues in total.`
         : 'This site has not been crawled yet.',
     );
 
@@ -112,7 +115,9 @@ export class GrowthContextService {
     } else {
       for (const competitor of competitors) {
         lines.push(
-          `- ${competitor.domain}: ${competitor.pages} pages crawled${competitor.crawledAt ? ` on ${competitor.crawledAt.toISOString().slice(0, 10)}` : ''}.`,
+          `- ${competitor.domain}: ${competitor.pages} readable pages` +
+            (competitor.blockedPages ? ` (${competitor.blockedPages} blocked by firewall/rate limits)` : '') +
+            `${competitor.crawledAt ? ` on ${competitor.crawledAt.toISOString().slice(0, 10)}` : ''}.`,
         );
       }
       lines.push(
@@ -158,11 +163,28 @@ export class GrowthContextService {
       select: { id: true, pagesCrawled: true, finishedAt: true },
     });
     if (!job) return null;
-    const [criticalIssues, totalIssues] = await Promise.all([
-      this.prisma.issue.count({ where: { crawlJobId: job.id, severity: 'CRITICAL' } }),
-      this.prisma.issue.count({ where: { crawlJobId: job.id } }),
+    const canCountPages = typeof (this.prisma as any).page?.count === 'function';
+    const [criticalIssues, totalIssues, totalStored, openedCount, blockedCount] = await Promise.all([
+      this.prisma.issue.count({ where: { crawlJobId: job.id, status: 'OPEN', severity: 'CRITICAL' } }),
+      this.prisma.issue.count({ where: { crawlJobId: job.id, status: 'OPEN' } }),
+      canCountPages ? this.prisma.page.count({ where: { crawlJobId: job.id } }) : Promise.resolve(0),
+      canCountPages ? this.prisma.page.count({ where: { crawlJobId: job.id, ...OPENED_PAGE } }) : Promise.resolve(0),
+      canCountPages
+        ? this.prisma.page.count({
+            where: {
+              crawlJobId: job.id,
+              OR: [{ blockedSuspected: true }, { statusCode: { in: [401, 403, 429] } }],
+            },
+          })
+        : Promise.resolve(0),
     ]);
-    return { pagesCrawled: job.pagesCrawled, crawledAt: job.finishedAt, criticalIssues, totalIssues };
+    return {
+      pagesCrawled: totalStored > 0 ? openedCount : job.pagesCrawled,
+      blockedPages: totalStored > 0 ? blockedCount : 0,
+      crawledAt: job.finishedAt,
+      criticalIssues,
+      totalIssues,
+    };
   }
 
   private async competitorCoverage(projectId: string) {
@@ -171,14 +193,34 @@ export class GrowthContextService {
       select: { domain: true, websiteId: true },
     });
 
-    const result: { domain: string; pages: number; crawledAt: Date | null }[] = [];
+    const canCountPages = typeof (this.prisma as any).page?.count === 'function';
+    const result: { domain: string; pages: number; blockedPages: number; crawledAt: Date | null }[] = [];
     for (const competitor of competitors) {
       const job = await this.prisma.crawlJob.findFirst({
         where: { websiteId: competitor.websiteId!, status: 'COMPLETED' },
         orderBy: { finishedAt: 'desc' },
-        select: { pagesCrawled: true, finishedAt: true },
+        select: { id: true, pagesCrawled: true, finishedAt: true },
       });
-      if (job) result.push({ domain: competitor.domain, pages: job.pagesCrawled, crawledAt: job.finishedAt });
+      if (!job) continue;
+      let pages = job.pagesCrawled;
+      let blockedPages = 0;
+      if (canCountPages && job.id) {
+        const [totalStored, openedCount, blockedCount] = await Promise.all([
+          this.prisma.page.count({ where: { crawlJobId: job.id } }),
+          this.prisma.page.count({ where: { crawlJobId: job.id, ...OPENED_PAGE } }),
+          this.prisma.page.count({
+            where: {
+              crawlJobId: job.id,
+              OR: [{ blockedSuspected: true }, { statusCode: { in: [401, 403, 429] } }],
+            },
+          }),
+        ]);
+        if (totalStored > 0) {
+          pages = openedCount;
+          blockedPages = blockedCount;
+        }
+      }
+      result.push({ domain: competitor.domain, pages, blockedPages, crawledAt: job.finishedAt });
     }
     return result;
   }

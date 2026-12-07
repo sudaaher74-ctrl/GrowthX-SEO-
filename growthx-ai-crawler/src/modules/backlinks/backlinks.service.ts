@@ -5,6 +5,7 @@ import {
 } from "@nestjs/common";
 import { Prisma, Backlink } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { isBlockedOutcome } from "../crawler/page-outcome";
 import { BacklinkFetcher } from "./backlink-fetcher.service";
 import { summarizeOccurrences } from "./backlink-analytics.helpers";
 import {
@@ -250,8 +251,8 @@ export class BacklinksService {
         if (Date.now() - page.crawledAt.getTime() > 7 * DAY)
           reason =
             "Destination audit is over seven days old. Re-audit before acting.";
-        else if (page.blockedSuspected || !page.statusCode)
-          reason = "The audit could not reliably inspect this destination.";
+        else if (isBlockedOutcome(page.statusCode, page.blockedSuspected) || !page.statusCode)
+          reason = "The audit could not reliably inspect this destination (blocked or rate-limited).";
         else if (
           page.statusCode >= 400 ||
           page.indexability === "NOT_INDEXABLE"

@@ -330,4 +330,23 @@ describe('IssueEngineService', () => {
     expect(noindexIssue?.confidence).toBe('ADVISORY');
     expect(noindexIssue?.aiFixAvailable).toBe(false);
   });
+
+  it.each([401, 403, 429])(
+    'raises FETCH_BLOCKED_SUSPECTED (not BROKEN_LINK_4XX) for firewall/rate-limit HTTP %s',
+    async (statusCode) => {
+      const htmlData: any = { title: 'Access Denied', metaDescription: '', h1: [], h2: [], h3: [] };
+      const content: any = { wordCount: 5, readingTimeMin: 0, headingStructureErrors: [] };
+
+      const issues = await service.evaluateAndPersistIssues(
+        'job_waf', 'proj_1', 'site_1', 'page_waf', 'https://example.com/product/a', statusCode,
+        ['https://example.com/product/a'], '<html>Access Denied</html>', cheerio.load('<html>Access Denied</html>'),
+        htmlData, [], { internalCount: 0, externalCount: 0 } as any, content, [], false, true, 'PRODUCT',
+      );
+
+      const types = issues.map((i) => i.issueType);
+      expect(types).toContain('FETCH_BLOCKED_SUSPECTED');
+      expect(types).not.toContain('BROKEN_LINK_4XX');
+      expect(types).not.toContain('MISSING_TITLE');
+    },
+  );
 });

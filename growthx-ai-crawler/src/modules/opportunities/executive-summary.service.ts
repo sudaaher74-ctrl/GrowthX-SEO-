@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
+import { OPENED_PAGE } from '../crawler/page-outcome';
 import { SearchConsoleInsightsService } from '../integrations/google/search-console-insights.service';
 import { AnalyticsInsightsService } from '../integrations/google/analytics-insights.service';
 
@@ -137,6 +138,7 @@ export class ExecutiveSummaryService {
     | {
         state: 'MEASURED';
         pagesCrawled: number;
+        blockedPages?: number;
         criticalIssues: number;
         totalIssues: number;
         uniqueIssuesCount?: number;
@@ -160,17 +162,32 @@ export class ExecutiveSummaryService {
     });
     if (!job) return noData('This site has not been crawled yet.');
 
-    const [critical, total] = await Promise.all([
+    const canCountPages = typeof (this.prisma as any).page?.count === 'function';
+    const [critical, total, totalStored, openedCount, blockedCount] = await Promise.all([
       // Straight off crawlJobId, which Issue carries directly and has an index
       // on — going through the page relation would join for no reason and miss
       // site-level issues, which have no page.
-      this.prisma.issue.count({ where: { crawlJobId: job.id, severity: 'CRITICAL' } }),
-      this.prisma.issue.count({ where: { crawlJobId: job.id } }),
+      this.prisma.issue.count({ where: { crawlJobId: job.id, status: 'OPEN', severity: 'CRITICAL' } }),
+      this.prisma.issue.count({ where: { crawlJobId: job.id, status: 'OPEN' } }),
+      canCountPages ? this.prisma.page.count({ where: { crawlJobId: job.id } }) : Promise.resolve(0),
+      canCountPages ? this.prisma.page.count({ where: { crawlJobId: job.id, ...OPENED_PAGE } }) : Promise.resolve(0),
+      canCountPages
+        ? this.prisma.page.count({
+            where: {
+              crawlJobId: job.id,
+              OR: [{ blockedSuspected: true }, { statusCode: { in: [401, 403, 429] } }],
+            },
+          })
+        : Promise.resolve(0),
     ]);
+
+    const pagesCrawled = totalStored > 0 ? openedCount : job.pagesCrawled;
+    const blockedPages = totalStored > 0 ? blockedCount : 0;
 
     return {
       state: 'MEASURED',
-      pagesCrawled: job.pagesCrawled,
+      pagesCrawled,
+      ...(blockedPages > 0 ? { blockedPages } : {}),
       criticalIssues: critical,
       totalIssues: total,
       uniqueIssuesCount: job.uniqueIssuesCount ?? total,
