@@ -134,7 +134,7 @@ export function TopNav({
 
       {/* Breadcrumb with persistent Selected Project */}
       <div className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
-        <div className="min-w-0 max-w-[175px] overflow-hidden shrink">
+        <div className="min-w-0 shrink-0">
           {selectedProject ? (
             <SiteSwitcher variant="chip" />
           ) : (

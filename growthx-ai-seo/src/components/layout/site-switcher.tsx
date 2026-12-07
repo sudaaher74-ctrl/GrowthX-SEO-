@@ -92,7 +92,7 @@ export function SiteSwitcher({ variant = "block", onDone }: { variant?: "block" 
         className={cn(
           "flex min-w-0 items-center gap-2.5 border text-left transition-all focus-visible:outline-2 focus-visible:outline-primary-600",
           chip
-            ? "h-9 max-w-[140px] rounded-xl bg-surface-1 py-1 pl-1.5 pr-2 hover:bg-surface-2 sm:max-w-[180px] md:max-w-[210px]"
+            ? "h-9 max-w-[140px] rounded-xl bg-surface-1 py-1 pl-1.5 pr-2 hover:bg-surface-2 sm:max-w-[165px] xl:max-w-[195px]"
             : "w-full rounded-xl bg-surface-2/80 px-2.5 py-2 shadow-2xs hover:border-brand-300 hover:bg-surface-2",
         )}
         style={{ borderColor: "var(--border-color)" }}
