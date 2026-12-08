@@ -416,4 +416,83 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
     const allowed = await controller.latest('proj_own', { organizationId: 'org_caller' });
     expect(allowed).toMatchObject({ snapshotId: 'snap_secret' });
   });
+
+  it('automatically re-hydrates stale pre-fix snapshots in latest() with reconciled counts, score suppression, and scrubbed Googlebot copy', async () => {
+    const legacySnapshot: any = {
+      generatedAt: '2026-12-07T08:00:00.000Z',
+      model: 'gemini-3.1-flash-lite',
+      analysisError: null,
+      facts: {
+        site: { name: 'Bianca Home', domain: 'biancahome.com', crawledAt: '2026-12-07T06:00:00.000Z', healthScore: 57 },
+        pages: { read: 172, broken: 1, slow: 0, averageResponseMs: 393, thin: 32, medianWords: 200, missingTitle: 0, missingDescription: 115, missingHeadline: 10, hiddenFromGoogle: 23, withGoogleDetails: 100 },
+        problemsBySeverity: { CRITICAL: 0, HIGH: 1234, MEDIUM: 474, LOW: 223 },
+        problems: [],
+        moreProblems: 0,
+      },
+      analysis: {
+        summary: 'Your security firewall is blocking Google. Site score is 57/100.',
+        scoreExplained: '57/100 because 1,218 pages were blocked.',
+        fixes: [
+          {
+            title: 'Whitelist Googlebot in WAF',
+            priority: 'high',
+            whatIsWrong: 'Security firewall is blocking Googlebot.',
+            whyItMatters: 'Google cannot crawl your site.',
+            steps: ['Whitelist Googlebot in Cloudflare immediately.'],
+            whoCanFix: 'developer',
+            effort: 'low',
+            pages: 1218,
+          },
+        ],
+        quickWins: [],
+        whatIsGood: [],
+        plan: [],
+        dataGaps: [],
+      },
+    };
+
+    const router = { generate: jest.fn() };
+    const { service, prisma } = setup(router);
+    prisma.crawlJob.findFirst.mockResolvedValue({
+      id: 'job_live',
+      status: 'COMPLETED',
+      healthScore: 57,
+      pagesCrawled: 17,
+      pagesDiscovered: 20,
+      finishedAt: new Date('2026-12-07T06:00:00.000Z'),
+      createdAt: new Date('2026-12-07T02:00:00.000Z'),
+      qualityDiagnostics: { crawlStatus: 'COMPLETED' },
+    });
+    prisma.page.findMany.mockResolvedValue([
+      { url: 'https://biancahome.com/', statusCode: 200, responseTimeMs: 300, wordCount: 400, title: 'Bianca', metaDescription: 'Desc', h1: ['Bianca'], canonicalUrl: 'https://biancahome.com/', robotsMeta: null, indexability: 'INDEXABLE', blockedSuspected: false, fetchErrorKind: null, jsRequired: false, _count: { schemas: 1 } },
+      ...Array.from({ length: 16 }, (_, i) => ({
+        url: `https://biancahome.com/p-${i}`,
+        statusCode: 403,
+        responseTimeMs: 120,
+        wordCount: 0,
+        title: null,
+        metaDescription: null,
+        h1: [],
+        canonicalUrl: null,
+        robotsMeta: null,
+        indexability: 'UNKNOWN',
+        blockedSuspected: i < 15, // 15 flagged + 1 HTTP 403 unflagged -> 16 total!
+        fetchErrorKind: null,
+        jsRequired: false,
+        _count: { schemas: 0 },
+      })),
+    ]);
+    (prisma as any).issue = { findMany: jest.fn().mockResolvedValue([]) };
+    prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_legacy', report: legacySnapshot });
+
+    const upgraded = await service.latest('p1');
+    expect(router.generate).not.toHaveBeenCalled();
+    expect(upgraded?.facts.reconciliation?.blocked).toBe(16);
+    expect(upgraded?.facts.health?.status).toBe('INSUFFICIENT_DATA');
+    expect(upgraded?.facts.site?.healthScore).toBeNull();
+    expect(upgraded?.facts.scope?.isVerifiedGooglebot).toBe(false);
+    expect(upgraded?.analysis?.summary).not.toMatch(/firewall is blocking Google/i);
+    expect(upgraded?.analysis?.scoreExplained).toMatch(/insufficient data|suppressed/i);
+    expect(upgraded?.analysis?.fixes[0].steps.join(' ')).not.toMatch(/whitelist googlebot/i);
+  });
 });

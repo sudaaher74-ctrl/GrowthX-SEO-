@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { CheckSquare, Square } from "lucide-react";
 import type { CrawlIssue, IssueSeverity } from "@/lib/api-client";
 import { SEVERITY_PLAIN, humanizeIssue } from "@/lib/plain-language";
+import { NON_SEO_CRAWL_OUTCOME_ISSUES } from "@/lib/crawl-summary";
 import { cn } from "@/lib/utils";
 
 const SEVERITY_WEIGHT: Record<string, number> = {
@@ -73,9 +74,13 @@ export function RootCauseSimulator({
 
   if (clusters.length === 0) return null;
 
-  const totalWeight = issues.reduce((sum, i) => sum + (SEVERITY_WEIGHT[i.severity] ?? 1), 0) || 1;
+  const seoIssues = useMemo(
+    () => issues.filter((i) => !NON_SEO_CRAWL_OUTCOME_ISSUES.has(i.issueType.toUpperCase())),
+    [issues],
+  );
+  const totalWeight = seoIssues.reduce((sum, i) => sum + (SEVERITY_WEIGHT[i.severity] ?? 1), 0) || 1;
   const clearedWeight = clusters
-    .filter((c) => selectedTypes.has(c.issueType))
+    .filter((c) => selectedTypes.has(c.issueType) && !NON_SEO_CRAWL_OUTCOME_ISSUES.has(c.issueType.toUpperCase()))
     .reduce((sum, c) => sum + c.weight, 0);
   const clearedIssues = clusters
     .filter((c) => selectedTypes.has(c.issueType))
@@ -130,7 +135,7 @@ export function RootCauseSimulator({
               </div>
               <span className="text-brand-400">→</span>
               <div>
-                <p className="text-[9.5px] font-bold uppercase tracking-wider text-success-700">After Fix</p>
+                <p className="text-[9.5px] font-bold uppercase tracking-wider text-success-700">After Fix (Illustrative)</p>
                 <div className="flex items-baseline gap-1.5">
                   <span className="font-mono text-xl font-black text-success-700">{projectedScore}</span>
                   {projectedGain > 0 && (
