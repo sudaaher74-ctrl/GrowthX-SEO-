@@ -1562,7 +1562,9 @@ export const api = {
     setMarket: (projectId: string, body: { country?: string | null; language?: string }) =>
       put<SearchMarket>(`/api/projects/${projectId}/search-intelligence/market`, body),
     indexStatus: (projectId: string) => get<IndexStatusReport>(`/api/projects/${projectId}/search-intelligence/index-status`),
-    inspect: (projectId: string, body: { urls?: string[]; limit?: number } = {}) =>
+    crawlerVsGooglebot: (projectId: string) =>
+      get<import("./api-types").CrawlerVsGooglebotReport>(`/api/projects/${projectId}/search-intelligence/crawler-vs-googlebot`),
+    inspect: (projectId: string, body: { urls?: string[]; limit?: number; includeBlocked?: boolean } = {}) =>
       post<InspectOutcome>(`/api/projects/${projectId}/search-intelligence/index-status/inspect`, body),
     diagnose: (projectId: string, body: { keyword: string; pageUrl?: string }) =>
       post<KeywordDiagnosis>(`/api/projects/${projectId}/search-intelligence/diagnose`, body),

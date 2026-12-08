@@ -5,6 +5,7 @@ import { FixClass, fixClassFor } from './fix-class';
 import { impactScore } from './impact-score.util';
 import { IssueCountService, OpenFinding, Severity } from './issue-count.service';
 import { renderCopy } from './issue-copy';
+import { clusterUrlsByTemplate, TemplateCluster } from './template-cluster.util';
 
 /**
  * One problem on one site, however many pages it touches.
@@ -46,6 +47,16 @@ export interface IssueGroup {
   action: string;
   /** Representative crawl evidence for this finding, kept separate from impact copy. */
   evidence: string | null;
+  /** CMS / URL route template clusters so teams can fix 1 template instead of hundreds of URLs. */
+  templateClusters?: TemplateCluster[];
+  /** Closed-loop Fix Engine status when a matching opportunity / PR / verification exists. */
+  fixLoop?: {
+    findingId: string | null;
+    lifecycle: string;
+    prUrl?: string | null;
+    prNumber?: number | null;
+    verifiedAt?: string | null;
+  } | null;
 }
 
 export interface IssueGroupList {
@@ -109,14 +120,19 @@ export class IssueGroupService {
 
     const open = await this.counts.openFindings(projectId);
     const members = groupBy(open, (f) => f.groupKey);
-    const reach = await this.reachByGroup(projectId, members, periodDays);
-    const text = await this.representativeText(projectId, members);
+    const [reach, text, fixLoops] = await Promise.all([
+      this.reachByGroup(projectId, members, periodDays),
+      this.representativeText(projectId, members),
+      this.fixLoopByIssueType(projectId),
+    ]);
 
     const groups: IssueGroup[] = [];
     for (const [groupKey, findings] of members) {
       const group = summarise(groupKey, findings, reach.get(groupKey) ?? null, text.get(groupKey));
       if (filters.severity && group.severity !== filters.severity.toUpperCase()) continue;
       if (includeAllTargets) group.affectedUrls = [...new Set(findings.map(f => f.affectedUrl))];
+      const matchedLoop = fixLoops.get(group.issueType.toUpperCase()) ?? null;
+      if (matchedLoop) group.fixLoop = matchedLoop;
       groups.push(group);
     }
 
@@ -251,6 +267,36 @@ export class IssueGroupService {
     }
     return text;
   }
+
+  private async fixLoopByIssueType(projectId: string) {
+    const out = new Map<
+      string,
+      { findingId: string | null; lifecycle: string; prUrl?: string | null; prNumber?: number | null; verifiedAt?: string | null }
+    >();
+    const oppModel = (this.prisma as any).growthOpportunity;
+    if (typeof oppModel?.findMany !== 'function') return out;
+
+    try {
+      const opps = await oppModel.findMany({
+        where: { projectId, sourceModule: 'WEBSITE' },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+        select: { id: true, issueType: true, lifecycle: true, resolvedAt: true },
+      });
+      for (const opp of opps) {
+        const key = String(opp.issueType || '').toUpperCase();
+        if (!key || out.has(key)) continue;
+        out.set(key, {
+          findingId: opp.id,
+          lifecycle: String(opp.lifecycle || 'DETECTED'),
+          verifiedAt: opp.resolvedAt ? new Date(opp.resolvedAt).toISOString() : null,
+        });
+      }
+    } catch {
+      // Optional enrichment — never fail issue grouping if opportunity table is unavailable
+    }
+    return out;
+  }
 }
 
 function summarise(
@@ -299,6 +345,7 @@ function summarise(
     summary: copy.cost || text?.summary || '',
     action: copy.action || text?.action || '',
     evidence: text?.evidence ?? null,
+    templateClusters: clusterUrlsByTemplate(urls),
   };
 }
 

@@ -13,6 +13,7 @@ import {
   TechnicalHealthPillars,
   TechnicalAuditInsights,
 } from "../technical/index";
+import { CrawlerVsGooglebotCard } from "../technical/crawler-vs-googlebot-card";
 
 interface TechnicalSeoTabProps {
   crawl: CrawlJob | null;
@@ -510,6 +511,9 @@ export function TechnicalSeoTab({
           )}
         </div>
       </div>
+
+      {/* Side-by-Side Reigel Crawler vs Real Googlebot (GSC URL Inspection) */}
+      <CrawlerVsGooglebotCard projectId={projectId} blockedCount={summary.blocked} />
 
       {/* Single-Source-of-Truth CTA to Problems to fix tab */}
       {issues.length > 0 && (
