@@ -15,6 +15,11 @@ export class InspectUrlsDto {
   @Min(1)
   @Max(500)
   limit?: number;
+
+  /** When true, prioritize URLs refused by Reigel Crawler (401/403/429) so users can verify Googlebot status. */
+  @IsOptional()
+  @IsBoolean()
+  includeBlocked?: boolean;
 }
 
 export class DiagnoseKeywordDto {
@@ -45,6 +50,11 @@ export class SearchRankingsQueryDto {
   @Min(1)
   @Max(500)
   limit?: number;
+
+  /** When true, prioritize URLs refused by Reigel Crawler (401/403/429) so users can verify Googlebot status. */
+  @IsOptional()
+  @IsBoolean()
+  includeBlocked?: boolean;
 }
 
 export class TrackKeywordsDto {

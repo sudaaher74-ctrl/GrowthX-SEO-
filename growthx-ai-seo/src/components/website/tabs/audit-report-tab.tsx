@@ -458,6 +458,24 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                         {p.evidence}
                       </p>
                     )}
+                    {p.templateClusters && p.templateClusters.length > 0 && (
+                      <div className="pt-1">
+                        <p className="text-[11px] font-semibold text-brand-700">Affected Templates (CMS / Route Grouping):</p>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {p.templateClusters.map((t) => (
+                            <span
+                              key={t.key}
+                              title={t.fixHint}
+                              className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium text-brand-800"
+                            >
+                              <span>{t.label}</span>
+                              <code className="font-mono text-[10px] text-brand-500">{t.pattern}</code>
+                              <strong className="font-mono">{t.count}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     {p.severityRationale && (
                       <p className="text-[11.5px] text-brand-500">
                         <span className="font-semibold text-brand-700">Severity rationale: </span>

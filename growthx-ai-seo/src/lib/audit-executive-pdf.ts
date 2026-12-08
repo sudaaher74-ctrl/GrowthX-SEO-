@@ -281,6 +281,14 @@ function renderAffectedUrlsAppendixHtml(report: WebsiteAuditReport): string {
               <span class="badge badge-slate">${escHtml(p.severity)} · ${escHtml(p.issueType)}</span>
             </div>
           </div>
+          ${
+            p.templateClusters && p.templateClusters.length > 0
+              ? `<p style="margin:2px 0 4px;font-size:9.5px;color:rgb(51,65,85);"><strong>Affected Templates:</strong> ${p.templateClusters
+                  .slice(0, 4)
+                  .map((t) => `${escHtml(t.label)} (<code>${escHtml(t.pattern)}</code> · ${fmtNum(t.count)})`)
+                  .join(" · ")}</p>`
+              : ""
+          }
           ${p.severityRationale ? `<p style="margin:2px 0 4px;font-size:9.5px;color:rgb(71,85,105);"><strong>Severity rationale:</strong> ${escHtml(p.severityRationale)}</p>` : ""}
           ${p.evidence ? `<div class="evidence-strip" style="word-break:break-word;"><strong>Captured evidence:</strong> ${escHtml(p.evidence)}</div>` : ""}
           <div style="font-size:9.5px;font-weight:700;color:rgb(51,65,85);margin:6px 0 3px;">Full Affected URLs (showing ${urls.length} of ${fmtNum(p.pages)} — untruncated):</div>

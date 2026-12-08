@@ -31,6 +31,7 @@ import {
 } from "@/lib/issue-fix-guides";
 import { SEVERITY_PLAIN, humanizeIssue } from "@/lib/plain-language";
 import { useSubscription } from "@/lib/subscription-engine";
+import { clusterUrlsByTemplate } from "@/lib/template-cluster";
 import { cn } from "@/lib/utils";
 
 const PLATFORM_STORAGE_KEY = "reigel.guide_platform";
@@ -462,6 +463,37 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
                               {issue.evidence}
                             </p>
                           )}
+                          {(() => {
+                            const sameTypeUrls = Array.from(
+                              new Set(
+                                issues
+                                  .filter((other) => other.issueType === issue.issueType && other.affectedUrl)
+                                  .map((other) => other.affectedUrl),
+                              ),
+                            );
+                            const clusters = clusterUrlsByTemplate(sameTypeUrls, 4);
+                            if (clusters.length === 0) return null;
+                            return (
+                              <div className="border-t border-brand-100 pt-2 space-y-1">
+                                <p className="text-[11px] font-semibold text-brand-700">
+                                  CMS &amp; Template Grouping (fix the shared template once):
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {clusters.map((c) => (
+                                    <span
+                                      key={c.key}
+                                      title={c.fixHint}
+                                      className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium text-brand-800"
+                                    >
+                                      <span>{c.label}</span>
+                                      <code className="font-mono text-[10px] text-brand-500">{c.pattern}</code>
+                                      <strong className="font-mono">{c.count}</strong>
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
 
@@ -562,7 +594,7 @@ export function IssuesTab({ issues, onInspectUrl }: IssuesTabProps) {
                         </a>
                         {canUseFixEngine && (
                           <Link
-                            href="/fix-engine"
+                            href={`/fix-engine?tab=github-fixes&issueType=${encodeURIComponent(issue.issueType)}${issue.affectedUrl ? `&url=${encodeURIComponent(issue.affectedUrl)}` : ""}`}
                             className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition"
                           >
                             <span>Open in Fix Engine</span>

@@ -1739,6 +1739,14 @@ export interface IssueGroup {
   summary: string;
   action: string;
   evidence: string | null;
+  templateClusters?: import("./template-cluster").TemplateCluster[];
+  fixLoop?: {
+    findingId: string | null;
+    lifecycle: string;
+    prUrl?: string | null;
+    prNumber?: number | null;
+    verifiedAt?: string | null;
+  } | null;
 }
 
 export interface IssueGroupList {
@@ -3076,6 +3084,53 @@ export interface AuditScopeMetadata {
   analyticsConnected: boolean;
 }
 
+export interface CrawlerVsGooglebotRow {
+  url: string;
+  reigelCrawler: {
+    statusCode: number | null;
+    blocked: boolean;
+    indexability: string | null;
+    canonicalUrl: string | null;
+  };
+  googlebot: {
+    inspectedAt: string;
+    verdict: string | null;
+    coverageState: string | null;
+    pageFetchState: string | null;
+    robotsTxtState: string | null;
+    crawledAs: string | null;
+    lastCrawlTime: string | null;
+    googleCanonical: string | null;
+    userCanonical: string | null;
+    inspectionLink: string | null;
+    error: string | null;
+    meaning: string;
+    action: string | null;
+  } | null;
+  canonicalMatch: boolean | null;
+  comparisonVerdict:
+    | "GOOGLE_INDEXED_REIGEL_BLOCKED"
+    | "BOTH_BLOCKED"
+    | "REIGEL_BLOCKED_UNVERIFIED"
+    | "CANONICAL_MISMATCH"
+    | "ALIGNED"
+    | "UNINSPECTED";
+}
+
+export interface CrawlerVsGooglebotReport {
+  connected: boolean;
+  propertyId: string | null;
+  quota: { usedToday: number; perDay: number } | null;
+  summary: {
+    blockedByReigel: number;
+    blockedInspected: number;
+    googleIndexedAmongBlocked: number;
+    googleBlockedAmongBlocked: number;
+    canonicalMismatchCount: number;
+  };
+  rows: CrawlerVsGooglebotRow[];
+}
+
 export interface WebsiteAuditReport {
   generatedAt: string;
   facts: {
@@ -3129,6 +3184,7 @@ export interface WebsiteAuditReport {
       severityRationale?: string;
       crawlJobId?: string | null;
       crawledAt?: string | null;
+      templateClusters?: import("./template-cluster").TemplateCluster[];
     }>;
     moreProblems: number;
     businessContext?: ReportBusinessContext | null;

@@ -89,11 +89,22 @@ export class SearchIntelligenceController {
     return this.indexStatus.report(projectId);
   }
 
+  @Get('crawler-vs-googlebot')
+  @ApiOperation({ summary: 'Side-by-side comparison of Reigel Crawler outcomes vs Google Search Console URL Inspection' })
+  @ApiParam({ name: 'projectId' })
+  crawlerVsGooglebot(@Param('projectId') projectId: string) {
+    return this.indexStatus.crawlerVsGooglebot(projectId);
+  }
+
   @Post('index-status/inspect')
   @ApiOperation({ summary: 'Ask Google about the next batch of pages (or the ones given)' })
   @ApiParam({ name: 'projectId' })
   inspect(@Param('projectId') projectId: string, @Body() body: InspectUrlsDto) {
-    return this.indexStatus.inspect(projectId, { urls: body.urls, limit: body.limit });
+    return this.indexStatus.inspect(projectId, {
+      urls: body.urls,
+      limit: body.limit,
+      includeBlocked: body.includeBlocked,
+    });
   }
 
   // ── Keyword diagnosis ──────────────────────────────────────────────────

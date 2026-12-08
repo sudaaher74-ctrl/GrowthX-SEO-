@@ -57,6 +57,8 @@ function FixEngineClient() {
           ? "github-fixes"
           : "improvement";
   const findingId = searchParams.get("findingId");
+  const urlIssueType = searchParams.get("issueType");
+  const urlTargetPage = searchParams.get("url");
   const urlContentQuery = searchParams.get("query");
   const urlContentTopic = searchParams.get("topic");
   const urlContentKind = searchParams.get("kind") as
@@ -101,6 +103,24 @@ function FixEngineClient() {
   }, [activeProjectId]);
 
   const findings = useFindings(activeProjectId, { limit: 150 });
+  const resolvedFindingId = useMemo(() => {
+    if (findingId) return findingId;
+    if (!urlIssueType && !urlTargetPage) return null;
+    const keywords = (urlIssueType || "").toLowerCase().split("_").filter((w) => w.length > 2);
+    const items = findings.data?.items ?? [];
+    if (urlTargetPage) {
+      const byUrl = items.find((item) => item.affectedPages?.includes(urlTargetPage));
+      if (byUrl) return byUrl.id;
+    }
+    if (keywords.length > 0) {
+      const byTitle = items.find((item) => {
+        const hay = `${item.title} ${item.summary}`.toLowerCase();
+        return keywords.every((kw) => hay.includes(kw));
+      });
+      if (byTitle) return byTitle.id;
+    }
+    return null;
+  }, [findingId, urlIssueType, urlTargetPage, findings.data?.items]);
   const savedPlans = useQuery({
     queryKey: ["saved-plans", activeProjectId],
     queryFn: () => api.savedPlans.list(activeProjectId),
@@ -280,9 +300,9 @@ function FixEngineClient() {
       ) : tab === "github-fixes" ? (
         canUseFixEngine ? (
           <GitHubFixesLogView
-            key={`${activeProjectId}-${legacyJourney}-${findingId ?? "all"}-${preparedTask?.projectId === activeProjectId ? preparedTask.revision : 0}`}
+            key={`${activeProjectId}-${legacyJourney}-${resolvedFindingId ?? "all"}-${preparedTask?.projectId === activeProjectId ? preparedTask.revision : 0}`}
             initialSection={legacyJourney ? "IMPROVEMENT_LOG" : "ALL"}
-            initialFindingId={findingId}
+            initialFindingId={resolvedFindingId}
             initialTaskIds={preparedTask?.projectId === activeProjectId ? preparedTask.taskIds : undefined}
             initialInstruction={
               preparedTask?.projectId === activeProjectId ? preparedTask.instruction : undefined

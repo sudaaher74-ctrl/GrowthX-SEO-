@@ -89,4 +89,46 @@ describe('IndexStatusService', () => {
     prisma.integration.findUnique.mockResolvedValue(null);
     await expect(service.inspect('p1')).rejects.toThrow(/Connect Google Search Console/);
   });
+
+  it('compares Reigel Crawler fetch-refused URLs side-by-side against Googlebot Search Console URL Inspection', async () => {
+    const prisma: any = {
+      integration: { findUnique: jest.fn().mockResolvedValue({ selectedResourceId: 'sc-domain:biancahome.com' }) },
+      website: { findFirst: jest.fn().mockResolvedValue({ id: 'w1', domain: 'biancahome.com', url: 'https://biancahome.com' }) },
+      crawlJob: { findFirst: jest.fn().mockResolvedValue({ id: 'job1' }) },
+      page: {
+        findMany: jest.fn().mockResolvedValue([
+          { url: 'https://biancahome.com/products/sheet', statusCode: 403, blockedSuspected: true, indexability: 'UNKNOWN', canonicalUrl: null },
+          { url: 'https://biancahome.com/collections/bedding', statusCode: 429, blockedSuspected: true, indexability: 'UNKNOWN', canonicalUrl: null },
+        ]),
+      },
+      urlIndexInspection: {
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            url: 'https://biancahome.com/products/sheet',
+            inspectedAt: new Date('2026-12-08T05:00:00.000Z'),
+            verdict: 'PASS',
+            coverageState: 'Submitted and indexed',
+            pageFetchState: 'SUCCESSFUL',
+            robotsTxtState: 'ALLOWED',
+            crawledAs: 'MOBILE',
+            lastCrawlTime: new Date('2026-12-07T12:00:00.000Z'),
+            googleCanonical: 'https://biancahome.com/products/sheet',
+            userCanonical: 'https://biancahome.com/products/sheet',
+            inspectionLink: 'https://search.google.com/search-console',
+            error: null,
+          },
+        ]),
+      },
+    };
+    const service = new IndexStatusService(prisma, { clientFor: jest.fn() } as any);
+    const result = await service.crawlerVsGooglebot('p1');
+
+    expect(result.connected).toBe(true);
+    expect(result.summary.blockedByReigel).toBe(2);
+    expect(result.summary.blockedInspected).toBe(1);
+    expect(result.summary.googleIndexedAmongBlocked).toBe(1);
+    expect(result.rows[0].comparisonVerdict).toBe('GOOGLE_INDEXED_REIGEL_BLOCKED');
+    expect(result.rows[1].comparisonVerdict).toBe('REIGEL_BLOCKED_UNVERIFIED');
+  });
 });

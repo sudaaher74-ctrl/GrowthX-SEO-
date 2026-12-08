@@ -111,15 +111,21 @@ export class IndexStatusService {
   }
 
   /**
-   * The next pages to ask about: crawled pages that answered, never inspected
-   * first, then the oldest answers, skipping any answered in the last week.
+   * The next pages to ask about: crawled pages (or fetch-refused pages when
+   * `includeBlocked` is set) never inspected first, then the oldest answers,
+   * skipping any answered in the last week.
    */
-  async urlsToInspect(projectId: string, propertyId: string, limit: number): Promise<string[]> {
+  async urlsToInspect(projectId: string, propertyId: string, limit: number, includeBlocked = false): Promise<string[]> {
     const site = await ownSite(this.prisma, projectId);
     if (!site?.crawl) return [];
 
     const pages = await this.prisma.page.findMany({
-      where: { crawlJobId: site.crawl.id, statusCode: 200, blockedSuspected: false },
+      where: includeBlocked
+        ? {
+            crawlJobId: site.crawl.id,
+            OR: [{ blockedSuspected: true }, { statusCode: { in: [401, 403, 429] } }],
+          }
+        : { crawlJobId: site.crawl.id, statusCode: 200, blockedSuspected: false },
       select: { url: true },
     });
     const candidates = [...new Set(pages.map((p) => p.url))].filter((u) => urlBelongsToProperty(u, propertyId));
@@ -140,9 +146,9 @@ export class IndexStatusService {
       .slice(0, limit);
   }
 
-  async inspect(projectId: string, options: { urls?: string[]; limit?: number } = {}) {
+  async inspect(projectId: string, options: { urls?: string[]; limit?: number; includeBlocked?: boolean } = {}) {
     const propertyId = await this.propertyFor(projectId);
-    const requestedKey = options.urls?.length ? options.urls.slice(0, 5).join(',') : 'auto';
+    const requestedKey = options.urls?.length ? options.urls.slice(0, 5).join(',') : options.includeBlocked ? 'blocked' : 'auto';
     const flightKey = `${projectId}:${propertyId}:${requestedKey}`;
     const active = this.inFlightInspect.get(flightKey);
     if (active) return active;
@@ -156,7 +162,7 @@ export class IndexStatusService {
     return promise;
   }
 
-  private async performInspect(projectId: string, propertyId: string, options: { urls?: string[]; limit?: number } = {}) {
+  private async performInspect(projectId: string, propertyId: string, options: { urls?: string[]; limit?: number; includeBlocked?: boolean } = {}) {
     const quotaLeft = Math.max(0, INSPECTIONS_PER_DAY - (await this.usedToday(propertyId)));
     const limit = Math.min(Math.max(1, options.limit ?? DEFAULT_BATCH), MAX_BATCH, quotaLeft);
 
@@ -168,7 +174,7 @@ export class IndexStatusService {
     const outside = (requested ?? []).filter((u) => !urlBelongsToProperty(u, propertyId));
     const urls = requested
       ? requested.filter((u) => urlBelongsToProperty(u, propertyId)).slice(0, limit)
-      : await this.urlsToInspect(projectId, propertyId, limit);
+      : await this.urlsToInspect(projectId, propertyId, limit, Boolean(options.includeBlocked));
 
     if (urls.length === 0) {
       return {
@@ -324,6 +330,129 @@ export class IndexStatusService {
           return p ? { statusCode: p.statusCode, indexability: p.indexability } : null;
         })(),
       })),
+    };
+  }
+
+  /**
+   * Side-by-side comparison of Reigel Crawler outcomes vs real Googlebot
+   * results from Search Console URL Inspection, prioritizing fetch-refused URLs
+   * so site owners can verify whether Googlebot is actually affected.
+   */
+  async crawlerVsGooglebot(projectId: string) {
+    const integration = await this.prisma.integration.findUnique({
+      where: { projectId_provider: { projectId, provider: 'search_console' } },
+      select: { selectedResourceId: true },
+    });
+    const propertyId = integration?.selectedResourceId ?? null;
+
+    const site = await ownSite(this.prisma, projectId);
+    const crawled = site?.crawl
+      ? await this.prisma.page.findMany({
+          where: { crawlJobId: site.crawl.id },
+          select: { url: true, statusCode: true, indexability: true, canonicalUrl: true, blockedSuspected: true },
+        })
+      : [];
+
+    const inspections = await this.prisma.urlIndexInspection.findMany({
+      where: { projectId, ...(propertyId ? { propertyId } : {}) },
+      orderBy: [{ url: 'asc' }, { inspectedAt: 'desc' }],
+      distinct: ['url'],
+    });
+
+    const inspectionByKey = new Map(inspections.map((r) => [canonicalUrl(r.url), r]));
+    const blockedPages = crawled.filter(
+      (p) => p.blockedSuspected || p.statusCode === 401 || p.statusCode === 403 || p.statusCode === 429,
+    );
+
+    // Prioritize: blocked pages that have GSC data, then other inspected pages, then unverified blocked pages.
+    const prioritized = [
+      ...blockedPages.filter((p) => inspectionByKey.has(canonicalUrl(p.url))),
+      ...crawled.filter(
+        (p) =>
+          !(p.blockedSuspected || p.statusCode === 401 || p.statusCode === 403 || p.statusCode === 429) &&
+          inspectionByKey.has(canonicalUrl(p.url)),
+      ),
+      ...blockedPages.filter((p) => !inspectionByKey.has(canonicalUrl(p.url))),
+    ].slice(0, 50);
+
+    let blockedInspected = 0;
+    let googleIndexedAmongBlocked = 0;
+    let googleBlockedAmongBlocked = 0;
+    let canonicalMismatchCount = 0;
+
+    const rows = prioritized.map((p) => {
+      const insp = inspectionByKey.get(canonicalUrl(p.url)) ?? null;
+      const isReigelBlocked = Boolean(p.blockedSuspected || p.statusCode === 401 || p.statusCode === 403 || p.statusCode === 429);
+      const googleIndexed = insp ? insp.verdict === 'PASS' : null;
+      const googleFetchBlocked = insp
+        ? Boolean(insp.pageFetchState && /BLOCKED|ERROR|FORBIDDEN|UNAUTHORIZED/i.test(insp.pageFetchState)) ||
+          Boolean(insp.coverageState && /^blocked due to|server error/i.test(insp.coverageState))
+        : false;
+      const canonicalMatch =
+        insp?.googleCanonical && insp?.userCanonical
+          ? canonicalUrl(insp.googleCanonical) === canonicalUrl(insp.userCanonical)
+          : null;
+
+      if (canonicalMatch === false) canonicalMismatchCount++;
+      if (isReigelBlocked && insp && !insp.error) {
+        blockedInspected++;
+        if (googleIndexed) googleIndexedAmongBlocked++;
+        if (googleFetchBlocked) googleBlockedAmongBlocked++;
+      }
+
+      const comparisonVerdict = !insp
+        ? isReigelBlocked
+          ? 'REIGEL_BLOCKED_UNVERIFIED'
+          : 'UNINSPECTED'
+        : isReigelBlocked && googleIndexed
+          ? 'GOOGLE_INDEXED_REIGEL_BLOCKED'
+          : isReigelBlocked && googleFetchBlocked
+            ? 'BOTH_BLOCKED'
+            : canonicalMatch === false
+              ? 'CANONICAL_MISMATCH'
+              : 'ALIGNED';
+
+      return {
+        url: p.url,
+        reigelCrawler: {
+          statusCode: p.statusCode ?? null,
+          blocked: isReigelBlocked,
+          indexability: p.indexability ?? null,
+          canonicalUrl: p.canonicalUrl ?? null,
+        },
+        googlebot: insp
+          ? {
+              inspectedAt: insp.inspectedAt,
+              verdict: insp.verdict,
+              coverageState: insp.coverageState,
+              pageFetchState: insp.pageFetchState,
+              robotsTxtState: insp.robotsTxtState,
+              crawledAs: insp.crawledAs,
+              lastCrawlTime: insp.lastCrawlTime,
+              googleCanonical: insp.googleCanonical,
+              userCanonical: insp.userCanonical,
+              inspectionLink: insp.inspectionLink,
+              error: insp.error,
+              ...explainCoverage(insp.coverageState),
+            }
+          : null,
+        canonicalMatch,
+        comparisonVerdict,
+      };
+    });
+
+    return {
+      connected: Boolean(propertyId),
+      propertyId,
+      quota: propertyId ? { usedToday: await this.usedToday(propertyId), perDay: INSPECTIONS_PER_DAY } : null,
+      summary: {
+        blockedByReigel: blockedPages.length,
+        blockedInspected,
+        googleIndexedAmongBlocked,
+        googleBlockedAmongBlocked,
+        canonicalMismatchCount,
+      },
+      rows,
     };
   }
 

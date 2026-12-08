@@ -26,6 +26,7 @@ import {
 import { isBlockedOutcome } from '../crawler/page-outcome';
 import { DEFAULT_CHROME_UA } from '../crawler/fetch/browser-pool.service';
 import { normalizeUrl } from '../crawler/url/url-normalizer';
+import { clusterUrlsByTemplate, TemplateCluster } from '../issues/template-cluster.util';
 import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
 
 /** Problems sent to the model and listed in the report, most harmful first. */
@@ -60,6 +61,8 @@ export interface AuditProblem {
   /** Single crawl job ID this finding belongs to. */
   crawlJobId?: string | null;
   crawledAt?: string | null;
+  /** CMS / URL template breakdown so teams can fix shared templates instead of individual URLs. */
+  templateClusters?: TemplateCluster[];
 }
 
 export interface AuditScopeMetadata {
@@ -564,6 +567,10 @@ export class AuditReportService {
           ? reconciliation.blocked
           : g.affectedCount;
 
+      const templateClusters = g.templateClusters?.length
+        ? g.templateClusters
+        : clusterUrlsByTemplate(mergedFullUrls);
+
       return {
         title:
           upperType === 'FETCH_BLOCKED_SUSPECTED' && reconciliation && reconciliation.blocked > 0
@@ -581,6 +588,7 @@ export class AuditReportService {
         severityRationale: severityRationaleFor(g.severity, g.issueType),
         crawlJobId,
         crawledAt,
+        ...(templateClusters.length > 0 ? { templateClusters } : {}),
       };
     });
 
