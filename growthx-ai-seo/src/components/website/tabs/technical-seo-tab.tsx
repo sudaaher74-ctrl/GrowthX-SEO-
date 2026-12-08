@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Activity, ArrowRight, CheckCircle2, Sparkles, Zap } from "lucide-react";
 import type { CrawlIssue, CrawlJob, CrawlPage, CrawlQualityDiagnostics } from "@/lib/api-client";
-import { computeCrawlSummary } from "@/lib/crawl-summary";
+import { computeCrawlSummary, isBlockedOutcome, NON_SEO_CRAWL_OUTCOME_ISSUES } from "@/lib/crawl-summary";
 import type { WebsiteTabId } from "@/components/website/tabs/tab-id";
 import { useWorkspace } from "@/hooks/use-growthx";
 import { stagingEngine } from "@/lib/staging-engine";
@@ -121,10 +121,11 @@ export function TechnicalSeoTab({
     setStagedTasks((prev) => new Set(prev).add(title));
   };
 
-  // 1. Health Score
-  const healthScore = crawl?.healthScore != null ? Math.round(crawl.healthScore) : null;
+  // Reconciled single-crawl summary (identical formula to Pages tab, Audit Report, and PDF).
+  const inventory = (qualityDiagnostics as { inventory?: { urlsDiscovered?: number; urlsQueued?: number; failed?: number; duplicates?: number; canonicalized?: number; filesLinked?: number; bySource?: Record<string, number>; multiSourceUrls?: number; renderedPages?: number } } | null | undefined)?.inventory;
+  const storedSummary = qualityDiagnostics?.summary;
 
-  const computedSummary = useMemo(
+  const summary = useMemo(
     () =>
       computeCrawlSummary({
         pages: pages.map((p) => ({
@@ -147,10 +148,29 @@ export function TechnicalSeoTab({
           inpMs: p.performance?.inpMs ?? null,
           clsScore: p.performance?.clsScore ?? null,
         })),
+        discoveryMetrics: {
+          urlsDiscovered: inventory?.urlsDiscovered ?? qualityDiagnostics?.urlsDiscovered ?? storedSummary?.urlsDiscovered,
+          urlsQueued: inventory?.urlsQueued ?? qualityDiagnostics?.urlsEligible ?? storedSummary?.urlsQueued,
+          urlsCrawled: totalPages,
+          failed: inventory?.failed ?? storedSummary?.failed,
+          duplicates: inventory?.duplicates ?? qualityDiagnostics?.urlsSkipped ?? storedSummary?.duplicates,
+          canonicalized: inventory?.canonicalized ?? storedSummary?.canonicalized,
+          filesLinked: inventory?.filesLinked,
+          bySource: inventory?.bySource ?? storedSummary?.bySource,
+          multiSourceUrls: inventory?.multiSourceUrls ?? storedSummary?.multiSourceUrls,
+          renderedPages: inventory?.renderedPages ?? storedSummary?.renderedPages,
+          renderingEnabled: storedSummary?.javascriptDomScanned,
+        },
       }),
-    [pages, issues]
+    [pages, issues, inventory, qualityDiagnostics, storedSummary, totalPages],
   );
-  const summary = {...computedSummary, health: qualityDiagnostics?.summary?.health ?? computedSummary.health};
+
+  // Authoritative Health Score: suppresses numeric score when coverage < 25% on 10+ attempted URLs
+  // or 0 readable pages, even on historical crawl records saved prior to this suppression rule.
+  const healthScore =
+    summary.health.status === "INSUFFICIENT_DATA"
+      ? null
+      : (summary.health.score ?? (crawl?.healthScore != null ? Math.round(crawl.healthScore) : null));
 
   // Delta vs last crawl
   // Page-count growth is not a change in crawler accessibility.
@@ -176,15 +196,20 @@ export function TechnicalSeoTab({
   const hasMalware = issues.some((i) => i.severity === "CRITICAL" && i.category === "SECURITY");
   const securityGood = pages.length > 0 && isHttps && !hasSslIssue && !hasMixedContent && !hasMalware;
 
-  // Issue Distribution Donut Data
+  // Issue Distribution Donut Data — separate SEO/on-page defects from crawler fetch outcomes
+  // so 1,219 fetch-refusal diagnostics do not inflate "High SEO issues".
+  const seoIssues = useMemo(
+    () => issues.filter((i) => !NON_SEO_CRAWL_OUTCOME_ISSUES.has((i.issueType || "").toUpperCase())),
+    [issues],
+  );
   const severityCounts = useMemo(() => {
     return {
-      CRITICAL: issues.filter((i) => i.severity === "CRITICAL").length,
-      HIGH: issues.filter((i) => i.severity === "HIGH").length,
-      MEDIUM: issues.filter((i) => i.severity === "MEDIUM").length,
-      LOW: issues.filter((i) => i.severity === "LOW").length,
+      CRITICAL: seoIssues.filter((i) => i.severity === "CRITICAL").length,
+      HIGH: seoIssues.filter((i) => i.severity === "HIGH").length,
+      MEDIUM: seoIssues.filter((i) => i.severity === "MEDIUM").length,
+      LOW: seoIssues.filter((i) => i.severity === "LOW").length,
     };
-  }, [issues]);
+  }, [seoIssues]);
 
   const donutData = useMemo(() => {
     return [
@@ -262,47 +287,44 @@ export function TechnicalSeoTab({
       });
     }
 
-    const blockedCount = pages.filter((p) => p.blockedSuspected || p.statusCode === 403 || p.statusCode === 429).length;
-    if (blockedCount > 0) {
+    // Use exact reconciled summary.blocked count so Top Opportunities, Crawler Access, Pages, and PDF never disagree.
+    if (summary.blocked > 0) {
       opps.push({
         id: "waf",
-        title: `Allowlist crawler in WAF/CDN (${blockedCount.toLocaleString()} pages blocked by 403/429)`,
-        count: blockedCount,
+        title: `Our crawler could not fetch ${summary.blocked.toLocaleString()} URL${summary.blocked === 1 ? "" : "s"} (cause unconfirmed — check Search Console before changing firewall settings)`,
+        count: summary.blocked,
       });
     }
 
-    const brokenLinksCount = pages.filter(
-      (p) => p.statusCode >= 400 && !p.blockedSuspected && p.statusCode !== 403 && p.statusCode !== 429
-    ).length;
-    if (brokenLinksCount > 0) {
+    if (summary.errored > 0) {
       opps.push({
         id: "links",
-        title: `Fix broken pages (${brokenLinksCount} URLs returning 404/5xx errors)`,
-        count: brokenLinksCount,
+        title: `Fix confirmed broken pages (${summary.errored.toLocaleString()} URL${summary.errored === 1 ? "" : "s"} returning 404/410/5xx errors)`,
+        count: summary.errored,
       });
     }
 
-    const duplicateMeta = issues.filter((i) => (i.issueType || "").toUpperCase().includes("META")).length;
+    const duplicateMeta = seoIssues.filter((i) => (i.issueType || "").toUpperCase().includes("META")).length;
     if (duplicateMeta > 0) {
       opps.push({
         id: "meta",
-        title: `Resolve duplicate and missing meta descriptions (${duplicateMeta} occurrences)`,
+        title: `Resolve duplicate and missing meta descriptions (${duplicateMeta.toLocaleString()} occurrences on readable pages)`,
         count: duplicateMeta,
       });
     }
 
-    const healthyPages = pages.filter((p) => !p.blockedSuspected && p.statusCode >= 200 && p.statusCode < 300);
+    const healthyPages = pages.filter((p) => !isBlockedOutcome(p.statusCode, p.blockedSuspected) && p.statusCode >= 200 && p.statusCode < 300);
     const thinCount = healthyPages.filter((p) => p.wordCount > 0 && p.wordCount < 250).length;
     if (thinCount > 0) {
       opps.push({
         id: "thin",
-        title: `Expand thin content (${thinCount} crawled pages under 250 words)`,
+        title: `Expand thin content (${thinCount.toLocaleString()} readable pages under 250 words)`,
         count: thinCount,
       });
     }
 
     return opps.slice(0, 5);
-  }, [issues, avgLcpMs, pages]);
+  }, [issues, seoIssues, avgLcpMs, pages, summary.blocked, summary.errored]);
 
   return (
     <div className="space-y-4">
@@ -322,7 +344,7 @@ export function TechnicalSeoTab({
       />
 
       <TechnicalAuditInsights
-        issues={issues}
+        issues={seoIssues}
         donutData={donutData}
         categoryCounts={categoryCounts}
         selectedCategory={selectedCategory}

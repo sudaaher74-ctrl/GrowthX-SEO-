@@ -150,32 +150,48 @@ export class CrawlFindingsRecorder {
    */
   async persistFetchFailureIssue(crawlJobId: string, websiteId: string, pageId: string, pageUrl: string, outcome: FetchOutcome): Promise<void> {
     const blocked = !outcome.error && outcome.blockedSuspected;
+    const crawlerTag = process.env.CRAWLER_UA_TOKEN || 'GrowthXBot';
+    const observedTimestamp = new Date().toISOString();
     const issue = blocked
       ? {
           issueType: 'FETCH_BLOCKED_SUSPECTED',
           severity: 'HIGH',
           confidence: 'LIKELY',
-          description: `The origin answered HTTP ${outcome.statusCode} even with a full browser request.`,
+          description: `Reigel's crawler received HTTP ${outcome.statusCode ?? 'refused'} and could not fetch this URL (cause unconfirmed).`,
           explanation:
-            'A bot-protection layer appears to be refusing automated clients. We retried with a complete browser header set and then ' +
-            'through a real browser, and the refusal persisted, so this page could not be assessed.',
+            'Observed: automated requests from Reigel Crawler (' +
+            crawlerTag +
+            ', not verified Googlebot) received a refusal or challenge response, so page content could not be inspected. ' +
+            'Inferred (unconfirmed): possible causes include rate limiting, CDN/WAF bot filtering, IP throttling, or origin access rules.',
           impact:
-            'Whatever refuses us may also refuse Bingbot, GPTBot, PerplexityBot and ClaudeBot. No content finding about this page can be ' +
-            'trusted until it can be fetched.',
-          recommendation: 'Allow our crawler in your WAF or CDN bot rules, then re-run the audit.',
-          evidence: outcome.blockedEvidence || `HTTP ${outcome.statusCode}`,
+            'This proves only that Reigel Crawler could not fetch the URL — it does NOT confirm that verified Googlebot or human visitors are blocked. Content and SEO checks for this URL are incomplete.',
+          recommendation:
+            'Check this URL in Google Search Console (URL Inspection and Crawl Stats) before changing any firewall or bot rules. Only adjust access rules if Search Console confirms Googlebot issues or if you want to allow Reigel audits.',
+          evidence: [
+            outcome.blockedEvidence || `HTTP ${outcome.statusCode ?? 'refused'}`,
+            `URL: ${pageUrl}`,
+            `Crawler: Reigel Crawler (${crawlerTag}, not verified Googlebot)`,
+            `Tier: ${outcome.tier}`,
+            `Observed: ${observedTimestamp}`,
+          ].join(' | '),
         }
       : {
           issueType: 'FETCH_FAILED',
           severity: this.isRootUrl(pageUrl) ? 'CRITICAL' : 'HIGH',
           confidence: 'CONFIRMED',
-          description: `Could not fetch page: ${outcome.error?.label ?? 'no response'}.`,
+          description: `Reigel's crawler could not fetch this page: ${outcome.error?.label ?? 'no response'}.`,
           explanation:
-            'No response was obtained from the origin, so nothing about this page could be assessed. This is a report of what happened ' +
-            'on our side, not a statement about the page itself.',
-          impact: 'A page we cannot reach may be a page search engines cannot reach. No other finding about it would be trustworthy.',
-          recommendation: `Check that ${pageUrl} resolves and responds from outside your own network.`,
-          evidence: `${outcome.error?.kind ?? 'unknown'}: ${outcome.error?.message ?? 'no response'}`,
+            'Observed: no HTTP response was obtained from the origin by Reigel Crawler (' +
+            crawlerTag +
+            ', not verified Googlebot), so nothing about this page could be assessed. This is a network/transport crawl outcome, not a confirmed firewall block.',
+          impact: 'Page content could not be inspected during this crawl. This alone does not confirm Googlebot cannot reach the URL.',
+          recommendation: `Verify whether ${pageUrl} loads from an external network and inspect its status in Google Search Console before making infrastructure changes.`,
+          evidence: [
+            `${outcome.error?.kind ?? 'unknown'}: ${outcome.error?.message ?? 'no response'}`,
+            `URL: ${pageUrl}`,
+            `Crawler: Reigel Crawler (${crawlerTag}, not verified Googlebot)`,
+            `Observed: ${observedTimestamp}`,
+          ].join(' | '),
         };
 
     await this.persistIssue(crawlJobId, websiteId, pageId, pageUrl, issue);

@@ -94,7 +94,37 @@ export class IssueEngineService {
       }
     }
     const canonicalTargets = [...new Set((htmlData.canonicalUrls || [htmlData.canonicalUrl]).filter(Boolean).map(url => normalizeUrl(url!)).filter(Boolean))];
-    if (is2xx) {
+    const isCanonicalizedElsewhere =
+      canonicalTargets.length === 1 && canonicalTargets[0] !== normalizeUrl(pageUrl);
+    const isVariantOrFilterUrl = this.isParameterizedVariantOrFilterUrl(pageUrl);
+    const htmlParsedOk =
+      htmlData.htmlParsedOk !== false &&
+      Boolean(html && html.trim().length > 0 && /<(?:!doctype|html|head|body|title|meta|h1|div|main|section|article|p)\b/i.test(html));
+    // Only assert missing title/description/H1/duplicate metadata on successfully
+    // fetched, parsed, primary indexable URLs (never on canonicalized duplicates,
+    // Shopify ?variant=/filter/sort URLs, noindex/utility routes, or unparsed bodies).
+    const eligibleForMetadataChecks =
+      is2xx && htmlParsedOk && searchContent && !isCanonicalizedElsewhere && !isVariantOrFilterUrl;
+
+    if (is2xx && !htmlParsedOk) {
+      issues.push({
+        issueType: 'PARSE_OR_RENDER_INCOMPLETE',
+        severity: 'LOW',
+        confidence: 'ADVISORY',
+        category: 'TECHNICAL',
+        affectedUrl: pageUrl,
+        description: 'Page returned HTTP 200, but its HTML body could not be parsed cleanly — metadata checks were skipped.',
+        explanation:
+          'Observed: HTTP 200 response lacked parseable HTML structure (empty body, non-HTML payload, or incomplete render). Title, meta description, and H1 checks were suppressed to prevent false missing-tag reports.',
+        impact: 'On-page metadata could not be verified for this URL on this crawl.',
+        recommendation: 'Inspect the live response headers and HTML body for this URL before treating any tag as missing.',
+        evidence: htmlData.parseFailureReason || `HTTP ${statusCode} with ${Buffer.byteLength(html || '', 'utf8')} bytes and no parseable HTML elements.`,
+        dedupKey: `${pageUrl}::PARSE_OR_RENDER_INCOMPLETE`,
+        aiFixAvailable: false,
+      });
+    }
+
+    if (is2xx && htmlParsedOk) {
     if (canonicalTargets.length > 1) issues.push({
       issueType: 'CONFLICTING_CANONICALS', severity: 'HIGH', confidence: 'CONFIRMED', category: 'TECHNICAL', affectedUrl: pageUrl,
       description: 'Page declares conflicting canonical URLs.',
@@ -142,7 +172,7 @@ export class IssueEngineService {
       });
     }
 
-    if (!htmlData.title || htmlData.title.trim() === '') {
+    if (eligibleForMetadataChecks && (!htmlData.title || htmlData.title.trim() === '')) {
       issues.push({
         issueType: 'MISSING_TITLE',
         severity: isHomePage ? 'CRITICAL' : 'HIGH',
@@ -153,11 +183,11 @@ export class IssueEngineService {
         explanation: 'The title tag is one of the most critical on-page ranking signals and provides the clickable headline in search results.',
         impact: 'Search engines cannot identify the topic of this page and will synthesize an arbitrary title, hurting organic CTR.',
         recommendation: 'Add a unique, descriptive <title> tag between 30 and 60 characters containing targeted keywords.',
-        evidence: 'HTML head contains no <title> element.',
+        evidence: 'HTML head contains no <title> element (verified on parsed HTTP 200 primary URL).',
         dedupKey: `${pageUrl}::MISSING_TITLE`,
         aiFixAvailable: true,
       });
-    } else {
+    } else if (eligibleForMetadataChecks && htmlData.title && htmlData.title.trim() !== '') {
       const titleLen = htmlData.title.trim().length;
       // 2. Long Title
       if (titleLen > 65) {
@@ -225,7 +255,7 @@ export class IssueEngineService {
       });
     }
 
-    if (!htmlData.metaDescription || htmlData.metaDescription.trim() === '') {
+    if (eligibleForMetadataChecks && (!htmlData.metaDescription || htmlData.metaDescription.trim() === '')) {
       issues.push({
         issueType: 'MISSING_META_DESCRIPTION',
         severity: 'MEDIUM',
@@ -236,11 +266,11 @@ export class IssueEngineService {
         explanation: 'A compelling meta description gives searchers a clear preview of page content in search results.',
         impact: 'Search engines will automatically extract arbitrary copy from the page body, which may not be conversion-focused.',
         recommendation: 'Add a concise meta description between 120 and 160 characters with targeted keywords and a clear call to action.',
-        evidence: 'No <meta name="description"> tag found in page head.',
+        evidence: 'No <meta name="description"> tag found in parsed HTTP 200 document head.',
         dedupKey: `${pageUrl}::MISSING_META_DESCRIPTION`,
         aiFixAvailable: true,
       });
-    } else {
+    } else if (eligibleForMetadataChecks && htmlData.metaDescription && htmlData.metaDescription.trim() !== '') {
       const descLen = htmlData.metaDescription.trim().length;
       if (descLen > 165) {
         issues.push({
@@ -343,8 +373,8 @@ export class IssueEngineService {
       } catch {}
     }
 
-    // 6. Heading 1 (H1) checks
-    if (!htmlData.h1 || htmlData.h1.length === 0) {
+    // 6. Heading 1 (H1) checks (primary parsed indexable pages only)
+    if (eligibleForMetadataChecks && (!htmlData.h1 || htmlData.h1.length === 0)) {
       issues.push({
         issueType: 'MISSING_H1',
         severity: 'MEDIUM',
@@ -355,11 +385,11 @@ export class IssueEngineService {
         explanation: 'An H1 heading introduces the primary subject of the page for human readers and search crawlers.',
         impact: 'Weakened topical relevance signals for primary keywords.',
         recommendation: 'Add a single H1 heading prominently at the top of the main content region.',
-        evidence: '0 <h1> elements found in DOM.',
+        evidence: '0 <h1> or role="heading" aria-level="1" elements found in parsed HTTP 200 DOM.',
         dedupKey: `${pageUrl}::MISSING_H1`,
         aiFixAvailable: true,
       });
-    } else if (htmlData.h1.length > 1) {
+    } else if (eligibleForMetadataChecks && htmlData.h1 && htmlData.h1.length > 1) {
       // HTML5 allows multiple H1s; classify as LOW or MEDIUM advisory
       issues.push({
         issueType: 'MULTIPLE_H1',
@@ -410,7 +440,7 @@ export class IssueEngineService {
     // 8. Context-Aware Thin Content Detection. Skipped for a soft 404: a
     // not-found page is short because it is missing, and saying so once is
     // enough.
-    if (statusCode === 200 && !soft404 && searchContent) {
+    if (statusCode === 200 && htmlParsedOk && !soft404 && searchContent && !isCanonicalizedElsewhere && !isVariantOrFilterUrl) {
       const thinThreshold = this.getThinContentThreshold(pageType, pageUrl);
       if (thinThreshold > 0 && content.wordCount < thinThreshold) {
         issues.push({
@@ -510,13 +540,15 @@ export class IssueEngineService {
         confidence: 'LIKELY',
         category: 'TECHNICAL',
         affectedUrl: pageUrl,
-        description: `The origin answered HTTP ${statusCode} (access denied or rate limited).`,
+        description: `Reigel's crawler received HTTP ${statusCode} and could not fetch this URL (cause unconfirmed).`,
         explanation:
-          'A firewall, CDN bot-protection rule, or rate limiter refused the crawler request, so this page could not be inspected.',
+          'Observed: Reigel Crawler (not verified Googlebot) received an HTTP refusal/rate-limit response, so page content could not be inspected. ' +
+          'Inferred (unconfirmed): possible causes include rate limiting, CDN/WAF bot rules, or origin access restrictions.',
         impact:
-          'This does not prove the page is broken for real visitors or Googlebot, but content and link findings for this URL cannot be verified until it is reachable.',
-        recommendation: 'Allow our crawler in your WAF or CDN rate-limit rules, then re-run the audit.',
-        evidence: `HTTP Status Code: ${statusCode}`,
+          'This does not prove the page is broken or blocked for real visitors or verified Googlebot, but on-page SEO checks for this URL are incomplete.',
+        recommendation:
+          'Check this URL in Google Search Console (URL Inspection and Crawl Stats) before changing any firewall or bot settings.',
+        evidence: `HTTP Status Code: ${statusCode} | URL: ${pageUrl} | Crawler: Reigel Crawler (not verified Googlebot)`,
         dedupKey: `${pageUrl}::FETCH_BLOCKED_SUSPECTED`,
         aiFixAvailable: false,
       });
@@ -781,8 +813,8 @@ export class IssueEngineService {
       }
     };
 
-    // 19. Duplicate Title check across crawl job (indexable public pages with distinct pathnames only)
-    if (htmlData.title && statusCode === 200 && searchContent) {
+    // 19. Duplicate Title check across crawl job (primary indexable public pages with distinct pathnames only)
+    if (eligibleForMetadataChecks && htmlData.title) {
       const dupTitle = await this.prisma.page.findFirst({
         where: { crawlJobId, title: htmlData.title, statusCode: 200, blockedSuspected: false, NOT: { id: pageId } },
       });
@@ -804,8 +836,8 @@ export class IssueEngineService {
       }
     }
 
-    // 20. Duplicate Meta Description check across crawl job (indexable public pages with distinct pathnames only)
-    if (htmlData.metaDescription && statusCode === 200 && searchContent) {
+    // 20. Duplicate Meta Description check across crawl job (primary indexable public pages with distinct pathnames only)
+    if (eligibleForMetadataChecks && htmlData.metaDescription) {
       const dupDesc = await this.prisma.page.findFirst({
         where: { crawlJobId, metaDescription: htmlData.metaDescription, statusCode: 200, blockedSuspected: false, NOT: { id: pageId } },
       });
@@ -1067,6 +1099,52 @@ export class IssueEngineService {
     try {
       const parsed = new URL(rawUrl);
       return parsed.pathname === '/' || parsed.pathname === '';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Identifies Shopify / e-commerce filter, sort, pagination, variant, and tracking
+   * query URLs so missing-metadata and duplicate checks do not fire falsely on
+   * non-primary parameter variants.
+   */
+  private isParameterizedVariantOrFilterUrl(rawUrl: string): boolean {
+    try {
+      const parsed = new URL(rawUrl);
+      if (!parsed.search) return false;
+      const nonPrimaryParams = new Set([
+        'variant',
+        'sort_by',
+        'sort',
+        'order',
+        'orderby',
+        'page',
+        'p',
+        'q',
+        's',
+        'search',
+        'currency',
+        'pr_prod_strat',
+        'pr_rec_id',
+        'pr_ref_pid',
+        'pr_seq',
+        'utm_source',
+        'utm_medium',
+        'utm_campaign',
+        'utm_term',
+        'utm_content',
+        'fbclid',
+        'gclid',
+        'ref',
+      ]);
+      for (const key of parsed.searchParams.keys()) {
+        const lower = key.toLowerCase();
+        if (nonPrimaryParams.has(lower) || lower.startsWith('filter.') || lower.startsWith('utm_')) {
+          return true;
+        }
+      }
+      return false;
     } catch {
       return false;
     }

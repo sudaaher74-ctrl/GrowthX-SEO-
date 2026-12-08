@@ -37,13 +37,20 @@ describe('computeCrawlSummary', () => {
     expect(summary.health.totalPenalty).toBe(0);
   });
 
-  it('reads indexability off the page, never off the status code', () => {
+  it('treats HTTP 403 as fetch-refused/unassessed (UNKNOWN indexability) while reading stored indexability on non-blocked 404/200 rows', () => {
     const summary = computeCrawlSummary({
-      pages: [{ url: 'a', statusCode: 403, indexability: 'INDEXABLE' }],
+      pages: [
+        { url: 'a', statusCode: 403, indexability: 'INDEXABLE' },
+        { url: 'b', statusCode: 404, indexability: 'INDEXABLE' },
+      ],
       issues: [],
     });
 
+    // 403 is always fetch-refused -> indexability UNKNOWN (never leaks into 1218 vs 1219 split)
+    expect(summary.blocked).toBe(1);
+    expect(summary.errored).toBe(1);
     expect(summary.indexable).toBe(1);
+    expect(summary.indexabilityUnknown).toBe(1);
     expect(summary.nonIndexable).toBe(0);
   });
 
@@ -108,8 +115,18 @@ describe('computeHealth', () => {
       0,
     );
 
-    expect(health.penalties.find((p) => p.severity === 'CRITICAL')).toEqual({ severity: 'CRITICAL', count: 1, penalty: 20 });
-    expect(health.penalties.find((p) => p.severity === 'MEDIUM')).toEqual({ severity: 'MEDIUM', count: 1, penalty: 3 });
+    expect(health.penalties.find((p) => p.severity === 'CRITICAL')).toEqual({
+      severity: 'CRITICAL',
+      count: 1,
+      penalty: 20,
+      normalizedPoints: 10,
+    });
+    expect(health.penalties.find((p) => p.severity === 'MEDIUM')).toEqual({
+      severity: 'MEDIUM',
+      count: 1,
+      penalty: 3,
+      normalizedPoints: 1.5,
+    });
     expect(health.totalPenalty).toBe(23);
     expect(health.score).toBe(89);
   });
@@ -138,14 +155,101 @@ describe('computeHealth', () => {
     });
 
     expect(summary.health.pagesExcluded).toBe(1);
-    expect(summary.health.note).toContain('not counted as an SEO defect');
+    expect(summary.health.note).toContain('not counted as SEO defects');
     // Only the finding on the page we actually read counts.
     expect(summary.health.totalPenalty).toBe(8);
   });
 
-  it('never returns NaN or a negative score', () => {
-    expect(computeHealth([], 0, 0).score).toBe(100);
+  it('suppresses score as INSUFFICIENT_DATA on 0 pages and never returns NaN or negative score', () => {
+    const empty = computeHealth([], 0, 0);
+    expect(empty.score).toBeNull();
+    expect(empty.status).toBe('INSUFFICIENT_DATA');
+    expect(empty.insufficientDataReason).toMatch(/No pages/i);
+
     const huge = Array.from({ length: 500 }, (_, i) => ({ issueType: 'T', severity: 'CRITICAL', affectedUrl: `p${i}` }));
     expect(computeHealth(huge, 1, 0).score).toBe(0);
+  });
+
+  it('reconciles all Bianca Home-scale populations (discovered > attempted > readable) and suppresses score when readable coverage < 25%', () => {
+    const pages = [
+      ...Array.from({ length: 84 }, (_, i) => ({ url: `https://biancahome.com/p-idx-${i}`, statusCode: 200, indexability: 'INDEXABLE' })),
+      ...Array.from({ length: 23 }, (_, i) => ({ url: `https://biancahome.com/p-noidx-${i}`, statusCode: 200, indexability: 'NOT_INDEXABLE' })),
+      ...Array.from({ length: 65 }, (_, i) => ({ url: `https://biancahome.com/p-unk-${i}`, statusCode: 200, indexability: 'UNKNOWN' })),
+      // 1,218 with blockedSuspected=true + 1 HTTP 403 with blockedSuspected=false -> MUST reconcile to 1,219 blocked, 0 errored!
+      ...Array.from({ length: 1218 }, (_, i) => ({ url: `https://biancahome.com/p-blk-${i}`, statusCode: 403, blockedSuspected: true, indexability: 'UNKNOWN' })),
+      { url: 'https://biancahome.com/p-blk-edge', statusCode: 403, blockedSuspected: false, indexability: 'UNKNOWN' },
+      ...Array.from({ length: 10 }, (_, i) => ({ url: `https://biancahome.com/p-unreach-${i}`, statusCode: 0, fetchFailed: true, indexability: 'UNKNOWN' })),
+    ];
+
+    const summary = computeCrawlSummary({
+      pages,
+      issues: [
+        { issueType: 'FETCH_BLOCKED_SUSPECTED', severity: 'HIGH', affectedUrl: 'https://biancahome.com/p-blk-0' },
+        { issueType: 'MISSING_META_DESCRIPTION', severity: 'MEDIUM', affectedUrl: 'https://biancahome.com/p-idx-0' },
+      ],
+      discoveryMetrics: {
+        urlsDiscovered: 1742,
+        urlsCrawled: 1401,
+        duplicates: 152,
+        canonicalized: 18,
+        filesLinked: 1915,
+      },
+    });
+
+    const r = summary.reconciliation;
+    expect(r.discovered).toBe(1742);
+    expect(r.attempted).toBe(1401);
+    expect(r.notFetched).toBe(341);
+    expect(r.successful).toBe(172);
+    expect(r.blocked).toBe(1219);
+    expect(r.errored).toBe(0);
+    expect(r.unreachable).toBe(10);
+    expect(r.successful + r.redirected + r.blocked + r.errored + r.unreachable).toBe(r.attempted);
+    expect(r.attempted + r.notFetched).toBe(r.discovered);
+    expect(r.indexable + r.nonIndexable + r.indexabilityUnknown).toBe(r.attempted);
+    expect(r.attemptedReconciles).toBe(true);
+    expect(r.discoveryReconciles).toBe(true);
+    expect(r.indexabilityReconciles).toBe(true);
+
+    // Indexability percentage is over assessed pages (84 / 107 = 79%), NOT 84 / 1401 = 6%!
+    expect(summary.indexableAssessed).toBe(107);
+    expect(summary.indexablePercent).toBe(79);
+
+    // Score is suppressed because only 172/1401 (12%) were readable (< 25% minimum sample)
+    expect(summary.health.status).toBe('INSUFFICIENT_DATA');
+    expect(summary.health.score).toBeNull();
+    expect(summary.health.pagesScored).toBe(172);
+    expect(summary.health.pagesExcluded).toBe(1229);
+    expect(summary.health.insufficientDataReason).toMatch(/172.*1,401.*12%/);
+  });
+
+  it('keeps non-firewall transport/HTTP errors cleanly separate from fetch-refused outcomes and publishes transparent score math', () => {
+    const pages = [
+      ...Array.from({ length: 8 }, (_, i) => ({ url: `https://example.com/ok-${i}`, statusCode: 200, indexability: 'INDEXABLE' })),
+      { url: 'https://example.com/not-found', statusCode: 404, indexability: 'NOT_INDEXABLE' },
+      { url: 'https://example.com/server-err', statusCode: 500, indexability: 'NOT_INDEXABLE' },
+      { url: 'https://example.com/dns-timeout', statusCode: 0, fetchFailed: true, indexability: 'UNKNOWN' },
+    ];
+    const summary = computeCrawlSummary({
+      pages,
+      issues: [
+        { issueType: 'BROKEN_LINK_4XX', severity: 'HIGH', confidence: 'CONFIRMED', affectedUrl: 'https://example.com/not-found' },
+        { issueType: 'SERVER_ERROR_5XX', severity: 'CRITICAL', confidence: 'CONFIRMED', affectedUrl: 'https://example.com/server-err' },
+        { issueType: 'FETCH_FAILED', severity: 'CRITICAL', confidence: 'CONFIRMED', affectedUrl: 'https://example.com/dns-timeout' },
+      ],
+    });
+
+    expect(summary.blocked).toBe(0);
+    expect(summary.errored).toBe(2);
+    expect(summary.unreachable).toBe(1);
+    expect(summary.health.status).toBe('SCORED');
+    expect(summary.health.pagesScored).toBe(10); // 8 OK + 2 HTTP errors
+    expect(summary.health.pagesExcluded).toBe(1); // 1 DNS timeout
+    expect(summary.health.totalPenalty).toBe(28); // 20 (CRITICAL) + 8 (HIGH); FETCH_FAILED excluded
+    expect(summary.health.score).toBe(86); // 100 - (28 / 200) * 100 = 86
+    expect(summary.health.formula).toContain('pagesScored');
+    expect(summary.health.weights.CRITICAL).toBe(20);
+    const sumNorm = summary.health.penalties.reduce((s, p) => s + p.normalizedPoints, 0);
+    expect(Math.round(100 - sumNorm)).toBe(summary.health.score);
   });
 });

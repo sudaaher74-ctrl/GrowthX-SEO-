@@ -119,11 +119,13 @@ export function GaugeScore({
           {/* Center score readout */}
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
             <span className="font-mono text-2xl font-bold tracking-tight text-brand-950 leading-none tabular-nums">
-              {effectiveScore != null ? effectiveScore : "—"}
+              {effectiveScore != null ? effectiveScore : "N/A"}
             </span>
-            <span className="font-mono text-[10px] font-medium text-brand-400 mt-1 tabular-nums">
-              / {maxScore}
-            </span>
+            {effectiveScore != null && (
+              <span className="font-mono text-[10px] font-medium text-brand-400 mt-1 tabular-nums">
+                / {maxScore}
+              </span>
+            )}
           </div>
         </div>
 
@@ -141,7 +143,7 @@ export function GaugeScore({
         )}
 
         {description && (
-          <p className="text-xs text-brand-500 line-clamp-1 text-center mt-1 w-full px-1">
+          <p className="text-xs text-brand-500 line-clamp-3 text-center mt-1 w-full px-1 leading-snug">
             {description}
           </p>
         )}

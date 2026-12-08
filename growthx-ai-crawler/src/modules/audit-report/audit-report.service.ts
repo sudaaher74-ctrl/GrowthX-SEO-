@@ -17,14 +17,26 @@ import {
   ExecutivePdfWhiteLabel,
   renderHtmlToPdfBuffer,
 } from '../report-context/executive-pdf-chrome';
+import {
+  computeCrawlSummary,
+  CrawlPopulationReconciliation,
+  HealthScoreBreakdown,
+  NON_SEO_CRAWL_OUTCOME_ISSUES,
+} from '../crawler/crawl-summary';
+import { isBlockedOutcome } from '../crawler/page-outcome';
+import { DEFAULT_CHROME_UA } from '../crawler/fetch/browser-pool.service';
+import { normalizeUrl } from '../crawler/url/url-normalizer';
 import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
 
 /** Problems sent to the model and listed in the report, most harmful first. */
 const GROUPS_KEPT = 25;
 const EXAMPLES_KEPT = 3;
+const APPENDIX_URLS_PER_PROBLEM = 25;
 /** The thresholds the audit's own rules use. */
 export const THIN_WORDS = 250;
 export const SLOW_MS = 1000;
+
+export type EpistemicClass = 'OBSERVED' | 'INFERRED' | 'RECOMMENDED' | 'ILLUSTRATIVE';
 
 export interface AuditProblem {
   /** Plain title with the page count in it, as the audit shows it. */
@@ -36,18 +48,63 @@ export interface AuditProblem {
   /** What to do, and who does it. */
   action: string;
   exampleUrls: string[];
+  /** Full un-truncated affected URLs (up to 25 per problem) for auditable inspection & PDF appendix. */
+  fullUrls?: string[];
   issueType: string;
   /** Representative evidence captured by the crawler for this grouped finding. */
   evidence: string | null;
+  /** Epistemic classification distinguishing directly measured outcomes from inferred causes. */
+  epistemicClass?: 'OBSERVED' | 'INFERRED';
+  /** Why this severity was assigned. */
+  severityRationale?: string;
+  /** Single crawl job ID this finding belongs to. */
+  crawlJobId?: string | null;
+  crawledAt?: string | null;
+}
+
+export interface AuditScopeMetadata {
+  crawlJobId: string | null;
+  crawledAt: string | null;
+  crawlStatus: string | null;
+  /** Explicit crawler identity — always distinguishes Reigel Crawler from verified Googlebot. */
+  crawlerIdentity: string;
+  userAgent: string;
+  isVerifiedGooglebot: false;
+  renderMode: string;
+  renderedPages: number;
+  excludedUrlClasses: string[];
+  searchConsoleConnected: boolean;
+  analyticsConnected: boolean;
 }
 
 export interface AuditFacts {
-  site: { name: string; domain: string; crawledAt: string | null; healthScore: number | null } | null;
+  site: {
+    name: string;
+    domain: string;
+    crawledAt: string | null;
+    crawlJobId?: string | null;
+    healthScore: number | null;
+    healthScoreStatus?: 'SCORED' | 'INSUFFICIENT_DATA';
+  } | null;
+  /** Prominent audit scope, crawler identity, and data-source connection status. */
+  scope?: AuditScopeMetadata;
+  /** Reconciled population accounting from the exact single crawl run. */
+  reconciliation?: CrawlPopulationReconciliation | null;
+  /** Transparent health score calculation (weights, denominator, exclusions, or suppression reason). */
+  health?: HealthScoreBreakdown | null;
   pages: {
+    discovered?: number;
+    notFetched?: number;
     attempted?: number;
     read: number;
+    redirected?: number;
     blocked?: number;
     broken: number;
+    unreachable?: number;
+    /** Primary parsed indexable pages evaluated for missing title/meta/H1/thin checks. */
+    evaluatedForMetadata?: number;
+    /** HTTP 200 pages whose HTML could not be parsed cleanly (excluded from missing-tag claims). */
+    parseOrRenderIncomplete?: number;
     slow: number;
     averageResponseMs: number | null;
     thin: number;
@@ -56,9 +113,13 @@ export interface AuditFacts {
     missingDescription: number;
     missingHeadline: number;
     hiddenFromGoogle: number;
+    indexable?: number;
+    indexabilityUnknown?: number;
     withGoogleDetails: number;
   } | null;
   problemsBySeverity: Record<string, number>;
+  /** Crawl-access / transport outcomes (fetch-refused, unreachable, render-unavailable) counted separately from SEO defects. */
+  crawlAccessIssuesCount?: number;
   problems: AuditProblem[];
   /** Problems beyond the ones listed. */
   moreProblems: number;
@@ -78,6 +139,9 @@ export interface AuditFix {
   whoCanFix: 'you' | 'developer';
   effort: 'low' | 'medium' | 'high';
   pages: number;
+  epistemicClass?: EpistemicClass;
+  prerequisites?: string[];
+  affectedUrls?: string[];
 }
 
 export interface AuditAnalysis {
@@ -111,12 +175,73 @@ const str = (v: unknown, fallback = ''): string => (typeof v === 'string' && v.t
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => str(x)).filter(Boolean) : []);
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
+const NON_PRIMARY_QUERY_PARAMS = new Set([
+  'variant', 'sort_by', 'sort', 'order', 'orderby', 'page', 'p', 'q', 's', 'search',
+  'currency', 'pr_prod_strat', 'pr_rec_id', 'pr_ref_pid', 'pr_seq', 'fbclid', 'gclid', 'ref',
+]);
+
+function isVariantOrFilterUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (!u.search) return false;
+    for (const key of u.searchParams.keys()) {
+      const k = key.toLowerCase();
+      if (NON_PRIMARY_QUERY_PARAMS.has(k) || k.startsWith('filter.') || k.startsWith('utm_')) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function isUtilityPath(rawUrl: string): boolean {
+  try {
+    return /\/(?:app|admin|dashboard|delivery|chatbot|api|login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(
+      new URL(rawUrl).pathname,
+    );
+  } catch {
+    return false;
+  }
+}
+
+function epistemicClassForIssue(issueType: string): 'OBSERVED' | 'INFERRED' {
+  const upper = (issueType || '').toUpperCase();
+  if (upper === 'FETCH_BLOCKED_SUSPECTED' || upper === 'SOFT_404' || upper === 'THIN_CONTENT') {
+    return 'INFERRED';
+  }
+  return 'OBSERVED';
+}
+
+function severityRationaleFor(severity: string, issueType: string): string {
+  const upper = (issueType || '').toUpperCase();
+  if (upper === 'FETCH_BLOCKED_SUSPECTED') {
+    return 'Marked important because incomplete crawler access limits audit coverage — NOT because Googlebot access failure is confirmed.';
+  }
+  if (upper === 'FETCH_FAILED') {
+    return 'Marked important because no HTTP response was received from the origin during this crawl run.';
+  }
+  if (upper === 'PARSE_OR_RENDER_INCOMPLETE') {
+    return 'Advisory diagnostic: HTTP 200 lacked parseable HTML, so missing-metadata alerts were skipped.';
+  }
+  switch ((severity || '').toUpperCase()) {
+    case 'CRITICAL':
+      return 'Critical: directly prevents page loading or core search-engine access on tested URLs (weight 20).';
+    case 'HIGH':
+      return 'High: materially degrades search snippet, crawlability, or canonical clarity on tested URLs (weight 8).';
+    case 'MEDIUM':
+      return 'Medium: noticeable on-page or technical optimization gap across tested URLs (weight 3).';
+    default:
+      return 'Low / Advisory: hygiene or secondary best-practice opportunity (weight 1).';
+  }
+}
+
 export function normaliseAuditAnalysis(raw: unknown): AuditAnalysis {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const fixes = list(r.fixes).map((f): AuditFix => {
     const p = str(f?.priority).toLowerCase();
     const effort = str(f?.effort).toLowerCase();
     const who = str(f?.whoCanFix).toLowerCase();
+    const prereqs = strList(f?.prerequisites);
     return {
       title: str(f?.title, 'Untitled problem'),
       priority: p === 'critical' ? 'high' : (PRIORITIES as string[]).includes(p) ? (p as Priority) : 'medium',
@@ -126,6 +251,8 @@ export function normaliseAuditAnalysis(raw: unknown): AuditAnalysis {
       whoCanFix: who.includes('dev') ? 'developer' : 'you',
       effort: effort === 'low' || effort === 'high' ? effort : 'medium',
       pages: typeof f?.pages === 'number' && f.pages >= 0 ? Math.round(f.pages) : 0,
+      epistemicClass: 'RECOMMENDED',
+      ...(prereqs.length > 0 ? { prerequisites: prereqs } : {}),
     };
   });
   fixes.sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority));
@@ -149,9 +276,9 @@ function median(values: number[]): number | null {
 }
 
 /**
- * The whole Website Audit as one report a business owner can read: every
- * problem the crawl found in plain words, with who can fix it and how, and
- * a 4-week plan, written by Gemini from the measured facts only.
+ * The whole Website Audit as one auditable report: every metric reconciled to
+ * a single crawl run, with explicit scope, crawler identity, score math (or
+ * insufficient-data suppression), epistemic labeling, and full affected URLs.
  */
 @Injectable()
 export class AuditReportService {
@@ -167,7 +294,7 @@ export class AuditReportService {
   ) {}
 
   async gatherFacts(projectId: string): Promise<AuditFacts> {
-    const [project, counts, groupList, businessContext] = await Promise.all([
+    const [project, counts, groupList, businessContext, gscCount, ga4Count] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: projectId },
         select: { name: true, websites: { select: { id: true, domain: true }, take: 1 } },
@@ -175,69 +302,305 @@ export class AuditReportService {
       this.counts.countsForProject(projectId),
       this.groups.groupsForProject(projectId, { limit: 200 }),
       this.reportContext ? this.reportContext.buildForProject(projectId) : Promise.resolve(null),
+      typeof (this.prisma as any).gscDailyMetric?.count === 'function'
+        ? (this.prisma as any).gscDailyMetric.count({ where: { projectId } }).catch(() => 0)
+        : Promise.resolve(0),
+      typeof (this.prisma as any).ga4DailyMetric?.count === 'function'
+        ? (this.prisma as any).ga4DailyMetric.count({ where: { projectId } }).catch(() => 0)
+        : Promise.resolve(0),
     ]);
     const website = project?.websites[0];
 
     let pages: AuditFacts['pages'] = null;
+    let reconciliation: CrawlPopulationReconciliation | null = null;
+    let health: HealthScoreBreakdown | null = null;
+    let crawlJobId: string | null = null;
+    let crawledAt: string | null = counts.crawledAt;
+    let crawlStatus: string | null = null;
+    let crawlAccessIssuesCount = 0;
+    let problemsBySeverity: Record<string, number> = { ...(counts.bySeverity as unknown as Record<string, number>) };
+    let urlsByIssueType = new Map<string, string[]>();
+    let qd: Record<string, any> | null = null;
+    let renderedPages = 0;
+    let javascriptDomScanned = false;
+
     if (website) {
+      // Bind ALL page rows, issue rows, summary math, and scope strictly to ONE crawl run
+      // (ordered consistently with IssueCountService by createdAt desc) so runs are never mixed.
       const job = await this.prisma.crawlJob.findFirst({
         where: { websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
-        orderBy: [{ finishedAt: 'desc' }, { createdAt: 'desc' }],
-        select: { id: true },
+        orderBy: [{ createdAt: 'desc' }, { finishedAt: 'desc' }],
+        select: {
+          id: true,
+          status: true,
+          healthScore: true,
+          pagesCrawled: true,
+          pagesDiscovered: true,
+          finishedAt: true,
+          createdAt: true,
+          qualityDiagnostics: true,
+        },
       });
       if (job) {
-        const rows = await this.prisma.page.findMany({
-          where: { crawlJobId: job.id },
-          select: {
-            statusCode: true,
-            responseTimeMs: true,
-            wordCount: true,
-            title: true,
-            metaDescription: true,
-            h1: true,
-            indexability: true,
-            _count: { select: { schemas: true } },
+        crawlJobId = job.id;
+        crawlStatus = ((job.qualityDiagnostics as any)?.crawlStatus as string) ?? job.status ?? 'COMPLETED';
+        crawledAt = job.finishedAt?.toISOString() ?? job.createdAt?.toISOString() ?? counts.crawledAt;
+        qd = (job.qualityDiagnostics as Record<string, any>) ?? null;
+
+        const [rows, jobIssues] = await Promise.all([
+          this.prisma.page.findMany({
+            where: { crawlJobId: job.id },
+            select: {
+              url: true,
+              statusCode: true,
+              responseTimeMs: true,
+              wordCount: true,
+              title: true,
+              metaDescription: true,
+              h1: true,
+              canonicalUrl: true,
+              robotsMeta: true,
+              indexability: true,
+              blockedSuspected: true,
+              fetchErrorKind: true,
+              jsRequired: true,
+              discoverySource: true,
+              _count: { select: { schemas: true } },
+            },
+          }),
+          typeof (this.prisma as any).issue?.findMany === 'function'
+            ? (this.prisma as any).issue
+                .findMany({
+                  where: { crawlJobId: job.id, status: 'OPEN' },
+                  select: {
+                    issueType: true,
+                    severity: true,
+                    confidence: true,
+                    affectedUrl: true,
+                  },
+                })
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        const inventory = qd?.inventory;
+        const storedSummary = qd?.summary;
+
+        // Collect full un-truncated affected URLs per issueType from this exact crawl run
+        const issuesForSummary: Array<{
+          issueType: string;
+          severity: string;
+          confidence?: string | null;
+          affectedUrl?: string | null;
+        }> = Array.isArray(jobIssues) ? jobIssues : [];
+
+        if (Array.isArray(jobIssues)) {
+          const sevCounts: Record<string, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+          const urlMap = new Map<string, Set<string>>();
+          for (const iss of jobIssues) {
+            const type = (iss.issueType || '').toUpperCase();
+            if (iss.affectedUrl) {
+              if (!urlMap.has(type)) urlMap.set(type, new Set());
+              if (urlMap.get(type)!.size < APPENDIX_URLS_PER_PROBLEM) {
+                urlMap.get(type)!.add(iss.affectedUrl);
+              }
+            }
+            if (NON_SEO_CRAWL_OUTCOME_ISSUES.has(type)) {
+              crawlAccessIssuesCount++;
+            } else {
+              const sev = (iss.severity || 'LOW').toUpperCase();
+              sevCounts[sev] = (sevCounts[sev] ?? 0) + 1;
+            }
+          }
+          urlsByIssueType = new Map(Array.from(urlMap.entries()).map(([k, v]) => [k, Array.from(v)]));
+          problemsBySeverity = sevCounts;
+        }
+
+        const summary = computeCrawlSummary({
+          pages: rows.map((p) => ({
+            url: p.url || '',
+            statusCode: p.statusCode ?? null,
+            indexability: p.indexability ?? null,
+            blockedSuspected: p.blockedSuspected ?? null,
+            jsRequired: p.jsRequired ?? null,
+            discoverySource: p.discoverySource ?? null,
+            fetchFailed: Boolean(p.fetchErrorKind) || p.statusCode == null || p.statusCode === 0,
+          })),
+          issues: issuesForSummary,
+          discoveryMetrics: {
+            urlsDiscovered: inventory?.urlsDiscovered ?? qd?.urlsDiscovered ?? storedSummary?.urlsDiscovered ?? job.pagesDiscovered,
+            urlsQueued: inventory?.urlsQueued ?? qd?.urlsEligible ?? storedSummary?.urlsQueued,
+            urlsCrawled: rows.length,
+            failed: inventory?.failed ?? storedSummary?.failed,
+            duplicates: inventory?.duplicates ?? qd?.urlsSkipped ?? storedSummary?.duplicates,
+            canonicalized: inventory?.canonicalized ?? storedSummary?.canonicalized,
+            filesLinked: inventory?.filesLinked ?? 0,
+            bySource: inventory?.bySource ?? storedSummary?.bySource,
+            multiSourceUrls: inventory?.multiSourceUrls ?? storedSummary?.multiSourceUrls,
+            renderedPages: inventory?.renderedPages ?? storedSummary?.renderedPages,
+            renderingEnabled: storedSummary?.javascriptDomScanned,
+            discoveredNotCrawled: inventory?.discoveredNotCrawled ?? storedSummary?.discoveredNotCrawled,
           },
         });
-        const ok = rows.filter((p) => p.statusCode >= 200 && p.statusCode < 300);
-        const blocked = rows.filter((p) => p.statusCode === 403 || p.statusCode === 429).length;
-        const broken = rows.filter((p) => p.statusCode >= 400 && p.statusCode !== 403 && p.statusCode !== 429).length;
+
+        reconciliation = summary.reconciliation;
+        health = summary.health;
+        renderedPages = summary.renderedPages;
+        javascriptDomScanned = summary.javascriptDomScanned;
+
+        // Healthy non-blocked 2xx pages
+        const ok = rows.filter(
+          (p) =>
+            !p.fetchErrorKind &&
+            typeof p.statusCode === 'number' &&
+            p.statusCode >= 200 &&
+            p.statusCode < 300 &&
+            !isBlockedOutcome(p.statusCode, p.blockedSuspected),
+        );
+
+        // Pages eligible for missing title / meta / H1 checks:
+        // Exclude canonicalized-elsewhere pages, Shopify/filter/variant URLs, utility routes,
+        // and explicit noindex pages so we don't invent false missing-tag defects.
+        const parseIncomplete = Array.isArray(jobIssues)
+          ? jobIssues.filter((i) => (i.issueType || '').toUpperCase() === 'PARSE_OR_RENDER_INCOMPLETE').length
+          : 0;
+        const metadataEligible = ok.filter((p) => {
+          if (p.url && (isUtilityPath(p.url) || isVariantOrFilterUrl(p.url))) return false;
+          if (p.canonicalUrl && p.url) {
+            const normCanon = normalizeUrl(p.canonicalUrl);
+            const normSelf = normalizeUrl(p.url);
+            if (normCanon && normSelf && normCanon !== normSelf) return false;
+          }
+          if (/(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(p.robotsMeta || '')) return false;
+          return true;
+        });
+
         const times = ok.map((p) => p.responseTimeMs).filter((t) => t > 0);
+        const hiddenOnOk = ok.filter((p) => /NOINDEX|NOT_INDEXABLE|NON_INDEXABLE|BLOCKED/i.test(p.indexability ?? '')).length;
+
         pages = {
-          attempted: rows.length,
-          read: ok.length,
-          blocked,
-          broken,
+          discovered: summary.reconciliation.discovered,
+          notFetched: summary.reconciliation.notFetched,
+          attempted: summary.reconciliation.attempted,
+          read: summary.reconciliation.successful,
+          redirected: summary.reconciliation.redirected,
+          blocked: summary.reconciliation.blocked,
+          broken: summary.reconciliation.errored,
+          unreachable: summary.reconciliation.unreachable,
+          evaluatedForMetadata: metadataEligible.length,
+          parseOrRenderIncomplete: parseIncomplete,
           slow: ok.filter((p) => p.responseTimeMs > SLOW_MS).length,
           averageResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
-          thin: ok.filter((p) => p.wordCount > 0 && p.wordCount < THIN_WORDS).length,
+          thin: metadataEligible.filter((p) => p.wordCount > 0 && p.wordCount < THIN_WORDS).length,
           medianWords: median(ok.map((p) => p.wordCount)),
-          missingTitle: ok.filter((p) => !(p.title ?? '').trim()).length,
-          missingDescription: ok.filter((p) => !(p.metaDescription ?? '').trim()).length,
-          missingHeadline: ok.filter((p) => !p.h1?.length).length,
-          hiddenFromGoogle: ok.filter((p) => /NOINDEX|NOT_INDEXABLE|NON_INDEXABLE|BLOCKED/i.test(p.indexability ?? '')).length,
-          withGoogleDetails: ok.filter((p) => p._count.schemas > 0).length,
+          missingTitle: metadataEligible.filter((p) => !(p.title ?? '').trim()).length,
+          missingDescription: metadataEligible.filter((p) => !(p.metaDescription ?? '').trim()).length,
+          missingHeadline: metadataEligible.filter((p) => !p.h1?.length).length,
+          hiddenFromGoogle: hiddenOnOk,
+          indexable: summary.reconciliation.indexable,
+          indexabilityUnknown: summary.reconciliation.indexabilityUnknown,
+          withGoogleDetails: ok.filter((p) => (p._count?.schemas ?? 0) > 0).length,
         };
       }
     }
 
-    const problems: AuditProblem[] = groupList.groups.slice(0, GROUPS_KEPT).map((g) => ({
-      title: g.title,
-      severity: g.severity,
-      pages: g.affectedCount,
-      why: g.summary,
-      action: g.action,
-      exampleUrls: g.sampleUrls.slice(0, EXAMPLES_KEPT),
-      issueType: g.issueType,
-      evidence: g.evidence ?? null,
-    }));
+    const crawlerMeta = qd?.crawlerIdentity as
+      | { name?: string; userAgentToken?: string; userAgent?: string; renderMode?: string }
+      | undefined;
+    const crawlerToken = crawlerMeta?.userAgentToken || process.env.CRAWLER_UA_TOKEN || 'GrowthXBot';
+    const crawlerName = crawlerMeta?.name || 'Reigel Crawler';
+    const excludedUrlClasses: string[] = [
+      'Utility routes (/cart, /checkout, /account, /login) excluded from public metadata checks',
+      'Non-canonical duplicates and query-parameter variants (?variant=, ?sort_by=, ?filter.*) excluded from missing-tag checks',
+    ];
+    if ((reconciliation?.excludedFiles ?? 0) > 0) {
+      excludedUrlClasses.unshift(`${reconciliation!.excludedFiles.toLocaleString()} linked non-HTML files excluded before crawling`);
+    }
+    if ((reconciliation?.blocked ?? 0) > 0 || (reconciliation?.unreachable ?? 0) > 0) {
+      excludedUrlClasses.push(
+        `${((reconciliation?.blocked ?? 0) + (reconciliation?.unreachable ?? 0)).toLocaleString()} fetch-refused or unreachable URLs excluded from SEO health scoring`,
+      );
+    }
+
+    const scope: AuditScopeMetadata = {
+      crawlJobId,
+      crawledAt,
+      crawlStatus,
+      crawlerIdentity: `${crawlerName} (${crawlerToken} — NOT verified Googlebot)`,
+      userAgent: crawlerMeta?.userAgent || process.env.CRAWLER_USER_AGENT || DEFAULT_CHROME_UA,
+      isVerifiedGooglebot: false,
+      renderMode:
+        crawlerMeta?.renderMode ||
+        (javascriptDomScanned ? 'hybrid_static_and_playwright' : 'static_http'),
+      renderedPages,
+      excludedUrlClasses,
+      searchConsoleConnected: Number(gscCount) > 0,
+      analyticsConnected: Number(ga4Count) > 0,
+    };
+
+    // Determine authoritative health score:
+    // If single-crawl summary determined INSUFFICIENT_DATA, suppress the numeric score (null)
+    // regardless of any legacy stored value on CrawlJob!
+    const effectiveHealthScore =
+      health?.status === 'INSUFFICIENT_DATA'
+        ? null
+        : (counts.healthScore ?? health?.score ?? null);
+    const effectiveHealthStatus: 'SCORED' | 'INSUFFICIENT_DATA' =
+      health?.status === 'INSUFFICIENT_DATA' || effectiveHealthScore == null
+        ? 'INSUFFICIENT_DATA'
+        : 'SCORED';
+
+    const problems: AuditProblem[] = groupList.groups.slice(0, GROUPS_KEPT).map((g) => {
+      const upperType = (g.issueType || '').toUpperCase();
+      const fullFromRun = urlsByIssueType.get(upperType) ?? [];
+      const mergedFullUrls = Array.from(new Set([...(g.sampleUrls || []), ...fullFromRun])).slice(
+        0,
+        APPENDIX_URLS_PER_PROBLEM,
+      );
+      // If this is FETCH_BLOCKED_SUSPECTED and we have reconciled blocked count from the exact same crawl run,
+      // reconcile the page count so the report never prints 1,219 beside 1,218!
+      const reconciledPages =
+        upperType === 'FETCH_BLOCKED_SUSPECTED' && reconciliation && reconciliation.blocked > 0
+          ? reconciliation.blocked
+          : g.affectedCount;
+
+      return {
+        title:
+          upperType === 'FETCH_BLOCKED_SUSPECTED' && reconciliation && reconciliation.blocked > 0
+            ? `${reconciliation.blocked.toLocaleString()} ${reconciliation.blocked === 1 ? 'page' : 'pages'} could not be fetched by our audit tool (cause unconfirmed)`
+            : g.title,
+        severity: g.severity,
+        pages: reconciledPages,
+        why: g.summary,
+        action: g.action,
+        exampleUrls: mergedFullUrls.slice(0, EXAMPLES_KEPT),
+        fullUrls: mergedFullUrls,
+        issueType: g.issueType,
+        evidence: g.evidence ?? null,
+        epistemicClass: epistemicClassForIssue(g.issueType),
+        severityRationale: severityRationaleFor(g.severity, g.issueType),
+        crawlJobId,
+        crawledAt,
+      };
+    });
 
     return {
       site: website
-        ? { name: project?.name ?? website.domain, domain: website.domain, crawledAt: counts.crawledAt, healthScore: counts.healthScore }
+        ? {
+            name: project?.name ?? website.domain,
+            domain: website.domain,
+            crawledAt,
+            crawlJobId,
+            healthScore: effectiveHealthScore,
+            healthScoreStatus: effectiveHealthStatus,
+          }
         : null,
+      scope,
+      reconciliation,
+      health,
       pages,
-      problemsBySeverity: counts.bySeverity as unknown as Record<string, number>,
+      problemsBySeverity,
+      crawlAccessIssuesCount,
       problems,
       moreProblems: Math.max(0, groupList.groups.length - problems.length),
       ...(businessContext ? { businessContext } : {}),
@@ -252,8 +615,6 @@ export class AuditReportService {
     if (!facts.site?.crawledAt) {
       report = { ...base, analysis: null, model: null, analysisError: "Your website hasn't been read yet. Run the audit first.", ideas: null, ideasError: null };
     } else {
-      // Side by side: the suggestions are their own Gemini call, so they add
-      // no waiting and neither can cost the other its answer.
       const [analysis, ideas] = await Promise.all([
         this.analyse(facts, projectId, organizationId),
         this.contentIdeas ? this.contentIdeas.forReport(projectId, organizationId) : { ideas: null, ideasError: null },
@@ -272,9 +633,10 @@ export class AuditReportService {
       const completion = await this.router.generate({
         prompt: buildAuditPrompt(facts),
         systemInstruction:
-          'You are a friendly principal website & SEO strategist explaining an audit to a business owner in plain words. ' +
-          'Tailor every fix, copy-paste asset, and roadmap task to their exact business model, offerings, and service areas. ' +
-          'Always return all 4 weeks in plan and the complete 7-layer playbook. Use only the facts given. Reply with valid JSON only.',
+          'You are a careful, truthful technical website auditor explaining an audit to a business owner in plain words. ' +
+          'Distinguish directly observed crawl outcomes from inferred causes and recommended actions. ' +
+          'Never claim a security firewall is blocking Googlebot or recommend whitelisting Googlebot based solely on Reigel Crawler failures. ' +
+          'Always return all 4 weeks in plan and the complete 7-layer playbook (marking growth scenarios as illustrative, not measured). Use only the facts given. Reply with valid JSON only.',
         task: AiTask.SEO_ANALYSIS,
         allowFallback: true,
         organizationId,
@@ -375,103 +737,197 @@ export class AuditReportService {
 
 export function buildAuditPrompt(f: AuditFacts): string {
   const p = f.pages;
+  const s = f.scope;
   const pages = p
     ? [
         `pages read: ${p.read}`,
-        `total URLs attempted: ${p.attempted ?? p.read}; healthy pages read: ${p.read}; blocked by WAF/rate-limit (403/429): ${p.blocked ?? 0}; broken pages (404/410/5xx): ${p.broken}`,
+        `total URLs discovered: ${p.discovered ?? p.attempted ?? p.read}; not fetched: ${p.notFetched ?? 0}; attempted: ${p.attempted ?? p.read}`,
+        `healthy 2xx pages read: ${p.read}; redirected 3xx: ${p.redirected ?? 0}; fetch-refused / blocked outcome (401/403/429, cause unconfirmed): ${p.blocked ?? 0}; confirmed HTTP error pages (404/410/5xx): ${p.broken}; unreachable (network/timeout): ${p.unreachable ?? 0}`,
         `slow pages (over ${SLOW_MS / 1000} second to respond): ${p.slow}; average response ${p.averageResponseMs ?? 'unknown'} ms`,
+        `primary indexable pages evaluated for metadata: ${p.evaluatedForMetadata ?? p.read}; parse/render incomplete: ${p.parseOrRenderIncomplete ?? 0}`,
         `thin pages (under ${THIN_WORDS} words): ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
         `pages with no title: ${p.missingTitle}; no search description: ${p.missingDescription}; no main headline: ${p.missingHeadline}`,
-        `pages hidden from Google: ${p.hiddenFromGoogle}; pages giving Google extra details: ${p.withGoogleDetails}`,
+        `crawl-level non-indexable signals on readable pages: ${p.hiddenFromGoogle}; pages with structured data: ${p.withGoogleDetails}`,
       ].join('\n')
     : 'Page details not available.';
   const problems = f.problems.length
     ? f.problems
-        .map((x, i) => `${i + 1}. [${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. Evidence: ${x.evidence || 'not captured'}. e.g. ${x.exampleUrls.join(', ') || 'none'}`)
+        .map(
+          (x, i) =>
+            `${i + 1}. [${x.epistemicClass ?? 'OBSERVED'} · ${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. Evidence: ${x.evidence || 'not captured'}. e.g. ${x.exampleUrls.join(', ') || 'none'}`,
+        )
         .join('\n')
     : 'No open problems.';
   const sev = Object.entries(f.problemsBySeverity)
     .map(([k, v]) => `${k.toLowerCase()} ${v}`)
     .join(', ');
 
+  const scoreLine =
+    f.health?.status === 'INSUFFICIENT_DATA'
+      ? `health score SUPPRESSED (Insufficient data — ${f.health.insufficientDataReason})`
+      : `health score ${f.site?.healthScore ?? 'unknown'}/100`;
+
+  const scopeBlock = s
+    ? [
+        `AUDIT SCOPE & LIMITATIONS`,
+        `- Crawl Run ID: ${s.crawlJobId ?? 'unknown'} | Timestamp: ${s.crawledAt ?? 'unknown'} | Status: ${s.crawlStatus ?? 'unknown'}`,
+        `- Crawler Identity: ${s.crawlerIdentity} (NOT verified Googlebot)`,
+        `- Render Mode: ${s.renderMode} (${s.renderedPages} JS-rendered pages)`,
+        `- Google Search Console: ${s.searchConsoleConnected ? 'CONNECTED' : 'NOT CONNECTED (Google indexing, rankings, and Googlebot crawl stats are UNMEASURED)'}`,
+        `- Google Analytics 4: ${s.analyticsConnected ? 'CONNECTED' : 'NOT CONNECTED (traffic, bounce rates, and conversions are UNMEASURED)'}`,
+      ].join('\n')
+    : '';
+
   const bizBlock = formatBusinessContextForPrompt(f.businessContext);
 
-  return `Write a complete, business-grounded website audit & growth report for a business owner who does not know SEO.
+  return `Write a complete, strictly evidence-grounded website audit report for a business owner who does not know SEO.
 
 WEBSITE
-${f.site ? `${f.site.name} (${f.site.domain}); read on ${f.site.crawledAt ?? 'never'}; health score ${f.site.healthScore ?? 'unknown'}/100` : 'Not set up.'}
+${f.site ? `${f.site.name} (${f.site.domain}); read on ${f.site.crawledAt ?? 'never'}; ${scoreLine}` : 'Not set up.'}
+${scopeBlock}
 ${bizBlock}
 
-BUSINESS FACT SAFETY
-  Catalog prices and stock statuses, when present above, belong only to their named product and URL. Never copy one product's price or stock to another. Never invent an example price or assert a product is in stock. If the exact current value is absent, ask for confirmation and keep it as a placeholder.
-  Service areas are only the explicitly configured profile areas and areas explicitly declared as areaServed. Competitor-page neighborhoods and places merely mentioned in page copy are expansion candidates, not places this business is confirmed to serve. Label every such proposal and ask the owner to confirm coverage before publishing local page copy.
-  Do not promise delivery speed, reliability, timing, or availability unless an exact business fact above supports it.
-PAGES
+BUSINESS FACT SAFETY & EPISTEMIC RULES
+  - Treat fetch-refused URLs (HTTP 401/403/429) as an OBSERVED crawl outcome of Reigel Crawler ONLY, with an UNCONFIRMED cause.
+  - NEVER say "your security firewall is blocking Google" or recommend "whitelisting Googlebot" unless Search Console explicitly confirms a Googlebot access error. Instead write: "Our crawler could not fetch N URLs (cause unconfirmed). Check these URLs in Search Console before changing firewall settings."
+  - If health score is suppressed (Insufficient data), state clearly that the numeric score was suppressed because too few URLs were readable. Do NOT invent a numeric score.
+  - Catalog prices and stock statuses belong only to their named product and URL. Never invent prices or assert a product is in stock without exact data.
+  - Service areas are only the explicitly configured profile areas and areas explicitly declared as areaServed. Label proposed expansion areas explicitly.
+  - Never imply Google rankings, traffic drops, visitor bounce rates, or Google indexing status unless Search Console / Analytics are connected above.
+
+PAGES (RECONCILED FROM SINGLE CRAWL RUN)
 ${pages}
 
-PROBLEMS FOUND (most harmful first; findings by severity: ${sev || 'none'})
+PROBLEMS FOUND (most harmful first; SEO findings by severity: ${sev || 'none'}; separate crawl-access refusals/failures: ${f.crawlAccessIssuesCount ?? 0})
 ${problems}
 ${f.moreProblems ? `\n...and ${f.moreProblems} smaller problems not listed.` : ''}
 
 Return JSON exactly in this shape:
 {
-  "summary": "4-6 plain, factual sentences grounded ONLY in measured crawl evidence: state crawl scope (attempted vs read vs WAF-blocked if any), the biggest confirmed technical findings, and what to fix first. Never claim visitors are leaving, bounce rates are high, or Google is penalizing the site unless analytics/Search Console data is present.",
-  "scoreExplained": "what the health score means for this business, in 1-2 sentences",
+  "summary": "4-6 plain, factual sentences grounded ONLY in measured crawl evidence: state exact crawl scope (discovered vs attempted vs readable vs fetch-refused), note that Reigel Crawler is not verified Googlebot, highlight confirmed findings on readable pages, and state what to verify or fix first.",
+  "scoreExplained": "explain the health score calculation (or why it was suppressed for insufficient data) in 1-2 factual sentences",
   "fixes": [
     {
       "title": "the problem in plain words",
       "priority": "high|medium|low",
-      "whatIsWrong": "what is wrong, with the number of pages and an example address",
-      "whyItMatters": "factual technical impact on search crawlability, snippet clarity, or user experience — never claim visitors are leaving, bounce rates are high, or Google is penalizing the site unless analytics/Search Console data confirms it",
+      "whatIsWrong": "directly observed evidence with the exact page count and an example address; clearly label any inferred cause as unconfirmed",
+      "whyItMatters": "factual technical impact without claiming unmeasured traffic drops, bounce rates, or Google penalties",
       "steps": ["step 1", "step 2", "step 3"],
+      "prerequisites": ["any verification step required first, e.g. check Search Console before changing firewall settings"],
       "whoCanFix": "you|developer",
       "effort": "low|medium|high",
       "pages": 0
     }
   ],
-  "quickWins": ["things they can do today in under an hour tailored to their products & area"],
-  "whatIsGood": ["what the website already does well, from the numbers"],
+  "quickWins": ["things they can do today in under an hour grounded in observed findings"],
+  "whatIsGood": ["what the website already does well, from the measured numbers only"],
   "plan": [
-    { "week": "Week 1 · Critical Blockers & Quick Wins", "actions": ["2-3 specific actions"] },
-    { "week": "Week 2 · Speed, Indexing & Core Commercial Pages", "actions": ["2-3 specific actions"] },
-    { "week": "Week 3 · Local Landing Pages, Copy Depth & Schema", "actions": ["2-3 specific actions"] },
-    { "week": "Week 4 · Verification Crawl & Conversion Polish", "actions": ["2-3 specific actions"] }
+    { "week": "Week 1 · Verification & High-Confidence Fixes", "actions": ["2-3 specific actions"] },
+    { "week": "Week 2 · Speed, Indexing Signals & Core Commercial Pages", "actions": ["2-3 specific actions"] },
+    { "week": "Week 3 · Content Depth, Copy Clarity & Structured Data", "actions": ["2-3 specific actions"] },
+    { "week": "Week 4 · Re-Audit Verification & Ongoing Monitoring", "actions": ["2-3 specific actions"] }
   ],
-  "dataGaps": ["what this audit could not measure, e.g. Google rankings need Search Console"],
+  "dataGaps": ["what this audit could not measure, e.g. Search Console / Analytics / unread URLs"],
   ${buildPlaybookSchemaSnippet('audit')}
 }
 
 Rules:
 - One fix per problem listed, most harmful first. Steps must be concrete, 2-5 each, in simple words.
-- Distinguish WAF/anti-bot blocks (403/429) from genuine broken pages (404/410/5xx). Never call blocked URLs "broken pages".
-- Never claim Google has excluded or penalized pages unless Search Console data is provided; crawl-level non-indexable signals must be described as crawl checks to verify in Search Console.
+- Distinguish fetch-refused URLs (401/403/429, cause unconfirmed) from genuine broken pages (404/410/5xx). Never call fetch-refused URLs "broken pages" and never recommend whitelisting Googlebot from Reigel crawler outcomes alone.
+- Never claim Google has excluded or penalized pages unless Search Console data is connected.
 - Translate every problem into this business's real world (their actual products and verified city/areas ONLY when provided; never invent a location).
 - whoCanFix is "you" when it can be done in a website builder's page settings or editor, otherwise "developer".
 - Never use jargon like canonical, schema, meta, H1, crawl, indexing, 4xx or 5xx in the main summary/fixes. Say what it means instead.
 - Use only the facts above. If something is unknown, say it was not measured.`;
 }
 
-/** Enforce factual limits that are easy to violate in polished AI copy. */
+const UNSUPPORTED_GOOGLEBOT_BLOCK_RE =
+  /\b(?:whitelist|allowlist)\s+googlebot\b|\bfirewall\s+(?:is\s+)?blocking\s+(?:google|googlebot|search\s+engines)\b|\bgooglebot\s+(?:is\s+)?blocked\b|\bblocking\s+google\s+from\s+(?:reading|crawling|seeing)\b/i;
+
+/** Enforce factual & epistemic guardrails that AI narratives frequently violate. */
 export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts): AuditAnalysis {
   const pages = facts.pages;
-  const soundsLikeSitewideInvisibility = /\bmost of (?:your )?(?:website|site)\b.{0,100}\b(invisible|blocked|hidden|confusing)\b|\b(?:website|site)\b.{0,80}\bmostly invisible\b/i.test(analysis.summary);
-  const summary = soundsLikeSitewideInvisibility && pages && pages.read > 0 && pages.hiddenFromGoogle < pages.read / 2
-    ? `The latest crawl successfully read ${pages.read} pages. It recorded indexing restriction signals on ${pages.hiddenFromGoogle} pages and structured data on ${pages.withGoogleDetails}. These are separate checks: a crawler reaching a page does not prove Google has indexed it, and structured data does not establish indexation. Review the specific findings below; confirm Google's indexing status in Search Console URL Inspection.`
-    : analysis.summary;
+  const blockedCount = pages?.blocked ?? 0;
+  const gscConnected = Boolean(facts.scope?.searchConsoleConnected);
+  const ga4Connected = Boolean(facts.scope?.analyticsConnected);
+
+  const sanitizeGooglebotBlockClaim = (text: string): string => {
+    if (!text) return text;
+    if (UNSUPPORTED_GOOGLEBOT_BLOCK_RE.test(text) && !gscConnected) {
+      const countPhrase = blockedCount > 0 ? `${blockedCount.toLocaleString()} URLs` : 'some URLs';
+      return (
+        `Our crawler (not verified Googlebot) could not fetch ${countPhrase}; the cause is unconfirmed. ` +
+        `Check these URLs in Google Search Console (URL Inspection and Crawl Stats) before changing any firewall or bot settings.`
+      );
+    }
+    return text;
+  };
+
+  const soundsLikeSitewideInvisibility =
+    /\bmost of (?:your )?(?:website|site)\b.{0,100}\b(invisible|blocked|hidden|confusing)\b|\b(?:website|site)\b.{0,80}\bmostly invisible\b/i.test(
+      analysis.summary,
+    );
+  let summary =
+    soundsLikeSitewideInvisibility && pages && pages.read > 0 && pages.hiddenFromGoogle < pages.read / 2
+      ? `The latest crawl successfully read ${pages.read} pages${blockedCount > 0 ? ` (${blockedCount.toLocaleString()} additional URLs could not be fetched by our crawler; cause unconfirmed)` : ''}. It recorded indexing restriction signals on ${pages.hiddenFromGoogle} pages and structured data on ${pages.withGoogleDetails}. These are separate checks: a crawler reaching or failing to reach a page does not prove Google's indexing status. Confirm Googlebot access and indexing in Google Search Console URL Inspection.`
+      : analysis.summary;
+  summary = sanitizeGooglebotBlockClaim(summary);
+
+  const scoreExplained =
+    facts.health?.status === 'INSUFFICIENT_DATA' && facts.health.insufficientDataReason
+      ? facts.health.insufficientDataReason
+      : sanitizeGooglebotBlockClaim(analysis.scoreExplained);
 
   const productOfferProblems = facts.problems.filter((p) => p.issueType === 'SCHEMA_PRODUCT_OFFERS');
-  const fixes = analysis.fixes.map((fix) => {
-    const relatedProblem = facts.problems.find((p) =>
-      fix.title === p.title ||
-      `${fix.title} ${fix.whatIsWrong}`.toLowerCase().includes(p.title.toLowerCase()) ||
-      (fix.pages === p.pages && /robots|google|index|search|crawl/i.test(`${fix.title} ${fix.whatIsWrong}`) && ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(p.issueType)),
+  const blockedProblem = facts.problems.find((p) => p.issueType === 'FETCH_BLOCKED_SUSPECTED');
+
+  const fixes = analysis.fixes.map((fix): AuditFix => {
+    // 1. Guard any fix about crawler blocks / firewall / Googlebot whitelisting
+    const isBlockedFix =
+      UNSUPPORTED_GOOGLEBOT_BLOCK_RE.test(`${fix.title} ${fix.whatIsWrong} ${fix.whyItMatters} ${fix.steps.join(' ')}`) ||
+      (blockedProblem &&
+        (fix.title === blockedProblem.title ||
+          /firewall|waf|rate.?limit|403|429|could not be fetched/i.test(`${fix.title} ${fix.whatIsWrong}`)));
+
+    if (isBlockedFix && !gscConnected) {
+      const n = blockedProblem?.pages ?? (blockedCount || fix.pages);
+      return {
+        ...fix,
+        title: `Verify ${n.toLocaleString()} URLs our crawler could not fetch (cause unconfirmed)`,
+        pages: n,
+        epistemicClass: 'RECOMMENDED',
+        whatIsWrong: `Observed: Reigel's crawler (not verified Googlebot) could not fetch ${n.toLocaleString()} URLs during this run (HTTP 401/403/429 or challenge response). Inferred (unconfirmed): possible causes include rate limiting, CDN/WAF bot filtering, or origin throttling.`,
+        whyItMatters:
+          'Incomplete crawl coverage prevents our audit tool from checking content and metadata on those URLs. This outcome does NOT prove verified Googlebot or visitors are blocked.',
+        prerequisites: [
+          'Inspect a sample of affected URLs in Google Search Console (URL Inspection and Crawl Stats) before changing any firewall or bot rules.',
+        ],
+        steps: [
+          'Open Google Search Console → Crawl Stats and URL Inspection and test 5–10 affected URLs to check whether verified Googlebot can fetch them.',
+          'Only if Search Console confirms Googlebot access errors, review your CDN, Shopify, or origin security logs for the exact timestamp and status codes.',
+          'If Googlebot is unaffected and you simply want complete Reigel audits, reduce audit speed or selectively permit Reigel Crawler for scheduled checks, then re-run the audit.',
+        ],
+        affectedUrls: blockedProblem?.fullUrls ?? blockedProblem?.exampleUrls,
+      };
+    }
+
+    const relatedProblem = facts.problems.find(
+      (p) =>
+        fix.title === p.title ||
+        `${fix.title} ${fix.whatIsWrong}`.toLowerCase().includes(p.title.toLowerCase()) ||
+        (fix.pages === p.pages &&
+          /robots|google|index|search|crawl/i.test(`${fix.title} ${fix.whatIsWrong}`) &&
+          ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(p.issueType)),
     );
     const utilityUrl = relatedProblem?.exampleUrls.find((url) =>
-      /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]),
+      /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(
+        url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0],
+      ),
     );
     if (relatedProblem?.issueType === 'ROBOTS_TXT_BLOCKED' && !relatedProblem.evidence && !utilityUrl) {
       return {
         ...fix,
+        epistemicClass: 'RECOMMENDED',
         whatIsWrong: 'This report did not capture the exact robots.txt directive or matching rule. The claimed block has not been verified.',
         whyItMatters: 'A robots.txt change should be based on the exact URL and directive so it does not expose private routes or affect unrelated pages.',
         steps: [
@@ -484,6 +940,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     if (relatedProblem && utilityUrl && ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(relatedProblem.issueType)) {
       return {
         ...fix,
+        epistemicClass: 'RECOMMENDED',
         whatIsWrong: `The evidence is limited to the utility URL ${utilityUrl}. Cart, checkout, and account pages are normally excluded from search; this does not show that Googlebot is blocked site-wide. ${relatedProblem.evidence ? `Crawl evidence: ${relatedProblem.evidence}` : 'No site-wide blocking evidence was captured.'}`,
         whyItMatters: 'Keep transactional and private utility URLs out of search while checking public pages separately.',
         steps: [
@@ -493,35 +950,71 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
         ],
       };
     }
-    const problem = productOfferProblems.find((p) =>
-      fix.title === p.title || (fix.pages === p.pages && /product|price|stock|offer/i.test(`${fix.title} ${fix.whatIsWrong}`)),
+    const problem = productOfferProblems.find(
+      (p) => fix.title === p.title || (fix.pages === p.pages && /product|price|stock|offer/i.test(`${fix.title} ${fix.whatIsWrong}`)),
     );
-    if (!problem) return fix;
+    if (problem) {
+      return {
+        ...fix,
+        epistemicClass: 'RECOMMENDED',
+        steps: [
+          'For each affected product page, add Offer structured data only after checking the exact current price shown on that page.',
+          'Set availability to the product’s confirmed current stock status; do not assume “In Stock.” If price or stock is unknown, ask the business owner to confirm it before adding the field.',
+          'Keep the structured data consistent with the visible product page, then validate it with Google Rich Results Test.',
+        ],
+        affectedUrls: problem.fullUrls ?? problem.exampleUrls,
+      };
+    }
     return {
       ...fix,
-      steps: [
-        'For each affected product page, add Offer structured data only after checking the exact current price shown on that page.',
-        'Set availability to the product’s confirmed current stock status; do not assume “In Stock.” If price or stock is unknown, ask the business owner to confirm it before adding the field.',
-        'Keep the structured data consistent with the visible product page, then validate it with Google Rich Results Test.',
-      ],
+      epistemicClass: 'RECOMMENDED',
+      whatIsWrong: sanitizeGooglebotBlockClaim(fix.whatIsWrong),
+      whyItMatters: sanitizeGooglebotBlockClaim(fix.whyItMatters),
+      steps: fix.steps.map(sanitizeGooglebotBlockClaim),
+      ...(relatedProblem ? { affectedUrls: relatedProblem.fullUrls ?? relatedProblem.exampleUrls } : {}),
     };
   });
+
+  // Ensure explicit data-gap disclosures when GSC/GA4 are not connected
+  const dataGaps = [...analysis.dataGaps];
+  if (facts.scope && !gscConnected && !dataGaps.some((d) => /search console/i.test(d))) {
+    dataGaps.unshift(
+      'Google Search Console is not connected — verified Googlebot crawl stats, actual Google indexing status, search impressions, and rankings were not measured.',
+    );
+  }
+  if (facts.scope && !ga4Connected && !dataGaps.some((d) => /analytics/i.test(d))) {
+    dataGaps.push(
+      'Google Analytics 4 is not connected — organic traffic, bounce rates, and conversions were not measured.',
+    );
+  }
+
   const knownCatalog = facts.businessContext?.catalogHighlights ?? [];
   const expansionAreas = facts.businessContext?.missingAreas ?? [];
   const scrubUnsupportedPrices = (value: unknown): unknown => {
     if (typeof value === 'string') {
-      const groundedText = value
+      const safeGooglebot = sanitizeGooglebotBlockClaim(value);
+      const groundedText = safeGooglebot
         .replace(/(?:₹|\bINR\s*)\s*[\d,]+(?:\.\d{1,2})?/gi, (price) => {
           const normalizedPrice = price.replace(/\s+/g, '').toLocaleLowerCase();
-          const supportedForNamedProduct = knownCatalog.some((item) =>
-            item.name && item.price && value.toLocaleLowerCase().includes(item.name.toLocaleLowerCase()) &&
-            item.price.replace(/\s+/g, '').toLocaleLowerCase() === normalizedPrice,
+          const supportedForNamedProduct = knownCatalog.some(
+            (item) =>
+              item.name &&
+              item.price &&
+              value.toLocaleLowerCase().includes(item.name.toLocaleLowerCase()) &&
+              item.price.replace(/\s+/g, '').toLocaleLowerCase() === normalizedPrice,
           );
           return supportedForNamedProduct ? price : '[CONFIRM: exact current price]';
         })
-        .replace(/(?:set|enter|mark|use)\s+(?:the\s+)?(?:stock(?:\s+status)?|availability)\s+(?:to|as)\s+["']?in stock["']?/gi, 'confirm current stock status before setting availability');
-      const supportedInStockClaim = knownCatalog.some((item) =>
-        item.name && item.stock && /in stock/i.test(item.stock) && groundedText.toLocaleLowerCase().includes(item.name.toLocaleLowerCase()),
+        .replace(
+          /(?:set|enter|mark|use)\s+(?:the\s+)?(?:stock(?:\s+status)?|availability)\s+(?:to|as)\s+["']?in stock["']?/gi,
+          'confirm current stock status before setting availability',
+        );
+      const supportedInStockClaim = knownCatalog.some(
+        (item) =>
+          item.name &&
+          item.stock &&
+          /in stock/i.test(item.stock) &&
+          groundedText.toLocaleLowerCase().includes(item.name.toLocaleLowerCase()),
       );
       const withGroundedStock = supportedInStockClaim
         ? groundedText
@@ -541,6 +1034,6 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     }
     return value;
   };
-  const grounded = scrubUnsupportedPrices({ ...analysis, summary, fixes }) as AuditAnalysis;
-  return grounded;
+
+  return scrubUnsupportedPrices({ ...analysis, summary, scoreExplained, fixes, dataGaps }) as AuditAnalysis;
 }

@@ -200,12 +200,20 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     technical: 'Internal anchor href points to a destination returning HTTP 4xx.',
   },
   FETCH_BLOCKED_SUSPECTED: {
-    title: '{n} pages blocked our site check behind a firewall or rate limit',
-    cost: 'These pages may work normally for human visitors, but automated checks could not read them. If search engines hit the same block, those pages can lose visibility',
+    title: '{n} pages could not be fetched by our audit tool (cause unconfirmed)',
+    cost: 'Our automated audit tool could not read these pages, so their content could not be checked. This does not prove that search engines or human visitors are blocked',
     action:
-      'Ask your web developer or hosting provider to allow verified audit and search bots through your firewall or rate limits, then re-run the site check',
+      'Check these addresses in Google Search Console first to confirm whether Google can reach them before changing any security or rate-limit settings',
     fixClass: FIX_CLASS.FETCH_BLOCKED_SUSPECTED ?? 'MANUAL',
-    technical: 'HTTP 401/403/429 response or WAF/anti-bot challenge prevented reading page content.',
+    technical: 'Reigel Crawler (not verified Googlebot) received HTTP 401/403/429 or a challenge response; cause unconfirmed.',
+  },
+  PARSE_OR_RENDER_INCOMPLETE: {
+    title: '{n} pages loaded without readable page structure to check',
+    cost: 'The page returned an empty or unreadable response during this check, so missing title, description, or headline alerts were skipped to avoid false alarms',
+    action:
+      'Open the listed address in a browser and check its live page source before making any template changes',
+    fixClass: FIX_CLASS.PARSE_OR_RENDER_INCOMPLETE ?? 'MANUAL',
+    technical: 'HTTP 200 response lacked parseable HTML document elements; on-page metadata checks were suppressed.',
   },
   BROKEN_IMAGE: {
     title: "{n} images don't load",
@@ -335,6 +343,8 @@ const SINGULAR_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\{n\}\s+images\s+don't\b/gi, "1 image doesn't"],
   [/\{n\}\s+pages\s+bounce\b/gi, '1 page bounces'],
   [/\{n\}\s+pages\s+send\b/gi, '1 page sends'],
+  [/\{n\}\s+pages\s+could\s+not\s+be\s+fetched\b/gi, '1 page could not be fetched'],
+  [/\{n\}\s+pages\s+loaded\b/gi, '1 page loaded'],
   [/\{n\}\s+pages\s+blocked\b/gi, '1 page blocked'],
   [/\{n\}\s+secure\s+pages\s+are\b/gi, '1 secure page is'],
   [/\{n\}\s+page\s+addresses\s+are\b/gi, '1 page address is'],

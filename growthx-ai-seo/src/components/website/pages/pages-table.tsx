@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -25,6 +26,7 @@ import {
 import { cn, formatRelativeTime } from "@/lib/utils";
 import type { CrawlPage } from "@/lib/api-client";
 import { classifyPageType, toDisplayPageType, DISPLAY_PAGE_TYPES, DisplayPageType } from "@/lib/page-type";
+import { isBlockedOutcome } from "@/lib/crawl-summary";
 import { getPageSeoScore, getPageScorecardBreakdown } from "./page-score";
 import { useWorkspace } from "@/hooks/use-growthx";
 import { stagingEngine } from "@/lib/staging-engine";
@@ -65,6 +67,18 @@ export function PagesTable({
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [showColumnsMenu, setShowColumnsMenu] = useState(false);
   const [scorecardPage, setScorecardPage] = useState<CrawlPage | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  const copyFullUrl = async (url: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(url);
+      window.setTimeout(() => setCopiedUrl((c) => (c === url ? null : c)), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   // Column visibility toggles
   const [visibleColumns, setVisibleColumns] = useState({
@@ -644,19 +658,31 @@ export function PagesTable({
                     </td>
 
                     {/* URL / Title */}
-                    <td className="p-3 max-w-[280px]">
-                      <div className="font-semibold text-brand-950 truncate">
-                        {page.title || (page.statusCode == null || page.statusCode === 0 ? "Not retrieved" : "Untitled Document")}
+                    <td className="p-3 max-w-[340px]">
+                      <div className="font-semibold text-brand-950 truncate" title={page.title || page.url}>
+                        {page.title || (page.statusCode == null || page.statusCode === 0 ? "Not retrieved" : isBlockedOutcome(page.statusCode, page.blockedSuspected) ? "Fetch refused (content unread)" : "Untitled Document")}
                       </div>
-                      <a
-                        href={page.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="font-mono text-[11px] text-accent-700 hover:underline truncate block mt-0.5"
-                      >
-                        {page.url}
-                      </a>
+                      <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
+                        <a
+                          href={page.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title={page.url}
+                          className="font-mono text-[11px] text-accent-700 hover:underline truncate block min-w-0 flex-1"
+                        >
+                          {page.url}
+                        </a>
+                        <button
+                          type="button"
+                          onClick={(e) => copyFullUrl(page.url, e)}
+                          title="Copy full untruncated URL"
+                          aria-label={`Copy full URL ${page.url}`}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-brand-200 bg-surface-1 px-1.5 py-0.5 text-[10px] font-medium text-brand-600 hover:bg-brand-100 cursor-pointer"
+                        >
+                          {copiedUrl === page.url ? <Check size={10} className="text-success-600" /> : <Copy size={10} />}
+                        </button>
+                      </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         {page.jsRequired && (
                           <span
@@ -674,12 +700,12 @@ export function PagesTable({
                             {page.discoverySource}
                           </span>
                         )}
-                        {page.blockedSuspected && (
+                        {isBlockedOutcome(page.statusCode, page.blockedSuspected) && (
                           <span
                             className="rounded border bg-warning-50 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-warning-700"
-                            title="The origin answered with a challenge a browser would not get. We could not assess this page."
+                            title="Reigel Crawler received HTTP 401/403/429 or a challenge response (cause unconfirmed — not verified Googlebot)."
                           >
-                            Blocked?
+                            Fetch refused
                           </span>
                         )}
                       </div>
@@ -754,21 +780,30 @@ export function PagesTable({
                     {/* SEO Score */}
                     {visibleColumns.seoScore && (
                       <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() => setScorecardPage(page)}
-                          className={cn(
-                            "rounded-full border px-2.5 py-0.5 text-[11px] font-bold font-mono transition hover:scale-105 cursor-pointer shadow-2xs",
-                            seoScore >= 75
-                              ? "bg-success-50 text-success-700 border-success-200 hover:bg-success-100"
-                              : seoScore >= 50
-                              ? "bg-warning-50 text-warning-700 border-warning-200 hover:bg-warning-100"
-                              : "bg-error-50 text-error-700 border-error-200 hover:bg-error-100"
-                          )}
-                          title="Click to view granular 100-point on-page SEO scorecard breakdown"
-                        >
-                          {seoScore}
-                        </button>
+                        {page.statusCode == null || page.statusCode === 0 || isBlockedOutcome(page.statusCode, page.blockedSuspected) ? (
+                          <span
+                            className="rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[10px] font-mono font-medium text-brand-500"
+                            title="Page was not readable during this crawl, so no on-page SEO score was assigned."
+                          >
+                            N/A
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setScorecardPage(page)}
+                            className={cn(
+                              "rounded-full border px-2.5 py-0.5 text-[11px] font-bold font-mono transition hover:scale-105 cursor-pointer shadow-2xs",
+                              seoScore >= 75
+                                ? "bg-success-50 text-success-700 border-success-200 hover:bg-success-100"
+                                : seoScore >= 50
+                                ? "bg-warning-50 text-warning-700 border-warning-200 hover:bg-warning-100"
+                                : "bg-error-50 text-error-700 border-error-200 hover:bg-error-100"
+                            )}
+                            title="Click to view granular 100-point on-page SEO scorecard breakdown"
+                          >
+                            {seoScore}
+                          </button>
+                        )}
                       </td>
                     )}
 

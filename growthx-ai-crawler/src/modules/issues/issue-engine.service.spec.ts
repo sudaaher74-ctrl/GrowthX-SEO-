@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { IssueEngineService, DetectedIssueInput } from './issue-engine.service';
 import { PrismaService } from '../../database/prisma.service';
+import { HtmlExtractorService } from '../extractor/html-extractor.service';
 import * as cheerio from 'cheerio';
 import type { IndexabilityReasonCode } from '../crawler/indexability';
 
@@ -349,4 +350,85 @@ describe('IssueEngineService', () => {
       expect(types).not.toContain('MISSING_TITLE');
     },
   );
+
+  it('recognizes Shopify logo-image H1s and ARIA role=heading level 1 without raising false MISSING_H1', async () => {
+    const extractor = new HtmlExtractorService();
+    const shopifyHtml =
+      '<!doctype html><html><head><title>Bianca Home Premium Bedsheets Store</title>' +
+      '<meta name="description" content="Explore luxury 400 TC cotton bedsheets, quilts, and home furnishings delivered across India.">' +
+      '<link rel="canonical" href="https://biancahome.com/"></head>' +
+      '<body><header><h1><a href="/"><img src="/logo.png" alt="Bianca Home" /></a></h1></header><main><p>Welcome to Bianca Home.</p></main></body></html>';
+    const $ = cheerio.load(shopifyHtml);
+    const extracted = extractor.extract($, 'https://biancahome.com/');
+
+    expect(extracted.h1).toEqual(['Bianca Home']);
+    expect(extracted.htmlParsedOk).toBe(true);
+
+    const issues = await service.evaluateAndPersistIssues(
+      'job_shopify', 'proj_1', 'site_1', 'page_home', 'https://biancahome.com/', 200,
+      ['https://biancahome.com/'], shopifyHtml, $, extracted, [],
+      { internalCount: 10, externalCount: 2, brokenAnchors: [], nofollowLinks: [] } as any,
+      { wordCount: 400, readingTimeMin: 2, duplicateScore: 0, headingStructureErrors: [] } as any,
+      [], true, true, 'HOME',
+    );
+    expect(issues.some((i) => i.issueType === 'MISSING_H1')).toBe(false);
+
+    // Also verify ARIA role="heading" aria-level="1"
+    const ariaHtml = '<html><head><title>Collection</title></head><body><div role="heading" aria-level="1">Cotton Bedsheets</div></body></html>';
+    const ariaExtracted = extractor.extract(cheerio.load(ariaHtml), 'https://biancahome.com/collections/bedsheets');
+    expect(ariaExtracted.h1).toEqual(['Cotton Bedsheets']);
+  });
+
+  it('labels empty/unparseable HTTP 200 responses as PARSE_OR_RENDER_INCOMPLETE instead of claiming missing title, description, or H1', async () => {
+    const htmlData: any = { title: '', metaDescription: '', h1: [], h2: [], h3: [], htmlParsedOk: false, parseFailureReason: 'Empty body' };
+    const content: any = { wordCount: 0, readingTimeMin: 0, headingStructureErrors: [] };
+
+    const issues = await service.evaluateAndPersistIssues(
+      'job_empty', 'proj_1', 'site_1', 'page_empty', 'https://biancahome.com/blank', 200,
+      ['https://biancahome.com/blank'], '', cheerio.load(''), htmlData, [],
+      { internalCount: 0, externalCount: 0 } as any, content, [], false, true, 'OTHER',
+    );
+
+    const types = issues.map((i) => i.issueType);
+    expect(types).toContain('PARSE_OR_RENDER_INCOMPLETE');
+    expect(types).not.toContain('MISSING_TITLE');
+    expect(types).not.toContain('MISSING_META_DESCRIPTION');
+    expect(types).not.toContain('MISSING_H1');
+  });
+
+  it('skips missing title/description/H1/thin alerts on Shopify variant/filter URLs and canonicalized-elsewhere URLs', async () => {
+    const html = '<html><head><link rel="canonical" href="https://biancahome.com/products/cotton-set"></head><body><main>Variant</main></body></html>';
+    const htmlData: any = {
+      title: '',
+      metaDescription: '',
+      canonicalUrl: 'https://biancahome.com/products/cotton-set',
+      canonicalUrls: ['https://biancahome.com/products/cotton-set'],
+      h1: [],
+      h2: [],
+      h3: [],
+      htmlParsedOk: true,
+    };
+    const content: any = { wordCount: 12, readingTimeMin: 0.1, headingStructureErrors: [] };
+
+    const variantIssues = await service.evaluateAndPersistIssues(
+      'job_var', 'proj_1', 'site_1', 'page_var', 'https://biancahome.com/products/cotton-set?variant=445566&sort_by=price-ascending', 200,
+      [], html, cheerio.load(html), htmlData, [], { internalCount: 1, externalCount: 0 } as any, content, [], false, true, 'PRODUCT',
+    );
+    const variantTypes = variantIssues.map((i) => i.issueType);
+    expect(variantTypes).not.toContain('MISSING_TITLE');
+    expect(variantTypes).not.toContain('MISSING_META_DESCRIPTION');
+    expect(variantTypes).not.toContain('MISSING_H1');
+    expect(variantTypes).not.toContain('THIN_CONTENT');
+
+    const canonicalizedIssues = await service.evaluateAndPersistIssues(
+      'job_can', 'proj_1', 'site_1', 'page_can', 'https://biancahome.com/collections/bedsheets/products/cotton-set', 200,
+      [], html, cheerio.load(html), htmlData, [], { internalCount: 1, externalCount: 0 } as any, content, [], false, true, 'PRODUCT',
+    );
+    const canonTypes = canonicalizedIssues.map((i) => i.issueType);
+    expect(canonTypes).not.toContain('MISSING_TITLE');
+    expect(canonTypes).not.toContain('MISSING_META_DESCRIPTION');
+    expect(canonTypes).not.toContain('MISSING_H1');
+    expect(canonTypes).not.toContain('THIN_CONTENT');
+    expect(canonTypes).toContain('CANONICAL_POINTS_ELSEWHERE');
+  });
 });

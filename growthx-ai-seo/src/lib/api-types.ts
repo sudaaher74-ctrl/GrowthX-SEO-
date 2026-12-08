@@ -3060,15 +3060,47 @@ export interface ContentIdeas {
 }
 
 /** Mirrors WebsiteAuditReport in growthx-ai-crawler audit-report.service.ts. */
+export type EpistemicClass = "OBSERVED" | "INFERRED" | "RECOMMENDED" | "ILLUSTRATIVE";
+
+export interface AuditScopeMetadata {
+  crawlJobId: string | null;
+  crawledAt: string | null;
+  crawlStatus: string | null;
+  crawlerIdentity: string;
+  userAgent: string;
+  isVerifiedGooglebot: false;
+  renderMode: string;
+  renderedPages: number;
+  excludedUrlClasses: string[];
+  searchConsoleConnected: boolean;
+  analyticsConnected: boolean;
+}
+
 export interface WebsiteAuditReport {
   generatedAt: string;
   facts: {
-    site: { name: string; domain: string; crawledAt: string | null; healthScore: number | null } | null;
+    site: {
+      name: string;
+      domain: string;
+      crawledAt: string | null;
+      crawlJobId?: string | null;
+      healthScore: number | null;
+      healthScoreStatus?: "SCORED" | "INSUFFICIENT_DATA";
+    } | null;
+    scope?: AuditScopeMetadata;
+    reconciliation?: import("./crawl-summary").CrawlPopulationReconciliation | null;
+    health?: import("./crawl-summary").HealthScoreBreakdown | null;
     pages: {
+      discovered?: number;
+      notFetched?: number;
       attempted?: number;
       read: number;
+      redirected?: number;
       blocked?: number;
       broken: number;
+      unreachable?: number;
+      evaluatedForMetadata?: number;
+      parseOrRenderIncomplete?: number;
       slow: number;
       averageResponseMs: number | null;
       thin: number;
@@ -3077,10 +3109,27 @@ export interface WebsiteAuditReport {
       missingDescription: number;
       missingHeadline: number;
       hiddenFromGoogle: number;
+      indexable?: number;
+      indexabilityUnknown?: number;
       withGoogleDetails: number;
     } | null;
     problemsBySeverity: Record<string, number>;
-    problems: Array<{ title: string; severity: string; pages: number; why: string; action: string; exampleUrls: string[]; issueType: string; evidence?: string | null }>;
+    crawlAccessIssuesCount?: number;
+    problems: Array<{
+      title: string;
+      severity: string;
+      pages: number;
+      why: string;
+      action: string;
+      exampleUrls: string[];
+      fullUrls?: string[];
+      issueType: string;
+      evidence?: string | null;
+      epistemicClass?: "OBSERVED" | "INFERRED";
+      severityRationale?: string;
+      crawlJobId?: string | null;
+      crawledAt?: string | null;
+    }>;
     moreProblems: number;
     businessContext?: ReportBusinessContext | null;
   };
@@ -3096,6 +3145,9 @@ export interface WebsiteAuditReport {
       whoCanFix: "you" | "developer";
       effort: "low" | "medium" | "high";
       pages: number;
+      epistemicClass?: EpistemicClass;
+      prerequisites?: string[];
+      affectedUrls?: string[];
     }>;
     quickWins: string[];
     whatIsGood: string[];
@@ -3691,11 +3743,23 @@ export interface CrawlQualityDiagnostics {
   uniqueIssuesCount?: number;
   resolvedIssuesCount?: number;
   scoreBreakdown?: {
-    baseScore: number;
+    baseScore?: number;
+    score?: number | null;
+    status?: "SCORED" | "INSUFFICIENT_DATA";
     totalPenalty: number;
-    penaltiesCount: number;
-    normalizedPenaltyPerUrl: number;
-    pagesCrawled: number;
+    penaltiesCount?: number;
+    normalizedPenaltyPerUrl?: number;
+    pagesCrawled?: number;
+    pagesScored?: number;
+    pagesExcluded?: number;
+  };
+  crawlerIdentity?: {
+    name?: string;
+    userAgentToken?: string;
+    userAgent?: string;
+    isVerifiedGooglebot?: boolean;
+    renderMode?: string;
+    renderedPages?: number;
   };
   /**
    * The crawl's one computed view, as `computeCrawlSummary` produced it.

@@ -24,8 +24,9 @@ export interface PlainIssueMeta {
 
 const ISSUE_DICTIONARY: Record<string, PlainIssueMeta> = {
   // Crawl access & errors
-  FETCH_FAILED: { title: "Page Could Not Be Reached", impactTag: "Invisible to Google & visitors", area: "Crawl Access" },
-  FETCH_BLOCKED_SUSPECTED: { title: "Firewall Blocking Search & AI Bots", impactTag: "Blocks Google & AI crawlers", area: "Crawl Access" },
+  FETCH_FAILED: { title: "Crawler Could Not Reach Page", impactTag: "Transport failure — verify live & in GSC", area: "Crawl Access" },
+  FETCH_BLOCKED_SUSPECTED: { title: "Crawler Fetch Refused (Cause Unconfirmed)", impactTag: "Incomplete audit — verify in Search Console", area: "Crawl Access" },
+  PARSE_OR_RENDER_INCOMPLETE: { title: "HTML Structure Unreadable (Checks Skipped)", impactTag: "Metadata checks skipped to avoid false positives", area: "Crawl Access" },
   SERVER_ERROR_5XX: { title: "Server Error (Page Crashed)", impactTag: "Dropped from Google search", area: "Crawl Access" },
   BROKEN_PAGE_4XX: { title: "Broken Page (404 Not Found)", impactTag: "Dead link losing visitors", area: "Crawl Access" },
   BROKEN_LINKS: { title: "Broken Internal Links", impactTag: "Dead ends hurting trust", area: "Crawl Access" },

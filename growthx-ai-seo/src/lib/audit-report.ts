@@ -27,32 +27,63 @@ export function auditReportFilename(report: WebsiteAuditReport, ext: string): st
   return `website-audit-${report.facts.site?.domain ?? "site"}-${report.generatedAt.slice(0, 10)}.${ext}`;
 }
 
-/** The page numbers as plain rows: what was checked, how many pages, and whether that is good. */
+/** The page numbers as plain rows: reconciled single-crawl measurements. */
 export function pageRows(report: WebsiteAuditReport): Array<{ label: string; value: string; ok: boolean | null }> {
   const p = report.facts.pages;
   if (!p) return [];
-  return [
-    { label: "Pages we read", value: String(p.read), ok: null },
-    { label: "Broken pages (show an error)", value: String(p.broken), ok: p.broken === 0 },
+  const rows: Array<{ label: string; value: string; ok: boolean | null }> = [];
+  if (p.discovered != null) rows.push({ label: "Discovered page URLs", value: String(p.discovered), ok: null });
+  if (p.notFetched != null && p.notFetched > 0) rows.push({ label: "Discovered URLs not fetched", value: String(p.notFetched), ok: null });
+  if (p.attempted != null) rows.push({ label: "Attempted URLs (this crawl run)", value: String(p.attempted), ok: null });
+  rows.push({ label: "Readable 2xx pages fetched", value: String(p.read), ok: p.read > 0 });
+  if ((p.redirected ?? 0) > 0) rows.push({ label: "Redirected 3xx URLs", value: String(p.redirected), ok: null });
+  if ((p.blocked ?? 0) > 0) rows.push({ label: "Fetch-refused / rate-limited URLs (cause unconfirmed)", value: String(p.blocked), ok: false });
+  if ((p.unreachable ?? 0) > 0) rows.push({ label: "Unreachable URLs (network/timeout)", value: String(p.unreachable), ok: false });
+  rows.push(
+    { label: "Confirmed HTTP error pages (404/410/5xx)", value: String(p.broken), ok: p.broken === 0 },
     { label: "Slow pages (over 1 second)", value: String(p.slow), ok: p.slow === 0 },
-    { label: "Average time to respond", value: p.averageResponseMs != null ? `${(p.averageResponseMs / 1000).toFixed(1)} s` : "not measured", ok: p.averageResponseMs == null ? null : p.averageResponseMs <= 1000 },
+    { label: "Average time to respond (readable pages)", value: p.averageResponseMs != null ? `${(p.averageResponseMs / 1000).toFixed(1)} s` : "not measured", ok: p.averageResponseMs == null ? null : p.averageResponseMs <= 1000 },
+    { label: "Primary indexable pages evaluated for metadata", value: String(p.evaluatedForMetadata ?? p.read), ok: null },
     { label: "Pages with very little text (under 250 words)", value: String(p.thin), ok: p.thin === 0 },
-    { label: "Typical page length", value: p.medianWords != null ? `${p.medianWords} words` : "not measured", ok: null },
-    { label: "Pages with no title in Google", value: String(p.missingTitle), ok: p.missingTitle === 0 },
-    { label: "Pages with no description in Google", value: String(p.missingDescription), ok: p.missingDescription === 0 },
-    { label: "Pages with no main headline", value: String(p.missingHeadline), ok: p.missingHeadline === 0 },
-    { label: "Pages hidden from Google", value: String(p.hiddenFromGoogle), ok: p.hiddenFromGoogle === 0 },
-    { label: "Pages giving Google extra details (stars, prices, FAQs)", value: String(p.withGoogleDetails), ok: null },
-  ];
+    { label: "Typical page length (readable pages)", value: p.medianWords != null ? `${p.medianWords} words` : "not measured", ok: null },
+    { label: "Primary pages missing a title tag", value: String(p.missingTitle), ok: p.missingTitle === 0 },
+    { label: "Primary pages missing a meta description", value: String(p.missingDescription), ok: p.missingDescription === 0 },
+    { label: "Primary pages missing a main H1 headline", value: String(p.missingHeadline), ok: p.missingHeadline === 0 },
+    { label: "Crawl-level non-indexable signals (verify in Search Console)", value: String(p.hiddenFromGoogle), ok: p.hiddenFromGoogle === 0 },
+    { label: "Readable pages with structured data (JSON-LD)", value: String(p.withGoogleDetails), ok: null },
+  );
+  return rows;
 }
 
 export function auditToMarkdown(report: WebsiteAuditReport): string {
   const { facts, analysis } = report;
   const out: string[] = [];
+  const scoreLabel =
+    facts.health?.status === "INSUFFICIENT_DATA" || facts.site?.healthScore == null
+      ? "Insufficient data (suppressed)"
+      : `${facts.site.healthScore}/100`;
   out.push(`# Website audit: ${facts.site?.domain ?? "your website"}`);
   out.push(
-    `Generated ${date(report.generatedAt)} · Prepared by Reigel Audit Intelligence · website read ${date(facts.site?.crawledAt)} · health score ${facts.site?.healthScore ?? "not measured"}/100`,
+    `Generated ${date(report.generatedAt)} · Prepared by Reigel Audit Intelligence · website read ${date(facts.site?.crawledAt)} · health score: ${scoreLabel}`,
   );
+  if (facts.scope) {
+    out.push(
+      `## Audit Scope & Limitations [OBSERVED]\n` +
+        `- **Crawl Run ID:** ${facts.scope.crawlJobId ?? "unknown"}\n` +
+        `- **Crawler Identity:** ${facts.scope.crawlerIdentity}\n` +
+        `- **Render Mode:** ${facts.scope.renderMode} (${facts.scope.renderedPages} JS-rendered pages)\n` +
+        `- **Google Search Console:** ${facts.scope.searchConsoleConnected ? "Connected" : "Not connected (Googlebot access, indexing, and rankings unmeasured)"}\n` +
+        `- **Google Analytics 4:** ${facts.scope.analyticsConnected ? "Connected" : "Not connected (traffic and conversions unmeasured)"}`,
+    );
+  }
+  if (facts.health) {
+    out.push(
+      `## Health Score Methodology [OBSERVED]\n` +
+        (facts.health.status === "INSUFFICIENT_DATA"
+          ? `**Status:** Insufficient data — ${facts.health.insufficientDataReason}`
+          : `**Score:** ${facts.health.score}/100 · **Formula:** \`${facts.health.formula}\` · **Scored pages:** ${facts.health.pagesScored} (${facts.health.pagesExcluded} excluded)`),
+    );
+  }
 
   out.push(...businessContextToMarkdown(facts.businessContext));
 
@@ -85,12 +116,15 @@ export function auditToMarkdown(report: WebsiteAuditReport): string {
   if (rows.length) {
     out.push(`## Your pages, measured\n| Check | Result | OK |\n| --- | --- | --- |\n${rows.map((r) => `| ${r.label} | ${r.value} | ${r.ok == null ? "" : r.ok ? "yes" : "no"} |`).join("\n")}`);
   }
-  out.push(`## Every problem found (${facts.problems.length}${facts.moreProblems ? ` of ${facts.problems.length + facts.moreProblems}` : ""})`);
-  facts.problems.forEach((p) =>
+  out.push(`## Every problem found [OBSERVED / INFERRED] (${facts.problems.length}${facts.moreProblems ? ` of ${facts.problems.length + facts.moreProblems}` : ""})`);
+  facts.problems.forEach((p) => {
+    const urls = p.fullUrls && p.fullUrls.length > 0 ? p.fullUrls : p.exampleUrls;
     out.push(
-      `### ${p.title}\n_${severityWord(p.severity)}_ · ${p.pages} page(s)\n\n**Why it matters:** ${p.why}\n\n**What to do:** ${p.action}\n\n**Examples:**\n${p.exampleUrls.map((u) => `- ${u}`).join("\n") || "- none"}`,
-    ),
-  );
+      `### ${p.title}\n_[${p.epistemicClass ?? "OBSERVED"}] · ${severityWord(p.severity)}_ · ${p.pages} page(s)\n\n` +
+        `${p.evidence ? `**Evidence:** ${p.evidence}\n\n` : ""}` +
+        `**Why it matters:** ${p.why}\n\n**What to do:** ${p.action}\n\n**Affected URLs (full, untruncated):**\n${urls.map((u) => `- ${u}`).join("\n") || "- none"}`,
+    );
+  });
   if (facts.moreProblems) out.push(`_…and ${facts.moreProblems} smaller problems. See Website Audit for the full list._`);
 
   const specs = buildAuditImplementationSpecs(report);

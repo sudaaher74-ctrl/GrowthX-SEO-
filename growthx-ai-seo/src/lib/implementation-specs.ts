@@ -542,7 +542,7 @@ Allow: /
 Sitemap: ${origin}/sitemap.xml`,
     steps: [
       `Open ${origin}/robots.txt and confirm none of OAI-SearchBot, ChatGPT-User, PerplexityBot, or Claude-SearchBot are disallowed.`,
-      "Check your CDN/WAF firewall settings (Cloudflare, AWS WAF, Sucuri) to ensure verified search bots are not challenged with CAPTCHAs.",
+      "Verify affected URLs in Google Search Console (URL Inspection and Crawl Stats) before changing any CDN/WAF firewall settings — crawler fetch refusals alone do not confirm verified Googlebot is blocked.",
       `Keep your XML sitemap URL declared at the bottom of robots.txt.`,
     ],
     verificationChecklist: [

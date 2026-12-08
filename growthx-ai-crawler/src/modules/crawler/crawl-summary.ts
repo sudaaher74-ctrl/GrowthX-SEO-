@@ -1,4 +1,5 @@
 import { Indexability } from './indexability';
+import { isBlockedOutcome } from './page-outcome';
 
 export interface SummaryPage {
   url: string;
@@ -27,12 +28,35 @@ export interface CoreWebVitals {
   pagesMeasured: number;
 }
 
+export interface HealthScorePenaltyRow {
+  severity: string;
+  count: number;
+  penalty: number;
+  /** Exact score points subtracted on the 0-100 scale: (penalty / (pagesScored * maxPenaltyPerUrl)) * 100. */
+  normalizedPoints: number;
+}
+
 export interface HealthScoreBreakdown {
-  score: number;
+  /** Numeric 0–100 score, or null when suppressed due to insufficient readable data. */
+  score: number | null;
+  /** Explicit scoring state so UI/PDF never fabricate precision from an unrepresentative sample. */
+  status: 'SCORED' | 'INSUFFICIENT_DATA';
+  /** Plain-language explanation whenever status is INSUFFICIENT_DATA. */
+  insufficientDataReason: string | null;
+  pagesAttempted: number;
   pagesScored: number;
   pagesExcluded: number;
-  penalties: Array<{ severity: string; count: number; penalty: number }>;
+  /** Share of attempted URLs that were eligible for scoring (0 to 1). */
+  coverageRatio: number;
+  formula: string;
+  weights: Record<string, number>;
+  confidenceMultipliers: Record<string, number>;
+  maxPenaltyPerUrl: number;
+  excludedCategories: string[];
+  penalties: HealthScorePenaltyRow[];
   totalPenalty: number;
+  /** Total points subtracted on the 0-100 scale before clamping. */
+  normalizedPenalty: number;
   note: string;
 }
 
@@ -50,6 +74,8 @@ export interface CrawlDiscoveryMetrics {
   failed?: number;
   duplicates?: number;
   canonicalized?: number;
+  /** Linked non-HTML files excluded before page crawling (PDFs, images, downloads). */
+  filesLinked?: number;
   /**
    * Unique URLs attributed to each discovery source. A URL found in both the
    * sitemap and an internal link counts once under each, so these do not sum
@@ -72,25 +98,74 @@ export interface CrawlDiscoveryMetrics {
   discoveredNotCrawled?: DiscoveredNotCrawledUrl[];
 }
 
-export interface CrawlSummary {
-  pagesCrawled: number;
-  /** Fetched with a 2xx. */
+/**
+ * Reconciled population accounting for a single crawl run.
+ *
+ * Guarantees:
+ * - successful + redirected + blocked + errored + unreachable === attempted
+ * - fetchedWithResponse === successful + redirected + blocked + errored
+ * - indexable + nonIndexable + indexabilityUnknown === attempted
+ * - discovered === urlsCrawled + notCrawled (when inventory recorded discovery)
+ */
+export interface CrawlPopulationReconciliation {
+  discovered: number;
+  notFetched: number;
+  attempted: number;
+  fetchedWithResponse: number;
   successful: number;
   redirected: number;
-  errored: number;
-  /** Suspected bot-blocked. Counted apart from errors on purpose. */
+  /** Fetch refused / rate-limited outcome (HTTP 401/403/429 or challenge) — cause unconfirmed. */
   blocked: number;
-  /** No origin response at all. */
+  /** Confirmed HTTP 4xx/5xx error excluding 401/403/429 fetch refusals. */
+  errored: number;
+  /** No HTTP response obtained (DNS, timeout, TLS, connection reset). */
+  unreachable: number;
+  /** Linked non-HTML files excluded prior to fetching (not counted in discovered pages). */
+  excludedFiles: number;
+  /** Duplicate URL references collapsed during frontier discovery. */
+  deduplicated: number;
+  /** Crawled URLs whose canonical tag points to a different URL. */
+  canonicalized: number;
+  indexable: number;
+  nonIndexable: number;
+  indexabilityUnknown: number;
+  indexableAssessed: number;
+  attemptedReconciles: boolean;
+  discoveryReconciles: boolean;
+  indexabilityReconciles: boolean;
+  reconciliationNote: string | null;
+}
+
+export interface CrawlSummary {
+  pagesCrawled: number;
+  /** Fetched with a non-blocked 2xx HTTP response. */
+  successful: number;
+  /** Fetched with a final non-blocked 3xx HTTP response. */
+  redirected: number;
+  /** Fetched with a confirmed 4xx/5xx HTTP error (excluding 401/403/429 fetch refusals). */
+  errored: number;
+  /** Fetch refused or rate-limited (HTTP 401/403/429 or challenge signature); cause unconfirmed. */
+  blocked: number;
+  /** No origin HTTP response at all (DNS, timeout, connection failure). */
   unreachable: number;
   indexable: number;
   nonIndexable: number;
   indexabilityUnknown: number;
+  /** Count of pages whose indexability could actually be evaluated (indexable + nonIndexable). */
+  indexableAssessed: number;
+  /** Indexable share of assessed pages (0–100), never diluted by unassessed blocked/unreachable URLs. */
   indexablePercent: number;
+  /** Indexable share of all attempted pages (shown only beside assessed share when needed). */
+  indexableShareOfAttempted: number;
+  /** Share of attempted URLs that returned a usable non-blocked, non-errored HTTP response (2xx/3xx). */
   crawlablePercent: number;
+  /** Share of discovered URLs that returned a readable 2xx/3xx response (null if nothing discovered). */
+  readableCoveragePercent: number | null;
   jsRequiredPages: number;
   bySource: Record<string, number>;
   coreWebVitals: CoreWebVitals;
   health: HealthScoreBreakdown;
+  reconciliation: CrawlPopulationReconciliation;
   urlsDiscovered: number;
   urlsQueued: number;
   urlsCrawled: number;
@@ -120,19 +195,42 @@ export interface CrawlSummary {
   discoveredNotCrawled: DiscoveredNotCrawledUrl[];
 }
 
-const SEVERITY_WEIGHTS: Record<string, number> = { CRITICAL: 20, HIGH: 8, MEDIUM: 3, LOW: 1 };
-const CONFIDENCE_MULTIPLIERS: Record<string, number> = { CONFIRMED: 1, LIKELY: 0.8, ADVISORY: 0.5 };
-const MAX_PENALTY_PER_URL = 20;
+export const HEALTH_SEVERITY_WEIGHTS: Readonly<Record<string, number>> = {
+  CRITICAL: 20,
+  HIGH: 8,
+  MEDIUM: 3,
+  LOW: 1,
+};
+
+export const HEALTH_CONFIDENCE_MULTIPLIERS: Readonly<Record<string, number>> = {
+  CONFIRMED: 1,
+  LIKELY: 0.8,
+  ADVISORY: 0.5,
+};
+
+export const HEALTH_MAX_PENALTY_PER_URL = 20;
 
 /**
- * The one computed view of a crawl that every surface reads.
- *
- * The Technical SEO tab and the Pages tab each derived their own numbers from
- * the same raw rows and disagreed in public: Technical SEO read
- * `qualityDiagnostics.robotsBlocked` and showed "Crawlability 100%, 0 blocked"
- * while the Pages tab counted `statusCode >= 400` and showed "1 Blocked", on
- * the same crawl, on the same screen. Two formulas for one number is not a
- * rendering detail; it is two different claims about the customer's site.
+ * Minimum share of attempted URLs that must be readable before publishing a
+ * numeric 0–100 health score on crawls of 10+ URLs. Below 25%, the sample is
+ * too incomplete to represent the site and the score is suppressed.
+ */
+export const MIN_SCORABLE_COVERAGE_RATIO = 0.25;
+export const MIN_ATTEMPTED_FOR_COVERAGE_GATE = 10;
+
+/**
+ * Crawl-access / transport outcomes that indicate the crawler could not inspect
+ * a page rather than a confirmed SEO defect on the customer's site.
+ */
+export const NON_SEO_CRAWL_OUTCOME_ISSUES = new Set([
+  'FETCH_BLOCKED_SUSPECTED',
+  'FETCH_FAILED',
+  'RENDER_UNAVAILABLE',
+]);
+
+/**
+ * The one computed view of a crawl that every surface (Technical Health, Pages,
+ * Audit Report, Dashboard, and PDF export) reads so counts reconcile everywhere.
  */
 export function computeCrawlSummary(params: {
   pages: SummaryPage[];
@@ -142,39 +240,54 @@ export function computeCrawlSummary(params: {
 }): CrawlSummary {
   const { pages, issues } = params;
 
-  // 0 is what the crawler stores when no origin answered. It is not a real
-  // HTTP status, which is the point: nothing that asks `>= 400` can mistake a
-  // network failure on our side for a defect on the customer's site.
-  const noResponse = (p: SummaryPage) => p.statusCode === null || p.statusCode === undefined || p.statusCode === 0;
+  // Mutually exclusive outcome partition for every attempted URL.
+  // Guarantees: successful + redirected + blocked + errored + unreachable === pages.length.
+  const isUnreachable = (p: SummaryPage) =>
+    p.fetchFailed === true || typeof p.statusCode !== 'number' || p.statusCode < 200;
+  const isBlocked = (p: SummaryPage) =>
+    !isUnreachable(p) && isBlockedOutcome(p.statusCode, p.blockedSuspected);
+  const isErrored = (p: SummaryPage) =>
+    !isUnreachable(p) && !isBlocked(p) && typeof p.statusCode === 'number' && p.statusCode >= 400;
+  const isRedirected = (p: SummaryPage) =>
+    !isUnreachable(p) && !isBlocked(p) && !isErrored(p) && typeof p.statusCode === 'number' && p.statusCode >= 300 && p.statusCode < 400;
+  const isSuccessful = (p: SummaryPage) =>
+    !isUnreachable(p) && !isBlocked(p) && !isErrored(p) && !isRedirected(p) && typeof p.statusCode === 'number' && p.statusCode >= 200 && p.statusCode < 300;
 
-  const successful = pages.filter((p) => typeof p.statusCode === 'number' && p.statusCode >= 200 && p.statusCode < 300).length;
-  const isRedirect = (p: SummaryPage) => {
-    if (typeof p.statusCode === 'number' && p.statusCode >= 300 && p.statusCode < 400) return true;
-    if (Array.isArray(p.statusChain) && p.statusChain.length > 1) return true;
-    return false;
-  };
-  const redirected = pages.filter(isRedirect).length;
-  const blocked = pages.filter((p) => p.blockedSuspected === true).length;
-  const unreachable = pages.filter(noResponse).length;
-  const errored = pages.filter(
-    (p) => typeof p.statusCode === 'number' && p.statusCode >= 400 && !p.blockedSuspected,
-  ).length;
+  let successful = 0;
+  let redirected = 0;
+  let blocked = 0;
+  let errored = 0;
+  let unreachable = 0;
 
-  // Pages that were WAF-blocked or failed to fetch cannot have their indexability determined — count them as unknown, never NOT_INDEXABLE.
-  const isUnassessed = (p: SummaryPage) => p.blockedSuspected === true || p.fetchFailed === true || noResponse(p);
-  const indexable = pages.filter((p) => !isUnassessed(p) && p.indexability === 'INDEXABLE').length;
-  const nonIndexable = pages.filter((p) => !isUnassessed(p) && p.indexability === 'NOT_INDEXABLE').length;
-  const indexabilityUnknown = pages.filter((p) => isUnassessed(p) || !p.indexability || (p.indexability as Indexability) === 'UNKNOWN').length;
+  for (const p of pages) {
+    if (isUnreachable(p)) unreachable++;
+    else if (isBlocked(p)) blocked++;
+    else if (isErrored(p)) errored++;
+    else if (isRedirected(p)) redirected++;
+    else if (isSuccessful(p)) successful++;
+    else unreachable++;
+  }
+
+  // Pages that were fetch-refused or unreachable cannot have their indexability
+  // determined — always classify them as UNKNOWN rather than NOT_INDEXABLE.
+  const isUnassessed = (p: SummaryPage) => isUnreachable(p) || isBlocked(p);
+  let indexable = 0;
+  let nonIndexable = 0;
+  let indexabilityUnknown = 0;
+  for (const p of pages) {
+    if (isUnassessed(p)) {
+      indexabilityUnknown++;
+    } else if (p.indexability === 'INDEXABLE') {
+      indexable++;
+    } else if (p.indexability === 'NOT_INDEXABLE') {
+      nonIndexable++;
+    } else {
+      indexabilityUnknown++;
+    }
+  }
+  const indexableAssessed = indexable + nonIndexable;
 
   // The crawler's own per-source tally wins outright when it has one.
-  //
-  // This used to spread the crawler's tally and then add the pages on top,
-  // which is correct exactly once. The dashboard calls this function a second
-  // time with the stored result of the first call, so every source was counted
-  // twice: milquufresh.in's 29-URL sitemap was published as "Sitemap 58" and
-  // its 3 link-discovered pages as "Internal Links 6". Deriving the tally from
-  // the pages is the fallback for a caller that has no discovery data, not an
-  // increment on top of one that does.
   const bySource: Record<string, number> = {};
   if (params.discoveryMetrics?.bySource) {
     Object.assign(bySource, params.discoveryMetrics.bySource);
@@ -185,42 +298,90 @@ export function computeCrawlSummary(params: {
     }
   }
 
-  // Pages we could not fetch are excluded from the score rather than scored as
-  // zero: a network failure on our side is not the customer's SEO defect.
-  const scorablePages = pages.filter((p) => !p.fetchFailed && !noResponse(p) && !p.blockedSuspected);
-  const excludedUrls = new Set(pages.filter((p) => !scorablePages.includes(p)).map((p) => p.url));
-  const scorableIssues = issues.filter((i) => !i.affectedUrl || !excludedUrls.has(i.affectedUrl));
+  // Pages we could not fetch (refused/blocked or unreachable) are excluded from
+  // the SEO health score rather than scored as defects.
+  const scorablePages = pages.filter((p) => !isUnreachable(p) && !isBlocked(p));
+  const excludedUrls = new Set(pages.filter((p) => isUnreachable(p) || isBlocked(p)).map((p) => p.url));
+  const scorableIssues = issues.filter(
+    (i) =>
+      !NON_SEO_CRAWL_OUTCOME_ISSUES.has((i.issueType || '').toUpperCase()) &&
+      (!i.affectedUrl || !excludedUrls.has(i.affectedUrl)),
+  );
 
-  const urlsCrawled = params.discoveryMetrics?.urlsCrawled ?? pages.length;
+  const attempted = pages.length;
+  const urlsCrawled = params.discoveryMetrics?.urlsCrawled ?? attempted;
 
-  // A URL we fetched is one we discovered, so the floor is the crawled count —
-  // but only the floor. The old expression was `?? max(pages.length, crawled)`,
-  // which applied even when the crawler *had* reported a discovered total, so
-  // discovered could never exceed crawled and coverage was always 100%. The
-  // clamp now applies to the fallback alone.
   const reportedDiscovered = params.discoveryMetrics?.urlsDiscovered;
   const urlsDiscovered =
     reportedDiscovered === undefined || reportedDiscovered === null
-      ? Math.max(pages.length, urlsCrawled)
+      ? Math.max(attempted, urlsCrawled)
       : Math.max(reportedDiscovered, urlsCrawled);
 
   const urlsQueued = params.discoveryMetrics?.urlsQueued ?? urlsDiscovered;
   const failed = params.discoveryMetrics?.failed ?? (errored + unreachable);
   const duplicates = params.discoveryMetrics?.duplicates ?? 0;
   const canonicalized = params.discoveryMetrics?.canonicalized ?? 0;
+  const excludedFiles = params.discoveryMetrics?.filesLinked ?? 0;
   const discoveredNotCrawled = params.discoveryMetrics?.discoveredNotCrawled ?? [];
 
   const notCrawled = Math.max(0, urlsDiscovered - urlsCrawled);
   const coveragePercent = urlsDiscovered > 0 ? Math.round((urlsCrawled / urlsDiscovered) * 100) : null;
+  const readablePages = successful + redirected;
+  const readableCoveragePercent = urlsDiscovered > 0 ? Math.round((readablePages / urlsDiscovered) * 100) : null;
 
-  // "0 URLs from the DOM" and "the DOM was never read" are different claims.
-  // Only the second is honest when Playwright did not run, so the flag is the
-  // render tier's own answer and falls back to whether any page was rendered.
   const renderedPages = params.discoveryMetrics?.renderedPages ?? pages.filter((p) => p.jsRequired === true).length;
   const javascriptDomScanned = params.discoveryMetrics?.renderingEnabled ?? renderedPages > 0;
 
+  const fetchedWithResponse = successful + redirected + blocked + errored;
+  const attemptedReconciles = successful + redirected + blocked + errored + unreachable === attempted;
+  const discoveryReconciles = urlsCrawled + notCrawled === urlsDiscovered;
+  const indexabilityReconciles = indexable + nonIndexable + indexabilityUnknown === attempted;
+
+  const noteParts: string[] = [];
+  if (urlsCrawled !== attempted) {
+    noteParts.push(
+      `Crawl inventory recorded ${urlsCrawled.toLocaleString()} crawled URLs while ${attempted.toLocaleString()} page rows are loaded in this view.`,
+    );
+  }
+  if (notCrawled > 0) {
+    noteParts.push(
+      `${notCrawled.toLocaleString()} discovered URLs were not fetched (remaining frontier, crawl cap, or exclusions).`,
+    );
+  }
+  if (blocked > 0 || unreachable > 0) {
+    noteParts.push(
+      `${(blocked + unreachable).toLocaleString()} attempted URLs (${blocked.toLocaleString()} fetch-refused, ${unreachable.toLocaleString()} unreachable) could not be read and are excluded from page-quality scoring.`,
+    );
+  }
+  if (excludedFiles > 0) {
+    noteParts.push(`${excludedFiles.toLocaleString()} linked non-HTML files were excluded before crawling.`);
+  }
+
+  const reconciliation: CrawlPopulationReconciliation = {
+    discovered: urlsDiscovered,
+    notFetched: notCrawled,
+    attempted,
+    fetchedWithResponse,
+    successful,
+    redirected,
+    blocked,
+    errored,
+    unreachable,
+    excludedFiles,
+    deduplicated: duplicates,
+    canonicalized,
+    indexable,
+    nonIndexable,
+    indexabilityUnknown,
+    indexableAssessed,
+    attemptedReconciles,
+    discoveryReconciles,
+    indexabilityReconciles,
+    reconciliationNote: noteParts.length > 0 ? noteParts.join(' ') : null,
+  };
+
   return {
-    pagesCrawled: pages.length,
+    pagesCrawled: attempted,
     successful,
     redirected,
     errored,
@@ -229,14 +390,16 @@ export function computeCrawlSummary(params: {
     indexable,
     nonIndexable,
     indexabilityUnknown,
-    indexablePercent: (pages.length - indexabilityUnknown > 0)
-      ? Math.round((indexable / (pages.length - indexabilityUnknown)) * 100)
-      : (pages.length ? Math.round((indexable / pages.length) * 100) : 0),
-    crawlablePercent: pages.length ? Math.round(((pages.length - errored - blocked - unreachable) / pages.length) * 100) : 0,
+    indexableAssessed,
+    indexablePercent: indexableAssessed > 0 ? Math.round((indexable / indexableAssessed) * 100) : 0,
+    indexableShareOfAttempted: attempted > 0 ? Math.round((indexable / attempted) * 100) : 0,
+    crawlablePercent: attempted > 0 ? Math.round((readablePages / attempted) * 100) : 0,
+    readableCoveragePercent,
     jsRequiredPages: pages.filter((p) => p.jsRequired === true).length,
     bySource,
     coreWebVitals: summariseCoreWebVitals(params.performance || []),
-    health: computeHealth(scorableIssues, scorablePages.length, pages.length - scorablePages.length),
+    health: computeHealth(scorableIssues, scorablePages.length, attempted - scorablePages.length),
+    reconciliation,
     urlsDiscovered,
     urlsQueued,
     urlsCrawled,
@@ -255,10 +418,6 @@ export function computeCrawlSummary(params: {
 
 /**
  * Core Web Vitals, with "No data" as a first-class answer.
- *
- * The previous rule was `avgLcpMs == null ? "Good" : ...`, so a site with no
- * measurements at all was awarded a green badge over three empty dashes. A
- * metric we never collected is not a metric the site passed.
  */
 export function summariseCoreWebVitals(rows: Array<{ lcpMs?: number | null; inpMs?: number | null; clsScore?: number | null }>): CoreWebVitals {
   const measured = rows.filter((r) => r.lcpMs != null || r.inpMs != null || r.clsScore != null);
@@ -288,56 +447,118 @@ export function summariseCoreWebVitals(rows: Array<{ lcpMs?: number | null; inpM
 }
 
 /**
- * Health score, with the arithmetic shown.
- *
- * `penalties` is what the UI renders as "what subtracted what": a score of 0
- * with no explanation is not actionable, and on the audit that prompted this
- * rebuild it was not even true.
+ * Health score with full arithmetic transparency and automatic suppression
+ * ("Insufficient data") whenever readable coverage is too small to represent
+ * the site fairly.
  */
 export function computeHealth(issues: SummaryIssue[], pagesScored: number, pagesExcluded: number): HealthScoreBreakdown {
-  const pages = Math.max(1, pagesScored);
+  const pagesAttempted = pagesScored + pagesExcluded;
+  const coverageRatio = pagesAttempted > 0 ? pagesScored / pagesAttempted : 0;
+  const denominatorPages = Math.max(1, pagesScored);
+  const maxPossiblePenalty = denominatorPages * HEALTH_MAX_PENALTY_PER_URL;
 
-  // Deduplicate, then cap per URL, so one badly broken page cannot sink a site.
+  const excludedCategories = [
+    'Fetch-refused URLs (HTTP 401/403/429 or challenge responses)',
+    'Unreachable URLs (DNS/network timeouts with no HTTP response)',
+    'Crawler transport/render diagnostics (FETCH_BLOCKED_SUSPECTED, FETCH_FAILED, RENDER_UNAVAILABLE)',
+  ];
+  const formula = 'Score = 100 - ((sum of per-URL capped penalties) / (pagesScored × 20)) × 100';
+
+  // Deduplicate and cap per URL so one broken page cannot sink the whole site.
   const seen = new Set<string>();
   const perUrl = new Map<string, number>();
   const bySeverity = new Map<string, { count: number; penalty: number }>();
 
   for (const issue of issues) {
+    if (NON_SEO_CRAWL_OUTCOME_ISSUES.has((issue.issueType || '').toUpperCase())) continue;
     const key = `${issue.affectedUrl || ''}::${issue.issueType}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const weight = SEVERITY_WEIGHTS[issue.severity] ?? 1;
-    const multiplier = CONFIDENCE_MULTIPLIERS[issue.confidence || 'CONFIRMED'] ?? 1;
+    const sev = (issue.severity || 'LOW').toUpperCase();
+    const weight = HEALTH_SEVERITY_WEIGHTS[sev] ?? 1;
+    const multiplier = HEALTH_CONFIDENCE_MULTIPLIERS[(issue.confidence || 'CONFIRMED').toUpperCase()] ?? 1;
     const penalty = weight * multiplier;
 
     const urlKey = issue.affectedUrl || '(site)';
     const spent = perUrl.get(urlKey) || 0;
-    const allowed = Math.max(0, Math.min(penalty, MAX_PENALTY_PER_URL - spent));
+    const allowed = Math.max(0, Math.min(penalty, HEALTH_MAX_PENALTY_PER_URL - spent));
     perUrl.set(urlKey, spent + allowed);
 
-    const bucket = bySeverity.get(issue.severity) || { count: 0, penalty: 0 };
+    const bucket = bySeverity.get(sev) || { count: 0, penalty: 0 };
     bucket.count += 1;
     bucket.penalty += allowed;
-    bySeverity.set(issue.severity, bucket);
+    bySeverity.set(sev, bucket);
   }
 
   const totalPenalty = [...perUrl.values()].reduce((a, b) => a + b, 0);
-  const maxPossiblePenalty = pages * MAX_PENALTY_PER_URL;
   const normalised = maxPossiblePenalty > 0 ? (totalPenalty / maxPossiblePenalty) * 100 : 0;
+  const penalties: HealthScorePenaltyRow[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((severity) => {
+    const raw = bySeverity.get(severity) || { count: 0, penalty: 0 };
+    const normPts = maxPossiblePenalty > 0 ? (raw.penalty / maxPossiblePenalty) * 100 : 0;
+    return {
+      severity,
+      count: raw.count,
+      penalty: Math.round(raw.penalty * 10) / 10,
+      normalizedPoints: Math.round(normPts * 10) / 10,
+    };
+  });
+
+  // Suppress numeric score when readable sample is empty or too incomplete.
+  const insufficientByEmpty = pagesScored <= 0;
+  const insufficientByLowCoverage =
+    pagesAttempted >= MIN_ATTEMPTED_FOR_COVERAGE_GATE && coverageRatio < MIN_SCORABLE_COVERAGE_RATIO;
+
+  if (insufficientByEmpty || insufficientByLowCoverage) {
+    const pct = Math.round(coverageRatio * 100);
+    const insufficientDataReason =
+      pagesAttempted === 0
+        ? 'No pages have been crawled yet, so no health score can be calculated.'
+        : insufficientByEmpty
+          ? `0 of ${pagesAttempted.toLocaleString()} attempted URLs returned a readable response (${pagesExcluded.toLocaleString()} refused or unreachable). Numeric score suppressed until pages can be fetched.`
+          : `Only ${pagesScored.toLocaleString()} of ${pagesAttempted.toLocaleString()} attempted URLs (${pct}%) were readable (${pagesExcluded.toLocaleString()} refused or unreachable — below the ${Math.round(MIN_SCORABLE_COVERAGE_RATIO * 100)}% minimum sample). Numeric score suppressed to avoid an unrepresentative rating.`;
+
+    return {
+      score: null,
+      status: 'INSUFFICIENT_DATA',
+      insufficientDataReason,
+      pagesAttempted,
+      pagesScored,
+      pagesExcluded,
+      coverageRatio: Math.round(coverageRatio * 1000) / 1000,
+      formula,
+      weights: { ...HEALTH_SEVERITY_WEIGHTS },
+      confidenceMultipliers: { ...HEALTH_CONFIDENCE_MULTIPLIERS },
+      maxPenaltyPerUrl: HEALTH_MAX_PENALTY_PER_URL,
+      excludedCategories,
+      penalties,
+      totalPenalty: Math.round(totalPenalty * 10) / 10,
+      normalizedPenalty: Math.round(normalised * 10) / 10,
+      note: insufficientDataReason,
+    };
+  }
+
   const score = Math.max(0, Math.min(100, Math.round(100 - normalised)));
 
   return {
     score,
+    status: 'SCORED',
+    insufficientDataReason: null,
+    pagesAttempted,
     pagesScored,
     pagesExcluded,
-    penalties: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
-      .map((severity) => ({ severity, ...(bySeverity.get(severity) || { count: 0, penalty: 0 }) }))
-      .map((p) => ({ severity: p.severity, count: p.count, penalty: Math.round(p.penalty * 10) / 10 })),
+    coverageRatio: Math.round(coverageRatio * 1000) / 1000,
+    formula,
+    weights: { ...HEALTH_SEVERITY_WEIGHTS },
+    confidenceMultipliers: { ...HEALTH_CONFIDENCE_MULTIPLIERS },
+    maxPenaltyPerUrl: HEALTH_MAX_PENALTY_PER_URL,
+    excludedCategories,
+    penalties,
     totalPenalty: Math.round(totalPenalty * 10) / 10,
+    normalizedPenalty: Math.round(normalised * 10) / 10,
     note:
       pagesExcluded > 0
-        ? `${pagesExcluded} page(s) we could not fetch were excluded from the score, so a network failure is not counted as an SEO defect.`
-        : 'Every crawled page was scored.',
+        ? `${pagesExcluded.toLocaleString()} URL(s) we could not fetch were excluded from the score, so crawl-access failures are not counted as SEO defects.`
+        : `All ${pagesScored.toLocaleString()} fetched pages were scored.`,
   };
 }

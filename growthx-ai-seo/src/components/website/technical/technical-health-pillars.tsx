@@ -43,19 +43,28 @@ export function TechnicalHealthPillars({
   securityGood,
   onSwitchTab,
 }: TechnicalHealthPillarsProps) {
-  const needsReview = healthScore != null && (severityCounts.HIGH > 0 || severityCounts.CRITICAL > 0 || summary.indexabilityUnknown > 0 || canonicalIssuesCount > 0);
-  const hasCriticalIssues = severityCounts.CRITICAL > 0;
-  const healthBadgeStyle = hasCriticalIssues
-    ? "bg-error-50 text-error-700 border-error-200/50"
-    : needsReview
-      ? "bg-warning-50 text-warning-700 border-warning-200/50"
-      : getHealthBadgeStyle(healthScore);
-  const healthStatusText = hasCriticalIssues
-    ? "Critical issues"
-    : needsReview
-      ? "Needs review"
-      : getHealthStatusText(healthScore);
-  const healthTone = hasCriticalIssues ? "bad" : needsReview ? "warn" : getHealthTone(healthScore);
+  const isInsufficientData = summary.health.status === "INSUFFICIENT_DATA";
+  const effectiveScore = isInsufficientData ? null : healthScore;
+  const needsReview =
+    !isInsufficientData &&
+    effectiveScore != null &&
+    (severityCounts.HIGH > 0 || severityCounts.CRITICAL > 0 || summary.indexabilityUnknown > 0 || canonicalIssuesCount > 0);
+  const hasCriticalIssues = !isInsufficientData && severityCounts.CRITICAL > 0;
+  const healthBadgeStyle = isInsufficientData
+    ? "bg-warning-50 text-warning-700 border-warning-200/50"
+    : hasCriticalIssues
+      ? "bg-error-50 text-error-700 border-error-200/50"
+      : needsReview
+        ? "bg-warning-50 text-warning-700 border-warning-200/50"
+        : getHealthBadgeStyle(effectiveScore);
+  const healthStatusText = isInsufficientData
+    ? "Insufficient data"
+    : hasCriticalIssues
+      ? "Critical issues"
+      : needsReview
+        ? "Needs review"
+        : getHealthStatusText(effectiveScore);
+  const healthTone = isInsufficientData ? "warn" : hasCriticalIssues ? "bad" : needsReview ? "warn" : getHealthTone(effectiveScore);
 
   const blockedCount = summary.blocked;
   const errorPagesCount = summary.errored;
@@ -65,6 +74,7 @@ export function TechnicalHealthPillars({
   const nonIndexableCount = summary.nonIndexable;
   const unknownIndexabilityCount = summary.indexabilityUnknown;
   const indexabilityPercent = summary.indexablePercent;
+  const assessedIndexableCount = summary.indexableAssessed;
 
   const cwv = summary.coreWebVitals;
   const avgLcpMs = cwv.lcpMs;
@@ -81,7 +91,7 @@ export function TechnicalHealthPillars({
       {/* Left Hero Card: Technical Health Score */}
       <div className={cn(
         "kpi-card-tint lg:col-span-4 rounded-2xl border border-brand-200/80 bg-surface-1 p-5 shadow-2xs flex flex-col justify-between",
-        healthScore == null ? "kpi-tint-neutral" : healthTone === "good" ? "kpi-tint-success" : healthTone === "warn" ? "kpi-tint-warning" : "kpi-tint-error",
+        effectiveScore == null ? "kpi-tint-neutral" : healthTone === "good" ? "kpi-tint-success" : healthTone === "warn" ? "kpi-tint-warning" : "kpi-tint-error",
       )}>
         <div className="flex items-center justify-between">
           <span className="text-[11.5px] font-bold uppercase tracking-wider text-brand-500">
@@ -94,65 +104,86 @@ export function TechnicalHealthPillars({
 
         <div className="py-2 flex flex-col items-center">
           <GaugeScore
-            score={healthScore}
+            score={effectiveScore}
             maxScore={100}
             statusText={healthStatusText}
             statusTone={healthTone}
             showBadge={false}
             description={
-              healthScore == null
-                ? "Run an audit to score your website"
-                : severityCounts.CRITICAL > 0
-                ? `${severityCounts.CRITICAL} critical issues need attention`
-                : needsReview ? "Fix key issues below to lift score" : "Strong technical foundation"
+              isInsufficientData
+                ? (summary.health.insufficientDataReason ?? "Too few URLs were readable to calculate a reliable numeric score.")
+                : effectiveScore == null
+                  ? "Run an audit to score your website"
+                  : severityCounts.CRITICAL > 0
+                    ? `${severityCounts.CRITICAL} critical SEO issues need attention`
+                    : needsReview ? "Fix key issues below to lift score" : "Strong technical foundation"
             }
             buttonText="Review Problems to Fix"
             onButtonClick={() => onSwitchTab("issues")}
           />
         </div>
 
-        {healthScore != null && (() => {
-          const maxPenalty = Math.max(summary.health.pagesScored, 1) * 20;
-          const highBucket = summary.health.penalties.find((p) => p.severity === "HIGH");
-          const medBucket = summary.health.penalties.find((p) => p.severity === "MEDIUM");
-          const highPts = ((highBucket?.penalty ?? 0) / maxPenalty) * 100;
-          const medPts = ((medBucket?.penalty ?? 0) / maxPenalty) * 100;
-          return (
-            <div className="border-t border-brand-200/60 pt-3 mt-1 text-[11.5px]">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-brand-400 mb-1.5">
-                <span>Score breakdown</span>
-                <span className="font-mono text-brand-400">{summary.health.pagesScored} pages scored</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="rounded-lg bg-surface-2 p-2 border border-brand-200/60">
-                  <span className="text-brand-400 block text-[10px] uppercase font-mono">High impact (scored)</span>
-                  <span className="font-mono font-bold text-error-600">
-                    {highBucket?.count ?? 0} findings · -{highPts.toFixed(1)} pts
+        <div className="border-t border-brand-200/60 pt-3 mt-1 text-[11.5px] space-y-2">
+          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-brand-400">
+            <span>{isInsufficientData ? "Score suppressed" : "Score breakdown"}</span>
+            <span className="font-mono text-brand-400">
+              {summary.health.pagesScored.toLocaleString()} of {summary.health.pagesAttempted.toLocaleString()} scored
+            </span>
+          </div>
+
+          {!isInsufficientData && effectiveScore != null && (
+            <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+              {summary.health.penalties.map((bucket) => (
+                <div key={bucket.severity} className="rounded-lg bg-surface-2 px-2 py-1.5 border border-brand-200/60">
+                  <span className="text-brand-400 block text-[9.5px] uppercase font-mono">{bucket.severity} (scored)</span>
+                  <span
+                    className={cn(
+                      "font-mono font-bold",
+                      bucket.severity === "CRITICAL" || bucket.severity === "HIGH"
+                        ? "text-error-600"
+                        : bucket.severity === "MEDIUM"
+                          ? "text-warning-600"
+                          : "text-brand-700",
+                    )}
+                  >
+                    {bucket.count} · -{bucket.normalizedPoints.toFixed(1)} pts
                   </span>
                 </div>
-                <div className="rounded-lg bg-surface-2 p-2 border border-brand-200/60">
-                  <span className="text-brand-400 block text-[10px] uppercase font-mono">Medium impact (scored)</span>
-                  <span className="font-mono font-bold text-warning-600">
-                    {medBucket?.count ?? 0} findings · -{medPts.toFixed(1)} pts
-                  </span>
-                </div>
-              </div>
+              ))}
             </div>
-          );
-        })()}
+          )}
+
+          <details className="rounded-lg border border-brand-200/60 bg-surface-2/70 px-2.5 py-1.5 text-[10.5px] text-brand-600">
+            <summary className="cursor-pointer font-semibold text-brand-700 select-none">
+              How score is calculated &amp; exclusions
+            </summary>
+            <div className="mt-1.5 space-y-1 leading-relaxed text-[10px]">
+              <p className="font-mono text-brand-800">{summary.health.formula}</p>
+              <p>
+                <strong>Weights:</strong> Critical {summary.health.weights.CRITICAL} · High {summary.health.weights.HIGH} · Medium {summary.health.weights.MEDIUM} · Low {summary.health.weights.LOW} (max {summary.health.maxPenaltyPerUrl} pts/URL).
+              </p>
+              <p>
+                <strong>Confidence:</strong> Confirmed {summary.health.confidenceMultipliers.CONFIRMED}× · Likely {summary.health.confidenceMultipliers.LIKELY}× · Advisory {summary.health.confidenceMultipliers.ADVISORY}×.
+              </p>
+              <p>
+                <strong>Denominator:</strong> {summary.health.pagesScored.toLocaleString()} scored ({summary.health.pagesExcluded.toLocaleString()} fetch-refused/unreachable excluded; suppressed if &lt;25% of 10+ attempted URLs are readable).
+              </p>
+            </div>
+          </details>
+        </div>
       </div>
 
       {/* Right Grid: 4 Core Pillars in tight, balanced 2x2 grid */}
       <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        {/* Pillar 1: Bot Access */}
-        <div className={cn("kpi-card-tint rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between", crawl ? (blockedCount || errorPagesCount ? "kpi-tint-error" : unreachableCount ? "kpi-tint-warning" : "kpi-tint-success") : "kpi-tint-neutral")}>
+        {/* Pillar 1: Crawler Access (Reigel Crawler, NOT verified Googlebot) */}
+        <div className={cn("kpi-card-tint rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between", crawl ? (blockedCount || errorPagesCount ? "kpi-tint-warning" : unreachableCount ? "kpi-tint-warning" : "kpi-tint-success") : "kpi-tint-neutral")}>
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
-                Bot Access
+                Crawler Access
               </span>
-              <span className="rounded-full border border-success-200/50 bg-success-50/50 text-success-700 px-2 py-0.5 text-[10px] font-mono font-bold">
-                {crawlabilityPercent}% Reachable
+              <span className="rounded-full border border-brand-200/70 bg-surface-2 text-brand-700 px-2 py-0.5 text-[10px] font-mono font-bold">
+                {crawlabilityPercent}% Fetched
               </span>
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
@@ -166,14 +197,14 @@ export function TechnicalHealthPillars({
               )}
             </div>
             <p className="mt-1 text-xs text-brand-500">
-              {errorPagesCount} errors · {blockedCount} blocked
-              {unreachableCount > 0 ? ` · ${unreachableCount} unreachable` : ""}
+              {summary.successful.toLocaleString()} OK · {errorPagesCount.toLocaleString()} errors · {blockedCount.toLocaleString()} fetch-refused
+              {unreachableCount > 0 ? ` · ${unreachableCount.toLocaleString()} unreachable` : ""}
             </p>
           </div>
 
           <div className="mt-4 pt-3 border-t border-brand-200/60">
             <div className="flex items-center justify-between text-[11px] text-brand-500 mb-1.5">
-              <span>Can Google &amp; AI reach your pages?</span>
+              <span>Reigel crawler fetch rate (not verified Googlebot)</span>
               <button
                 type="button"
                 onClick={() => onSwitchTab("pages")}
@@ -192,31 +223,36 @@ export function TechnicalHealthPillars({
           </div>
         </div>
 
-        {/* Pillar 2: Google Eligibility */}
+        {/* Pillar 2: Crawl Indexability Signals (assessed readable pages only) */}
         <div className="kpi-card-tint kpi-tint-info rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
-                Google Eligibility
+                Indexability Signals
               </span>
               <span className="rounded-full border border-accent-200/50 bg-accent-50/50 text-accent-700 px-2 py-0.5 text-[10px] font-mono font-bold">
-                {indexabilityPercent}% Eligible
+                {assessedIndexableCount > 0 ? `${indexabilityPercent}% of ${assessedIndexableCount}` : "Unassessed"}
               </span>
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
               <span className="text-3xl font-extrabold font-mono text-brand-950 tracking-tight">
-                {crawl ? `${indexabilityPercent}%` : "—"}
+                {crawl && assessedIndexableCount > 0 ? `${indexabilityPercent}%` : "—"}
               </span>
+              {assessedIndexableCount > 0 && unknownIndexabilityCount > 0 && (
+                <span className="text-[11px] font-mono text-brand-500">
+                  of {assessedIndexableCount.toLocaleString()} assessed
+                </span>
+              )}
             </div>
             <p className="mt-1 text-xs text-brand-500">
-              {nonIndexableCount} excluded · {canonicalIssuesCount} preferred-URL issues
-              {unknownIndexabilityCount > 0 ? ` · ${unknownIndexabilityCount} unknown` : ""}
+              {summary.indexable.toLocaleString()} indexable · {nonIndexableCount.toLocaleString()} non-indexable · {canonicalIssuesCount.toLocaleString()} canonical notices
+              {unknownIndexabilityCount > 0 ? ` · ${unknownIndexabilityCount.toLocaleString()} unknown` : ""}
             </p>
           </div>
 
           <div className="mt-4 pt-3 border-t border-brand-200/60">
             <div className="flex items-center justify-between text-[11px] text-brand-500 mb-1.5">
-              <span>Pages allowed in Google search</span>
+              <span>Crawl check only — verify Google indexing in Search Console</span>
               <button
                 type="button"
                 onClick={() => onSwitchTab("pages")}
@@ -228,8 +264,8 @@ export function TechnicalHealthPillars({
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
               <div
-                className="h-full rounded-full bg-warning-500 transition-all duration-500"
-                style={{ width: `${indexabilityPercent}%` }}
+                className="h-full rounded-full bg-accent-500 transition-all duration-500"
+                style={{ width: `${assessedIndexableCount > 0 ? indexabilityPercent : 0}%` }}
               />
             </div>
           </div>

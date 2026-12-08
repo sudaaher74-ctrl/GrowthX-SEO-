@@ -209,8 +209,11 @@ describe('OpportunityDetectionService', () => {
 
       await service.detect('o1', 'p1');
 
-      const titles = created(written).map((o: any) => o.title);
-      expect(titles.some((t: string) => /firewall|rate limit/i.test(t))).toBe(true);
+      const createdOpps = created(written);
+      const titles = createdOpps.map((o: any) => o.title);
+      const fetchOpp = createdOpps.find((o: any) => /could not fetch|cause unconfirmed/i.test(o.title));
+      expect(fetchOpp).toBeTruthy();
+      expect(fetchOpp.recommendedAction).toMatch(/Google Search Console/i);
       expect(titles.some((t: string) => /broken links/i.test(t))).toBe(false);
     });
 
