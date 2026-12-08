@@ -105,7 +105,7 @@ export function computeIndexability(signals: IndexabilitySignals): IndexabilityR
       reasons: [
         {
           code: 'FETCH_FAILED',
-          evidence: `HTTP ${signals.statusCode ?? 'blocked'}: origin anti-bot/WAF refused the crawler, so indexability could not be determined.`,
+          evidence: `HTTP ${signals.statusCode ?? 'refused'}: Reigel crawler fetch was refused (cause unconfirmed — not verified Googlebot), so indexability could not be evaluated.`,
         },
       ],
     };

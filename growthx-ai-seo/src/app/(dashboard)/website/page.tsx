@@ -268,7 +268,15 @@ function WebsiteAuditClient() {
                   Audited {formatRelativeTime(crawl.data.finishedAt)}
                 </span>
                 <span className="text-brand-300">·</span>
-                <span className="font-mono text-brand-700">{totalPages.toLocaleString()} pages</span>
+                <span className="font-mono text-brand-700" title={`Crawl Run ID: ${crawl.data.id}`}>
+                  Run {crawl.data.id.slice(0, 8)}
+                </span>
+                <span className="text-brand-300">·</span>
+                <span className="font-mono text-brand-700">{totalPages.toLocaleString()} URLs attempted</span>
+                <span className="text-brand-300">·</span>
+                <span className="text-brand-600" title="Executed by Reigel Crawler — not verified Googlebot">
+                  {qualityDiagnostics?.crawlerIdentity?.name || "Reigel Crawler"} (not verified Googlebot)
+                </span>
                 {counts && (
                   <>
                     <span className="text-brand-300">·</span>

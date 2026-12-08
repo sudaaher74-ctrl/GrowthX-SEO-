@@ -85,15 +85,15 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
         confidence: 'LIKELY',
         category: 'TECHNICAL',
         affectedUrl: url,
-        description: `The origin answered HTTP ${outcome.statusCode} even with a full browser request.`,
+        description: `Reigel's crawler received HTTP ${outcome.statusCode ?? 'refused'} and could not fetch this URL (cause unconfirmed).`,
         explanation:
-          'A bot-protection layer appears to be refusing automated clients. We retried with a complete browser header set and ' +
-          'then through a real browser, and the refusal persisted, so the page content could not be assessed.',
+          'Observed: automated requests from Reigel Crawler (not verified Googlebot) were refused or challenged, so the page content could not be assessed. ' +
+          'Inferred (unconfirmed): possible causes include rate limiting, CDN/WAF bot filtering, or origin access rules.',
         impact:
-          'Whatever refuses us may also refuse Bingbot, GPTBot, PerplexityBot and ClaudeBot. If so this page is invisible to those engines, ' +
-          'and no content finding about it can be trusted until it can be fetched.',
-        recommendation: 'Allow our crawler in your WAF or CDN bot rules, then re-run the audit to get a real assessment of this page.',
-        evidence: outcome.blockedEvidence || `HTTP ${outcome.statusCode}`,
+          'This shows Reigel Crawler could not fetch the URL; it does not confirm that verified Googlebot or visitors are blocked. Content checks for this URL are incomplete.',
+        recommendation:
+          'Verify this URL in Google Search Console (URL Inspection / Crawl Stats) before changing firewall or bot settings.',
+        evidence: `${outcome.blockedEvidence || `HTTP ${outcome.statusCode ?? 'refused'}`} | URL: ${url} | Crawler: Reigel Crawler (not verified Googlebot)`,
         sourceField: 'fetch.blockedSuspected',
         dedupKey: `${url}::FETCH_BLOCKED_SUSPECTED`,
         aiFixAvailable: false,

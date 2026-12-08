@@ -137,15 +137,29 @@ export function PageXrayDrawer({
             <h2 className="mt-1.5 truncate text-base font-bold text-brand-950">
               {page.title || safePath(page.url)}
             </h2>
-            <a
-              href={page.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-brand-500 hover:text-brand-950 hover:underline break-all"
-            >
-              <span>{page.url}</span>
-              <ExternalLink size={10} className="shrink-0" />
-            </a>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <a
+                href={page.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-mono text-[11px] text-brand-500 hover:text-brand-950 hover:underline break-all"
+              >
+                <span>{page.url}</span>
+                <ExternalLink size={10} className="shrink-0" />
+              </a>
+              <button
+                type="button"
+                onClick={() => copyJson(page.url, "page-url")}
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-brand-200 bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 hover:bg-brand-100 cursor-pointer"
+                title="Copy full URL"
+              >
+                {copiedId === "page-url" ? <Check size={10} className="text-success-600" /> : <Copy size={10} />}
+                <span>{copiedId === "page-url" ? "Copied" : "Copy URL"}</span>
+              </button>
+              {jobId && (
+                <span className="font-mono text-[10px] text-brand-400">Run {jobId.slice(0, 8)}</span>
+              )}
+            </div>
           </div>
 
           <button

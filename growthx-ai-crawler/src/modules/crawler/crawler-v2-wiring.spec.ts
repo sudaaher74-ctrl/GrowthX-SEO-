@@ -599,7 +599,8 @@ describe('CrawlerService suppresses the issue cascade', () => {
     expect(issues).toHaveLength(1);
     expect(issues[0].issueType).toBe('FETCH_FAILED');
     expect(issues[0].evidence).toContain('dns');
-    expect(issues[0].explanation).toContain('not a statement about the page itself');
+    expect(issues[0].explanation).toContain('nothing about this page could be assessed');
+    expect(issues[0].explanation).toContain('not verified Googlebot');
   });
 
   it('raises one finding for a suspected block and runs no content rules', async () => {

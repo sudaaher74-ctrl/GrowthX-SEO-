@@ -95,6 +95,17 @@ export function TechnicalIssuesTable({
 
   const [inspectedIssue, setInspectedIssue] = useState<CrawlIssue | null>(null);
   const [bulkCopied, setBulkCopied] = useState(false);
+  const [copiedUrlId, setCopiedUrlId] = useState<string | null>(null);
+
+  const copyIssueUrl = async (url: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrlId(id);
+      window.setTimeout(() => setCopiedUrlId((c) => (c === id ? null : c)), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   const [stagedIssueIds, setStagedIssueIds] = useState<Set<string>>(() => {
     if (!projectId) return new Set();
@@ -351,15 +362,28 @@ export function TechnicalIssuesTable({
                         {issue.category ? issue.category.replace(/_/g, " ") : "General"}
                       </span>
                     </td>
-                    <td className="p-3 max-w-[220px]">
+                    <td className="p-3 max-w-[260px]">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[11px] text-brand-700 truncate">
-                          {issue.affectedUrl.replace(/^https?:\/\//, "")}
+                        <span
+                          className="font-mono text-[11px] text-brand-700 truncate"
+                          title={issue.affectedUrl}
+                        >
+                          {issue.affectedUrl}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => copyIssueUrl(issue.affectedUrl, issue.id)}
+                          title="Copy full untruncated URL"
+                          aria-label={`Copy full URL ${issue.affectedUrl}`}
+                          className="text-brand-400 hover:text-brand-950 shrink-0 transition cursor-pointer"
+                        >
+                          {copiedUrlId === issue.id ? <Check size={11} className="text-success-600" /> : <Copy size={11} />}
+                        </button>
                         <a
                           href={issue.affectedUrl}
                           target="_blank"
                           rel="noreferrer"
+                          title="Open full URL in new tab"
                           className="text-brand-400 hover:text-brand-950 shrink-0 transition"
                         >
                           <ExternalLink size={11} />
@@ -447,13 +471,13 @@ function TechnicalIssueGuideDrawer({
   const title = issue ? formatIssueTitle(issue.issueType) : "";
   const guide = issue
     ? getIssueFixGuide({
-        title,
-        issueType: issue.issueType,
-        summary: issue.description,
-        recommendedAction: issue.recommendation,
-        evidence: issue.evidence,
-        affectedPages: issue.affectedUrl ? [issue.affectedUrl] : [],
-      })
+      title,
+      issueType: issue.issueType,
+      summary: issue.description,
+      recommendedAction: issue.recommendation,
+      evidence: issue.evidence,
+      affectedPages: issue.affectedUrl ? [issue.affectedUrl] : [],
+    })
     : null;
 
   const handleSelectPlatform = (next: GuidePlatform) => {

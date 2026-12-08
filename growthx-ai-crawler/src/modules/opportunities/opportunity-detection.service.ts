@@ -157,16 +157,17 @@ export class OpportunityDetectionService {
         fingerprint: fingerprint('tech-waf-blocked', projectId, String(blockedIssues.length)),
         source: 'WEBSITE',
         category: 'TECHNICAL',
-        title: `Allow crawler through firewall / rate limits (${blockedIssues.length} blocked URL${blockedIssues.length === 1 ? '' : 's'})`,
-        summary: `The site firewall or CDN rate-limiter refused ${blockedIssues.length} URL(s) during the audit. These URLs are not confirmed broken, but could not be inspected.`,
+        title: `Verify ${blockedIssues.length} URL${blockedIssues.length === 1 ? '' : 's'} our crawler could not fetch (cause unconfirmed)`,
+        summary: `Reigel's crawler (not verified Googlebot) received refusal or rate-limit responses on ${blockedIssues.length} URL(s). Cause is unconfirmed — this does not prove Googlebot or visitors are blocked, nor that the URLs are broken.`,
         evidence: [
-          { label: 'Blocked URLs', value: `${blockedIssues.length} refused by WAF or rate-limiter`, source: 'Website Crawl Audit' },
-          { label: 'Sample Blocked URLs', value: blockedUrls.slice(0, 3).join(', ') || 'Multiple pages', source: 'Website Crawl Audit' },
+          { label: 'Observed Crawl Outcome', value: `${blockedIssues.length} URL(s) refused or rate-limited for Reigel Crawler`, source: 'Website Crawl Audit (Observed)' },
+          { label: 'Inferred Possible Causes', value: 'Rate limiting, CDN/WAF bot rules, or origin throttling (unconfirmed)', source: 'Crawl Diagnostics (Inferred)' },
+          { label: 'Sample Affected URLs', value: blockedUrls.slice(0, 3).join(', ') || 'Multiple pages', source: 'Website Crawl Audit (Observed)' },
         ],
-        recommendedAction: 'Allowlist the Reigel crawler in your WAF/CDN bot rules (Cloudflare, Sucuri, Shopify, etc.) and re-run the audit for complete coverage.',
+        recommendedAction: 'Check these URLs in Google Search Console (URL Inspection and Crawl Stats) before changing any firewall or rate-limit settings.',
         potential: 'HIGH',
         effort: 'LOW',
-        confidence: 80,
+        confidence: 70,
         affectedPages: blockedUrls,
       });
     }

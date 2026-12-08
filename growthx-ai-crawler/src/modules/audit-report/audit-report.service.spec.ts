@@ -55,7 +55,116 @@ describe('AuditReportService', () => {
     const facts = await service.gatherFacts('p1');
     expect(facts.site).toMatchObject({ domain: 'milquufresh.in', healthScore: 72 });
     expect(facts.pages).toMatchObject({ read: 3, broken: 1, slow: 1, thin: 1, missingTitle: 1, missingHeadline: 1, missingDescription: 1, hiddenFromGoogle: 1, withGoogleDetails: 1 });
+    expect(facts.scope?.isVerifiedGooglebot).toBe(false);
+    expect(facts.scope?.crawlerIdentity).toMatch(/Reigel Crawler.*NOT verified Googlebot/i);
     expect(facts.problems[0]).toMatchObject({ pages: 12, action: 'Write one or two sentences for each page' });
+  });
+
+  it('prevents mixed crawl runs, reconciles 1218+1=1219 fetch refusals, suppresses score on <25% readable coverage, and preserves full URLs for PDF', async () => {
+    const longUrl = 'https://biancahome.com/collections/premium-egyptian-cotton-king-size-bedsheets/products/bianca-signature-400-tc-sateen-bedsheet-set-ivory';
+    const prisma: any = {
+      project: { findUnique: jest.fn().mockResolvedValue({ name: 'Bianca Home', websites: [{ id: 'w1', domain: 'biancahome.com' }] }) },
+      crawlJob: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'job_single_run_abc',
+          status: 'COMPLETED',
+          healthScore: 57, // legacy stored score MUST be suppressed!
+          pagesCrawled: 20,
+          pagesDiscovered: 30,
+          finishedAt: new Date('2026-12-07T08:00:00Z'),
+          createdAt: new Date('2026-12-07T05:00:00Z'),
+          qualityDiagnostics: {
+            crawlStatus: 'PARTIAL',
+            inventory: { urlsDiscovered: 30, filesLinked: 12, duplicates: 3, canonicalized: 1 },
+          },
+        }),
+      },
+      page: {
+        findMany: jest.fn().mockResolvedValue([
+          // Only 2 readable out of 20 attempted (10% < 25%) -> score must be suppressed!
+          page({ url: 'https://biancahome.com/', statusCode: 200, indexability: 'INDEXABLE' }),
+          page({ url: longUrl, statusCode: 200, metaDescription: '', indexability: 'INDEXABLE' }),
+          // 16 blocked with blockedSuspected=true + 1 HTTP 403 with blockedSuspected=false => 17 fetch-refused (never 16 vs 17!)
+          ...Array.from({ length: 16 }, (_, i) =>
+            page({ url: `https://biancahome.com/products/blocked-${i}`, statusCode: 403, blockedSuspected: true, indexability: 'UNKNOWN' }),
+          ),
+          page({ url: 'https://biancahome.com/products/blocked-edge', statusCode: 403, blockedSuspected: false, indexability: 'UNKNOWN' }),
+          page({ url: 'https://biancahome.com/products/timeout-1', statusCode: 0, fetchErrorKind: 'timeout', indexability: 'UNKNOWN' }),
+        ]),
+      },
+      issue: {
+        findMany: jest.fn().mockResolvedValue([
+          { issueType: 'FETCH_BLOCKED_SUSPECTED', severity: 'HIGH', confidence: 'LIKELY', affectedUrl: 'https://biancahome.com/products/blocked-0' },
+          { issueType: 'MISSING_META_DESCRIPTION', severity: 'MEDIUM', confidence: 'LIKELY', affectedUrl: longUrl },
+        ]),
+      },
+      auditReportSnapshot: { create: jest.fn().mockResolvedValue({ id: 'snap_b' }), findFirst: jest.fn() },
+    };
+    const counts = { countsForProject: jest.fn().mockResolvedValue({ crawledAt: '2026-12-07T08:00:00Z', healthScore: 57, bySeverity: { CRITICAL: 0, HIGH: 17, MEDIUM: 1, LOW: 0 } }) };
+    const groups = {
+      groupsForProject: jest.fn().mockResolvedValue({
+        groups: [
+          {
+            title: '17 pages blocked',
+            severity: 'HIGH',
+            affectedCount: 16, // intentionally stale count to verify reconciliation to 17!
+            summary: 'Crawler refused',
+            action: 'Check Search Console first',
+            sampleUrls: ['https://biancahome.com/products/blocked-0'],
+            issueType: 'FETCH_BLOCKED_SUSPECTED',
+          },
+          {
+            title: '1 page missing meta description',
+            severity: 'MEDIUM',
+            affectedCount: 1,
+            summary: 'Missing description',
+            action: 'Add meta description',
+            sampleUrls: [longUrl],
+            issueType: 'MISSING_META_DESCRIPTION',
+          },
+        ],
+      }),
+    };
+    const svc = new AuditReportService(prisma, counts as any, groups as any, { generate: jest.fn() } as any);
+    const facts = await svc.gatherFacts('proj_bianca');
+
+    // Single crawl run bound consistently for both page and issue queries
+    expect(prisma.page.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { crawlJobId: 'job_single_run_abc' } }));
+    expect(prisma.issue.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { crawlJobId: 'job_single_run_abc', status: 'OPEN' } }));
+    expect(facts.scope?.crawlJobId).toBe('job_single_run_abc');
+    expect(facts.scope?.searchConsoleConnected).toBe(false);
+    expect(facts.scope?.analyticsConnected).toBe(false);
+
+    // Reconciled populations
+    expect(facts.reconciliation).toMatchObject({
+      discovered: 30,
+      attempted: 20,
+      notFetched: 10,
+      successful: 2,
+      blocked: 17,
+      errored: 0,
+      unreachable: 1,
+      attemptedReconciles: true,
+      discoveryReconciles: true,
+      indexabilityReconciles: true,
+    });
+
+    // Legacy 57/100 suppressed to null / INSUFFICIENT_DATA
+    expect(facts.site?.healthScore).toBeNull();
+    expect(facts.site?.healthScoreStatus).toBe('INSUFFICIENT_DATA');
+    expect(facts.health?.status).toBe('INSUFFICIENT_DATA');
+
+    // Blocked problem count reconciled to 17 (NOT 16) and crawlAccessIssuesCount separated from SEO defects
+    const blockedProb = facts.problems.find((p) => p.issueType === 'FETCH_BLOCKED_SUSPECTED');
+    expect(blockedProb?.pages).toBe(17);
+    expect(blockedProb?.epistemicClass).toBe('INFERRED');
+    expect(facts.crawlAccessIssuesCount).toBe(1);
+    expect(facts.problemsBySeverity.HIGH).toBe(0);
+    expect(facts.problemsBySeverity.MEDIUM).toBe(1);
+
+    // Full untruncated URL preserved
+    const metaProb = facts.problems.find((p) => p.issueType === 'MISSING_META_DESCRIPTION');
+    expect(metaProb?.fullUrls).toContain(longUrl);
   });
 
   it('asks Gemini only, in plain words, and stores the report', async () => {
@@ -128,8 +237,8 @@ describe('buildAuditPrompt', () => {
     const { service } = setup({ generate: jest.fn() });
     const prompt = buildAuditPrompt(await service.gatherFacts('p1'));
     expect(prompt).toContain('health score 72/100');
-    expect(prompt).toContain('broken pages (404/410/5xx): 1');
-    expect(prompt).toContain('blocked by WAF/rate-limit (403/429): 0');
+    expect(prompt).toContain('confirmed HTTP error pages (404/410/5xx): 1');
+    expect(prompt).toContain('fetch-refused / blocked outcome (401/403/429, cause unconfirmed): 0');
     expect(prompt).toContain('(12 pages)');
     expect(prompt).toContain('Never use jargon');
   });
@@ -197,6 +306,91 @@ describe('groundAuditAnalysis', () => {
     expect(JSON.stringify(result)).not.toContain('₹90');
     expect(JSON.stringify(result)).toContain('PROPOSED EXPANSION ONLY');
     expect(JSON.stringify(result)).toContain('confirm service coverage with the owner');
+  });
+
+  it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {
+    const result = groundAuditAnalysis(
+      {
+        summary: 'Your security firewall is blocking Google from crawling 1,219 pages. Whitelist Googlebot immediately.',
+        scoreExplained: 'Your site scored 57/100.',
+        fixes: [
+          {
+            title: 'Whitelist Googlebot in your security firewall',
+            priority: 'high',
+            whatIsWrong: 'Your firewall is blocking Google on 1,219 pages.',
+            whyItMatters: 'Googlebot is blocked from your store.',
+            steps: ['Whitelist Googlebot in Cloudflare WAF rules immediately.'],
+            whoCanFix: 'developer',
+            effort: 'low',
+            pages: 1219,
+          },
+        ],
+        quickWins: [],
+        whatIsGood: [],
+        plan: [],
+        dataGaps: [],
+      },
+      {
+        site: { name: 'Bianca Home', domain: 'biancahome.com', crawledAt: '2026-12-07T08:00:00Z', healthScore: null, healthScoreStatus: 'INSUFFICIENT_DATA' },
+        scope: {
+          crawlJobId: 'job_1',
+          crawledAt: '2026-12-07T08:00:00Z',
+          crawlStatus: 'PARTIAL',
+          crawlerIdentity: 'Reigel Crawler (GrowthXBot — NOT verified Googlebot)',
+          userAgent: 'Chrome',
+          isVerifiedGooglebot: false,
+          renderMode: 'static_http',
+          renderedPages: 0,
+          excludedUrlClasses: [],
+          searchConsoleConnected: false,
+          analyticsConnected: false,
+        },
+        health: {
+          score: null,
+          status: 'INSUFFICIENT_DATA',
+          insufficientDataReason: 'Only 172 of 1,401 attempted URLs (12%) were readable. Numeric score suppressed.',
+          pagesAttempted: 1401,
+          pagesScored: 172,
+          pagesExcluded: 1229,
+          coverageRatio: 0.123,
+          formula: 'Score = 100 - ...',
+          weights: { CRITICAL: 20, HIGH: 8, MEDIUM: 3, LOW: 1 },
+          confidenceMultipliers: { CONFIRMED: 1, LIKELY: 0.8, ADVISORY: 0.5 },
+          maxPenaltyPerUrl: 20,
+          excludedCategories: [],
+          penalties: [],
+          totalPenalty: 0,
+          normalizedPenalty: 0,
+          note: 'Suppressed',
+        },
+        pages: { read: 172, attempted: 1401, blocked: 1219, broken: 0, slow: 0, averageResponseMs: 393, thin: 32, medianWords: 400, missingTitle: 0, missingDescription: 115, missingHeadline: 0, hiddenFromGoogle: 23, withGoogleDetails: 150 },
+        problemsBySeverity: { CRITICAL: 0, HIGH: 5, MEDIUM: 474, LOW: 0 },
+        problems: [
+          {
+            title: '1,219 pages could not be fetched by our audit tool (cause unconfirmed)',
+            severity: 'HIGH',
+            pages: 1219,
+            why: 'Incomplete audit coverage',
+            action: 'Verify in Search Console first',
+            exampleUrls: ['https://biancahome.com/products/bedsheet-1'],
+            fullUrls: ['https://biancahome.com/products/bedsheet-1'],
+            issueType: 'FETCH_BLOCKED_SUSPECTED',
+            evidence: 'HTTP 403',
+            epistemicClass: 'INFERRED',
+          },
+        ],
+        moreProblems: 0,
+      },
+    );
+
+    expect(result.summary).not.toMatch(/whitelist googlebot/i);
+    expect(result.summary).toMatch(/Search Console/i);
+    expect(result.scoreExplained).toContain('Numeric score suppressed');
+    expect(result.fixes[0].title).not.toMatch(/whitelist googlebot/i);
+    expect(result.fixes[0].prerequisites?.[0]).toMatch(/Search Console/i);
+    expect(result.fixes[0].steps.join(' ')).not.toMatch(/whitelist googlebot/i);
+    expect(result.dataGaps.join(' ')).toMatch(/Search Console is not connected/i);
+    expect(result.dataGaps.join(' ')).toMatch(/Analytics 4 is not connected/i);
   });
 });
 

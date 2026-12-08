@@ -22,11 +22,13 @@ import { IssueEngineService } from '../issues/issue-engine.service';
 import { GraphService } from '../graph/graph.service';
 import { CrawlerGateway } from '../socket/crawler.gateway';
 import { FetchService, FetchOutcome } from './fetch/fetch.service';
+import { DEFAULT_CHROME_UA } from './fetch/browser-pool.service';
 import { HostPacer } from './host-pacer';
 import { DiscoveryService, SitemapFinding } from './discovery/discovery.service';
 import { ParsedRobots } from './discovery/robots-txt';
 import { computeIndexability } from './indexability';
 import { computeCrawlSummary } from './crawl-summary';
+import { isBlockedOutcome } from './page-outcome';
 import { UrlInventoryService } from './inventory/url-inventory.service';
 import { extractUrlsFromJsonLd } from './page-extract';
 import { isInternalTargetUrl } from './url/url-normalizer';
@@ -1025,7 +1027,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         typeof this.queue.handoffToPageRender === 'function' &&
         !payload.renderLane;
       // Avoid launching Playwright repeatedly once a host is actively answering with WAF 403/429 challenges.
-      const renderAllowed = splitRenderActive ? false : (hasRenderBudget && !this.pacer.isUnderBackoff(hostKey));
+      const renderAllowed = splitRenderActive
+        ? false
+        : hasRenderBudget && !(typeof this.pacer.isUnderBackoff === 'function' && this.pacer.isUnderBackoff(hostKey));
       const outcome = await this.fetchSvc.fetch(
         normUrl,
         conditional
@@ -1147,10 +1151,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         // from `statusCode >= 400`, which is how a page carrying none of those
         // directives came to be labelled "Noindex".
         const robotsDecision = this.discovery.isAllowed(crawlState.robots, normUrl);
-        if (outcome.blockedSuspected || outcome.statusCode === 429) {
-          this.pacer.recordBlock(hostKey);
+        const isFetchRefused = !outcome.error && isBlockedOutcome(outcome.statusCode, outcome.blockedSuspected);
+        if (isFetchRefused) {
+          this.pacer.recordBlock?.(hostKey);
         } else if (outcome.statusCode && outcome.statusCode >= 200 && outcome.statusCode < 300) {
-          this.pacer.recordSuccess(hostKey);
+          this.pacer.recordSuccess?.(hostKey);
         }
         const indexability = computeIndexability({
           statusCode: outcome.statusCode,
@@ -1163,7 +1168,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           renderUnavailable: outcome.renderUnavailable,
           pageUrl: outcome.finalUrl,
           fetchFailed: Boolean(outcome.error),
-          blockedSuspected: outcome.blockedSuspected,
+          blockedSuspected: isFetchRefused,
         });
 
         // Offload large page HTML out of PostgreSQL into gzipped snapshot storage
@@ -1198,7 +1203,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           jsRequired: outcome.jsRequired,
           discoverySource: sitemapSetForJob.has(normUrl) ? 'sitemap' : payload.sourceUrl ? 'link' : 'seed',
           statusChain: outcome.statusChain as unknown as object,
-          blockedSuspected: outcome.blockedSuspected,
+          blockedSuspected: isFetchRefused,
           indexability: indexability.indexability,
           indexabilityReason: indexability.reasons as unknown as object,
           fetchErrorKind: outcome.error?.kind ?? null,
@@ -1323,8 +1328,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         // says so is raised by the site-level pass in completeJob.
         const inSitemap = sitemapSetForJob.has(normUrl);
 
-        if (outcome.error || outcome.blockedSuspected) {
-          await this.recorder.persistFetchFailureIssue(payload.jobId, payload.websiteId, page.id, normUrl, outcome);
+        if (outcome.error || isFetchRefused) {
+          await this.recorder.persistFetchFailureIssue(payload.jobId, payload.websiteId, page.id, normUrl, {
+            ...outcome,
+            blockedSuspected: isFetchRefused,
+          });
         } else {
           if (!outcome.renderUnavailable) await this.issueEngine.evaluateAndPersistIssues(
             payload.jobId,
@@ -1961,6 +1969,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         failed: inventoryMetrics?.failed ?? pages.filter((p) => p.statusCode == null || p.statusCode >= 400).length,
         duplicates: inventoryMetrics?.duplicates ?? urlsSkipped,
         canonicalized: inventoryMetrics?.canonicalized,
+        filesLinked: inventoryMetrics?.filesLinked,
         bySource: inventoryMetrics?.bySource,
         discoveryEvents,
         multiSourceUrls: inventoryMetrics?.multiSourceUrls,
@@ -1973,6 +1982,17 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     });
     const scoreResult = crawlSummary.health;
     const healthScore = scoreResult.score;
+    const rendersUsedCount = await this.state.rendersUsed(jobId);
+    const crawlerIdentity = {
+      name: 'Reigel Crawler',
+      userAgentToken: process.env.CRAWLER_UA_TOKEN || 'GrowthXBot',
+      userAgent: process.env.CRAWLER_USER_AGENT || DEFAULT_CHROME_UA,
+      isVerifiedGooglebot: false,
+      renderMode: rendersUsedCount > 0 || (inventoryMetrics?.renderedPages ?? 0) > 0
+        ? 'hybrid_static_and_playwright'
+        : 'static_http',
+      renderedPages: inventoryMetrics?.renderedPages ?? rendersUsedCount,
+    };
 
     // 3. Check previous completed crawl job to count resolved issues
     let resolvedIssuesCount = 0;
@@ -2059,6 +2079,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       uniqueIssuesCount,
       resolvedIssuesCount,
       scoreBreakdown: scoreResult,
+      /** Explicit identity of the crawler that ran this audit (not verified Googlebot). */
+      crawlerIdentity,
       /** The one computed view of this crawl. Every surface reads from here. */
       summary: crawlSummary,
     };
@@ -2083,7 +2105,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     });
 
     this.logger.log(
-      `[JOB ${jobId}] ${crawlStatus} — Health Score ${healthScore}/100, ${totalFindings} findings (${uniqueIssuesCount} unique, ${resolvedIssuesCount} resolved), ${urlsCrawled}/${urlsDiscovered} URLs in ${durationSeconds}s (coverage ${crawlCoveragePercent}%).`,
+      `[JOB ${jobId}] ${crawlStatus} — Health Score ${healthScore != null ? `${healthScore}/100` : 'Insufficient data'}, ${totalFindings} findings (${uniqueIssuesCount} unique, ${resolvedIssuesCount} resolved), ${urlsCrawled}/${urlsDiscovered} URLs in ${durationSeconds}s (coverage ${crawlCoveragePercent}%).`,
     );
 
     this.crawlerGateway.broadcastProgress(jobId, {

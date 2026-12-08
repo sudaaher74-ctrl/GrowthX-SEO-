@@ -24,6 +24,10 @@ export interface ExtractedHtmlData {
   viewport?: string;
   metaKeywords?: string;
   rawStructuredDataCount: number;
+  /** True when valid HTML markup was present and parsed; false for empty/non-HTML responses. */
+  htmlParsedOk?: boolean;
+  /** Reason metadata extraction was skipped or incomplete when htmlParsedOk is false. */
+  parseFailureReason?: string;
 }
 
 @Injectable()
@@ -89,10 +93,29 @@ export class HtmlExtractorService {
     // CONFLICTING_CANONICALS fires, while canonicalUrl tracks the latest declared target.
     const canonicalUrl = canonicalUrls.length > 0 ? canonicalUrls[canonicalUrls.length - 1] : undefined;
 
-    // 4. Headings
-    const h1 = $('h1').map((_, el) => $(el).text().replace(/\s+/g, ' ').trim()).get().filter(Boolean);
-    const h2 = $('h2').map((_, el) => $(el).text().replace(/\s+/g, ' ').trim()).get().filter(Boolean);
-    const h3 = $('h3').map((_, el) => $(el).text().replace(/\s+/g, ' ').trim()).get().filter(Boolean);
+    // 4. Headings — support Shopify & modern themes where an H1 wraps a logo <img alt="...">,
+    // aria-label, or uses role="heading" aria-level="1".
+    const extractHeadingLabel = (el: any): string => {
+      const $el = $(el);
+      const text = $el.text().replace(/\s+/g, ' ').trim();
+      if (text) return text;
+      const aria = ($el.attr('aria-label') || $el.attr('title') || '').replace(/\s+/g, ' ').trim();
+      if (aria) return aria;
+      const imgAlt = $el
+        .find('img[alt], svg[aria-label]')
+        .map((_, child) => ($(child).attr('alt') || $(child).attr('aria-label') || '').replace(/\s+/g, ' ').trim())
+        .get()
+        .find(Boolean);
+      return imgAlt || '';
+    };
+    const nativeH1 = $('h1').map((_, el) => extractHeadingLabel(el)).get().filter(Boolean);
+    const ariaH1 =
+      nativeH1.length === 0
+        ? $('[role="heading"][aria-level="1"]').map((_, el) => extractHeadingLabel(el)).get().filter(Boolean)
+        : [];
+    const h1 = nativeH1.length > 0 ? nativeH1 : ariaH1;
+    const h2 = $('h2').map((_, el) => extractHeadingLabel(el)).get().filter(Boolean);
+    const h3 = $('h3').map((_, el) => extractHeadingLabel(el)).get().filter(Boolean);
 
     // 5. OpenGraph & Twitter Cards
     const openGraph: Record<string, string> = {};
@@ -136,6 +159,11 @@ export class HtmlExtractorService {
       return $(el).attr('itemtype')?.trim();
     }).get().filter(Boolean) as string[];
 
+    const rootHtml = $.html() || '';
+    const htmlParsedOk =
+      rootHtml.trim().length > 0 &&
+      ($('head, body, title, meta, h1, main, article, section, div, p, a').length > 0 || /<html\b/i.test(rootHtml));
+
     return {
       title,
       titles,
@@ -156,6 +184,8 @@ export class HtmlExtractorService {
       viewport,
       metaKeywords,
       rawStructuredDataCount: jsonLd.length + microdataTypes.length,
+      htmlParsedOk,
+      parseFailureReason: htmlParsedOk ? undefined : 'Response body contained no parseable HTML document structure.',
     };
   }
 }

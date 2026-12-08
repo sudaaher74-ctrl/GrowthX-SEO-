@@ -87,6 +87,7 @@ export function PagesTab({
           failed: inventory?.failed ?? storedSummary?.failed,
           duplicates: inventory?.duplicates ?? crawl?.qualityDiagnostics?.urlsSkipped ?? storedSummary?.duplicates,
           canonicalized: inventory?.canonicalized ?? storedSummary?.canonicalized,
+          filesLinked: inventory?.filesLinked,
           bySource: inventory?.bySource ?? storedSummary?.bySource,
           discoveryEvents: storedSummary?.discoveryEvents,
           multiSourceUrls: inventory?.multiSourceUrls ?? storedSummary?.multiSourceUrls,

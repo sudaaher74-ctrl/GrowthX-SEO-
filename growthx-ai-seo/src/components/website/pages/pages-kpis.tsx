@@ -57,7 +57,7 @@ export function PagesKpis({
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 uppercase tracking-wider mb-2">
             <Globe size={14} className="text-signal-400" />
-            <span>Total Pages Crawled</span>
+            <span>Attempted URLs</span>
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-2xl font-bold font-mono tracking-tight text-brand-950">
@@ -76,33 +76,33 @@ export function PagesKpis({
             )}
           </div>
           <p className="text-xs text-brand-500 mt-1">
-            Crawled pages and their response status.
+            Reconciled outcomes for Reigel crawler attempts (not verified Googlebot).
           </p>
         </div>
 
         <div className="pt-3 border-t border-brand-200/60 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-brand-600">
           <span className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-success-500" />
-            <b className="text-brand-950">{successfulCount}</b> OK
+            <b className="text-brand-950">{successfulCount.toLocaleString()}</b> OK (2xx)
           </span>
           <span className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-error-500" />
-            <b className="text-brand-950">{erroredCount}</b> Errored
+            <b className="text-brand-950">{erroredCount.toLocaleString()}</b> Errored
           </span>
           <span className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-warning-500" />
-            <b className="text-brand-950">{redirectedCount}</b> Redirected
+            <b className="text-brand-950">{redirectedCount.toLocaleString()}</b> Redirected
           </span>
           {blockedCount > 0 && (
-            <span className="flex items-center gap-1" title="Origin challenge or suspicion.">
+            <span className="flex items-center gap-1" title="HTTP 401/403/429 or challenge response to Reigel Crawler (cause unconfirmed — verify in Search Console).">
               <span className="h-2 w-2 rounded-full bg-warning-600" />
-              <b className="text-brand-950">{blockedCount}</b> Blocked
+              <b className="text-brand-950">{blockedCount.toLocaleString()}</b> Fetch-refused
             </span>
           )}
           {unreachableCount > 0 && (
-            <span className="flex items-center gap-1" title="Unreachable origin.">
+            <span className="flex items-center gap-1" title="No HTTP response obtained (DNS, TLS, timeout).">
               <span className="h-2 w-2 rounded-full bg-brand-400" />
-              <b className="text-brand-950">{unreachableCount}</b> Unreachable
+              <b className="text-brand-950">{unreachableCount.toLocaleString()}</b> Unreachable
             </span>
           )}
         </div>
@@ -154,11 +154,13 @@ export function PagesKpis({
               {indexableCount.toLocaleString()}
             </span>
             <span className="rounded-full border border-success-200 bg-success-50 text-success-800 px-2 py-0.5 text-xs font-bold font-mono">
-              {indexablePct}%
+              {indexableCount + nonIndexableCount > 0
+                ? `${indexablePct}% of assessed`
+                : "Unassessed"}
             </span>
           </div>
           <p className="text-xs text-brand-500 mt-1">
-            Pages that can appear in search engine results.
+            Crawl-level indexability signals on readable pages (verify Google indexing in Search Console).
           </p>
         </div>
 
@@ -166,7 +168,7 @@ export function PagesKpis({
           <div className="h-2 w-full overflow-hidden rounded-full bg-brand-100 flex">
             <div
               className="h-full bg-success-500 transition-all duration-500"
-              style={{ width: `${indexablePct}%` }}
+              style={{ width: `${pagesCount ? (indexableCount / pagesCount) * 100 : 0}%` }}
             />
             <div
               className="h-full bg-warning-400 transition-all duration-500"
@@ -219,8 +221,10 @@ export function PagesKpis({
             {crawlCoveragePct === null
               ? "No discovered URLs to measure."
               : crawlIsPartial
-                ? `Partial crawl — ${notCrawledCount.toLocaleString()} discovered ${notCrawledCount === 1 ? "URL was" : "URLs were"} not fetched.`
-                : "Every discovered URL was fetched."}
+                ? `Partial crawl — ${notCrawledCount.toLocaleString()} discovered ${notCrawledCount === 1 ? "URL was" : "URLs were"} not fetched.${blockedCount + unreachableCount > 0 ? ` Readable: ${successfulCount.toLocaleString()}/${urlsDiscoveredCount.toLocaleString()} (${urlsDiscoveredCount > 0 ? Math.round((successfulCount / urlsDiscoveredCount) * 100) : 0}%).` : ""}`
+                : blockedCount + unreachableCount > 0
+                  ? `All discovered URLs attempted; ${successfulCount.toLocaleString()}/${urlsDiscoveredCount.toLocaleString()} (${urlsDiscoveredCount > 0 ? Math.round((successfulCount / urlsDiscoveredCount) * 100) : 0}%) returned readable 2xx HTML.`
+                  : "Every discovered URL was fetched."}
           </p>
         </div>
 

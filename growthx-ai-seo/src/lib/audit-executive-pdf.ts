@@ -1,5 +1,10 @@
 /**
  * Frontend Boardroom Executive Print / PDF Renderer for Website Audit Reports.
+ *
+ * Mirrors `growthx-ai-crawler/src/modules/audit-report/audit-report-pdf.ts` so
+ * Print View, Server PDF, and the Web Dashboard always present identical
+ * reconciled metrics, scope disclosures, score methodology / suppression,
+ * epistemic labels, and full un-truncated affected URLs.
  */
 import type { WebsiteAuditReport, WhiteLabelSettings } from "@/lib/api-types";
 import {
@@ -12,8 +17,13 @@ import {
   wrapExecutivePrintDocument,
 } from "@/lib/executive-pdf-chrome";
 
-function auditGrade(score: number | null): { letter: string; label: string } {
-  if (score == null) return { letter: "—", label: "Audit Pending" };
+function auditGrade(
+  score: number | null,
+  status?: "SCORED" | "INSUFFICIENT_DATA",
+): { letter: string; label: string } {
+  if (status === "INSUFFICIENT_DATA" || score == null) {
+    return { letter: "N/A", label: "Insufficient Data" };
+  }
   if (score >= 90) return { letter: "A+", label: `${score}/100 · Excellent` };
   if (score >= 80) return { letter: "A", label: `${score}/100 · Healthy` };
   if (score >= 65) return { letter: "B", label: `${score}/100 · Fixable Gaps` };
@@ -21,7 +31,144 @@ function auditGrade(score: number | null): { letter: string; label: string } {
   return { letter: "D", label: `${score}/100 · Critical Fixes` };
 }
 
-function renderSeveritySvg(bySeverity: Record<string, number>): string {
+function epistemicBadge(kind: "OBSERVED" | "INFERRED" | "RECOMMENDED" | "ILLUSTRATIVE"): string {
+  const styles: Record<string, string> = {
+    OBSERVED: "background:rgb(236,253,245);color:rgb(4,120,87);border:1px solid rgb(167,243,208);",
+    INFERRED: "background:rgb(255,251,235);color:rgb(180,83,9);border:1px solid rgb(253,230,138);",
+    RECOMMENDED: "background:rgb(238,242,255);color:rgb(67,56,202);border:1px solid rgb(199,210,254);",
+    ILLUSTRATIVE: "background:rgb(241,245,249);color:rgb(71,85,105);border:1px solid rgb(203,213,225);",
+  };
+  const labels: Record<string, string> = {
+    OBSERVED: "Observed · Measured",
+    INFERRED: "Inferred · Unconfirmed Cause",
+    RECOMMENDED: "Recommended Action",
+    ILLUSTRATIVE: "Illustrative · Not Measured",
+  };
+  return `<span class="badge" style="${styles[kind]}">${labels[kind]}</span>`;
+}
+
+function renderAuditScopeHtml(report: WebsiteAuditReport): string {
+  const { facts } = report;
+  const s = facts.scope;
+  const r = facts.reconciliation;
+  if (!s && !r) return "";
+
+  const gscBadge = s?.searchConsoleConnected
+    ? '<span class="badge badge-emerald">Search Console: Connected</span>'
+    : '<span class="badge badge-amber">Search Console: Not Connected</span>';
+  const ga4Badge = s?.analyticsConnected
+    ? '<span class="badge badge-emerald">Analytics (GA4): Connected</span>'
+    : '<span class="badge badge-amber">Analytics (GA4): Not Connected</span>';
+
+  const scopeRows = s
+    ? `
+      <div class="grid-2" style="margin-top:6px;">
+        <div style="font-size:10.5px;color:rgb(30,41,59);">
+          <div><strong>Crawl Run ID:</strong> <code>${escHtml(s.crawlJobId ?? "Not recorded")}</code></div>
+          <div><strong>Crawl Timestamp:</strong> ${escHtml(s.crawledAt ? s.crawledAt.replace("T", " ").slice(0, 19) + " UTC" : "Not recorded")}</div>
+          <div><strong>Crawler Identity:</strong> ${escHtml(s.crawlerIdentity)}</div>
+          <div><strong>Render Mode:</strong> ${escHtml(s.renderMode.replace(/_/g, " "))}${s.renderedPages > 0 ? ` (${fmtNum(s.renderedPages)} JS-rendered pages)` : ""}</div>
+        </div>
+        <div style="font-size:10.5px;color:rgb(30,41,59);">
+          <div style="margin-bottom:4px;display:flex;gap:4px;flex-wrap:wrap;">${gscBadge} ${ga4Badge}</div>
+          <div><strong>Important Limitation:</strong> This crawl was executed by Reigel&apos;s crawler — <strong>not verified Googlebot</strong>. Fetch refusals do not confirm Googlebot is blocked, and rankings, traffic, or Google indexation are unmeasured unless Search Console / Analytics are connected.</div>
+        </div>
+      </div>
+      ${
+        s.excludedUrlClasses.length > 0
+          ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgb(226,232,240);font-size:10px;color:rgb(71,85,105);">
+              <strong>Excluded URL classes:</strong> ${s.excludedUrlClasses.map(escHtml).join(" · ")}
+            </div>`
+          : ""
+      }`
+    : "";
+
+  const reconciliationTable = r
+    ? `
+      <div style="margin-top:10px;padding-top:8px;border-top:1px solid rgb(226,232,240);">
+        <div class="spec-title" style="margin-bottom:6px;">Crawl Population Reconciliation (Single Crawl Run · ${r.attemptedReconciles && r.discoveryReconciles && r.indexabilityReconciles ? "All Totals Reconciled" : "Partial View"})</div>
+        <table class="data-table" style="margin:0;">
+          <thead>
+            <tr>
+              <th>Population</th>
+              <th class="num">Count</th>
+              <th>Definition &amp; Reconciliation Rule</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Discovered URLs</strong></td><td class="num"><strong>${fmtNum(r.discovered)}</strong></td><td>Unique crawlable page URLs found via sitemap, homepage, and links (${fmtNum(r.attempted)} attempted + ${fmtNum(r.notFetched)} not fetched).</td></tr>
+            <tr><td>Not Fetched</td><td class="num">${fmtNum(r.notFetched)}</td><td>Discovered URLs not requested during this run (queue limit, depth cap, or exclusions).</td></tr>
+            <tr><td><strong>Attempted URLs</strong></td><td class="num"><strong>${fmtNum(r.attempted)}</strong></td><td>Exact partition: ${fmtNum(r.successful)} OK + ${fmtNum(r.redirected)} redirected + ${fmtNum(r.blocked)} fetch-refused + ${fmtNum(r.errored)} HTTP errors + ${fmtNum(r.unreachable)} unreachable = ${fmtNum(r.attempted)}.</td></tr>
+            <tr><td>Successful (2xx readable)</td><td class="num">${fmtNum(r.successful)}</td><td>Non-blocked HTTP 2xx pages fetched and available for content/SEO checks.</td></tr>
+            <tr><td>Redirected (3xx)</td><td class="num">${fmtNum(r.redirected)}</td><td>URLs whose final crawl response was HTTP 3xx.</td></tr>
+            <tr><td>Fetch Refused / Rate-Limited (Unconfirmed Cause)</td><td class="num">${fmtNum(r.blocked)}</td><td>HTTP 401/403/429 or challenge response to Reigel Crawler; excluded from SEO score. Cause not confirmed as firewall or Googlebot block.</td></tr>
+            <tr><td>Confirmed HTTP Errors (4xx/5xx)</td><td class="num">${fmtNum(r.errored)}</td><td>Non-refusal HTTP 4xx/5xx errors (e.g., 404 Not Found, 410 Gone, 500/502/503).</td></tr>
+            <tr><td>Unreachable (No HTTP Response)</td><td class="num">${fmtNum(r.unreachable)}</td><td>DNS, TLS, timeout, or transport errors; excluded from SEO score.</td></tr>
+            <tr><td>Indexability Signals (Assessed vs Unknown)</td><td class="num">${fmtNum(r.indexable)} / ${fmtNum(r.indexableAssessed)}</td><td>${fmtNum(r.indexable)} indexable + ${fmtNum(r.nonIndexable)} non-indexable + ${fmtNum(r.indexabilityUnknown)} unknown = ${fmtNum(r.attempted)} attempted. Verify Google indexing in Search Console.</td></tr>
+            <tr><td>Deduplicated / Canonicalized / Excluded Files</td><td class="num">${fmtNum(r.deduplicated)} / ${fmtNum(r.canonicalized)} / ${fmtNum(r.excludedFiles)}</td><td>Duplicate URL references collapsed (${fmtNum(r.deduplicated)}), crawled pages canonicalized elsewhere (${fmtNum(r.canonicalized)}), linked non-HTML files excluded (${fmtNum(r.excludedFiles)}).</td></tr>
+          </tbody>
+        </table>
+        ${r.reconciliationNote ? `<p style="margin:6px 0 0;font-size:9.5px;color:rgb(71,85,105);">${escHtml(r.reconciliationNote)}</p>` : ""}
+      </div>`
+    : "";
+
+  return `
+    <div class="card" style="border-left:4px solid rgb(15,23,42);background:rgb(248,250,252);">
+      <div class="card-head" style="margin-bottom:4px;">
+        <div class="card-title" style="font-size:12.5px;">Audit Scope, Crawler Identity &amp; Limitations</div>
+        ${epistemicBadge("OBSERVED")}
+      </div>
+      ${scopeRows}
+      ${reconciliationTable}
+    </div>`;
+}
+
+function renderScoreMethodologyHtml(report: WebsiteAuditReport): string {
+  const h = report.facts.health;
+  if (!h) return "";
+
+  if (h.status === "INSUFFICIENT_DATA") {
+    return `
+      <div class="card" style="border-left:4px solid rgb(245,158,11);background:rgb(255,251,235);">
+        <div class="card-head" style="margin-bottom:4px;">
+          <div class="card-title" style="font-size:12.5px;">Health Score: Insufficient Data (Numeric Score Suppressed)</div>
+          ${epistemicBadge("OBSERVED")}
+        </div>
+        <p class="body-p" style="margin:2px 0 6px;">${escHtml(h.insufficientDataReason || h.note)}</p>
+        <div style="font-size:10px;color:rgb(71,85,105);">
+          <strong>Suppression Rule:</strong> When fewer than 25% of attempted URLs (on crawls of 10+ URLs) or 0 pages can be fetched cleanly, Reigel suppresses the 0–100 score instead of publishing a misleading rating.
+          <strong>Scoring Formula (when eligible):</strong> <code>${escHtml(h.formula)}</code> · Weights: Critical=${h.weights.CRITICAL}, High=${h.weights.HIGH}, Medium=${h.weights.MEDIUM}, Low=${h.weights.LOW} · Confidence: Confirmed=${h.confidenceMultipliers.CONFIRMED}x, Likely=${h.confidenceMultipliers.LIKELY}x, Advisory=${h.confidenceMultipliers.ADVISORY}x · Per-URL cap=${h.maxPenaltyPerUrl}.
+        </div>
+      </div>`;
+  }
+
+  const penaltyRows = h.penalties
+    .map(
+      (p) =>
+        `<tr><td>${escHtml(p.severity)}</td><td class="num">${fmtNum(p.count)}</td><td class="num">${p.penalty.toFixed(1)}</td><td class="num">-${p.normalizedPoints.toFixed(1)} pts</td></tr>`,
+    )
+    .join("");
+
+  return `
+    <div class="card">
+      <div class="card-head" style="margin-bottom:4px;">
+        <div class="card-title" style="font-size:12.5px;">Health Score Calculation &amp; Methodology (${h.score}/100)</div>
+        ${epistemicBadge("OBSERVED")}
+      </div>
+      <p style="margin:2px 0 6px;font-size:10.5px;color:rgb(51,65,85);">
+        <strong>Formula:</strong> <code>${escHtml(h.formula)}</code><br/>
+        <strong>Denominator:</strong> ${fmtNum(h.pagesScored)} scored pages (${fmtNum(h.pagesExcluded)} fetch-refused/unreachable excluded; ${Math.round(h.coverageRatio * 100)}% of ${fmtNum(h.pagesAttempted)} attempted) · <strong>Max Penalty Per URL:</strong> ${h.maxPenaltyPerUrl} pts<br/>
+        <strong>Weights:</strong> Critical=${h.weights.CRITICAL}, High=${h.weights.HIGH}, Medium=${h.weights.MEDIUM}, Low=${h.weights.LOW} · <strong>Confidence Multipliers:</strong> Confirmed=${h.confidenceMultipliers.CONFIRMED}x, Likely=${h.confidenceMultipliers.LIKELY}x, Advisory=${h.confidenceMultipliers.ADVISORY}x
+      </p>
+      <table class="data-table" style="margin:4px 0 6px;">
+        <thead><tr><th>Severity</th><th class="num">Scored Findings</th><th class="num">Capped Penalty Units</th><th class="num">Score Impact</th></tr></thead>
+        <tbody>${penaltyRows}</tbody>
+      </table>
+      <p style="margin:0;font-size:9.5px;color:rgb(71,85,105);"><strong>Exclusions:</strong> ${h.excludedCategories.map(escHtml).join(" · ")}. ${escHtml(h.note)}</p>
+    </div>`;
+}
+
+function renderSeveritySvg(bySeverity: Record<string, number>, crawlAccessCount = 0): string {
   const buckets = [
     { key: "CRITICAL", label: "Urgent / Critical", color: "rgb(225,29,72)" },
     { key: "HIGH", label: "Important / High", color: "rgb(245,158,11)" },
@@ -55,8 +202,11 @@ function renderSeveritySvg(bySeverity: Record<string, number>): string {
 
   return `
   <div class="chart-card">
-    <div class="chart-title">Audit Findings Breakdown by Severity</div>
-    <div class="chart-sub">${fmtNum(total)} total issue occurrences across audited pages</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div class="chart-title">SEO &amp; On-Page Findings Breakdown by Severity</div>
+      ${epistemicBadge("OBSERVED")}
+    </div>
+    <div class="chart-sub">${fmtNum(total)} SEO findings on readable pages${crawlAccessCount > 0 ? ` (${fmtNum(crawlAccessCount)} separate crawler fetch-refusal/transport outcomes tracked apart from SEO defects)` : ""}</div>
     <svg viewBox="0 0 520 ${h}" width="100%" height="${h}" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-top:8px;">
       ${rows}
     </svg>
@@ -66,14 +216,16 @@ function renderSeveritySvg(bySeverity: Record<string, number>): string {
 function renderOnPageReadinessSvg(pages: WebsiteAuditReport["facts"]["pages"]): string {
   if (!pages || pages.read <= 0) return "";
   const total = pages.read;
-  const pctOk = (bad: number) => Math.max(0, Math.min(100, Math.round(((total - bad) / total) * 100)));
+  const metaDenom = pages.evaluatedForMetadata && pages.evaluatedForMetadata > 0 ? pages.evaluatedForMetadata : total;
+  const pctOk = (bad: number, denom = total) =>
+    denom > 0 ? Math.max(0, Math.min(100, Math.round(((denom - bad) / denom) * 100))) : 0;
   const metrics = [
-    { label: "Crawl-Indexable", pct: pctOk(pages.hiddenFromGoogle) },
-    { label: "Fast Response (<1s)", pct: pctOk(pages.slow) },
-    { label: "Has SEO Title Tag", pct: pctOk(pages.missingTitle) },
-    { label: "Has Meta Description", pct: pctOk(pages.missingDescription) },
-    { label: "Has Main H1 Headline", pct: pctOk(pages.missingHeadline) },
-    { label: "Substantial Copy (250+ words)", pct: pctOk(pages.thin) },
+    { label: "Crawl-Indexable (of readable)", pct: pctOk(pages.hiddenFromGoogle, total) },
+    { label: "Fast Response (<1s)", pct: pctOk(pages.slow, total) },
+    { label: `Has SEO Title Tag (of ${fmtNum(metaDenom)} primary)`, pct: pctOk(pages.missingTitle, metaDenom) },
+    { label: `Has Meta Description (of ${fmtNum(metaDenom)} primary)`, pct: pctOk(pages.missingDescription, metaDenom) },
+    { label: `Has Main H1 Headline (of ${fmtNum(metaDenom)} primary)`, pct: pctOk(pages.missingHeadline, metaDenom) },
+    { label: `Substantial Copy 250+w (of ${fmtNum(metaDenom)} primary)`, pct: pctOk(pages.thin, metaDenom) },
     { label: "Structured Data (JSON-LD)", pct: Math.min(100, Math.round((pages.withGoogleDetails / total) * 100)) },
   ];
   const rowH = 25;
@@ -82,13 +234,13 @@ function renderOnPageReadinessSvg(pages: WebsiteAuditReport["facts"]["pages"]): 
   const rows = metrics
     .map((m, i) => {
       const y = i * rowH + 4;
-      const barW = Math.max(m.pct > 0 ? 4 : 0, Math.round((m.pct / 100) * 240));
+      const barW = Math.max(m.pct > 0 ? 4 : 0, Math.round((m.pct / 100) * 210));
       const color = m.pct >= 85 ? "rgb(16,185,129)" : m.pct >= 60 ? "rgb(245,158,11)" : "rgb(225,29,72)";
       return `
       <g transform="translate(0,${y})">
-        <text x="0" y="13" font-size="10.5" font-weight="600" fill="rgb(15,23,42)">${escHtml(m.label)}</text>
-        <rect x="190" y="3" width="240" height="12" rx="4" fill="rgb(241,245,249)"/>
-        ${barW > 0 ? `<rect x="190" y="3" width="${barW}" height="12" rx="4" fill="${color}"/>` : ""}
+        <text x="0" y="13" font-size="10" font-weight="600" fill="rgb(15,23,42)">${escHtml(m.label)}</text>
+        <rect x="230" y="3" width="210" height="12" rx="4" fill="rgb(241,245,249)"/>
+        ${barW > 0 ? `<rect x="230" y="3" width="${barW}" height="12" rx="4" fill="${color}"/>` : ""}
         <text x="515" y="13" text-anchor="end" font-size="10.5" font-weight="700" fill="rgb(30,41,59)">${m.pct}%</text>
       </g>`;
     })
@@ -96,12 +248,53 @@ function renderOnPageReadinessSvg(pages: WebsiteAuditReport["facts"]["pages"]): 
 
   return `
   <div class="chart-card">
-    <div class="chart-title">On-Page &amp; Technical Readiness Scorecard</div>
-    <div class="chart-sub">Percentage of ${fmtNum(total)} healthy crawled pages meeting each search-readiness benchmark</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div class="chart-title">On-Page &amp; Technical Readiness Scorecard</div>
+      ${epistemicBadge("OBSERVED")}
+    </div>
+    <div class="chart-sub">Measured on ${fmtNum(total)} readable 2xx pages (${fmtNum(metaDenom)} primary parsed indexable pages for metadata checks${(pages.parseOrRenderIncomplete ?? 0) > 0 ? `; ${fmtNum(pages.parseOrRenderIncomplete!)} unparsed/incomplete excluded` : ""})</div>
     <svg viewBox="0 0 520 ${h}" width="100%" height="${h}" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-top:8px;">
       ${rows}
     </svg>
   </div>`;
+}
+
+function renderAffectedUrlsAppendixHtml(report: WebsiteAuditReport): string {
+  const { facts } = report;
+  const problemsWithUrls = facts.problems.filter((p) => (p.fullUrls?.length ?? p.exampleUrls.length) > 0);
+  if (problemsWithUrls.length === 0) return "";
+
+  const runMeta = facts.scope?.crawlJobId
+    ? `Crawl Run ID: ${facts.scope.crawlJobId} · Crawled: ${facts.scope.crawledAt ? facts.scope.crawledAt.replace("T", " ").slice(0, 19) + " UTC" : "—"}`
+    : "";
+
+  const blocks = problemsWithUrls
+    .map((p, idx) => {
+      const urls = p.fullUrls && p.fullUrls.length > 0 ? p.fullUrls : p.exampleUrls;
+      const cls = p.epistemicClass ?? "OBSERVED";
+      return `
+        <div class="card" style="break-inside:auto;">
+          <div class="card-head">
+            <div class="card-title" style="font-size:11.5px;">A${idx + 1}. ${escHtml(p.title)} (${fmtNum(p.pages)} affected)</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+              ${epistemicBadge(cls)}
+              <span class="badge badge-slate">${escHtml(p.severity)} · ${escHtml(p.issueType)}</span>
+            </div>
+          </div>
+          ${p.severityRationale ? `<p style="margin:2px 0 4px;font-size:9.5px;color:rgb(71,85,105);"><strong>Severity rationale:</strong> ${escHtml(p.severityRationale)}</p>` : ""}
+          ${p.evidence ? `<div class="evidence-strip" style="word-break:break-word;"><strong>Captured evidence:</strong> ${escHtml(p.evidence)}</div>` : ""}
+          <div style="font-size:9.5px;font-weight:700;color:rgb(51,65,85);margin:6px 0 3px;">Full Affected URLs (showing ${urls.length} of ${fmtNum(p.pages)} — untruncated):</div>
+          <ol class="compact-list" style="margin:0;padding-left:18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;word-break:break-all;">
+            ${urls.map((u) => `<li>${escHtml(u)}</li>`).join("")}
+          </ol>
+        </div>`;
+    })
+    .join("");
+
+  return `
+    <h2 class="sec-title">Appendix: Auditable Affected URLs &amp; Evidence <span class="sec-tag">Observed · Full Untruncated URLs</span></h2>
+    ${runMeta ? `<p style="margin:-4px 0 8px;font-size:9.5px;color:rgb(71,85,105);font-family:ui-monospace,monospace;">${escHtml(runMeta)}</p>` : ""}
+    ${blocks}`;
 }
 
 export function renderAuditExecutivePrintHtml(
@@ -110,67 +303,87 @@ export function renderAuditExecutivePrintHtml(
 ): string {
   const { facts, analysis: a, ideas } = report;
   const domain = facts.site?.domain || facts.site?.name || "Website";
-  const score = facts.site?.healthScore ?? null;
-  const grade = auditGrade(score);
+  const score = facts.health?.status === "INSUFFICIENT_DATA" ? null : (facts.site?.healthScore ?? null);
+  const scoreStatus = facts.health?.status ?? (score == null ? "INSUFFICIENT_DATA" : "SCORED");
+  const grade = auditGrade(score, scoreStatus);
   const p = facts.pages;
+  const r = facts.reconciliation;
   const urgentCount =
     Number(facts.problemsBySeverity["CRITICAL"] ?? 0) + Number(facts.problemsBySeverity["HIGH"] ?? 0);
 
   const sections: string[] = [];
 
-  if (a?.summary || a?.scoreExplained) {
-    sections.push(`
-      <div class="exec-box">
-        <h3>Executive Audit Verdict</h3>
-        ${a.summary ? `<p>${escHtml(a.summary)}</p>` : ""}
-        ${a.scoreExplained ? `<p style="margin-top:6px;color:rgb(51,65,85);"><strong>Score Diagnosis:</strong> ${escHtml(a.scoreExplained)}</p>` : ""}
-      </div>`);
-  }
+  sections.push(renderAuditScopeHtml(report));
 
   sections.push(
     renderKpiCards([
-      { label: "Site Health Score", value: score != null ? `${score}/100` : "—", sub: grade.label },
       {
-        label: "Pages Audited",
+        label: "Site Health Score",
+        value: scoreStatus === "INSUFFICIENT_DATA" || score == null ? "Insufficient data" : `${score}/100`,
+        sub:
+          scoreStatus === "INSUFFICIENT_DATA"
+            ? `Only ${fmtNum(p?.read ?? 0)} of ${fmtNum(p?.attempted ?? 0)} attempted URLs readable`
+            : grade.label,
+        alert: scoreStatus === "INSUFFICIENT_DATA",
+      },
+      {
+        label: "Readable Pages (2xx)",
         value: p ? fmtNum(p.read) : "—",
         sub: p
-          ? (p.blocked ?? 0) > 0
-            ? `${fmtNum(p.attempted ?? p.read)} attempted · ${fmtNum(p.blocked ?? 0)} blocked · ${fmtNum(p.broken)} errors`
-            : `${fmtNum(p.broken)} broken · ${fmtNum(p.slow)} slow`
+          ? `${fmtNum(p.attempted ?? p.read)} attempted of ${fmtNum(p.discovered ?? p.attempted ?? p.read)} discovered · ${fmtNum(p.blocked ?? 0)} fetch-refused · ${fmtNum(p.broken)} errors`
           : "Crawl required",
       },
       {
         label: "Avg Response Time",
         value: p?.averageResponseMs != null ? `${p.averageResponseMs} ms` : "—",
-        sub: p?.medianWords != null ? `Median length: ${fmtNum(p.medianWords)} words` : "Server latency",
+        sub: p?.medianWords != null ? `Median length (readable): ${fmtNum(p.medianWords)} words` : "Server latency",
       },
       {
-        label: "Urgent & High Issues",
+        label: "SEO Critical & High",
         value: fmtNum(urgentCount),
-        sub: `${facts.problems.length} issue groups detected`,
+        sub:
+          (facts.crawlAccessIssuesCount ?? 0) > 0
+            ? `${facts.problems.length} issue groups · ${fmtNum(facts.crawlAccessIssuesCount!)} fetch outcomes tracked separately`
+            : `${facts.problems.length} issue groups detected`,
         alert: urgentCount > 0,
       },
       {
-        label: "Non-Indexable (Crawl)",
+        label: "Crawl Non-Indexable",
         value: p ? fmtNum(p.hiddenFromGoogle) : "—",
-        sub: p ? `${p.missingTitle} missing title · ${p.missingDescription} missing meta` : "Crawl check only",
+        sub: p
+          ? `${fmtNum(p.indexable ?? Math.max(0, p.read - p.hiddenFromGoogle))} indexable · ${fmtNum(p.indexabilityUnknown ?? 0)} unknown · verify in GSC`
+          : "Crawl check only",
         alert: Boolean(p && p.hiddenFromGoogle > 0),
       },
       {
         label: "Structured Data",
         value: p && p.read > 0 ? `${Math.round((p.withGoogleDetails / p.read) * 100)}%` : "—",
-        sub: p ? `${p.withGoogleDetails} of ${p.read} pages have JSON-LD` : "Rich snippet readiness",
+        sub: p ? `${fmtNum(p.withGoogleDetails)} of ${fmtNum(p.read)} readable pages have JSON-LD` : "Rich snippet readiness",
       },
     ]),
   );
 
-  sections.push(renderSeveritySvg(facts.problemsBySeverity));
+  sections.push(renderScoreMethodologyHtml(report));
+
+  if (a?.summary || a?.scoreExplained) {
+    sections.push(`
+      <div class="exec-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+          <h3 style="margin:0;">Executive Audit Summary</h3>
+          ${epistemicBadge("INFERRED")}
+        </div>
+        ${a.summary ? `<p>${escHtml(a.summary)}</p>` : ""}
+        ${a.scoreExplained ? `<p style="margin-top:6px;color:rgb(51,65,85);"><strong>Score Note:</strong> ${escHtml(a.scoreExplained)}</p>` : ""}
+      </div>`);
+  }
+
+  sections.push(renderSeveritySvg(facts.problemsBySeverity, facts.crawlAccessIssuesCount ?? 0));
   sections.push(renderOnPageReadinessSvg(p));
   sections.push(renderBusinessContextHtml(facts.businessContext));
 
   if (a?.fixes?.length) {
     sections.push(`
-      <h2 class="sec-title">Prioritized Fix Execution Queue <span class="sec-tag">${a.fixes.length} Ranked Fixes</span></h2>
+      <h2 class="sec-title">Prioritized Fix Execution Queue <span class="sec-tag">Recommended · ${a.fixes.length} Actions</span></h2>
       ${a.fixes
         .map((f, idx) => {
           const pCls = f.priority === "high" ? "badge-rose" : f.priority === "medium" ? "badge-amber" : "badge-slate";
@@ -179,17 +392,34 @@ export function renderAuditExecutivePrintHtml(
             <div class="card-head">
               <div class="card-title">${idx + 1}. ${escHtml(f.title)}</div>
               <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+                ${epistemicBadge("RECOMMENDED")}
                 <span class="badge ${pCls}">${escHtml(f.priority)} priority</span>
                 <span class="badge ${whoCls}">${f.whoCanFix === "you" ? "Owner / CMS" : "Developer / PR"}</span>
-                <span class="badge badge-slate">${escHtml(f.effort)} effort${f.pages > 0 ? ` · ${f.pages} pages` : ""}</span>
+                <span class="badge badge-slate">${escHtml(f.effort)} effort${f.pages > 0 ? ` · ${fmtNum(f.pages)} pages` : ""}</span>
               </div>
             </div>
-            ${f.whatIsWrong ? `<div class="evidence-strip"><strong>What is wrong:</strong> ${escHtml(f.whatIsWrong)}</div>` : ""}
+            ${f.whatIsWrong ? `<div class="evidence-strip" style="word-break:break-word;"><strong>Observed / Context:</strong> ${escHtml(f.whatIsWrong)}</div>` : ""}
+            ${f.prerequisites?.length ? `<div style="margin:4px 0 6px;padding:6px 8px;border-radius:6px;background:rgb(255,251,235);border:1px solid rgb(253,230,138);font-size:10px;color:rgb(146,64,14);"><strong>Verify first (Prerequisite):</strong> ${f.prerequisites.map(escHtml).join(" · ")}</div>` : ""}
             ${f.whyItMatters ? `<p class="body-p">${escHtml(f.whyItMatters)}</p>` : ""}
             ${f.steps.length ? `<ol class="compact-list">${f.steps.map((s) => `<li>${escHtml(s)}</li>`).join("")}</ol>` : ""}
           </div>`;
         })
         .join("")}`);
+  } else if (facts.problems.length > 0) {
+    sections.push(`
+      <h2 class="sec-title">Measured Technical Findings <span class="sec-tag">Observed · ${facts.problems.length} Issue Groups</span></h2>
+      <table class="data-table">
+        <thead><tr><th>Finding</th><th>Class</th><th>Severity</th><th class="num">Pages</th><th>Recommended Next Step</th></tr></thead>
+        <tbody>
+          ${facts.problems
+            .slice(0, 15)
+            .map(
+              (pr) =>
+                `<tr><td><strong>${escHtml(pr.title)}</strong></td><td>${escHtml(pr.epistemicClass ?? "OBSERVED")}</td><td>${escHtml(pr.severity)}</td><td class="num">${fmtNum(pr.pages)}</td><td>${escHtml(pr.action)}</td></tr>`,
+            )
+            .join("")}
+        </tbody>
+      </table>`);
   }
 
   if (a?.whatIsGood?.length || a?.quickWins?.length) {
@@ -198,7 +428,7 @@ export function renderAuditExecutivePrintHtml(
         ${
           a.quickWins?.length
             ? `<div class="card" style="margin-bottom:0;">
-                <div class="spec-title">Quick Wins (Under 1 Hour)</div>
+                <div class="card-head" style="margin-bottom:4px;"><div class="spec-title" style="margin:0;">Quick Wins (Under 1 Hour)</div>${epistemicBadge("RECOMMENDED")}</div>
                 <ul class="compact-list">${a.quickWins.map((w) => `<li>${escHtml(w)}</li>`).join("")}</ul>
               </div>`
             : ""
@@ -206,7 +436,7 @@ export function renderAuditExecutivePrintHtml(
         ${
           a.whatIsGood?.length
             ? `<div class="card" style="margin-bottom:0;">
-                <div class="spec-title">What Is Already Working Well</div>
+                <div class="card-head" style="margin-bottom:4px;"><div class="spec-title" style="margin:0;">What Is Already Working Well</div>${epistemicBadge("OBSERVED")}</div>
                 <ul class="compact-list">${a.whatIsGood.map((w) => `<li>${escHtml(w)}</li>`).join("")}</ul>
               </div>`
             : ""
@@ -217,20 +447,58 @@ export function renderAuditExecutivePrintHtml(
   sections.push(renderFourWeekPlanHtml(a?.plan));
   sections.push(renderPlaybookHtml(a?.playbook));
 
-  if (ideas && ideas.keywords.length > 0) {
+  if (ideas && (ideas.keywords.length > 0 || ideas.blogIdeas.length > 0)) {
     sections.push(`
-      <h2 class="sec-title">High-Intent Search Opportunities <span class="sec-tag">Organic Expansion</span></h2>
-      <div class="card">
-        <div class="spec-title">Target Search Phrases</div>
-        <ul class="compact-list">${ideas.keywords.slice(0, 10).map((k) => `<li><strong>${escHtml(k.phrase)}</strong> — ${escHtml(k.why)}</li>`).join("")}</ul>
+      <h2 class="sec-title">Content &amp; Keyword Ideas <span class="sec-tag">Illustrative · Not Measured Search Volume</span></h2>
+      <p style="font-size:9.5px;color:rgb(100,116,139);margin:-4px 0 8px;">AI-suggested topic ideas based on observed site copy. Search demand and rankings are not measured without Search Console / keyword telemetry.</p>
+      <div class="grid-2">
+        ${
+          ideas.keywords.length > 0
+            ? `<div class="card" style="margin-bottom:0;">
+                <div class="spec-title">Suggested Search Phrases (Illustrative)</div>
+                <ul class="compact-list">${ideas.keywords.slice(0, 8).map((k) => `<li><strong>${escHtml(k.phrase)}</strong> — ${escHtml(k.why)}</li>`).join("")}</ul>
+              </div>`
+            : ""
+        }
+        ${
+          ideas.blogIdeas.length > 0
+            ? `<div class="card" style="margin-bottom:0;">
+                <div class="spec-title">Suggested Content Topics (Illustrative)</div>
+                <ul class="compact-list">${ideas.blogIdeas.slice(0, 6).map((b) => `<li><strong>${escHtml(b.title)}</strong> (${escHtml(b.keyword)}) — ${escHtml(b.covers)}</li>`).join("")}</ul>
+              </div>`
+            : ""
+        }
       </div>`);
   }
+
+  if (a?.dataGaps?.length) {
+    sections.push(`
+      <div class="card" style="margin-top:12px;">
+        <div class="card-head" style="margin-bottom:4px;">
+          <div class="spec-title" style="margin:0;">Not Measured / Audit Limitations</div>
+          ${epistemicBadge("OBSERVED")}
+        </div>
+        <ul class="compact-list">${a.dataGaps.map((g) => `<li>${escHtml(g)}</li>`).join("")}</ul>
+      </div>`);
+  }
+
+  sections.push(renderAffectedUrlsAppendixHtml(report));
+
+  const subtitleParts = [
+    `Audited ${facts.site?.crawledAt ? facts.site.crawledAt.slice(0, 10) : report.generatedAt.slice(0, 10)}`,
+    r
+      ? `${fmtNum(r.successful)} readable of ${fmtNum(r.attempted)} attempted (${fmtNum(r.discovered)} discovered${r.blocked > 0 ? ` · ${fmtNum(r.blocked)} fetch-refused` : ""})`
+      : p
+        ? `${fmtNum(p.read)} readable of ${fmtNum(p.attempted ?? p.read)} attempted`
+        : "Full site review",
+    facts.scope?.crawlJobId ? `Run ${facts.scope.crawlJobId.slice(0, 8)}` : null,
+  ].filter(Boolean);
 
   return wrapExecutivePrintDocument({
     title: "Website Technical & Growth Audit",
     eyebrow: "Website Audit Blueprint",
     domain,
-    subtitle: `Audited ${facts.site?.crawledAt ? facts.site.crawledAt.slice(0, 10) : report.generatedAt.slice(0, 10)} · ${p ? `${fmtNum(p.read)} pages checked` : "Full site review"}${facts.businessContext?.primaryCity ? ` · Primary Market: ${facts.businessContext.primaryCity}` : ""}`,
+    subtitle: subtitleParts.join(" · "),
     gradeLetter: grade.letter,
     gradeLabel: grade.label,
     generatedDate: report.generatedAt.slice(0, 10),

@@ -424,7 +424,8 @@ export function ReportPlaybookSections({
       {playbook.businessAngle && (
         <Panel
           title="Your Winning Growth Angle"
-          subtitle="Tailored specifically to your business model, offerings, and local market"
+          subtitle="AI strategic synthesis based on observed audit and business profile data"
+          actions={<Pill tone="warn">Inferred · Strategy Synthesis</Pill>}
           padded
         >
           <div className="flex items-start gap-2.5">
@@ -437,7 +438,8 @@ export function ReportPlaybookSections({
       {playbook.possibilities.length > 0 && (
         <Panel
           title="Growth Possibilities & Scenarios (30 / 60 / 90 Days)"
-          subtitle="Transparent directional scenarios grounded in your measured baseline — showing what unlocks each tier"
+          subtitle="Illustrative directional examples only — NOT measured traffic, ranking, or revenue forecasts"
+          actions={<Pill tone="default">Illustrative · Not Measured</Pill>}
           padded
         >
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">

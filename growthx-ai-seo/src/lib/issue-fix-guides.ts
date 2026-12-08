@@ -474,6 +474,67 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
 
   const isUtilityRoute = pages.some((url) => /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(url));
 
+  if (primaryKey.includes("FETCH_BLOCKED_SUSPECTED") || primaryKey.includes("FETCH_FAILED")) {
+    const evidence =
+      input.evidence?.trim() ||
+      input.summary?.trim() ||
+      "Reigel's crawler (not verified Googlebot) could not fetch this URL during this audit run.";
+    return finalize({
+      whatIsWrong: `Observed: ${evidence} Inferred (cause unconfirmed): possible causes include rate limiting, CDN/WAF bot filtering, IP throttling, or transient network refusal. This outcome alone does NOT confirm that verified Googlebot or real visitors are blocked.`,
+      whyItMatters:
+        "Because our crawler could not read this URL, on-page checks (title, description, headings, content) are incomplete for it. Verify Googlebot access independently in Google Search Console before changing any security or firewall rules.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "10–15 mins",
+      platformSteps: {
+        wordpress: [
+          "Open Google Search Console → URL Inspection and test 5–10 affected URLs to check whether verified Googlebot can fetch them.",
+          "Check Search Console → Settings → Crawl Stats for any spikes in 403/429/timeout host errors.",
+          "Only if Search Console confirms Googlebot failures (or if you want Reigel audits to complete), inspect your WAF/security plugin (Cloudflare, Wordfence, Sucuri) logs for the exact timestamp before adjusting rules.",
+        ],
+        shopify: [
+          "Open Google Search Console → URL Inspection and test 5–10 affected product/collection URLs to confirm whether Googlebot is unaffected.",
+          "Shopify storefronts routinely rate-limit rapid automated crawlers with HTTP 403/429 even while verified Googlebot crawls normally.",
+          "Do NOT weaken storefront security or whitelist Googlebot blindly based only on this audit. Re-run with lower concurrency or verify directly in Search Console.",
+        ],
+        webflow: [
+          "Check affected URLs in Google Search Console URL Inspection and Crawl Stats first.",
+          "If using Cloudflare or another reverse proxy in front of Webflow, inspect firewall event logs by timestamp before changing any bot rules.",
+        ],
+        wix: [
+          "Verify the affected URLs in Google Search Console URL Inspection to confirm Googlebot access.",
+          "Inspect CDN/rate-limit events only if Search Console reports Googlebot crawl errors.",
+        ],
+        developer: [
+          "First verify whether verified Googlebot is affected using Google Search Console → URL Inspection and Crawl Stats.",
+          "Correlate the crawl timestamp and requested URL against CDN/WAF/origin logs (Cloudflare, AWS WAF, Nginx, Shopify) to distinguish rate limiting (429) from access rules (403) or network timeouts.",
+          "Never recommend or apply blind Googlebot allowlist changes based solely on Reigel Crawler outcomes. If you wish to allow Reigel audits, permit only authenticated/verified audit traffic or reduce crawl rate.",
+        ],
+      },
+      verifySteps: [
+        "Confirm live HTTP 200 status for verified Googlebot in Google Search Console URL Inspection.",
+        "Re-run the Reigel Website Audit and confirm the URL moves from Fetch-Refused to Readable 2xx.",
+      ],
+    });
+  }
+
+  if (primaryKey.includes("PARSE_OR_RENDER_INCOMPLETE")) {
+    return finalize({
+      whatIsWrong: `Observed: ${input.evidence?.trim() || "The URL returned HTTP 200 without parseable HTML document elements."} Missing title, meta description, and H1 alerts were intentionally skipped to avoid false positives.`,
+      whyItMatters:
+        "Empty, non-HTML, or incompletely rendered responses cannot be reliably checked for on-page metadata.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "10 mins",
+      platformSteps: {
+        wordpress: ["Open the URL in a browser and click View Page Source to confirm valid HTML renders.", "Verify caching/minification plugins are not serving an empty body."],
+        shopify: ["Open the URL in a browser and confirm it is an HTML storefront page rather than a JSON/endpoint or empty template."],
+        webflow: ["Open the URL in a browser and check View Page Source to confirm full HTML renders."],
+        wix: ["Open the URL in a browser and verify the page loads complete content."],
+        developer: ["Inspect response Content-Type and raw HTML bytes with curl -i.", "Ensure non-HTML endpoints are excluded from sitemaps and HTML routes emit valid <html>/<head>/<body> markup."],
+      },
+      verifySteps: ["Confirm valid HTML renders cleanly and re-run the Website Audit."],
+    });
+  }
+
   if (primaryKey.includes("ROBOTS_TXT_BLOCKED")) {
     const evidence = input.evidence?.trim() || input.summary?.trim() || "The crawl matched this URL to a robots.txt Disallow rule.";
     return finalize({

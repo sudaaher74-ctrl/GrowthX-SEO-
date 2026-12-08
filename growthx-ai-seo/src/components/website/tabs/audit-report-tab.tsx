@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, Download, FileSpreadsheet, FileText, Loader2, Printer, X } from "lucide-react";
+import { Check, ChevronDown, Copy, Download, FileSpreadsheet, FileText, Loader2, Printer, X } from "lucide-react";
 import { ActionButton, Panel, Pill, StatusNote, relativeTime } from "@/components/ui/console";
 import { api, type WebsiteAuditReport } from "@/lib/api-client";
 import { auditReportFilename, auditToCsv, auditToMarkdown, pageRows, severityWord } from "@/lib/audit-report";
@@ -49,6 +49,17 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
   const data: WebsiteAuditReport | undefined = report.data ?? saved.data ?? undefined;
 
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  const copyUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(url);
+      window.setTimeout(() => setCopiedUrl((c) => (c === url ? null : c)), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   const printReport = (r: WebsiteAuditReport) => {
     openPrintHtmlWindow(renderAuditExecutivePrintHtml(r, isWhiteLabeled ? whiteLabel : null));
@@ -120,54 +131,153 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
         )}
       </Panel>
 
-      {data && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Health Score</p>
-            <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
-              {data.facts.site?.healthScore != null ? `${data.facts.site.healthScore}/100` : "—"}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-500">{data.facts.site?.domain || "Crawled site"}</p>
-          </div>
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="search">
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Pages Audited</p>
-            <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
-              {data.facts.pages ? data.facts.pages.read.toLocaleString("en-US") : "—"}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-500">
-              {data.facts.pages
-                ? (data.facts.pages.blocked ?? 0) > 0
-                  ? `${(data.facts.pages.attempted ?? data.facts.pages.read).toLocaleString("en-US")} attempted · ${(data.facts.pages.blocked ?? 0).toLocaleString("en-US")} blocked · ${data.facts.pages.broken} errors`
-                  : `${data.facts.pages.broken} broken · ${data.facts.pages.slow} slow (>1s)`
-                : "Crawl required"}
-            </p>
-          </div>
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Critical &amp; High Issues</p>
-            <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
-              {((data.facts.problemsBySeverity.CRITICAL ?? 0) + (data.facts.problemsBySeverity.HIGH ?? 0)).toLocaleString("en-US")}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-500">
-              {data.facts.problems.length + data.facts.moreProblems} total issue groups found
-            </p>
-          </div>
-          <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="ai">
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Schema &amp; Visibility</p>
-            <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
-              {data.facts.pages ? data.facts.pages.withGoogleDetails.toLocaleString("en-US") : "—"}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-500">
-              {data.facts.pages
-                ? `pages with schema · ${data.facts.pages.hiddenFromGoogle} non-indexable (crawl)`
-                : "Not measured"}
-            </p>
-          </div>
-        </div>
-      )}
+      {data && (() => {
+        const healthSuppressed = data.facts.health?.status === "INSUFFICIENT_DATA" || data.facts.site?.healthScore == null;
+        const r = data.facts.reconciliation;
+        const s = data.facts.scope;
+        return (
+          <>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Health Score</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
+                  {healthSuppressed ? "Insufficient data" : `${data.facts.site?.healthScore}/100`}
+                </p>
+                <p className="mt-1 text-[11px] text-brand-500">
+                  {healthSuppressed
+                    ? "Suppressed — too few readable pages"
+                    : data.facts.site?.domain || "Crawled site"}
+                </p>
+              </div>
+              <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="search">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Readable Pages (2xx)</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
+                  {data.facts.pages ? data.facts.pages.read.toLocaleString("en-US") : "—"}
+                </p>
+                <p className="mt-1 text-[11px] text-brand-500">
+                  {data.facts.pages
+                    ? `${(data.facts.pages.attempted ?? data.facts.pages.read).toLocaleString("en-US")} attempted${(data.facts.pages.blocked ?? 0) > 0 ? ` · ${(data.facts.pages.blocked ?? 0).toLocaleString("en-US")} fetch-refused` : ""} · ${data.facts.pages.broken} errors`
+                    : "Crawl required"}
+                </p>
+              </div>
+              <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">SEO Critical &amp; High</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
+                  {((data.facts.problemsBySeverity.CRITICAL ?? 0) + (data.facts.problemsBySeverity.HIGH ?? 0)).toLocaleString("en-US")}
+                </p>
+                <p className="mt-1 text-[11px] text-brand-500">
+                  {data.facts.problems.length + data.facts.moreProblems} issue groups
+                  {(data.facts.crawlAccessIssuesCount ?? 0) > 0
+                    ? ` · ${(data.facts.crawlAccessIssuesCount ?? 0).toLocaleString("en-US")} fetch outcomes separate`
+                    : ""}
+                </p>
+              </div>
+              <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="ai">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Schema &amp; Crawl Signals</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
+                  {data.facts.pages ? data.facts.pages.withGoogleDetails.toLocaleString("en-US") : "—"}
+                </p>
+                <p className="mt-1 text-[11px] text-brand-500">
+                  {data.facts.pages
+                    ? `readable pages with schema · ${data.facts.pages.hiddenFromGoogle} non-indexable (crawl)`
+                    : "Not measured"}
+                </p>
+              </div>
+            </div>
+
+            {(s || r) && (
+              <Panel
+                title="Audit Scope, Crawler Identity &amp; Population Reconciliation"
+                subtitle="Directly observed from a single crawl run. Crawl fetch failures reflect Reigel Crawler only — not verified Googlebot."
+                actions={<Pill tone="good">Observed · Measured</Pill>}
+                padded
+              >
+                {s && (
+                  <div className="grid grid-cols-1 gap-3 text-[12px] text-brand-700 md:grid-cols-2">
+                    <div className="space-y-1">
+                      <p><span className="font-semibold text-brand-950">Crawl Run ID:</span> <code className="font-mono text-[11px]">{s.crawlJobId ?? "—"}</code></p>
+                      <p><span className="font-semibold text-brand-950">Crawled At:</span> {s.crawledAt ? new Date(s.crawledAt).toLocaleString() : "—"}</p>
+                      <p><span className="font-semibold text-brand-950">Crawler Identity:</span> {s.crawlerIdentity}</p>
+                      <p><span className="font-semibold text-brand-950">Render Mode:</span> {s.renderMode.replace(/_/g, " ")}{s.renderedPages > 0 ? ` (${s.renderedPages.toLocaleString()} JS-rendered)` : ""}</p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        <Pill tone={s.searchConsoleConnected ? "good" : "warn"}>
+                          Search Console: {s.searchConsoleConnected ? "Connected" : "Not Connected"}
+                        </Pill>
+                        <Pill tone={s.analyticsConnected ? "good" : "warn"}>
+                          Analytics (GA4): {s.analyticsConnected ? "Connected" : "Not Connected"}
+                        </Pill>
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed text-brand-600">
+                        Rankings, traffic, conversions, and Googlebot crawl/indexing status are not measured unless Search Console and Analytics are connected.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {r && (
+                  <div className="mt-3 border-t border-brand-200/70 pt-3">
+                    <div className="grid grid-cols-2 gap-2 text-[11.5px] sm:grid-cols-4 lg:grid-cols-6">
+                      <div className="rounded-lg border border-brand-200/70 bg-surface-2 px-2.5 py-2">
+                        <span className="block text-[10px] uppercase text-brand-400">Discovered</span>
+                        <span className="font-mono font-bold text-brand-950">{r.discovered.toLocaleString()}</span>
+                      </div>
+                      <div className="rounded-lg border border-brand-200/70 bg-surface-2 px-2.5 py-2">
+                        <span className="block text-[10px] uppercase text-brand-400">Attempted</span>
+                        <span className="font-mono font-bold text-brand-950">{r.attempted.toLocaleString()}</span>
+                      </div>
+                      <div className="rounded-lg border border-brand-200/70 bg-surface-2 px-2.5 py-2">
+                        <span className="block text-[10px] uppercase text-brand-400">Readable 2xx</span>
+                        <span className="font-mono font-bold text-success-700">{r.successful.toLocaleString()}</span>
+                      </div>
+                      <div className="rounded-lg border border-brand-200/70 bg-surface-2 px-2.5 py-2">
+                        <span className="block text-[10px] uppercase text-brand-400">Fetch-Refused</span>
+                        <span className="font-mono font-bold text-warning-700">{r.blocked.toLocaleString()}</span>
+                      </div>
+                      <div className="rounded-lg border border-brand-200/70 bg-surface-2 px-2.5 py-2">
+                        <span className="block text-[10px] uppercase text-brand-400">HTTP Errors</span>
+                        <span className="font-mono font-bold text-error-700">{r.errored.toLocaleString()}</span>
+                      </div>
+                      <div className="rounded-lg border border-brand-200/70 bg-surface-2 px-2.5 py-2">
+                        <span className="block text-[10px] uppercase text-brand-400">Unreachable</span>
+                        <span className="font-mono font-bold text-brand-700">{r.unreachable.toLocaleString()}</span>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-[11px] text-brand-500">
+                      Reconciliation check: {r.successful.toLocaleString()} OK + {r.redirected.toLocaleString()} redirected + {r.blocked.toLocaleString()} fetch-refused + {r.errored.toLocaleString()} errors + {r.unreachable.toLocaleString()} unreachable = {r.attempted.toLocaleString()} attempted ({r.notFetched.toLocaleString()} discovered not fetched; {r.deduplicated.toLocaleString()} deduplicated; {r.canonicalized.toLocaleString()} canonicalized; {r.excludedFiles.toLocaleString()} non-HTML files excluded).
+                    </p>
+                  </div>
+                )}
+              </Panel>
+            )}
+
+            {data.facts.health && (
+              <Panel
+                title={
+                  data.facts.health.status === "INSUFFICIENT_DATA"
+                    ? "Health Score Suppressed — Insufficient Data"
+                    : `Health Score Calculation (${data.facts.health.score}/100)`
+                }
+                subtitle="Transparent formula, weights, denominator, and exclusions."
+                actions={<Pill tone={data.facts.health.status === "INSUFFICIENT_DATA" ? "warn" : "good"}>Observed · Methodology</Pill>}
+                padded
+              >
+                <p className="text-[12px] text-brand-700">
+                  {data.facts.health.insufficientDataReason || data.facts.health.note}
+                </p>
+                <p className="mt-2 font-mono text-[11px] text-brand-500">
+                  {data.facts.health.formula} · Scored {data.facts.health.pagesScored.toLocaleString()} of {data.facts.health.pagesAttempted.toLocaleString()} attempted ({data.facts.health.pagesExcluded.toLocaleString()} excluded) · Weights: Critical {data.facts.health.weights.CRITICAL}, High {data.facts.health.weights.HIGH}, Medium {data.facts.health.weights.MEDIUM}, Low {data.facts.health.weights.LOW} · Cap: {data.facts.health.maxPenaltyPerUrl}/URL
+                </p>
+              </Panel>
+            )}
+          </>
+        );
+      })()}
 
       {data?.facts.pages && (
         <StatusNote tone="info">
-          Measured crawl: {data.facts.pages.read.toLocaleString("en-US")} healthy pages fetched{(data.facts.pages.blocked ?? 0) > 0 ? ` (${(data.facts.pages.blocked ?? 0).toLocaleString("en-US")} blocked by WAF/rate-limit)` : ""}; {data.facts.pages.hiddenFromGoogle.toLocaleString("en-US")} flagged non-indexable by crawl checks (verify actual Google indexing in Search Console). The narrative and recommendations below are AI-generated; rely on the measured findings first.
+          Observed crawl (Reigel Crawler — not verified Googlebot): {data.facts.pages.read.toLocaleString("en-US")} readable 2xx pages fetched out of {(data.facts.pages.attempted ?? data.facts.pages.read).toLocaleString("en-US")} attempted{(data.facts.pages.blocked ?? 0) > 0 ? ` (${(data.facts.pages.blocked ?? 0).toLocaleString("en-US")} fetch-refused; cause unconfirmed — check Search Console before changing firewall settings)` : ""}; {data.facts.pages.hiddenFromGoogle.toLocaleString("en-US")} crawl-level non-indexable signals. Sections below are labeled Observed, Inferred, Recommended, or Illustrative.
         </StatusNote>
       )}
 
@@ -183,11 +293,11 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
 
       {data?.analysis && (
         <>
-          <Panel title="Summary" padded>
+          <Panel title="Summary" actions={<Pill tone="warn">Inferred · AI Synthesis</Pill>} padded>
             <p className="text-[13px] leading-relaxed text-brand-950">{data.analysis.summary || "No summary returned."}</p>
             {data.analysis.scoreExplained && (
               <p className="mt-2 text-[12px] text-brand-600">
-                <span className="font-semibold text-brand-950">Your health score{data.facts.site?.healthScore != null ? ` (${data.facts.site.healthScore}/100)` : ""}: </span>
+                <span className="font-semibold text-brand-950">Score note{data.facts.health?.status !== "INSUFFICIENT_DATA" && data.facts.site?.healthScore != null ? ` (${data.facts.site.healthScore}/100)` : " (Insufficient data)"}: </span>
                 {data.analysis.scoreExplained}
               </p>
             )}
@@ -203,19 +313,26 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             </Panel>
           )}
 
-          <Panel title={`What to fix (${data.analysis.fixes.length})`} subtitle="Most important first" padded>
+          <Panel title={`What to fix (${data.analysis.fixes.length})`} subtitle="Most important first" actions={<Pill tone="info">Recommended Actions</Pill>} padded>
             <ol className="space-y-3">
               {data.analysis.fixes.map((f, i) => (
                 <li key={`${f.title}-${i}`} className="rounded-xl border p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[11px] text-brand-400">{i + 1}</span>
                     <p className="text-[13px] font-semibold text-brand-950">{f.title}</p>
+                    <Pill tone="info">Recommended</Pill>
                     <Pill tone={PRIORITY_TONE[f.priority]}>{f.priority}</Pill>
                     <Pill tone={f.whoCanFix === "you" ? "good" : "info"}>{f.whoCanFix === "you" ? "You can fix this" : "Needs your web developer"}</Pill>
                     <span className="ml-auto text-[11px] text-brand-400">
-                      {f.pages ? `${f.pages} page${f.pages === 1 ? "" : "s"} · ` : ""}Effort: {f.effort}
+                      {f.pages ? `${f.pages.toLocaleString()} page${f.pages === 1 ? "" : "s"} · ` : ""}Effort: {f.effort}
                     </span>
                   </div>
+                  {f.prerequisites && f.prerequisites.length > 0 && (
+                    <div className="mt-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-[11.5px] text-warning-700">
+                      <span className="font-semibold">Verify first (Prerequisite): </span>
+                      {f.prerequisites.join(" · ")}
+                    </div>
+                  )}
                   {f.whatIsWrong && (
                     <p className="mt-2 text-[12px] text-brand-600">
                       <span className="font-semibold text-brand-950">What&apos;s wrong: </span>
@@ -316,42 +433,78 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
       )}
 
       {data && data.facts.problems.length > 0 && (
-        <Panel title={`Every problem found (${data.facts.problems.length + data.facts.moreProblems})`} subtitle="Open one to see why it matters, what to do and example pages">
+        <Panel
+          title={`Every problem found (${data.facts.problems.length + data.facts.moreProblems})`}
+          subtitle="Open any group to inspect full untruncated URLs, crawl evidence, severity rationale, and recommended actions."
+          actions={<Pill tone="good">Observed / Inferred</Pill>}
+        >
           <div className="divide-y">
-            {data.facts.problems.map((p) => (
-              <details key={p.issueType + p.title} className="group px-4 py-3">
-                <summary className="flex cursor-pointer list-none items-center gap-3">
-                  <Pill tone={p.severity === "CRITICAL" ? "bad" : p.severity === "HIGH" ? "warn" : "default"}>{severityWord(p.severity)}</Pill>
-                  <span className="flex-1 text-[12.5px] font-semibold text-brand-950">{p.title}</span>
-                  <ChevronDown size={13} className="text-brand-400 transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="mt-2 space-y-1 text-[12px] text-brand-600">
-                  <p>
-                    <span className="font-semibold text-brand-950">Why it matters: </span>
-                    {p.why}
-                  </p>
-                  <p>
-                    <span className="font-semibold text-brand-950">What to do: </span>
-                    {p.action}
-                  </p>
-                  {p.exampleUrls.length > 0 && (
-                    <ul className="list-disc pl-5 text-[11.5px] text-brand-500">
-                      {p.exampleUrls.map((u) => (
-                        <li key={u}>
-                          {/^https?:\/\//.test(u) ? (
-                            <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                              {u}
-                            </a>
-                          ) : (
-                            u
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </details>
-            ))}
+            {data.facts.problems.map((p) => {
+              const allUrls = p.fullUrls && p.fullUrls.length > 0 ? p.fullUrls : p.exampleUrls;
+              return (
+                <details key={p.issueType + p.title} className="group px-4 py-3">
+                  <summary className="flex cursor-pointer list-none items-center gap-2.5">
+                    <Pill tone={p.severity === "CRITICAL" ? "bad" : p.severity === "HIGH" ? "warn" : "default"}>{severityWord(p.severity)}</Pill>
+                    <Pill tone={p.epistemicClass === "INFERRED" ? "warn" : "good"}>
+                      {p.epistemicClass === "INFERRED" ? "Inferred cause" : "Observed"}
+                    </Pill>
+                    <span className="flex-1 text-[12.5px] font-semibold text-brand-950">{p.title}</span>
+                    <ChevronDown size={13} className="text-brand-400 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-2 space-y-1.5 text-[12px] text-brand-600">
+                    {p.evidence && (
+                      <p className="rounded-lg bg-surface-2 px-2.5 py-1.5 font-mono text-[11px] text-brand-800 break-words">
+                        <span className="font-semibold text-brand-950">Captured evidence: </span>
+                        {p.evidence}
+                      </p>
+                    )}
+                    {p.severityRationale && (
+                      <p className="text-[11.5px] text-brand-500">
+                        <span className="font-semibold text-brand-700">Severity rationale: </span>
+                        {p.severityRationale}
+                      </p>
+                    )}
+                    <p>
+                      <span className="font-semibold text-brand-950">Why it matters: </span>
+                      {p.why}
+                    </p>
+                    <p>
+                      <span className="font-semibold text-brand-950">Recommended action: </span>
+                      {p.action}
+                    </p>
+                    {allUrls.length > 0 && (
+                      <div className="pt-1">
+                        <p className="text-[11px] font-semibold text-brand-700">
+                          Full affected URLs (showing {allUrls.length} of {p.pages.toLocaleString()} — click copy or open):
+                        </p>
+                        <ul className="mt-1 space-y-1 text-[11px] font-mono text-brand-600">
+                          {allUrls.map((u) => (
+                            <li key={u} className="flex items-start justify-between gap-2 rounded border border-brand-200/60 bg-surface-2/60 px-2 py-1">
+                              {/^https?:\/\//.test(u) ? (
+                                <a href={u} target="_blank" rel="noopener noreferrer" className="break-all text-accent-700 hover:underline">
+                                  {u}
+                                </a>
+                              ) : (
+                                <span className="break-all">{u}</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => copyUrl(u)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded border border-brand-200 bg-surface-1 px-1.5 py-0.5 text-[10px] font-sans font-semibold text-brand-700 hover:bg-brand-100 cursor-pointer"
+                                title="Copy full URL"
+                              >
+                                {copiedUrl === u ? <Check size={10} className="text-success-600" /> : <Copy size={10} />}
+                                <span>{copiedUrl === u ? "Copied" : "Copy"}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </details>
+              );
+            })}
             {data.facts.moreProblems > 0 && (
               <p className="px-4 py-3 text-[11.5px] text-brand-400">…and {data.facts.moreProblems} smaller problems, listed in the Problems to fix tab.</p>
             )}
