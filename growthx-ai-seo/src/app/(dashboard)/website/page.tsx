@@ -34,6 +34,7 @@ import { PageXrayDrawer } from "@/components/website/page-xray-drawer";
 import { RootCauseSimulator } from "@/components/website/root-cause-simulator";
 import { CrawlDiffRibbon } from "@/components/website/crawl-diff-ribbon";
 
+import { computeCrawlSummary } from "@/lib/crawl-summary";
 import type { WebsiteTabId as TabId } from "@/components/website/tabs/tab-id";
 
 function WebsiteAuditClient() {
@@ -108,6 +109,27 @@ function WebsiteAuditClient() {
   const totalPages = crawlPageTotal(crawl.data?.pagesCrawled, pages.data?.meta.total, allPages.length);
   const qualityDiagnostics = crawl.data?.qualityDiagnostics ?? issues.data?.meta?.qualityDiagnostics ?? null;
   const historyRuns = history.data ?? [];
+
+  const effectiveHealthScore = useMemo(() => {
+    if (allPages.length === 0) return crawl.data?.healthScore ?? null;
+    const summary = computeCrawlSummary({
+      pages: allPages.map((p) => ({
+        url: p.url,
+        statusCode: p.statusCode,
+        indexability: p.indexability ?? null,
+        canonicalUrl: p.canonicalUrl ?? null,
+        blockedSuspected: p.blockedSuspected ?? null,
+        jsRequired: p.jsRequired ?? null,
+      })),
+      issues: allIssues.map((i) => ({
+        issueType: i.issueType,
+        severity: i.severity,
+        confidence: i.confidence ?? null,
+        affectedUrl: i.affectedUrl,
+      })),
+    });
+    return summary.health.status === "INSUFFICIENT_DATA" ? null : summary.health.score;
+  }, [allPages, allIssues, crawl.data?.healthScore]);
 
   // Duration computation
   const crawlDuration = useMemo(() => {
@@ -490,7 +512,7 @@ function WebsiteAuditClient() {
           <div className="space-y-5">
             <RootCauseSimulator
               issues={allIssues}
-              currentHealthScore={crawl.data?.healthScore ?? null}
+              currentHealthScore={effectiveHealthScore}
               totalPages={totalPages}
             />
             <IssuesTab

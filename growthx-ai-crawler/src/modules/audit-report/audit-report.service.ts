@@ -675,7 +675,33 @@ export class AuditReportService {
       orderBy: { createdAt: 'desc' },
       select: { id: true, report: true },
     });
-    return row ? { ...(row.report as unknown as WebsiteAuditReport), snapshotId: row.id } : null;
+    if (!row) return null;
+
+    const stored = row.report as unknown as WebsiteAuditReport;
+    const isStaleSchema =
+      !stored?.facts?.reconciliation ||
+      !stored?.facts?.scope ||
+      !stored?.facts?.health ||
+      (stored?.facts?.pages != null && stored.facts.pages.evaluatedForMetadata === undefined);
+
+    if (isStaleSchema && typeof this.prisma.project?.findUnique === 'function') {
+      try {
+        const freshFacts = await this.gatherFacts(projectId);
+        if (freshFacts.site) {
+          const safeAnalysis = stored.analysis ? groundAuditAnalysis(stored.analysis, freshFacts) : null;
+          return {
+            ...stored,
+            snapshotId: row.id,
+            facts: freshFacts,
+            analysis: safeAnalysis,
+          };
+        }
+      } catch (err) {
+        this.logger.warn(`[${projectId}] failed to re-hydrate stale snapshot ${row.id}: ${(err as Error).message}`);
+      }
+    }
+
+    return { ...stored, snapshotId: row.id };
   }
 
   /** Renders the latest (or freshly generated) Website Audit as a boardroom A4 PDF via Playwright Chromium. */
