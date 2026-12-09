@@ -23,8 +23,40 @@ export const DEFAULT_CRAWL_LIMITS: CrawlLimits = {
   maxDepth: Number(process.env.CRAWL_MAX_DEPTH || 10),
   maxDurationMs: Number(process.env.CRAWL_MAX_DURATION_MS || 30 * 60 * 1000),
   maxRenderedPages: Number(process.env.CRAWL_MAX_RENDERED_PAGES || 100),
-  concurrency: Number(process.env.CRAWL_CONCURRENCY || 5),
+  concurrency: Number(process.env.CRAWL_CONCURRENCY || 3),
 };
+
+const MAX_GLOBAL_CRAWL_CONCURRENCY = Number(process.env.MAX_GLOBAL_CRAWL_CONCURRENCY || 12);
+let activeGlobalFetches = 0;
+const globalWaiters: Array<() => void> = [];
+
+async function withGlobalCrawlSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeGlobalFetches >= MAX_GLOBAL_CRAWL_CONCURRENCY) {
+    await new Promise<void>((resolve) => globalWaiters.push(resolve));
+  }
+  activeGlobalFetches++;
+  try {
+    return await fn();
+  } finally {
+    activeGlobalFetches = Math.max(0, activeGlobalFetches - 1);
+    const next = globalWaiters.shift();
+    if (next) next();
+  }
+}
+
+const SKIPPED_DISCOVERY_PARAM_RE = /^(?:service|location|sort|sort_by|brand|category|variant|filter.*|utm_.*|gclid|fbclid)$/i;
+
+function isDiscoveryParameterVariant(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const key of parsed.searchParams.keys()) {
+      if (SKIPPED_DISCOVERY_PARAM_RE.test(key)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export interface CrawledPage {
   url: string;
@@ -42,12 +74,18 @@ export interface CrawledPage {
   extracted?: ExtractedPage;
   fetchFailed: boolean;
   fetchErrorKind?: string;
+  failureCode?: string;
+  attemptRecords?: FetchOutcome['attemptRecords'];
+  ttfbMs?: number;
   responseTimeMs: number;
   headers: Record<string, string>;
 }
 
 export interface CrawlReport {
   startUrl: string;
+  crawlStartedAt: string;
+  crawlFinishedAt: string;
+  parameterVariantsSkipped: number;
   pages: CrawledPage[];
   findings: Finding[];
   summary: CrawlSummary;
@@ -109,6 +147,7 @@ export class CrawlEngine {
     const canonicalizedURLs = new Map<string, string>();
     const discoveredNotCrawled: Array<{ url: string; reason: string }> = [];
     const discoveredNotCrawledSeen = new Set<string>();
+    let parameterVariantsSkipped = 0;
 
     const recordDiscoveredNotCrawled = (url: string, reason: string) => {
       const key = `${url}::${reason}`;
@@ -122,6 +161,12 @@ export class CrawlEngine {
       const normalized = normalizeUrl(url, { trailingSlash });
       if (!normalized) {
         recordDiscoveredNotCrawled(url, 'invalid URL');
+        return false;
+      }
+
+      if (isDiscoveryParameterVariant(normalized)) {
+        parameterVariantsSkipped++;
+        recordDiscoveredNotCrawled(url, 'parameter variant skipped');
         return false;
       }
 
@@ -388,6 +433,9 @@ export class CrawlEngine {
 
     return {
       startUrl,
+      crawlStartedAt: new Date(startedAt).toISOString(),
+      crawlFinishedAt: new Date().toISOString(),
+      parameterVariantsSkipped,
       pages,
       findings,
       summary,
@@ -418,7 +466,7 @@ export class CrawlEngine {
 
     // Rendering is budgeted, because a browser page is the expensive resource.
     const renderAllowed = renderedSoFar < this.limits.maxRenderedPages;
-    const outcome = await this.fetcher.fetch(entry.url, { renderAllowed });
+    const outcome = await withGlobalCrawlSlot(() => this.fetcher.fetch(entry.url, { renderAllowed }));
 
     if ((outcome.statusCode === 429 || outcome.statusCode === 503) && outcome.headers['retry-after']) {
       this.limiter.backOff(host, 1, Number(outcome.headers['retry-after']));
@@ -459,6 +507,9 @@ export class CrawlEngine {
       extracted,
       fetchFailed: Boolean(outcome.error),
       fetchErrorKind: outcome.error?.kind,
+      failureCode: outcome.failureCode ?? outcome.error?.failureCode,
+      attemptRecords: outcome.attemptRecords,
+      ttfbMs: outcome.ttfbMs,
       responseTimeMs: outcome.totalMs,
       headers: outcome.headers,
     };

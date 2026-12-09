@@ -1,0 +1,69 @@
+{
+  "fixtures": [
+    {
+      "id": "brandkettle",
+      "domain": "brandkettle.co.in",
+      "type": "test_site",
+      "homepageUrl": "https://brandkettle.co.in/",
+      "homepageTitle": "Brand Kettle | Packaging & Branding Studio",
+      "coveragePct": 83,
+      "homepageFailed": true,
+      "navUrls": ["/about", "/services", "/work"],
+      "oldScore": 72,
+      "notes": "Transient crawler timeout caused false unreachable homepage, dead sitemap /about & /services, and orphan findings."
+    },
+    {
+      "id": "milquufresh",
+      "domain": "milquufresh.in",
+      "type": "test_site",
+      "homepageUrl": "https://milquufresh.in/",
+      "businessModel": "Dairy Retail & Delivery",
+      "cartRobots": "index, follow, noindex, nofollow",
+      "noindexCommercial": ["/product/buffalo-milk-pouch", "/glass-bottle-milk-delivery"],
+      "oldScore": 23,
+      "notes": "Cart noindex rated High while commercial product pages with noindex were Low; MEDIUM items showed High weight-8 rationale."
+    },
+    {
+      "id": "aivaenterprises",
+      "domain": "aivaenterprises.com",
+      "type": "test_site",
+      "homepageUrl": "https://aivaenterprises.com/",
+      "businessModel": "B2B Manufacturing & Export",
+      "productCount": 23,
+      "hasVisiblePrice": false,
+      "coveragePct": 89,
+      "homepageFailed": true,
+      "oldScore": 48,
+      "notes": "23 B2B quote-only products penalized with HIGH Offer schema; 23 false orphans while homepage failed."
+    },
+    {
+      "id": "osinterior",
+      "domain": "osinterior.in",
+      "type": "test_site",
+      "homepageUrl": "https://www.osinterior.in/",
+      "canonicalUrl": "https://osinterior.in/",
+      "parameterizedContactCount": 19,
+      "oldScore": 85,
+      "notes": "www vs apex canonical marked 53/55 pages non-indexable yet scored A (85); 19 ?location= contact URLs crawled."
+    },
+    {
+      "id": "beupros",
+      "domain": "www.beupros.com",
+      "type": "test_site",
+      "homepageUrl": "https://www.beupros.com/",
+      "homepageTitle": "Beupros | Premium Men's Grooming, Beard Care & Lifestyle Accessories",
+      "titleLength": 71,
+      "jsonLdCoveragePct": 0,
+      "duplicateFooterTargets": ["/shop"],
+      "bareSocialLinks": ["https://facebook.com", "https://instagram.com/"],
+      "coveragePct": 72,
+      "oldScore": 64,
+      "notes": "243-word pages flagged thin; footer links all pointed to /shop; 0% JSON-LD."
+    },
+    { "id": "control_1", "domain": "example-static-blog.org", "type": "healthy_control", "coveragePct": 100, "nonIndexablePct": 0 },
+    { "id": "control_2", "domain": "example-local-clinic.com", "type": "healthy_control", "coveragePct": 100, "nonIndexablePct": 0 },
+    { "id": "control_3", "domain": "example-b2b-saas.io", "type": "healthy_control", "coveragePct": 100, "nonIndexablePct": 0.02 },
+    { "id": "control_4", "domain": "example-d2c-store.com", "type": "healthy_control", "coveragePct": 100, "nonIndexablePct": 0.04 },
+    { "id": "control_5", "domain": "example-architecture.studio", "type": "healthy_control", "coveragePct": 100, "nonIndexablePct": 0 }
+  ]
+}

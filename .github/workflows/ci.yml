@@ -11,6 +11,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '0 3 * * *'
 
 # Nothing here writes to the repository, so the token only needs to read it.
 permissions:
