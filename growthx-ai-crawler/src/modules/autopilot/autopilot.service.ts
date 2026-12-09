@@ -147,6 +147,7 @@ export class AutopilotService {
     domain: string;
     projectId?: string | null;
     forceRefresh?: boolean;
+    pageLimit?: number;
   }): Promise<AutopilotView> {
     const domain = websiteDomain(input.domain);
     if (!normaliseCandidate(domain)) throw new BadRequestException(`"${input.domain}" doesn't look like a website address.`);
@@ -196,6 +197,7 @@ export class AutopilotService {
       websiteId,
       tier,
       Boolean(input.forceRefresh),
+      input.pageLimit,
     );
 
     // Zero-touch full refresh: when explicitly requested on a project that already has
@@ -353,6 +355,7 @@ export class AutopilotService {
     websiteId: string,
     tier: 'founder_free' | 'starter' | 'growth' | 'agency',
     forceRefresh = false,
+    requestedPageLimit?: number,
   ): Promise<string | null> {
     const latest = await this.prisma.crawlJob.findFirst({
       where: { websiteId },
@@ -365,7 +368,7 @@ export class AutopilotService {
       return null;
     }
     const quota = this.resolveOptional(this.quotaService, SubscriptionQuotaService);
-    const pageLimit = quota ? quota.clampCrawlPageLimit(undefined, tier) : undefined;
+    const pageLimit = quota ? quota.clampCrawlPageLimit(requestedPageLimit, tier) : requestedPageLimit;
     return this.crawler.startCrawlJob(websiteId, {
       ...OWN_SITE_CRAWL,
       ...(pageLimit !== undefined ? { pageLimit } : {}),

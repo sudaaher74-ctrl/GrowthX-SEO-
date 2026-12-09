@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, Query, Req, UseGuards, BadRequestException, ForbiddenException, UnauthorizedException, NotFoundException, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, Query, Req, UseGuards, BadRequestException, ForbiddenException, UnauthorizedException, NotFoundException, HttpException, HttpStatus, Logger, Optional } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { JobStatus, } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
@@ -18,6 +18,8 @@ import { OrgContextService } from '../organizations/org-context.service';
 import { SubscriptionQuotaService } from '../organizations/subscription-quota.service';
 import { VerificationEngineService } from './verification-engine.service';
 import { UrlInventoryService } from './inventory/url-inventory.service';
+import { DiscoveryService } from './discovery/discovery.service';
+import { assertPublicUrl } from '../security/ssrf';
 import { crawlToShow, USABLE_CRAWL } from './crawl-selection';
 import { OWN_SCOPE, claimScope, websiteKey } from './website-scope';
 import {
@@ -86,6 +88,7 @@ export class CrawlController {
     private readonly verificationEngine: VerificationEngineService,
     private readonly urlInventory: UrlInventoryService,
     private readonly fetcherService: FetcherService,
+    @Optional() private readonly discoveryService?: DiscoveryService,
   ) {}
 
   /**
@@ -383,6 +386,79 @@ export class CrawlController {
     const { maxConcurrency, maxDepth, useSitemap } = body;
     const jobId = await this.crawlerService.startCrawlJob(website.id, { maxConcurrency, maxDepth, useSitemap, pageLimit });
     return { success: true, jobId, message: 'Crawl job initiated and dispatched to BullMQ distributed workers.' };
+  }
+
+  @Post('crawls/preflight-count')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Count discoverable pages (sitemap + homepage) before starting a crawl' })
+  async preflightCount(@Req() req: any, @Body() body: { domain?: string }) {
+    const raw = (body?.domain ?? '').trim().toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/^www\./, '')
+      .replace(/[/?#].*$/, '');
+    if (!raw || !raw.includes('.')) {
+      throw new BadRequestException('Please enter a valid website domain, e.g. yourwebsite.com');
+    }
+
+    const origin = `https://${raw}`;
+    assertPublicUrl(origin);
+
+    const freePageLimit = 500;
+    let planTier = 'founder_free';
+    let planCrawlLimit = freePageLimit;
+    try {
+      const orgId = req?.organizationId;
+      if (orgId) {
+        const tier = await this.quotaService.resolveTierForOrganization(orgId);
+        planTier = tier;
+        planCrawlLimit = this.quotaService.clampCrawlPageLimit(undefined, tier);
+      }
+    } catch {
+      // Fallback to default free tier limits
+    }
+
+    let estimatedPages = 1;
+    let sitemapCount = 0;
+    let homeLinkCount = 0;
+    let sampleUrls: string[] = [origin];
+    let timedOut = false;
+
+    if (this.discoveryService) {
+      const timeoutPromise = new Promise<'TIMEOUT'>((resolve) =>
+        setTimeout(() => resolve('TIMEOUT'), 12_000),
+      );
+      try {
+        const result = await Promise.race([
+          this.discoveryService.discoverSeeds(origin, { useSitemap: true, maxIndexDepth: 2 }),
+          timeoutPromise,
+        ]);
+        if (result === 'TIMEOUT') {
+          timedOut = true;
+        } else {
+          sitemapCount = result.urls.filter((u) => u.source === 'sitemap').length;
+          homeLinkCount = result.urls.filter((u) => u.source === 'homepage').length;
+          estimatedPages = Math.max(1, result.urls.length);
+          sampleUrls = result.urls.slice(0, 6).map((u) => u.url);
+        }
+      } catch (err) {
+        this.logger.warn(`Preflight page count failed for ${raw}: ${(err as Error).message}`);
+      }
+    }
+
+    return {
+      domain: raw,
+      origin,
+      estimatedPages,
+      sitemapCount,
+      homeLinkCount,
+      sitemapFound: sitemapCount > 0,
+      sampleUrls,
+      freePageLimit,
+      exceedsFreeLimit: estimatedPages > freePageLimit,
+      planTier,
+      planCrawlLimit,
+      timedOut,
+    };
   }
 
   @Get('crawls/:id')

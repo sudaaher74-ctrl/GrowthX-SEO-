@@ -1005,12 +1005,15 @@ export const api = {
 
                       
   // ── Voice Agent
+  preflightCrawlCount: (domain: string) =>
+    post<import("./api-types").PreflightCrawlCount>("/api/crawls/preflight-count", { domain }),
   autopilot: {
-    start: (domain: string, projectId?: string | null, options?: { forceRefresh?: boolean }) =>
+    start: (domain: string, projectId?: string | null, options?: { forceRefresh?: boolean; pageLimit?: number }) =>
       post<AutopilotRun>("/api/autopilot", {
         domain,
         projectId: projectId || undefined,
         ...(options?.forceRefresh ? { forceRefresh: true } : {}),
+        ...(options?.pageLimit !== undefined ? { pageLimit: options.pageLimit } : {}),
       }),
     latest: (projectId: string) => get<AutopilotRun | null>(`/api/autopilot/latest?projectId=${encodeURIComponent(projectId)}`),
     confirm: (runId: string, domains: string[]) => post<AutopilotRun>(`/api/autopilot/${runId}/confirm`, { domains }),

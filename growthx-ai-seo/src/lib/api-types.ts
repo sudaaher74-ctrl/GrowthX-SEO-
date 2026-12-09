@@ -3084,6 +3084,21 @@ export interface AuditScopeMetadata {
   analyticsConnected: boolean;
 }
 
+export interface PreflightCrawlCount {
+  domain: string;
+  origin: string;
+  estimatedPages: number;
+  sitemapCount: number;
+  homeLinkCount: number;
+  sitemapFound: boolean;
+  sampleUrls: string[];
+  freePageLimit: number;
+  exceedsFreeLimit: boolean;
+  planTier: string;
+  planCrawlLimit: number;
+  timedOut: boolean;
+}
+
 export interface CrawlerVsGooglebotRow {
   url: string;
   reigelCrawler: {
