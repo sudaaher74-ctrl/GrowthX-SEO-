@@ -151,9 +151,20 @@ export function computeIndexability(signals: IndexabilitySignals): IndexabilityR
   if (signals.canonicalUrl) {
     const canonical = normalizeUrl(signals.canonicalUrl);
     const self = normalizeUrl(signals.pageUrl);
+    const stripWwwHost = (u: string): string => {
+      try {
+        const parsed = new URL(u);
+        parsed.hostname = parsed.hostname.replace(/^www\./i, '');
+        return parsed.toString();
+      } catch {
+        return u;
+      }
+    };
     // An unparseable canonical is a signal we could not read, not one that
     // said no; it is reported as its own issue instead.
-    if (canonical && self && canonical !== self) {
+    // A bare www vs apex difference on the same registrable domain is a host
+    // consistency issue, not proof that the page is non-indexable.
+    if (canonical && self && canonical !== self && stripWwwHost(canonical) !== stripWwwHost(self)) {
       reasons.push({
         code: 'CANONICAL_POINTS_ELSEWHERE',
         evidence:

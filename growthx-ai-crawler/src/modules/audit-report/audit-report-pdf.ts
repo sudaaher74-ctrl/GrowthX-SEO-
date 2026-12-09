@@ -21,13 +21,30 @@ function auditGrade(
   score: number | null,
   status?: 'SCORED' | 'INSUFFICIENT_DATA',
   criticalCount = 0,
+  opts?: { coveragePct?: number | null; homepageFailed?: boolean; nonIndexablePct?: number | null },
 ): { letter: string; label: string } {
   if (status === 'INSUFFICIENT_DATA' || score == null) {
     return { letter: 'N/A', label: 'Insufficient Data' };
   }
-  if (score >= 90) return { letter: 'A+', label: `${score}/100 · Excellent` };
-  if (score >= 80) return { letter: 'A', label: `${score}/100 · Healthy` };
-  if (score >= 65) return { letter: 'B', label: `${score}/100 · Fixable Gaps` };
+  if (opts?.homepageFailed || (opts?.coveragePct != null && opts.coveragePct < 90)) {
+    return {
+      letter: 'Incomplete',
+      label: opts?.homepageFailed
+        ? 'Incomplete Crawl (Homepage Unreachable) — Grade Withheld'
+        : `Incomplete Crawl (${opts.coveragePct}% coverage) — Grade Withheld`,
+    };
+  }
+  const highNonIndexable = opts?.nonIndexablePct != null && opts.nonIndexablePct > 0.25;
+  if (score >= 90 && !highNonIndexable) return { letter: 'A+', label: `${score}/100 · Excellent` };
+  if (score >= 80 && !highNonIndexable) return { letter: 'A', label: `${score}/100 · Healthy` };
+  if (score >= 65) {
+    return {
+      letter: 'B',
+      label: highNonIndexable
+        ? `${score}/100 · Indexability Signals Need Review`
+        : `${score}/100 · Fixable Gaps`,
+    };
+  }
   if (score >= 50) return { letter: 'C', label: `${score}/100 · Needs Attention` };
   return {
     letter: 'D',
@@ -69,7 +86,7 @@ function renderAuditScopeHtml(report: WebsiteAuditReport): string {
       <div class="grid-2" style="margin-top:6px;">
         <div style="font-size:10.5px;color:rgb(30,41,59);">
           <div><strong>Crawl Run ID:</strong> <code>${escHtml(s.crawlJobId ?? 'Not recorded')}</code></div>
-          <div><strong>Crawl Timestamp:</strong> ${escHtml(s.crawledAt ? s.crawledAt.replace('T', ' ').slice(0, 19) + ' UTC' : 'Not recorded')}</div>
+          <div><strong>Crawl Completed:</strong> ${escHtml(s.crawledAt ? s.crawledAt.replace('T', ' ').slice(0, 19) + ' UTC' : 'Not recorded')}</div>
           <div><strong>Crawler Identity:</strong> ${escHtml(s.crawlerIdentity)}</div>
           <div><strong>Render Mode:</strong> ${escHtml(s.renderMode.replace(/_/g, ' '))}${s.renderedPages > 0 ? ` (${fmtNum(s.renderedPages)} JS-rendered pages)` : ''}</div>
         </div>
@@ -318,9 +335,18 @@ export function renderAuditExecutivePdfHtml(
   const score = facts.health?.status === 'INSUFFICIENT_DATA' ? null : (facts.site?.healthScore ?? null);
   const scoreStatus = facts.health?.status ?? (score == null ? 'INSUFFICIENT_DATA' : 'SCORED');
   const criticalCount = Number(facts.problemsBySeverity['CRITICAL'] ?? 0);
-  const grade = auditGrade(score, scoreStatus, criticalCount);
   const p = facts.pages;
   const r = facts.reconciliation;
+  const coveragePct =
+    r && r.attempted > 0
+      ? Math.round(((r.successful + r.redirected + r.errored) / r.attempted) * 100)
+      : null;
+  const nonIndexablePct =
+    r && r.indexableAssessed > 0 ? r.nonIndexable / r.indexableAssessed : null;
+  const grade = auditGrade(score, scoreStatus, criticalCount, {
+    coveragePct,
+    nonIndexablePct,
+  });
   const urgentCount =
     Number(facts.problemsBySeverity['CRITICAL'] ?? 0) + Number(facts.problemsBySeverity['HIGH'] ?? 0);
 

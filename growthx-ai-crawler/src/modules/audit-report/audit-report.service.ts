@@ -328,10 +328,14 @@ export class AuditReportService {
       this.groups.groupsForProject(projectId, { limit: 200 }),
       this.reportContext ? this.reportContext.buildForProject(projectId) : Promise.resolve(null),
       typeof (this.prisma as any).gscDailyMetric?.count === 'function'
-        ? (this.prisma as any).gscDailyMetric.count({ where: { projectId } }).catch(() => 0)
+        ? (this.prisma as any).gscDailyMetric
+            .count({ where: { projectId, OR: [{ clicks: { gt: 0 } }, { impressions: { gt: 0 } }] } })
+            .catch(() => 0)
         : Promise.resolve(0),
       typeof (this.prisma as any).ga4DailyMetric?.count === 'function'
-        ? (this.prisma as any).ga4DailyMetric.count({ where: { projectId } }).catch(() => 0)
+        ? (this.prisma as any).ga4DailyMetric
+            .count({ where: { projectId, sessions: { gt: 0 } } })
+            .catch(() => 0)
         : Promise.resolve(0),
     ]);
     const website = project?.websites[0];
@@ -641,6 +645,7 @@ export class AuditReportService {
           ...p,
           title: gate.titleOverride ?? p.title,
           severity: gate.severity,
+          severityRationale: severityRationaleFor(gate.severity, p.issueType),
           why: gate.whyOverride ?? p.why,
           action: gate.actionOverride ?? p.action,
         });
@@ -1203,6 +1208,12 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       const withGroundedStock = supportedInStockClaim
         ? groundedText
         : groundedText.replace(/\bin stock\b/gi, 'confirm current availability');
+      const withGroundedClaims = withGroundedStock
+        .replace(
+          /\b(?:cut|reduce|save|increase|boost|improve)\s+(?:[a-z]+\s+){0,3}by\s+(?:up\s+to\s+)?\d+%/gi,
+          (claim) => `[CONFIRM: ${claim}]`,
+        )
+        .replace(/\b(award[- ]winning|farm[- ]fresh\b[^.]{0,50}?\bdirectly to your doorstep)\b/gi, (claim) => `[CONFIRM: ${claim}]`);
       return expansionAreas.reduce((text, area) => {
         if (!area.trim()) return text;
         const escaped = area.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1210,7 +1221,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
         return matcher.test(text) && !/proposed expansion only/i.test(text)
           ? `PROPOSED EXPANSION ONLY — confirm service coverage with the owner before creating or publishing local content. ${text}`
           : text;
-      }, withGroundedStock);
+      }, withGroundedClaims);
     }
     if (Array.isArray(value)) return value.map(scrubUnsupportedPrices);
     if (value && typeof value === 'object') {

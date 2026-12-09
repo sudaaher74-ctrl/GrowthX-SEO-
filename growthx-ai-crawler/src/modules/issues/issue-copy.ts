@@ -293,12 +293,12 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     technical: 'HTML payload size exceeds performance threshold (> 2MB).',
   },
   THIN_CONTENT: {
-    title: '{n} pages have too little content to rank for anything',
-    cost: 'Google treats near-empty pages as low value, and having many of them can drag down the whole site',
+    title: '{n} pages have light body copy compared with peer templates',
+    cost: 'Pages with very light copy can miss buyer questions and commercial detail, even though Google has no fixed word-count rule',
     action:
-      "Add more useful detail to each page: what you offer, prices, areas you serve, photos and common customer questions. You can write this yourself",
+      "Review these pages against stronger pages of the same type and add useful specifics (scope, specs, FAQs, or local proof) where visitors need more detail",
     fixClass: FIX_CLASS.THIN_CONTENT ?? 'MANUAL',
-    technical: 'Page contains under 150 words of body content.',
+    technical: 'Main body copy is below the template-relative word baseline (advisory).',
   },
   URL_STRUCTURE_ISSUE: {
     title: '{n} page addresses are hard for people and Google to read',

@@ -288,6 +288,12 @@ export class GraphService {
       for (const [k, v] of nextEquity.entries()) equityMap.set(k, v);
     }
 
+    const homepageRow = pages.find((p) => this.isRootPath(p.url));
+    const homepageFailed = Boolean(
+      homepageRow && (homepageRow.statusCode == null || homepageRow.statusCode >= 400 || homepageRow.indexability === 'UNKNOWN'),
+    );
+    const suppressOrphanChecks = homepageFailed;
+
     const nodes: GraphNode[] = [];
     const orphanRecords: Array<{
       url: string;
@@ -319,7 +325,7 @@ export class GraphService {
 
       let isOrphan = false;
       let orphanClassification: GraphNode['orphanClassification'] = 'NONE';
-      if (uniqueRef === 0 && !isRoot && !isUtility && !isCanonicalizedAway && isIndexableCandidate) {
+      if (!suppressOrphanChecks && uniqueRef === 0 && !isRoot && !isUtility && !isCanonicalizedAway && isIndexableCandidate) {
         isOrphan = true;
         orphanClassification = crawlComplete ? 'CONFIRMED_IN_SCOPE' : 'POSSIBLE_INCOMPLETE_CRAWL';
         if (!crawlComplete) possibleOrphanPages.push(p.url);

@@ -229,11 +229,11 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
       sourceField: 'extracted.title',
     }));
   } else if (extracted.titleLength > 65) {
-    findings.push(content('LONG_TITLE', extracted.titleLength > 80 ? 'MEDIUM' : 'LOW', 'LIKELY', url, {
-      description: `Title is ${extracted.titleLength} characters, beyond the ~60 that fit in a result.`,
-      explanation: 'Google truncates titles at roughly 600 pixels.',
-      impact: 'A cut-off title reads awkwardly in results and can cost click-through.',
-      recommendation: 'Shorten to under 60 characters with the important words first.',
+    findings.push(content('LONG_TITLE', 'LOW', 'LIKELY', url, {
+      description: `Title is ${extracted.titleLength} characters (estimated ~${Math.round(extracted.titleLength * 9.5)} px vs ~580–600 px SERP display width).`,
+      explanation: 'Google truncates titles in search results based on pixel width (~580–600 px), not a fixed character limit.',
+      impact: 'A long title may be truncated in results if key words appear near the end.',
+      recommendation: 'Keep the most important keywords within the first ~580 px (~55–65 characters depending on letter width).',
       evidence: `"${extracted.title}" (${extracted.titleLength} characters)`,
       sourceField: 'extracted.title',
     }));
@@ -327,11 +327,11 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
   // Suppressed for a page in a duplicate cluster: the defect there is
   // duplication, reported once for the cluster, not thinness on each copy.
   if (searchContent && extracted.wordCount < THIN_CONTENT_WORDS && !input.duplicateCluster) {
-    findings.push(content('THIN_CONTENT', 'MEDIUM', 'LIKELY', url, {
-      description: `Page has ${extracted.wordCount} words of main content.`,
-      explanation: `Below roughly ${THIN_CONTENT_WORDS} words there is usually not enough substance to answer a query fully.`,
-      impact: 'Thin pages rank poorly and are rarely cited by AI answer engines.',
-      recommendation: 'Expand the page with material that answers what a visitor actually came to find out.',
+    findings.push(content('THIN_CONTENT', 'LOW', 'LIKELY', url, {
+      description: `Page has ${extracted.wordCount} words of main content (below the ${THIN_CONTENT_WORDS}-word advisory baseline).`,
+      explanation: 'Google has no minimum word-count requirement, but pages with very light body copy relative to comparable templates may miss key buyer details.',
+      impact: 'Visitors may leave if product specs, scope, pricing context, or answers are missing.',
+      recommendation: 'Review against top-performing pages of the same template and add missing buyer-relevant details where needed.',
       evidence: `${extracted.wordCount} words in main content, ${extracted.bodyWordCount} including navigation, header and footer.`,
       sourceField: 'extracted.wordCount',
     }));
@@ -478,6 +478,71 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
       evidence: nofollowInternals.slice(0, 5).map((l) => l.absoluteUrl).join(', '),
       sourceField: 'extracted.internalLinks',
       dedupKey: `${url}::INTERNAL_NOFOLLOW_LEAK`,
+      aiFixAvailable: false,
+    });
+  }
+
+  // 4b. Placeholder / Duplicate-Target Footer or Navigation Links (e.g., Privacy/Terms/Careers all pointing to /shop)
+  const navFooterByTarget = new Map<string, Set<string>>();
+  for (const link of extracted.internalLinks) {
+    if (link.location !== 'footer' && link.location !== 'navigation') continue;
+    const anchor = link.anchorText.replace(/\s+/g, ' ').trim();
+    if (!anchor || anchor.length < 2) continue;
+    try {
+      const targetPath = new URL(link.absoluteUrl).pathname;
+      if (targetPath === '/' || targetPath === '') continue;
+      const set = navFooterByTarget.get(link.absoluteUrl) ?? new Set<string>();
+      set.add(anchor.toLowerCase());
+      navFooterByTarget.set(link.absoluteUrl, set);
+    } catch {
+      continue;
+    }
+  }
+  const duplicateTargets = [...navFooterByTarget.entries()].filter(([, labels]) => labels.size >= 3);
+  if (duplicateTargets.length > 0) {
+    const [sampleTarget, sampleLabels] = duplicateTargets[0];
+    findings.push({
+      id: 'PLACEHOLDER_OR_DUPLICATE_LINKS',
+      severity: 'MEDIUM',
+      confidence: 'CONFIRMED',
+      category: 'LINKS',
+      affectedUrl: url,
+      description: `${sampleLabels.size} distinct navigation/footer labels (${[...sampleLabels].slice(0, 5).join(', ')}) all point to the same URL (${sampleTarget}).`,
+      explanation: 'Multiple distinct site links (such as Legal, Help, or Careers) pointing to one generic page indicate unfinished placeholder links.',
+      impact: 'Visitors looking for policies, support, or key pages hit the wrong destination, hurting trust and site architecture clarity.',
+      recommendation: 'Update each navigation/footer link to point to its dedicated destination page or remove unfinished links.',
+      evidence: `${sampleLabels.size} labels → ${sampleTarget}`,
+      sourceField: 'extracted.internalLinks',
+      dedupKey: `${url}::PLACEHOLDER_OR_DUPLICATE_LINKS`,
+      aiFixAvailable: false,
+    });
+  }
+
+  // 4c. Bare Social Root Links (e.g., https://facebook.com or https://instagram.com/ with no profile path)
+  const bareSocialRoots = extracted.externalLinks.filter((l) => {
+    try {
+      const parsed = new URL(l.absoluteUrl);
+      const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+      const isSocial = ['facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'linkedin.com', 'youtube.com'].includes(host);
+      return isSocial && (parsed.pathname === '' || parsed.pathname === '/');
+    } catch {
+      return false;
+    }
+  });
+  if (bareSocialRoots.length > 0) {
+    findings.push({
+      id: 'PLACEHOLDER_SOCIAL_LINKS',
+      severity: 'LOW',
+      confidence: 'CONFIRMED',
+      category: 'LINKS',
+      affectedUrl: url,
+      description: `${bareSocialRoots.length} social link${bareSocialRoots.length === 1 ? '' : 's'} point to a generic social homepage instead of your brand profile.`,
+      explanation: 'Social icons linking to bare domains (e.g. facebook.com or instagram.com) instead of your company handle are placeholder links.',
+      impact: 'Visitors cannot reach your actual social profiles, and organization entity signals are weakened.',
+      recommendation: 'Replace bare social domain links with your verified company profile URLs or remove unused social icons.',
+      evidence: bareSocialRoots.slice(0, 5).map((l) => l.absoluteUrl).join(', '),
+      sourceField: 'extracted.externalLinks',
+      dedupKey: `${url}::PLACEHOLDER_SOCIAL_LINKS`,
       aiFixAvailable: false,
     });
   }

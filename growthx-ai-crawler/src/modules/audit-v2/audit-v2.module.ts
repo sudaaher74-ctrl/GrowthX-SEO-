@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { IntegrationsModule } from '../integrations/integrations.module';
 import { AuditRulesConfigService } from './audit-rules-config.service';
 import { BusinessClassifierService } from './business-classifier.service';
 import { ApplicabilityGateService } from './applicability-gate.service';
@@ -16,6 +17,7 @@ import { IssueWorkflowService } from './issue-workflow.service';
 import { AuditV2Controller } from './audit-v2.controller';
 
 @Module({
+  imports: [IntegrationsModule],
   controllers: [AuditV2Controller],
   providers: [
     AuditRulesConfigService,

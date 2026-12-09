@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditRulesConfigService } from './audit-rules-config.service';
@@ -13,6 +13,11 @@ import {
 import { ApplicabilityResult, BusinessClassificationResult } from './audit-v2.types';
 import { ExecutiveRoadmapV2, SolutionCardV2 } from './prompts-v1.schemas';
 import { CrawledPageSummary, guardExistingContentRecommendation, isUtilityRouteV2 } from './milquufresh-guards.util';
+import { UnifiedHealthScorerService, UnifiedHealthScoreResult } from './unified-health-scorer.service';
+import { RecommendationBuilderService, EnterpriseRecommendation21 } from './recommendation-builder.service';
+import { ReportQualityGateService, QualityGateResult } from './report-quality-gate.service';
+import { GoogleIntegrationStateService, ProjectGoogleIntegrationSnapshot } from '../integrations/google/google-integration-state.service';
+import { getSeoRuleDefinition } from './seo-rule-registry';
 
 export interface ReadyToUseTitleMeta {
   url: string;
@@ -68,6 +73,10 @@ export interface AuditV2ReportPayload {
   };
   notApplicable: ApplicabilityResult[];
   couldNotVerify: string[];
+  unifiedScore?: UnifiedHealthScoreResult;
+  recommendations21?: EnterpriseRecommendation21[];
+  qualityGate?: QualityGateResult;
+  integrationSnapshot?: ProjectGoogleIntegrationSnapshot | null;
 }
 
 function clampLength(text: string, min: number, max: number, filler: string): string {
@@ -103,6 +112,10 @@ export class AuditV2ReportService {
     private readonly applicability: ApplicabilityGateService,
     private readonly scorer: AuditV2ScorerService,
     private readonly pipeline: GeminiCardPipelineService,
+    @Optional() private readonly unifiedScorer?: UnifiedHealthScorerService,
+    @Optional() private readonly recBuilder?: RecommendationBuilderService,
+    @Optional() private readonly qualityGate?: ReportQualityGateService,
+    @Optional() private readonly googleState?: GoogleIntegrationStateService,
   ) {}
 
   buildReadyToUseAssets(
@@ -217,10 +230,11 @@ export class AuditV2ReportService {
     crawlJobId: string | null;
     siteFacts: SiteFactsV2;
     classification: BusinessClassificationResult;
-    rawIssues: Array<GroupedIssueInputV2 & { category: 'TECHNICAL' | 'CONTENT' | 'SCHEMA' | 'LINKS' | 'PERFORMANCE'; visiblePriceOnPage?: boolean }>;
+    rawIssues: Array<GroupedIssueInputV2 & { category: 'TECHNICAL' | 'CONTENT' | 'SCHEMA' | 'LINKS' | 'PERFORMANCE'; visiblePriceOnPage?: boolean; fingerprint?: string }>;
     searchConsoleConnected: boolean;
     couldNotVerify: string[];
-    crawledPages?: CrawledPageSummary[];
+    crawledPages?: Array<CrawledPageSummary & { statusCode?: number | null; pageIntent?: string | null; indexability?: string | null }>;
+    integrationSnapshot?: ProjectGoogleIntegrationSnapshot | null;
   }): Promise<AuditV2ReportPayload> {
     const applicableIssues: Array<GroupedIssueInputV2 & { category: 'TECHNICAL' | 'CONTENT' | 'SCHEMA' | 'LINKS' | 'PERFORMANCE' }> = [];
     const notApplicable: ApplicabilityResult[] = [];
@@ -245,13 +259,133 @@ export class AuditV2ReportService {
     }
 
     const scoreResult = this.scorer.scoreIssues(applicableIssues);
-    const { cards, roadmap } = await this.pipeline.generateAllCardsAndRoadmap(
+    const { cards: rawCards, roadmap } = await this.pipeline.generateAllCardsAndRoadmap(
       applicableIssues,
       input.siteFacts,
       { score: scoreResult.score, label: scoreResult.label },
     );
 
+    const fpByCheckId = new Map<string, string>();
+    for (const raw of input.rawIssues) {
+      if (raw.fingerprint && !fpByCheckId.has(raw.checkId)) {
+        fpByCheckId.set(raw.checkId, raw.fingerprint);
+      }
+    }
+    const cards: SolutionCardV2[] = rawCards.map((c) => ({
+      ...c,
+      ...(fpByCheckId.get(c.issue_id) ? { fingerprint: fpByCheckId.get(c.issue_id) } : {}),
+    }));
+
+    const unifiedScorerInst = this.unifiedScorer ?? new UnifiedHealthScorerService();
+    const expandedFindings = applicableIssues.flatMap((iss) =>
+      (iss.affectedUrls.length > 0 ? iss.affectedUrls : [`https://${input.siteFacts.domain}/`]).map((url) => ({
+        issueType: iss.checkId,
+        severity: iss.severity as any,
+        confidence: (iss.evidenceTier === 'OBSERVED' ? 'CONFIRMED' : iss.evidenceTier === 'INFERRED' ? 'LIKELY' : 'ADVISORY') as any,
+        category: iss.category,
+        affectedUrl: url,
+        evidence: iss.evidence,
+      })),
+    );
+    const unifiedPages = (input.crawledPages || []).map((p: any) => ({
+      url: p.url,
+      statusCode: p.statusCode ?? 200,
+      pageIntent: p.pageIntent ?? null,
+      indexability: p.indexability ?? 'INDEXABLE',
+    }));
+    const unifiedScore =
+      unifiedPages.length > 0
+        ? unifiedScorerInst.calculate({ pages: unifiedPages, findings: expandedFindings })
+        : undefined;
+
+    const recBuilderInst = this.recBuilder ?? new RecommendationBuilderService();
+    const recommendations21: EnterpriseRecommendation21[] = cards.map((c) => {
+      const matchedIssue = applicableIssues.find((a) => a.checkId === c.issue_id);
+      return recBuilderInst.build({
+        ruleId: c.issue_id,
+        severity: c.severity,
+        confidence: c.evidence_tier === 'OBSERVED' ? 'CONFIRMED' : 'LIKELY',
+        affectedUrls: matchedIssue?.affectedUrls ?? c.affected_urls_sample,
+        evidence: [c.what_we_found],
+        businessProfile: input.classification,
+        aiCandidate: {
+          plainLanguageExplanation: c.why_it_matters_for_you,
+          recommendedSolution: c.how_to_fix.summary,
+          stepByStepImplementation: c.how_to_fix.steps.map((s) => ({
+            step: s.n,
+            action: s.action,
+            owner: s.owner,
+            timeEstimate: s.time,
+          })),
+        },
+      });
+    });
+
+    const effectiveScore =
+      unifiedScore?.status === 'SCORED' && unifiedScore.overallScore != null && process.env.AUDIT_V3_SCORER === 'true'
+        ? unifiedScore.overallScore
+        : scoreResult.score;
+    const effectiveLabel =
+      unifiedScore?.status === 'SCORED' && unifiedScore.overallScore != null && process.env.AUDIT_V3_SCORER === 'true'
+        ? unifiedScore.gradeLabel
+        : scoreResult.label;
+
     const readyToUseAssets = this.buildReadyToUseAssets(applicableIssues, input.siteFacts);
+
+    const qualityGateResult = this.qualityGate?.validate({
+      tenantId: input.siteFacts.organizationId ?? 'default',
+      projectId: input.projectId,
+      crawlJobId: input.crawlJobId,
+      targetDomain: input.siteFacts.domain,
+      sectionScores: { executive: effectiveScore, summary: effectiveScore },
+      scoreBreakdown: {
+        score: effectiveScore,
+        status: 'SCORED',
+        weights: { CRITICAL: 20, HIGH: 8, MEDIUM: 3, LOW: 1, ADVISORY: 0 },
+        scoredCounts: {
+          CRITICAL: cards.filter((c) => c.severity === 'CRITICAL').length,
+          HIGH: cards.filter((c) => c.severity === 'HIGH').length,
+          MEDIUM: cards.filter((c) => c.severity === 'MEDIUM').length,
+          LOW: cards.filter((c) => c.severity === 'LOW').length,
+        },
+        totalScoredFindings: cards.filter((c) => c.severity !== 'ADVISORY').length,
+      },
+      reconciliation: {
+        discovered: unifiedPages.length || 1,
+        attempted: unifiedPages.length || 1,
+        unattempted: 0,
+        successful: unifiedPages.length || 1,
+        redirected: 0,
+        blocked: 0,
+        errored: 0,
+        unreachable: 0,
+      },
+      findings: applicableIssues.map((a) => ({
+        ruleId: a.checkId,
+        severity: a.severity,
+        confidence: a.evidenceTier === 'OBSERVED' ? 'CONFIRMED' : 'LIKELY',
+        scoringEligible: getSeoRuleDefinition(a.checkId)?.scoring_eligibility ?? a.severity !== 'ADVISORY',
+        affectedUrls: a.affectedUrls,
+        affectedCount: a.affectedCount,
+        evidence: a.evidence,
+      })),
+      recommendations: recommendations21.map((r) => ({
+        ruleId: r.ruleId,
+        title: r.issueName,
+        summary: r.recommendedSolution,
+        steps: r.stepByStepImplementation.map((s) => s.action),
+        affectedUrls: r.affectedUrls,
+        targetUrls: r.affectedUrls,
+      })),
+      integrationStatus: {
+        searchConsoleState: input.integrationSnapshot?.searchConsole?.state ?? (input.searchConsoleConnected ? 'CONNECTED' : 'NOT_CONNECTED'),
+        analyticsState: input.integrationSnapshot?.analytics?.state ?? 'NOT_CONNECTED',
+      },
+      existingFeatures: input.classification.existingFeatures as any,
+      sectionSnapshotIds: { executive: input.crawlJobId, pdf: input.crawlJobId },
+      narrativeText: `${roadmap.executive_summary}\n${cards.map((c) => `${c.title} ${c.how_to_fix.summary}`).join('\n')}`,
+      limitationsDisclosed: input.couldNotVerify,
+    });
 
     return {
       version: '2.0.0',
@@ -263,8 +397,8 @@ export class AuditV2ReportService {
         domain: input.siteFacts.domain,
         brand: input.siteFacts.brand,
         businessType: input.classification,
-        score: scoreResult.score,
-        label: scoreResult.label,
+        score: effectiveScore,
+        label: effectiveLabel,
         criticalIssues: scoreResult.criticalIssues,
         top3Issues: cards.slice(0, 3).map((c) => ({
           issue_id: c.issue_id,
@@ -301,6 +435,10 @@ export class AuditV2ReportService {
       },
       notApplicable,
       couldNotVerify: input.couldNotVerify,
+      ...(unifiedScore ? { unifiedScore } : {}),
+      recommendations21,
+      ...(qualityGateResult ? { qualityGate: qualityGateResult } : {}),
+      ...(input.integrationSnapshot !== undefined ? { integrationSnapshot: input.integrationSnapshot } : {}),
     };
   }
 
@@ -358,18 +496,18 @@ export class AuditV2ReportService {
         })
       : null;
 
-    const [openIssues, crawledPages, gscIntegration, gscCount] = await Promise.all([
+    const [openIssues, crawledPages, gscIntegration, gscCount, integrationSnapshot] = await Promise.all([
       job
         ? this.prisma.issue.findMany({
             where: { crawlJobId: job.id, status: 'OPEN' },
-            select: { issueType: true, category: true, severity: true, affectedUrl: true, evidence: true },
+            select: { issueType: true, category: true, severity: true, affectedUrl: true, evidence: true, fingerprint: true },
             take: 5000,
           })
         : Promise.resolve([]),
       job && typeof this.prisma.page?.findMany === 'function'
         ? this.prisma.page.findMany({
             where: { crawlJobId: job.id, statusCode: 200 },
-            select: { url: true, title: true, h1: true },
+            select: { url: true, title: true, h1: true, statusCode: true, pageIntent: true, indexability: true },
             take: 500,
           })
         : Promise.resolve([]),
@@ -381,6 +519,7 @@ export class AuditV2ReportService {
       typeof (this.prisma as any).gscDailyMetric?.count === 'function'
         ? (this.prisma as any).gscDailyMetric.count({ where: { projectId } }).catch(() => 0)
         : Promise.resolve(0),
+      this.googleState?.getProjectSnapshot(projectId).catch(() => null) ?? Promise.resolve(null),
     ]);
 
     const byType = new Map<
@@ -390,9 +529,10 @@ export class AuditV2ReportService {
         severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'ADVISORY';
         urls: Set<string>;
         evidence: string;
+        fingerprint?: string;
       }
     >();
-    for (const iss of openIssues) {
+    for (const iss of openIssues as any[]) {
       if (iss.affectedUrl && isUtilityRouteV2(iss.affectedUrl)) continue;
       const key = iss.issueType.toUpperCase();
       const entry = byType.get(key) ?? {
@@ -400,8 +540,10 @@ export class AuditV2ReportService {
         severity: (iss.severity as any) || 'MEDIUM',
         urls: new Set<string>(),
         evidence: iss.evidence || `${key} detected`,
+        fingerprint: iss.fingerprint || undefined,
       };
       if (iss.affectedUrl) entry.urls.add(iss.affectedUrl);
+      if (!entry.fingerprint && iss.fingerprint) entry.fingerprint = iss.fingerprint;
       byType.set(key, entry);
     }
 
@@ -414,20 +556,22 @@ export class AuditV2ReportService {
       affectedCount: data.urls.size,
       affectedUrls: Array.from(data.urls),
       evidence: data.evidence,
+      ...(data.fingerprint ? { fingerprint: data.fingerprint } : {}),
       evidenceRefs: Array.from(data.urls)
         .slice(0, 3)
         .map((url) => ({ url, selectorOrField: checkId, observedValue: data.evidence })),
     }));
 
-    const gscConnected = Boolean(
-      (gscIntegration && gscIntegration.status === 'CONNECTED' && gscIntegration.selectedResourceId) || gscCount > 0,
-    );
-    const couldNotVerify: string[] = [];
-    if (!gscConnected) {
-      couldNotVerify.push('Google Search Console is not connected — indexing, impressions, and rankings were not verified.');
-    } else if (gscCount === 0) {
-      couldNotVerify.push('Google Search Console is connected, but no search performance rows have been retrieved yet.');
-    }
+    const gscConnected = integrationSnapshot
+      ? ['DATA_AVAILABLE', 'NO_DATA_AVAILABLE', 'CONNECTED', 'STALE', 'SYNCING'].includes(integrationSnapshot.searchConsole.state)
+      : Boolean((gscIntegration && gscIntegration.status === 'CONNECTED' && gscIntegration.selectedResourceId) || gscCount > 0);
+    const couldNotVerify: string[] = integrationSnapshot?.reportingConstraints?.length
+      ? [...integrationSnapshot.reportingConstraints]
+      : !gscConnected
+        ? ['Google Search Console is not connected — indexing, impressions, and rankings were not verified.']
+        : gscCount === 0
+          ? ['Google Search Console is connected, but no search performance rows have been retrieved yet.']
+          : [];
 
     return this.assembleReport({
       projectId,
@@ -443,13 +587,14 @@ export class AuditV2ReportService {
         platform: classification.platform,
         products: [],
         certifications: [],
-        existingLinksSample: crawledPages.slice(0, 10).map((p) => p.url),
+        existingLinksSample: crawledPages.slice(0, 10).map((p: any) => p.url),
       },
       classification,
       rawIssues,
       searchConsoleConnected: gscConnected,
       couldNotVerify,
       crawledPages,
+      integrationSnapshot,
     });
   }
 }
