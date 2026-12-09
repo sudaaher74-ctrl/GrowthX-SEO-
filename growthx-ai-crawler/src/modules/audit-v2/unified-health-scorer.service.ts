@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { RootCauseGrouperService, RawFindingForGrouping, RootCauseGroup } from './root-cause-grouper.service';
 import { EXPECTED_NON_INDEXABLE_INTENTS, PageIntent } from '../crawler/page-type';
 import { getSeoRuleDefinition } from './seo-rule-registry';
@@ -116,7 +116,11 @@ export interface UnifiedHealthScoreResult {
  */
 @Injectable()
 export class UnifiedHealthScorerService {
-  constructor(private readonly rootCauseGrouper = new RootCauseGrouperService()) {}
+  private readonly grouper: RootCauseGrouperService;
+
+  constructor(@Optional() rootCauseGrouper?: RootCauseGrouperService) {
+    this.grouper = rootCauseGrouper ?? new RootCauseGrouperService();
+  }
 
   calculate(input: {
     pages: ScorablePageInput[];
@@ -218,7 +222,7 @@ export class UnifiedHealthScorerService {
     }
 
     // Group scorable findings by root cause so one underlying issue cannot double-penalize a page
-    const rootCauseGroups = this.rootCauseGrouper.groupFindings(scorableFindings);
+    const rootCauseGroups = this.grouper.groupFindings(scorableFindings);
 
     // Map each finding to its assigned rootCauseId
     const findingRootCauseMap = new Map<RawFindingForGrouping, RootCauseGroup>();
