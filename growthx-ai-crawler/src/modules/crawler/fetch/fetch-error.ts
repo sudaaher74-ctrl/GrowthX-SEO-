@@ -13,12 +13,24 @@
  */
 export type FetchErrorKind = 'dns' | 'tls' | 'timeout' | 'proxy' | 'http' | 'ssrf' | 'unknown';
 
+export type FetchFailureCode =
+  | 'DNS_ERROR'
+  | 'TLS_ERROR'
+  | 'CONNECT_TIMEOUT'
+  | 'READ_TIMEOUT'
+  | 'CONNECTION_RESET'
+  | 'CRAWLER_CANCELLED'
+  | 'HTTP_4XX'
+  | 'HTTP_5XX'
+  | 'BLOCKED_CHALLENGE';
+
 export class FetchError extends Error {
   constructor(
     readonly kind: FetchErrorKind,
     message: string,
     readonly upstreamStatus?: number,
     readonly ourStatus?: number,
+    readonly failureCode?: FetchFailureCode,
   ) {
     super(message);
     this.name = 'FetchError';
@@ -69,22 +81,29 @@ export function classifyTransportError(err: unknown): FetchError {
   // deadline; nothing else cancels one. Without this arm, a request killed by
   // that deadline is classified 'unknown' and loses the one useful thing we
   // knew about it.
-  if (
-    e?.name === 'AbortError' ||
-    e?.name === 'CanceledError' ||
-    e?.name === 'TimeoutError' ||
-    /TIMEOUT|ETIMEDOUT|ERR_CANCELED|CANCELED|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT|UND_ERR_CONNECT_TIMEOUT/.test(haystack)
-  ) {
-    return new FetchError('timeout', message, undefined, 504);
+  if (e?.name === 'AbortError' || e?.name === 'CanceledError' || /ERR_CANCELED|\bCANCELED\b/.test(haystack)) {
+    return new FetchError('timeout', message, undefined, 504, 'CRAWLER_CANCELLED');
   }
-  if (/ENOTFOUND|EAI_AGAIN|DNS/.test(haystack)) {
-    return new FetchError('dns', message, undefined, 523);
+  if (/UND_ERR_CONNECT_TIMEOUT|CONNECT_TIMEOUT/.test(haystack)) {
+    return new FetchError('timeout', message, undefined, 504, 'CONNECT_TIMEOUT');
+  }
+  if (
+    e?.name === 'TimeoutError' ||
+    /TIMEOUT|ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT/.test(haystack)
+  ) {
+    return new FetchError('timeout', message, undefined, 504, 'READ_TIMEOUT');
+  }
+  if (/\bENOTFOUND\b|\bEAI_AGAIN\b|\bEAI_NONAME\b/.test(haystack)) {
+    return new FetchError('dns', message, undefined, 523, 'DNS_ERROR');
   }
   if (/CERT|TLS|SSL|ERR_TLS|EPROTO|HANDSHAKE|SELF_SIGNED/.test(haystack)) {
-    return new FetchError('tls', message, undefined, 525);
+    return new FetchError('tls', message, undefined, 525, 'TLS_ERROR');
   }
-  if (/PROXY|ECONNREFUSED|ECONNRESET|EPIPE|EHOSTUNREACH|ENETUNREACH|SOCKET/.test(haystack)) {
-    return new FetchError('proxy', message, undefined, 502);
+  if (/ECONNRESET|EPIPE|SOCKET/.test(haystack)) {
+    return new FetchError('proxy', message, undefined, 502, 'CONNECTION_RESET');
   }
-  return new FetchError('unknown', message, undefined, 520);
+  if (/PROXY|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/.test(haystack)) {
+    return new FetchError('proxy', message, undefined, 502, 'CONNECTION_RESET');
+  }
+  return new FetchError('unknown', message, undefined, 520, 'CONNECTION_RESET');
 }

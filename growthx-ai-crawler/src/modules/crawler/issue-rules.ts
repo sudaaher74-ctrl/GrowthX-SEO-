@@ -4,6 +4,12 @@ import { IndexabilityResult } from './indexability';
 import { SitemapFinding } from './discovery/discovery.service';
 import { DuplicateCluster } from './frontier/duplicate-clusters';
 import { registrableDomain } from './url/registrable-domain';
+import {
+  estimatePixelWidth,
+  TITLE_MAX_PX,
+  META_DESC_MAX_PX,
+  isUtilityOrParameterizedUrl,
+} from '../../config/issueRules';
 
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 export type Confidence = 'CONFIRMED' | 'LIKELY' | 'ADVISORY';
@@ -56,6 +62,9 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
   const { url, fetch: outcome, extracted, indexability, isHomepage } = input;
 
   if (outcome.error) {
+    if (outcome.failureCode === 'CRAWLER_CANCELLED' || outcome.error.failureCode === 'CRAWLER_CANCELLED') {
+      return [];
+    }
     return [
       {
         id: 'FETCH_FAILED',
@@ -219,50 +228,96 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
     return findings;
   }
 
-  if (!extracted.title) {
-    findings.push(content('MISSING_TITLE', isHomepage ? 'CRITICAL' : 'HIGH', 'CONFIRMED', url, {
-      description: 'Page has no <title> tag.',
-      explanation: 'The title is the clickable headline in search results and one of the strongest on-page signals.',
-      impact: 'Search engines synthesise a title from page text, which is rarely what you would have chosen.',
-      recommendation: 'Add a unique title of 30-60 characters describing this page.',
-      evidence: 'No <title> element in the document head.',
-      sourceField: 'extracted.title',
-    }));
-  } else if (extracted.titleLength > 65) {
-    findings.push(content('LONG_TITLE', 'LOW', 'LIKELY', url, {
-      description: `Title is ${extracted.titleLength} characters (estimated ~${Math.round(extracted.titleLength * 9.5)} px vs ~580–600 px SERP display width).`,
-      explanation: 'Google truncates titles in search results based on pixel width (~580–600 px), not a fixed character limit.',
-      impact: 'A long title may be truncated in results if key words appear near the end.',
-      recommendation: 'Keep the most important keywords within the first ~580 px (~55–65 characters depending on letter width).',
-      evidence: `"${extracted.title}" (${extracted.titleLength} characters)`,
-      sourceField: 'extracted.title',
-    }));
-  }
+  const utilityOrParam = isUtilityOrParameterizedUrl(url);
 
-  if (!extracted.metaDescription) {
-    findings.push(content('MISSING_META_DESCRIPTION', 'MEDIUM', 'LIKELY', url, {
-      description: 'Page has no meta description.',
-      explanation: 'The meta description is the snippet shown under the title in search results.',
-      impact: 'Search engines extract arbitrary copy instead, which is rarely conversion-focused.',
-      recommendation: 'Add a description of 120-160 characters.',
-      evidence: 'No <meta name="description"> in the document head.',
-      sourceField: 'extracted.metaDescription',
-    }));
-  } else if (extracted.metaDescriptionLength > 160) {
-    findings.push(content('LONG_META_DESCRIPTION', 'LOW', 'ADVISORY', url, {
-      description: `Meta description is ${extracted.metaDescriptionLength} characters.`,
-      explanation: 'Descriptions over about 160 characters are truncated.',
-      impact: 'The end of your sentence is replaced with an ellipsis.',
-      recommendation: 'Trim to 160 characters.',
-      evidence: `"${extracted.metaDescription}" (${extracted.metaDescriptionLength} characters)`,
-      sourceField: 'extracted.metaDescription',
-    }));
+  if (!utilityOrParam) {
+    if (!extracted.title) {
+      findings.push(content('MISSING_TITLE', isHomepage ? 'CRITICAL' : 'HIGH', 'CONFIRMED', url, {
+        description: 'Page has no <title> tag.',
+        explanation: 'The title is the clickable headline in search results and one of the strongest on-page signals.',
+        impact: 'Search engines synthesise a title from page text, which is rarely what you would have chosen.',
+        recommendation: 'Add a unique title describing this page.',
+        evidence: 'No <title> element in the document head.',
+        sourceField: 'extracted.title',
+      }));
+    } else {
+      const titlePx = estimatePixelWidth(extracted.title, 20);
+      if (titlePx > TITLE_MAX_PX) {
+        findings.push(content('LONG_TITLE', 'LOW', 'LIKELY', url, {
+          description: `Title is ~${titlePx}px wide (${extracted.titleLength} chars), beyond ~${TITLE_MAX_PX}px SERP display width.`,
+          explanation: `Google truncates titles in search results based on pixel width (~${TITLE_MAX_PX}px), not a fixed character count.`,
+          impact: 'A long title may be truncated in results if key words appear near the end.',
+          recommendation: `Keep the most important keywords within the first ~${TITLE_MAX_PX}px.`,
+          evidence: `"${extracted.title}" (~${titlePx}px, ${extracted.titleLength} characters)`,
+          sourceField: 'extracted.title',
+        }));
+      }
+    }
+
+    if (
+      outcome.renderDiff?.renderedTitleCount &&
+      outcome.renderDiff.renderedTitleCount > 1
+    ) {
+      const rawCount = outcome.renderDiff.rawTitleCount ?? 1;
+      const jsOnlyDup = rawCount <= 1;
+      findings.push(content('MULTIPLE_TITLE_TAGS', jsOnlyDup ? 'MEDIUM' : 'HIGH', 'CONFIRMED', url, {
+        description: jsOnlyDup
+          ? `Multiple <title> tags (${outcome.renderDiff.renderedTitleCount}) detected — second tag appears after JavaScript rendering.`
+          : `Multiple <title> tags (${rawCount}) found in raw HTML.`,
+        explanation: 'Multiple <title> elements in <head> can cause search engines to pick an unintended title.',
+        impact: 'Unpredictable SERP titles.',
+        recommendation: 'Ensure only a single <title> element is rendered across SSR and client hydration.',
+        evidence: `rawTitleCount=${rawCount}, renderedTitleCount=${outcome.renderDiff.renderedTitleCount}`,
+        sourceField: 'renderDiff.renderedTitleCount',
+      }));
+    }
+
+    if (!extracted.metaDescription) {
+      findings.push(content('MISSING_META_DESCRIPTION', 'MEDIUM', 'LIKELY', url, {
+        description: 'Page has no meta description.',
+        explanation: 'The meta description is the snippet shown under the title in search results.',
+        impact: 'Search engines extract arbitrary copy instead, which is rarely conversion-focused.',
+        recommendation: 'Add a concise description summarizing the page.',
+        evidence: 'No <meta name="description"> in the document head.',
+        sourceField: 'extracted.metaDescription',
+      }));
+    } else {
+      const descPx = estimatePixelWidth(extracted.metaDescription, 14);
+      if (descPx > META_DESC_MAX_PX) {
+        findings.push(content('LONG_META_DESCRIPTION', 'LOW', 'ADVISORY', url, {
+          description: `Meta description is ~${descPx}px wide (${extracted.metaDescriptionLength} chars), beyond ~${META_DESC_MAX_PX}px.`,
+          explanation: `Descriptions wider than ~${META_DESC_MAX_PX}px are commonly truncated in search snippets.`,
+          impact: 'The end of your sentence may be replaced with an ellipsis.',
+          recommendation: `Front-load key information within ~${META_DESC_MAX_PX}px.`,
+          evidence: `"${extracted.metaDescription}" (~${descPx}px, ${extracted.metaDescriptionLength} characters)`,
+          sourceField: 'extracted.metaDescription',
+        }));
+      }
+    }
+
+    if (
+      outcome.renderDiff?.renderedDescCount &&
+      outcome.renderDiff.renderedDescCount > 1
+    ) {
+      const rawDescCount = outcome.renderDiff.rawDescCount ?? 1;
+      const jsOnlyDup = rawDescCount <= 1;
+      findings.push(content('MULTIPLE_META_DESCRIPTIONS', jsOnlyDup ? 'MEDIUM' : 'HIGH', 'CONFIRMED', url, {
+        description: jsOnlyDup
+          ? `Multiple meta descriptions (${outcome.renderDiff.renderedDescCount}) detected — duplicate appears after JavaScript rendering.`
+          : `Multiple meta descriptions (${rawDescCount}) found in raw HTML.`,
+        explanation: 'Multiple <meta name="description"> tags create ambiguous snippet hints.',
+        impact: 'Search engines may choose an unintended snippet.',
+        recommendation: 'Keep exactly one <meta name="description"> in <head>.',
+        evidence: `rawDescCount=${rawDescCount}, renderedDescCount=${outcome.renderDiff.renderedDescCount}`,
+        sourceField: 'renderDiff.renderedDescCount',
+      }));
+    }
   }
 
   const conflictingCanonicals = (extracted.canonicalUrls?.length || 0) > 1;
   const utilityPage = /\/(?:app|admin|dashboard|delivery|chatbot|api|login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(url).pathname);
   const hasNoindexMeta = /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(extracted.metaRobots || '');
-  const searchContent = !utilityPage && !hasNoindexMeta;
+  const searchContent = !utilityPage && !utilityOrParam && !hasNoindexMeta;
   if (conflictingCanonicals) {
     findings.push(content('CONFLICTING_CANONICALS', 'HIGH', 'CONFIRMED', url, {
       description: 'Page declares conflicting canonical URLs.',

@@ -2,7 +2,7 @@ import { blockedHostname, handleBrowserPublicRoute, publicOnly } from '../../sec
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { BrowserPoolService, DEFAULT_CHROME_UA } from './browser-pool.service';
-import { FetchError, classifyTransportError } from './fetch-error';
+import { FetchError, FetchFailureCode, classifyTransportError } from './fetch-error';
 import { EscalationReason, shouldEscalateToRender, spaFingerprints } from './render-escalation';
 import { registrableDomain, sameRegistrableDomain } from '../url/registrable-domain';
 import { deadlineSignal } from './http-deadline';
@@ -16,6 +16,18 @@ export interface RedirectHop {
   location?: string;
 }
 
+export interface FetchAttemptRecord {
+  attemptNumber: number;
+  startTime: string;
+  endTime: string;
+  errorType?: FetchFailureCode;
+  status?: number;
+  redirectChain: RedirectHop[];
+  ttfbMs?: number;
+  totalTimeMs: number;
+  userAgent: string;
+}
+
 export interface FetchOptions {
   userAgent?: string;
   timeoutMs?: number;
@@ -24,6 +36,10 @@ export interface FetchOptions {
   /** False when the crawl's render budget is spent. */
   renderAllowed?: boolean;
   maxRedirects?: number;
+  /** Max retries for transient fetch errors (default 3 in production). */
+  maxRetries?: number;
+  /** Exponential backoff schedule in ms (default [2000, 5000, 10000]). */
+  retryBackoffMs?: number[];
   /** Conditional HTTP validators from the prior crawl to enable 304 delta skips. */
   conditional?: {
     etag?: string | null;
@@ -124,6 +140,10 @@ export interface FetchOutcome {
   blockedEvidence?: string;
   ttfbMs?: number;
   totalMs: number;
+  /** Strict failure taxonomy when no origin response or challenge occurred. */
+  failureCode?: FetchFailureCode;
+  /** Per-attempt telemetry (attempt number, start/end, errorType, status, TTFB, total, UA). */
+  attemptRecords?: FetchAttemptRecord[];
   /** Set only when no origin response was obtained at all. */
   error?: FetchError;
   tier: 'static' | 'rendered' | 'failed';
@@ -229,24 +249,78 @@ export class FetchService {
   async fetch(targetUrl: string, options: FetchOptions = {}): Promise<FetchOutcome> {
     const startedAt = Date.now();
     const userAgent = options.userAgent || this.defaultUserAgent;
-    const timeoutMs = options.timeoutMs ?? Number(process.env.FETCH_TIMEOUT_MS || 20000);
+    const timeoutMs = options.timeoutMs ?? Number(process.env.FETCH_TIMEOUT_MS || 25000);
+    const maxRetries =
+      options.maxRetries ?? (process.env.NODE_ENV === 'test' ? 1 : 3);
+    const backoffSchedule =
+      options.retryBackoffMs ?? (process.env.NODE_ENV === 'test' ? [10, 20, 40] : [2000, 5000, 10000]);
+    const attemptRecords: FetchAttemptRecord[] = [];
 
     const guard = this.ssrfGuard(targetUrl);
     if (guard) {
-      return this.failed(targetUrl, guard, startedAt);
+      const res = this.failed(targetUrl, guard, startedAt);
+      return { ...res, failureCode: guard.failureCode, attemptRecords };
     }
 
-    // Tier 1 — static.
-    let statik: StaticResponse;
-    try {
-      statik = await this.fetchStatic(
-        targetUrl,
-        browserHeaders(userAgent, options.conditional),
-        timeoutMs,
-        options.maxRedirects ?? 10,
-      );
-    } catch (err) {
-      return this.failed(targetUrl, err instanceof FetchError ? err : classifyTransportError(err), startedAt);
+    // Tier 1 — static with exponential backoff retries on transient errors.
+    let statik!: StaticResponse;
+    let lastErr: FetchError | undefined;
+    for (let attempt = 1; attempt <= 1 + maxRetries; attempt++) {
+      if (attempt > 1) {
+        const delayMs = backoffSchedule[Math.min(attempt - 2, backoffSchedule.length - 1)] ?? 2000;
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+      const attemptStart = Date.now();
+      try {
+        statik = await this.fetchStatic(
+          targetUrl,
+          browserHeaders(userAgent, options.conditional),
+          timeoutMs,
+          options.maxRedirects ?? 10,
+        );
+        const attemptEnd = Date.now();
+        attemptRecords.push({
+          attemptNumber: attempt,
+          startTime: new Date(attemptStart).toISOString(),
+          endTime: new Date(attemptEnd).toISOString(),
+          status: statik.status,
+          redirectChain: statik.hops,
+          ttfbMs: statik.ttfbMs,
+          totalTimeMs: attemptEnd - attemptStart,
+          userAgent,
+          ...(statik.status >= 500
+            ? { errorType: 'HTTP_5XX' as const }
+            : statik.status === 401 || statik.status === 403 || statik.status === 429
+              ? { errorType: 'BLOCKED_CHALLENGE' as const }
+              : statik.status >= 400
+                ? { errorType: 'HTTP_4XX' as const }
+                : {}),
+        });
+        lastErr = undefined;
+        break;
+      } catch (err) {
+        const attemptEnd = Date.now();
+        const fe = err instanceof FetchError ? err : classifyTransportError(err);
+        lastErr = fe;
+        attemptRecords.push({
+          attemptNumber: attempt,
+          startTime: new Date(attemptStart).toISOString(),
+          endTime: new Date(attemptEnd).toISOString(),
+          errorType: fe.failureCode ?? 'CONNECTION_RESET',
+          redirectChain: [],
+          totalTimeMs: attemptEnd - attemptStart,
+          userAgent,
+        });
+        const retryable = ['timeout', 'proxy', 'unknown', 'dns'].includes(fe.kind);
+        if (!retryable || attempt > maxRetries) {
+          const res = this.failed(targetUrl, fe, startedAt);
+          return { ...res, failureCode: fe.failureCode, attemptRecords };
+        }
+      }
+    }
+    if (lastErr) {
+      const res = this.failed(targetUrl, lastErr, startedAt);
+      return { ...res, failureCode: lastErr.failureCode, attemptRecords };
     }
 
     // Incremental delta hit: origin confirmed page is unchanged since prior crawl.

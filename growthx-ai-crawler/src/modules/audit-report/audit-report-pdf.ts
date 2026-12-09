@@ -34,18 +34,23 @@ function auditGrade(
         : `Incomplete Crawl (${opts.coveragePct}% coverage) — Grade Withheld`,
     };
   }
-  const highNonIndexable = opts?.nonIndexablePct != null && opts.nonIndexablePct > 0.25;
+  const highNonIndexable = opts?.nonIndexablePct != null && opts.nonIndexablePct > 0.1;
   if (score >= 90 && !highNonIndexable) return { letter: 'A+', label: `${score}/100 · Excellent` };
   if (score >= 80 && !highNonIndexable) return { letter: 'A', label: `${score}/100 · Healthy` };
-  if (score >= 65) {
+  if (score >= 65 && !highNonIndexable) {
     return {
       letter: 'B',
-      label: highNonIndexable
-        ? `${score}/100 · Indexability Signals Need Review`
-        : `${score}/100 · Fixable Gaps`,
+      label: `${score}/100 · Fixable Gaps`,
     };
   }
-  if (score >= 50) return { letter: 'C', label: `${score}/100 · Needs Attention` };
+  if (score >= 50 || highNonIndexable) {
+    return {
+      letter: 'C',
+      label: highNonIndexable
+        ? `${score}/100 · Indexability Signals Need Review (>10% non-indexable)`
+        : `${score}/100 · Needs Attention`,
+    };
+  }
   return {
     letter: 'D',
     label: criticalCount > 0 ? `${score}/100 · Critical Fixes` : `${score}/100 · Major Improvements Needed`,

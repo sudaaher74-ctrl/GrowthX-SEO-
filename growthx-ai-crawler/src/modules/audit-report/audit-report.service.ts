@@ -5,6 +5,7 @@ import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { wrapUntrustedContent } from '../security/ai-sanitizer.util';
 import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { IssueCountService } from '../issues/issue-count.service';
+import { getRuleDefinition, SEVERITY_WEIGHTS, type IssueSeverity } from '../../config/issueRules';
 import { IssueGroupService } from '../issues/issue-group.service';
 import { ContentIdeas, ContentIdeasService } from '../content-ideas/content-ideas.service';
 import {
@@ -241,15 +242,21 @@ function severityRationaleFor(severity: string, issueType: string): string {
   if (upper === 'PARSE_OR_RENDER_INCOMPLETE') {
     return 'Advisory diagnostic: HTTP 200 lacked parseable HTML, so missing-metadata alerts were skipped.';
   }
-  switch ((severity || '').toUpperCase()) {
+  const sevUpper = (severity || 'LOW').toUpperCase() as IssueSeverity;
+  const def = getRuleDefinition(upper);
+  const weight = SEVERITY_WEIGHTS[sevUpper] ?? def?.weight ?? 1;
+  switch (sevUpper) {
     case 'CRITICAL':
-      return 'Critical: directly prevents page loading or core search-engine access on tested URLs (weight 20).';
+      return `Critical: directly prevents page loading or core search-engine access on tested URLs (weight ${weight}).`;
     case 'HIGH':
-      return 'High: materially degrades search snippet, crawlability, or canonical clarity on tested URLs (weight 8).';
+      return `High: materially degrades search snippet, crawlability, or canonical clarity on tested URLs (weight ${weight}).`;
     case 'MEDIUM':
-      return 'Medium: noticeable on-page or technical optimization gap across tested URLs (weight 3).';
+      return `Medium: noticeable on-page or technical optimization gap across tested URLs (weight ${weight}).`;
+    case 'ADVISORY':
+    case 'INFORMATIONAL':
+      return `${sevUpper === 'ADVISORY' ? 'Advisory' : 'Informational'}: guidance or expected observation (weight ${weight}).`;
     default:
-      return 'Low / Advisory: hygiene or secondary best-practice opportunity (weight 1).';
+      return `Low: hygiene or secondary best-practice opportunity (weight ${weight}).`;
   }
 }
 
