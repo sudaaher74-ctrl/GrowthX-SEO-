@@ -19,7 +19,7 @@ export function FinalCTA() {
 
           <div className="mx-auto mt-8 max-w-xl">
             <DomainAuditForm
-              buttonLabel="Run free audit"
+              buttonLabel="Count pages"
               inputContainerClassName="bg-surface-1 border border-brand-700 focus-within:border-primary-400 shadow-md"
             />
           </div>

@@ -41,7 +41,7 @@ export function HeroSection() {
           {/* Inline Live Domain Audit Form */}
           <div className="mx-auto mt-8 max-w-xl">
             <DomainAuditForm
-              buttonLabel="Run free audit"
+              buttonLabel="Count pages"
               inputContainerClassName="bg-surface-1 border border-brand-300 focus-within:border-brand-950 shadow-sm"
             />
             <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs text-brand-500">

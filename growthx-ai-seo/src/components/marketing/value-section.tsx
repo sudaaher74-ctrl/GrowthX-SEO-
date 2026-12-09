@@ -70,7 +70,7 @@ const AUDIENCE_PROFILES: readonly {
       "Turn declining keywords and AI citation gaps into grounded articles in Content Studio",
       "Track real rankings, AI visibility across 5 models, and recovered backlinks in one place",
     ],
-    ctaLabel: "Run free audit",
+    ctaLabel: "Count pages",
     ctaHref: "/login",
   },
   {

@@ -196,6 +196,7 @@ function AnalyzeOnboardingInner() {
   );
 
   const urlParam = (searchParams.get("url") || "").trim();
+  const autoCountParam = searchParams.get("autoCount") === "1";
 
   const [domainInput, setDomainInput] = useState<string>(() => {
     if (urlParam) return cleanDomainInput(urlParam);
@@ -214,6 +215,7 @@ function AnalyzeOnboardingInner() {
   const [initialRun, setInitialRun] = useState<AutopilotRun | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [countingPages, setCountingPages] = useState(false);
+  const [autoCountTriggered, setAutoCountTriggered] = useState(false);
   const [preflight, setPreflight] = useState<PreflightCrawlCount | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -563,9 +565,8 @@ function AnalyzeOnboardingInner() {
     }
   }
 
-  async function handleStartAudit(e: React.FormEvent) {
-    e.preventDefault();
-    const cleaned = cleanDomainInput(domainInput);
+  async function runPageCount(rawDomain: string) {
+    const cleaned = cleanDomainInput(rawDomain);
     if (!cleaned || !cleaned.includes(".")) {
       setError("Please enter a valid website domain, e.g. yourwebsite.com");
       return;
@@ -585,9 +586,28 @@ function AnalyzeOnboardingInner() {
       await launchAudit(cleaned, countRes.freePageLimit);
     } catch {
       setCountingPages(false);
-      // If preflight discovery is unreachable, proceed directly with the 500-page free crawl cap.
       await launchAudit(cleaned, 500);
     }
+  }
+
+  useEffect(() => {
+    if (
+      signedIn === true &&
+      autoCountParam &&
+      !autoCountTriggered &&
+      phase === "input" &&
+      domainInput &&
+      domainInput.includes(".")
+    ) {
+      setAutoCountTriggered(true);
+      void runPageCount(domainInput);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn, autoCountParam, autoCountTriggered, phase, domainInput]);
+
+  async function handleStartAudit(e: React.FormEvent) {
+    e.preventDefault();
+    await runPageCount(domainInput);
   }
 
   if (signedIn !== true) return null;
@@ -741,15 +761,16 @@ function AnalyzeOnboardingInner() {
                         Page Limit Check · {preflight.domain}
                       </p>
                       <h2 className="mt-0.5 text-base font-extrabold text-brand-950">
-                        Oops! Your website has {preflight.estimatedPages.toLocaleString()} pages — more than the{" "}
+                        Oops! Your website has {preflight.estimatedPages.toLocaleString()} pages — more than our{" "}
                         {preflight.freePageLimit.toLocaleString()} free pages.
                       </h2>
                       <p className="mt-1 text-xs leading-relaxed text-brand-700">
                         We discovered{" "}
                         <strong className="font-mono text-brand-950">{preflight.estimatedPages.toLocaleString()}</strong>{" "}
                         pages ({preflight.sitemapCount.toLocaleString()} from sitemap ·{" "}
-                        {preflight.homeLinkCount.toLocaleString()} from homepage links). Upgrade your plan to crawl the
-                        entire site, or run a free {preflight.freePageLimit.toLocaleString()}-page starter audit now.
+                        {preflight.homeLinkCount.toLocaleString()} from homepage links). Free audits only support
+                        websites with up to {preflight.freePageLimit.toLocaleString()} pages — please upgrade your plan
+                        to audit this website.
                       </p>
                     </div>
                   </div>
@@ -788,24 +809,9 @@ function AnalyzeOnboardingInner() {
                       href="/pricing"
                       className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
                     >
-                      <span>Upgrade Plan to Crawl All {preflight.estimatedPages.toLocaleString()} Pages</span>
+                      <span>Upgrade Plan to Audit All {preflight.estimatedPages.toLocaleString()} Pages</span>
                       <ArrowRight size={15} />
                     </Link>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => launchAudit(preflight.domain, preflight.freePageLimit)}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-brand-300 bg-surface-1 hover:bg-surface-2 px-4 py-2.5 text-xs font-bold text-brand-900 transition disabled:opacity-60 cursor-pointer"
-                    >
-                      {submitting ? (
-                        <>
-                          <Loader2 size={14} className="animate-spin" />
-                          <span>Starting 500-Page Audit…</span>
-                        </>
-                      ) : (
-                        <span>Continue with Free {preflight.freePageLimit}-Page Audit</span>
-                      )}
-                    </button>
                   </div>
 
                   <button
@@ -813,7 +819,7 @@ function AnalyzeOnboardingInner() {
                     onClick={() => setPreflight(null)}
                     className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer self-start sm:self-center"
                   >
-                    Check another domain
+                    Check another website
                   </button>
                 </div>
               </div>
@@ -886,7 +892,7 @@ function AnalyzeOnboardingInner() {
                     </>
                   ) : (
                     <>
-                      <span>Check Pages &amp; Start Free Audit</span>
+                      <span>Count pages</span>
                       <ArrowRight size={16} />
                     </>
                   )}
