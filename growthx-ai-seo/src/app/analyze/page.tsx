@@ -29,7 +29,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, auth, subscribeToAuthChange, type AutopilotRun } from "@/lib/api-client";
-import type { CrawlPage } from "@/lib/api-types";
+import type { CrawlPage, PreflightCrawlCount } from "@/lib/api-types";
 import { setActiveProject, useWorkspace } from "@/hooks/use-growthx";
 import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
@@ -213,6 +213,8 @@ function AnalyzeOnboardingInner() {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [initialRun, setInitialRun] = useState<AutopilotRun | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [countingPages, setCountingPages] = useState(false);
+  const [preflight, setPreflight] = useState<PreflightCrawlCount | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -510,14 +512,7 @@ function AnalyzeOnboardingInner() {
     router,
   ]);
 
-  async function handleStartAudit(e: React.FormEvent) {
-    e.preventDefault();
-    const cleaned = cleanDomainInput(domainInput);
-    if (!cleaned || !cleaned.includes(".")) {
-      setError("Please enter a valid website domain, e.g. yourwebsite.com");
-      return;
-    }
-
+  async function launchAudit(cleaned: string, pageLimit?: number) {
     setError(null);
     setSubmitting(true);
 
@@ -531,7 +526,7 @@ function AnalyzeOnboardingInner() {
         }
       }
 
-      const run = await api.autopilot.start(cleaned, null);
+      const run = await api.autopilot.start(cleaned, null, pageLimit ? { pageLimit } : undefined);
 
       try {
         localStorage.removeItem("growthx_pending_domain");
@@ -558,12 +553,40 @@ function AnalyzeOnboardingInner() {
       setElapsedSec(0);
       setProfileWaitTimedOut(false);
       setEditingBusiness(false);
+      setPreflight(null);
       setActiveDomain(run.domain || cleaned);
       setPhase("crawling");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start the website audit. Please try again.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleStartAudit(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = cleanDomainInput(domainInput);
+    if (!cleaned || !cleaned.includes(".")) {
+      setError("Please enter a valid website domain, e.g. yourwebsite.com");
+      return;
+    }
+
+    setError(null);
+    setPreflight(null);
+    setCountingPages(true);
+
+    try {
+      const countRes = await api.preflightCrawlCount(cleaned);
+      setCountingPages(false);
+      if (countRes.exceedsFreeLimit) {
+        setPreflight(countRes);
+        return;
+      }
+      await launchAudit(cleaned, countRes.freePageLimit);
+    } catch {
+      setCountingPages(false);
+      // If preflight discovery is unreachable, proceed directly with the 500-page free crawl cap.
+      await launchAudit(cleaned, 500);
     }
   }
 
@@ -699,13 +722,102 @@ function AnalyzeOnboardingInner() {
           </h1>
 
           <p className="mt-4 max-w-xl text-center text-sm leading-relaxed text-brand-500 sm:text-base">
-            We read every page of your website, check Google indexability, speed, and AI
-            readability, and open your <strong className="font-semibold text-brand-800">Website Audit</strong>{" "}
-            report automatically.
+            First, we count your website pages — your free audit covers up to{" "}
+            <strong className="font-semibold text-brand-800">500 pages</strong> on your first run, then
+            opens your <strong className="font-semibold text-brand-800">Website Audit</strong> report automatically.
           </p>
 
           {/* Elevated Command Bar Card */}
           <div className="mt-8 w-full rounded-2xl border border-brand-200 bg-surface-1 p-4 shadow-md sm:p-5">
+            {preflight ? (
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 rounded-xl border border-warning-200 bg-warning-50 p-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-1 text-warning-700 shadow-2xs">
+                      <AlertTriangle size={18} />
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-warning-800">
+                        Page Limit Check · {preflight.domain}
+                      </p>
+                      <h2 className="mt-0.5 text-base font-extrabold text-brand-950">
+                        Oops! Your website has {preflight.estimatedPages.toLocaleString()} pages — more than the{" "}
+                        {preflight.freePageLimit.toLocaleString()} free pages.
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-brand-700">
+                        We discovered{" "}
+                        <strong className="font-mono text-brand-950">{preflight.estimatedPages.toLocaleString()}</strong>{" "}
+                        pages ({preflight.sitemapCount.toLocaleString()} from sitemap ·{" "}
+                        {preflight.homeLinkCount.toLocaleString()} from homepage links). Upgrade your plan to crawl the
+                        entire site, or run a free {preflight.freePageLimit.toLocaleString()}-page starter audit now.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Pages Found</p>
+                    <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+                      {preflight.estimatedPages.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Free Allowance</p>
+                    <p className="mt-0.5 font-mono text-lg font-extrabold text-success-700">
+                      {preflight.freePageLimit.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Sitemap URLs</p>
+                    <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+                      {preflight.sitemapCount.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Homepage Links</p>
+                    <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+                      {preflight.homeLinkCount.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Link
+                      href="/pricing"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
+                    >
+                      <span>Upgrade Plan to Crawl All {preflight.estimatedPages.toLocaleString()} Pages</span>
+                      <ArrowRight size={15} />
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => launchAudit(preflight.domain, preflight.freePageLimit)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-brand-300 bg-surface-1 hover:bg-surface-2 px-4 py-2.5 text-xs font-bold text-brand-900 transition disabled:opacity-60 cursor-pointer"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 size={14} className="animate-spin" />
+                          <span>Starting 500-Page Audit…</span>
+                        </>
+                      ) : (
+                        <span>Continue with Free {preflight.freePageLimit}-Page Audit</span>
+                      )}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setPreflight(null)}
+                    className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer self-start sm:self-center"
+                  >
+                    Check another domain
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleStartAudit} noValidate>
               {error && (
                 <div
@@ -759,17 +871,22 @@ function AnalyzeOnboardingInner() {
 
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || countingPages}
                   className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 active:scale-[0.98] px-6 py-3.5 text-sm font-extrabold text-signal-ink shadow-xs transition-all disabled:opacity-60 cursor-pointer"
                 >
-                  {submitting ? (
+                  {countingPages ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin text-signal-ink" />
+                      <span>Counting Pages…</span>
+                    </>
+                  ) : submitting ? (
                     <>
                       <Loader2 size={16} className="animate-spin text-signal-ink" />
                       <span>Starting Audit…</span>
                     </>
                   ) : (
                     <>
-                      <span>Start Free Audit</span>
+                      <span>Check Pages &amp; Start Free Audit</span>
                       <ArrowRight size={16} />
                     </>
                   )}
@@ -779,11 +896,11 @@ function AnalyzeOnboardingInner() {
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-brand-200/80 pt-3.5 text-xs text-brand-500">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 size={13} className="text-success-500" />
-                  Reads dynamic pages AI bots miss
+                  500 pages free on 1st audit
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Zap size={13} className="text-primary-600" />
-                  Indexability, speed &amp; AI readability checks
+                  Counts your sitemap &amp; pages first
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck size={13} className="text-success-500" />
@@ -791,6 +908,7 @@ function AnalyzeOnboardingInner() {
                 </span>
               </div>
             </form>
+            )}
           </div>
 
           {/* 3 Compact Feature Pillars Below Card */}
