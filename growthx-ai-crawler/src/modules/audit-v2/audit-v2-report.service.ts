@@ -10,7 +10,7 @@ import {
   SiteFactsV2,
 } from './gemini-card-pipeline.service';
 import { ApplicabilityResult, BusinessClassificationResult } from './audit-v2.types';
-import { ExecutiveRoadmapV2, SolutionCardV2 } from '../../../prompts/v1/schemas';
+import { ExecutiveRoadmapV2, SolutionCardV2 } from './prompts-v1.schemas';
 import { CrawledPageSummary, guardExistingContentRecommendation, isUtilityRouteV2 } from './milquufresh-guards.util';
 
 export interface ReadyToUseTitleMeta {

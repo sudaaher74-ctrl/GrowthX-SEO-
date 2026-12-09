@@ -1,5 +1,5 @@
 import { AuditV2ReportPayload } from './audit-v2-report.service';
-import { SolutionCardV2 } from '../../../prompts/v1/schemas';
+import { SolutionCardV2 } from './prompts-v1.schemas';
 
 export interface CrawledPageSummary {
   url: string;

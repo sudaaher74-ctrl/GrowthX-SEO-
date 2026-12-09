@@ -3,7 +3,7 @@ import {
   EXECUTIVE_ROADMAP_RESPONSE_SCHEMA,
   SOLUTION_CARD_RESPONSE_SCHEMA,
   VERIFIER_RESPONSE_SCHEMA,
-} from '../../../prompts/v1/schemas';
+} from './prompts-v1.schemas';
 
 describe('Audit V2 Phase 3 — 20-Check Playbook Library & Gemini responseSchema Definitions', () => {
   it('provides deterministic playbooks for all top 20 SEO checks', () => {

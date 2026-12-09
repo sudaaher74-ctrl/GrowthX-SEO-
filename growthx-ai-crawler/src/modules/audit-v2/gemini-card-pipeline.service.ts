@@ -16,7 +16,7 @@ import {
   SolutionCardV2,
   VERIFIER_RESPONSE_SCHEMA,
   VerifierResultV2,
-} from '../../../prompts/v1/schemas';
+} from './prompts-v1.schemas';
 
 export interface GroupedIssueInputV2 {
   checkId: string;

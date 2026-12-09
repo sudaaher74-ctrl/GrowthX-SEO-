@@ -1,5 +1,5 @@
 import { BusinessTypeV2, PlatformTypeV2 } from './audit-v2.types';
-import { SolutionCardStep } from '../../../prompts/v1/schemas';
+import { SolutionCardStep } from './prompts-v1.schemas';
 
 export interface PlaybookSkeleton {
   checkId: string;
