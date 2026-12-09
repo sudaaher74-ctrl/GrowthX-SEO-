@@ -161,7 +161,6 @@ export class AuditV2ReportService {
             offers: {
               '@type': 'Offer',
               priceCurrency: 'USD',
-              price: 'REPLACE_WITH_VISIBLE_PRICE',
               availability: 'https://schema.org/InStock',
             },
           };
