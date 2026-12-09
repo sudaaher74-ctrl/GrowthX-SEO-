@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { OrgContextService } from '../organizations/org-context.service';
 import { JobStatus } from '@prisma/client';
@@ -47,7 +47,7 @@ export class VoiceToolsService {
   // ─── Crawl ───────────────────────────────────────────────────────────────────
 
   async crawlWebsite(projectId: string, userId: string, _orgId: string): Promise<VoiceAgentResult> {
-    await this.assertProjectAccess(projectId, userId);
+    await this.assertProjectAccess(projectId, userId, 'write');
 
     const website = await this.prisma.website.findFirst({
       where: { projectId },
@@ -114,12 +114,20 @@ export class VoiceToolsService {
     };
   }
 
-  async cancelCrawl(jobId: string, _userId: string, _orgId: string): Promise<VoiceAgentResult> {
+  async cancelCrawl(jobId: string, userId: string, _orgId: string): Promise<VoiceAgentResult> {
     if (!jobId) {
       return { success: false, tool: 'cancelCrawl', data: null, spokenSummary: "I need a crawl job ID to cancel. Say 'check crawl status' first." };
     }
-    const job = await this.prisma.crawlJob.findUnique({ where: { id: jobId } });
+    const job = await this.prisma.crawlJob.findUnique({
+      where: { id: jobId },
+      include: { website: { select: { projectId: true, project: { select: { organizationId: true } } } } },
+    });
     if (!job) throw new NotFoundException('Crawl job not found');
+    const orgId = job.website?.project?.organizationId;
+    if (!orgId) {
+      throw new ForbiddenException('Crawl job is not attached to an authorized organization.');
+    }
+    await this.orgContext.assertCanWrite(userId, orgId);
     if (job.status === JobStatus.COMPLETED || job.status === JobStatus.CANCELLED) {
       return { success: true, tool: 'cancelCrawl', data: null, spokenSummary: 'That crawl has already finished.' };
     }
@@ -130,7 +138,7 @@ export class VoiceToolsService {
   // ─── Competitors ─────────────────────────────────────────────────────────────
 
   async addCompetitor(projectId: string, domain: string, userId: string, _orgId: string): Promise<VoiceAgentResult> {
-    await this.assertProjectAccess(projectId, userId);
+    await this.assertProjectAccess(projectId, userId, 'write');
     const cleanDomain = validateDomain(domain);
 
     const existing = await this.prisma.competitorDomain.findFirst({ where: { projectId, domain: cleanDomain } });
@@ -170,7 +178,7 @@ export class VoiceToolsService {
   }
 
   async removeCompetitor(projectId: string, domain: string, userId: string, _orgId: string): Promise<VoiceAgentResult> {
-    await this.assertProjectAccess(projectId, userId);
+    await this.assertProjectAccess(projectId, userId, 'write');
     const cleanDomain = validateDomain(domain);
     const existing = await this.prisma.competitorDomain.findFirst({ where: { projectId, domain: cleanDomain } });
     if (!existing) {
@@ -181,7 +189,7 @@ export class VoiceToolsService {
   }
 
   async crawlCompetitor(projectId: string, domain: string, userId: string, _orgId: string): Promise<VoiceAgentResult> {
-    await this.assertProjectAccess(projectId, userId);
+    await this.assertProjectAccess(projectId, userId, 'write');
     const cleanDomain = validateDomain(domain);
     const competitor = await this.prisma.competitorDomain.findFirst({ where: { projectId, domain: cleanDomain } });
     if (!competitor) {
@@ -530,14 +538,18 @@ export class VoiceToolsService {
     });
   }
 
-  private async assertProjectAccess(projectId: string, userId: string) {
+  private async assertProjectAccess(projectId: string, userId: string, level: 'read' | 'write' = 'read') {
     if (!projectId) throw new BadRequestException('A project must be selected to use voice commands.');
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
       select: { organizationId: true },
     });
     if (!project) throw new NotFoundException('Project not found.');
-    await this.orgContext.assertMembership(userId, project.organizationId);
+    if (level === 'write') {
+      await this.orgContext.assertCanWrite(userId, project.organizationId);
+    } else {
+      await this.orgContext.assertMembership(userId, project.organizationId);
+    }
   }
 
   async scrapeCompetitorData(projectId: string, userId: string, orgId: string, urlStr: string, target: string): Promise<VoiceAgentResult> {

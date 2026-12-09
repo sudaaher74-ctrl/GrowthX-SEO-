@@ -1,4 +1,4 @@
-import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { claimScope, isClaimScope, isCompetitorScope, isOwnOrClaimScope, OWN_SCOPE } from './website-scope';
 import { StorageService } from '../../storage/storage.service';
@@ -7,7 +7,7 @@ import { QueueService, CrawlJobPayload, PageFetchPayload } from '../queue/queue.
 import { RobotsService } from '../robots/robots.service';
 import { SitemapService } from '../sitemap/sitemap.service';
 import { FetcherService } from './fetcher.service';
-import { classifyPageType } from './page-type';
+import { classifyPageIntent, classifyPageType } from './page-type';
 import { detectProductSignals } from './product-detector';
 import { isCrawlablePage, isHtmlResponse, crawlExclusionReason } from './crawlable';
 import { blockedHostname } from '../security/ssrf';
@@ -21,8 +21,7 @@ import { PerformanceService } from '../performance/performance.service';
 import { IssueEngineService } from '../issues/issue-engine.service';
 import { GraphService } from '../graph/graph.service';
 import { CrawlerGateway } from '../socket/crawler.gateway';
-import { FetchService, FetchOutcome } from './fetch/fetch.service';
-import { DEFAULT_CHROME_UA } from './fetch/browser-pool.service';
+import { FetchService, FetchOutcome, REIGEL_CRAWLER_UA } from './fetch/fetch.service';
 import { HostPacer } from './host-pacer';
 import { DiscoveryService, SitemapFinding } from './discovery/discovery.service';
 import { ParsedRobots } from './discovery/robots-txt';
@@ -36,6 +35,7 @@ import { findAll, issueKey, responseStats } from './crawl-completion';
 import { CrawlJobState } from './crawl-job-state';
 import { CrawlFindingsRecorder } from './crawl-findings-recorder';
 import { crawlStateRetentionSeconds } from './crawl-state-retention';
+import { analyzeCanonicalAndHost, analyzeUrlParameters, detectCrawlTrap, extractHttpHeaderCanonical } from './canonical-parameter.util';
 
 /**
  * Ceiling on the HTML kept per page, per column.
@@ -103,7 +103,12 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
   private readonly activeMetricJobs = new Set<string>();
   /** Spaces requests to one website by its politeness delay. See HostPacer. */
   private readonly pacer = new HostPacer();
+  /** Tracks per-crawl auto-PSI trigger counts so sitemaps do not blast PSI on every seed URL. */
+  private readonly psiTriggeredPerJob = new Map<string, number>();
+  /** Caches whether a website's business profile is quote-based B2B for schema validation. */
+  private readonly websiteB2bCache = new Map<string, { isB2B: boolean; cachedAt: number }>();
   private static readonly JOB_STATUS_TTL_MS = 10 * 1000;
+  private static readonly MAX_AUTO_PSI_PER_JOB = Number(process.env.CRAWL_MAX_AUTO_PSI_PAGES || 6);
 
 
   constructor(
@@ -506,9 +511,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       source: 'seed',
     });
 
-    const robotsRules = await this.robots.fetchRobotsRules(payload.domain);
+    const robotsRules = await this.robots.fetchRobotsRules(payload.domain).catch(() => ({ crawlDelayMs: undefined }));
     if (!(await this.crawlStillWants(payload.jobId))) return;
-    const delayMs = robotsRules.crawlDelayMs || payload.rateLimitDelayMs || 500;
+    let delayMs = robotsRules?.crawlDelayMs || payload.rateLimitDelayMs || 500;
 
     // Seeding runs through DiscoveryService, which unions robots.txt, declared
     // sitemaps, the conventional sitemap paths and nested index files, and —
@@ -523,6 +528,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       if (!(await this.crawlStillWants(payload.jobId))) return;
       discoveredRobots = discovered.robots;
       sitemapFindings = discovered.findings;
+      if (discovered.crawlDelayMs && discovered.crawlDelayMs > delayMs) {
+        delayMs = discovered.crawlDelayMs;
+      }
 
       for (const found of discovered.urls) {
         // Recorded for every source, `seed` included: the start URL is a
@@ -1123,13 +1131,40 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
 
       try {
         // 1. Run the analysis pipeline (only a 200 HTML response has a body to read)
-        const { $, htmlData, images, links, schemas, content } = this.analysePage(fetchRes, normUrl);
+        const isB2BWebsite = await this.resolveWebsiteIsB2B(payload.websiteId);
+        const { $, htmlData, images, links, schemas, content } = this.analysePage(
+          fetchRes,
+          normUrl,
+          outcome.headers,
+          { isB2B: isB2BWebsite },
+        );
 
         // 2. Upsert Page with full metrics
         // Derived once and written on both paths: a re-crawl that changed a
         // page's URL shape or headings should re-type it, not keep the old
         // answer.
         const pageType = classifyPageType({ url: normUrl, title: htmlData.title, h1: htmlData.h1 });
+        const pageIntentResult = classifyPageIntent({
+          url: normUrl,
+          statusCode: fetchRes.statusCode,
+          title: htmlData.title,
+          h1: htmlData.h1,
+          schemaTypes: schemas.map((s: any) => String(s.schemaType || '')),
+          hasProductPrice: Boolean(outcome.visibleContent?.visiblePrices?.length),
+          hasAddToCart: Boolean(outcome.visibleContent?.ctaButtons?.some((b) => /\b(add to cart|buy now|checkout)\b/i.test(b))),
+          hasQuoteForm: Boolean(outcome.visibleContent?.ctaButtons?.some((b) => /\b(quote|enquir|inquir|rfq)\b/i.test(b))),
+          canonicalUrl: htmlData.canonicalUrl,
+          wordCount: content.wordCount,
+        });
+
+        const paramAnalysis = analyzeUrlParameters(normUrl);
+        const headerCanonical = extractHttpHeaderCanonical(outcome.headers || {});
+        const canonicalAnalysis = analyzeCanonicalAndHost({
+          requestedUrl: normUrl,
+          finalUrl: outcome.finalUrl || fetchRes.finalUrl || normUrl,
+          htmlCanonicals: htmlData.canonicalUrls || (htmlData.canonicalUrl ? [htmlData.canonicalUrl] : []),
+          headerCanonical,
+        });
 
         // Business module's product detector. Reuses the JSON-LD this same
         // pass already parsed above (htmlData.jsonLd) — never a second fetch,
@@ -1153,7 +1188,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         const robotsDecision = this.discovery.isAllowed(crawlState.robots, normUrl);
         const isFetchRefused = !outcome.error && isBlockedOutcome(outcome.statusCode, outcome.blockedSuspected);
         if (isFetchRefused) {
-          this.pacer.recordBlock?.(hostKey);
+          this.pacer.recordBlock?.(hostKey, outcome.retryAfterMs);
         } else if (outcome.statusCode && outcome.statusCode >= 200 && outcome.statusCode < 300) {
           this.pacer.recordSuccess?.(hostKey);
         }
@@ -1163,7 +1198,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           robotsTxtEvidence: robotsDecision?.evidence,
           metaRobots: htmlData.robotsMeta,
           xRobotsTag: outcome.headers['x-robots-tag'],
-          canonicalUrl: htmlData.canonicalUrl,
+          canonicalUrl: htmlData.canonicalUrl || headerCanonical || undefined,
           canonicalUrls: htmlData.canonicalUrls,
           renderUnavailable: outcome.renderUnavailable,
           pageUrl: outcome.finalUrl,
@@ -1173,11 +1208,6 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
 
         // Offload large page HTML out of PostgreSQL into gzipped snapshot storage
         // to cut database & pg_dump size by ~75-85%.
-        // STORE_HTML_IN_DB:
-        //   - 'homepage' (default): keep DB HTML only for the root homepage (depth 0 / path '/');
-        //     inner pages offload to gzipped `htmlSnapshotUrl` whenever snapshot storage succeeds.
-        //   - 'false': offload ALL pages (including homepage) when snapshot storage succeeds.
-        //   - 'true': legacy mode retaining capped HTML in Postgres on every page.
         const htmlDbPolicy = (process.env.STORE_HTML_IN_DB || 'homepage').trim().toLowerCase();
         const snapshotPersisted = Boolean(snapshotUrl && !snapshotUrl.startsWith('error://'));
         const isHomepage =
@@ -1195,6 +1225,24 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           htmlDbPolicy === 'true' ||
           (htmlDbPolicy !== 'false' && isHomepage);
 
+        const evidencePayload = {
+          pageIntent: pageIntentResult,
+          parameterAnalysis: paramAnalysis,
+          canonicalAnalysis,
+          transferBytes: outcome.transferBytes ?? null,
+          decodedHtmlBytes: outcome.decodedHtmlBytes ?? (fetchRes.html ? Buffer.byteLength(fetchRes.html, 'utf8') : null),
+          jsDependencyClass: outcome.jsDependencyClass ?? (outcome.jsRequired ? 'CORE_CONTENT_DEPENDENT' : 'NONE'),
+          renderDiff: outcome.renderDiff ?? null,
+          earlyDom: outcome.earlyDom ?? null,
+          settledDom: outcome.settledDom ?? null,
+          visibleContent: outcome.visibleContent ?? null,
+          failedResources: outcome.failedResources?.slice(0, 30) ?? [],
+          loadingH1s: htmlData.loadingH1s ?? [],
+          hreflangs: htmlData.hreflangs ?? [],
+          navigationLabels: links.navigationLabels ?? [],
+          jsOnlyControls: (links.jsOnlyControls ?? []).slice(0, 30),
+        };
+
         const v2Columns = {
           rawHtml: persistHtmlInDb ? capHtml(outcome.rawHtml) : null,
           // Only kept when it differs from the raw body: otherwise it is a
@@ -1207,6 +1255,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           indexability: indexability.indexability,
           indexabilityReason: indexability.reasons as unknown as object,
           fetchErrorKind: outcome.error?.kind ?? null,
+          transferBytes: outcome.transferBytes ?? null,
+          decodedHtmlBytes: outcome.decodedHtmlBytes ?? (fetchRes.html ? Buffer.byteLength(fetchRes.html, 'utf8') : null),
+          jsDependencyClass: outcome.jsDependencyClass ?? (outcome.jsRequired ? 'CORE_CONTENT_DEPENDENT' : 'NONE'),
+          pageIntent: pageIntentResult.intent,
+          evidenceJson: evidencePayload as unknown as object,
         };
 
         const pageData = {
@@ -1363,9 +1416,57 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           await this.recorder.persistRenderFindings(payload.jobId, payload.websiteId, page.id, normUrl, outcome);
         }
 
-        // 5. Asynchronously trigger Core Web Vitals for Homepage or depth 0 pages
+        // 5. Asynchronously trigger Core Web Vitals for Homepage + up to MAX_AUTO_PSI_PER_JOB priority pages
         if (payload.depth === 0 && fetchRes.statusCode === 200) {
-          this.performanceService.fetchPageSpeedMetrics(page.id, normUrl).catch(() => {});
+          const usedPsi = this.psiTriggeredPerJob.get(payload.jobId) ?? 0;
+          if (isHomepage || usedPsi < CrawlerService.MAX_AUTO_PSI_PER_JOB) {
+            this.psiTriggeredPerJob.set(payload.jobId, usedPsi + 1);
+            this.performanceService.fetchPageSpeedMetrics(page.id, normUrl).catch(() => {});
+          }
+        }
+
+        // 5b. Persist structured UrlEvidence record (non-blocking if table not yet migrated in mocks)
+        if ((this.prisma as any).urlEvidence?.upsert) {
+          const projectIdForEvidence = await this.recorder.resolveProjectId(payload.websiteId).catch(() => null);
+          await (this.prisma as any).urlEvidence
+            .upsert({
+              where: { crawlJobId_normalizedUrl: { crawlJobId: payload.jobId, normalizedUrl: normUrl } },
+              update: {
+                finalUrl: fetchRes.finalUrl,
+                statusCode: fetchRes.statusCode,
+                transferBytes: v2Columns.transferBytes,
+                decodedHtmlBytes: v2Columns.decodedHtmlBytes,
+                pageIntent: pageIntentResult.intent,
+                rawSummaryJson: outcome.renderDiff ? { title: outcome.renderDiff.rawTitle, titleCount: outcome.renderDiff.rawTitleCount, descCount: outcome.renderDiff.rawDescCount, wordCount: outcome.renderDiff.rawWordCount, linkCount: outcome.renderDiff.rawLinkCount, jsonLdCount: outcome.renderDiff.rawJsonLdCount } : null,
+                earlyDomJson: outcome.earlyDom ?? null,
+                settledDomJson: outcome.settledDom ?? null,
+                visibleContentJson: outcome.visibleContent ?? null,
+                rawVsRenderedDiffJson: outcome.renderDiff ?? null,
+                failedResourcesJson: outcome.failedResources?.slice(0, 30) ?? null,
+                canonicalAnalysisJson: canonicalAnalysis,
+                parameterAnalysisJson: paramAnalysis,
+              },
+              create: {
+                crawlJobId: payload.jobId,
+                projectId: projectIdForEvidence ?? payload.websiteId,
+                url: payload.targetUrl,
+                normalizedUrl: normUrl,
+                finalUrl: fetchRes.finalUrl,
+                statusCode: fetchRes.statusCode,
+                transferBytes: v2Columns.transferBytes,
+                decodedHtmlBytes: v2Columns.decodedHtmlBytes,
+                pageIntent: pageIntentResult.intent,
+                rawSummaryJson: outcome.renderDiff ? { title: outcome.renderDiff.rawTitle, titleCount: outcome.renderDiff.rawTitleCount, descCount: outcome.renderDiff.rawDescCount, wordCount: outcome.renderDiff.rawWordCount, linkCount: outcome.renderDiff.rawLinkCount, jsonLdCount: outcome.renderDiff.rawJsonLdCount } : null,
+                earlyDomJson: outcome.earlyDom ?? null,
+                settledDomJson: outcome.settledDom ?? null,
+                visibleContentJson: outcome.visibleContent ?? null,
+                rawVsRenderedDiffJson: outcome.renderDiff ?? null,
+                failedResourcesJson: outcome.failedResources?.slice(0, 30) ?? null,
+                canonicalAnalysisJson: canonicalAnalysis,
+                parameterAnalysisJson: paramAnalysis,
+              },
+            })
+            .catch(() => {});
         }
 
         // 6. Record the social profiles this page links out to
@@ -1494,7 +1595,19 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       return false;
     }
 
-    const allowed = await this.robots.isUrlAllowed(normUrl);
+    // Crawl trap protection before spending budget or fetching
+    const trap = detectCrawlTrap(normUrl);
+    if (trap.isTrap) {
+      await this.state.bumpJobStat(payload.jobId, 'urlsSkipped');
+      await this.inventory.markExcluded(payload.jobId, normUrl, 'crawl_trap');
+      return false;
+    }
+
+    // Prefer DiscoveryService's unified parsed robots.txt rules when loaded for
+    // this job; fall back to legacy RobotsService for unit tests/uninitialized state.
+    const crawlState = await this.state.loadCrawlState(payload.jobId).catch(() => ({ robots: undefined }));
+    const unifiedRobots = crawlState?.robots ? this.discovery.isAllowed(crawlState.robots, normUrl) : undefined;
+    const allowed = unifiedRobots ? unifiedRobots.allowed : await this.robots.isUrlAllowed(normUrl);
     if (!allowed) {
       await this.state.bumpJobStat(payload.jobId, 'urlsSkipped');
       await this.state.bumpJobStat(payload.jobId, 'robotsBlocked');
@@ -1519,21 +1632,62 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     return payload.renderBudget !== undefined ? Math.min(payload.renderBudget, deploymentBudget) : deploymentBudget;
   }
 
+  /** Resolves whether a website's saved business profile indicates quote-based B2B behavior. */
+  private async resolveWebsiteIsB2B(websiteId: string): Promise<boolean> {
+    const cached = this.websiteB2bCache.get(websiteId);
+    if (cached && Date.now() - cached.cachedAt < 5 * 60_000) return cached.isB2B;
+    try {
+      const website = await this.prisma.website?.findUnique?.({
+        where: { id: websiteId },
+        select: { projectId: true },
+      });
+      if (!website?.projectId || !(this.prisma as any).projectBusinessProfile?.findUnique) {
+        this.websiteB2bCache.set(websiteId, { isB2B: false, cachedAt: Date.now() });
+        return false;
+      }
+      const profile = await (this.prisma as any).projectBusinessProfile.findUnique({
+        where: { projectId: website.projectId },
+        select: { businessType: true, quoteBasedPricing: true },
+      });
+      const isB2B = Boolean(
+        profile?.quoteBasedPricing === true ||
+          ['b2b_quote', 'b2b_ecommerce', 'manufacturer', 'exporter', 'importer', 'wholesaler', 'distributor'].includes(
+            String(profile?.businessType || '').toLowerCase(),
+          ),
+      );
+      this.websiteB2bCache.set(websiteId, { isB2B, cachedAt: Date.now() });
+      return isB2B;
+    } catch {
+      return false;
+    }
+  }
+
   /** Runs every analyser over a fetched page. A response with no HTML body yields empty results. */
-  private analysePage(fetchRes: ReturnType<CrawlerService['toLegacyFetchResult']>, normUrl: string) {
+  private analysePage(
+    fetchRes: ReturnType<CrawlerService['toLegacyFetchResult']>,
+    normUrl: string,
+    headers?: Record<string, string>,
+    schemaContext?: { isB2B?: boolean },
+  ) {
     let $ = cheerio.load('');
-    let htmlData = this.htmlExtractor.extract($, normUrl);
+    let htmlData = this.htmlExtractor.extract($, normUrl, headers);
     let images = [] as any[];
-    let links: any = { internalLinks: [], externalLinks: [], brokenAnchors: [], nofollowLinks: [], internalCount: 0, externalCount: 0, totalCount: 0 };
+    let links: any = { internalLinks: [], externalLinks: [], brokenAnchors: [], nofollowLinks: [], internalCount: 0, externalCount: 0, totalCount: 0, navigationLabels: [], jsOnlyControls: [] };
     let schemas = [] as any[];
     let content: any = { wordCount: 0, readingTimeMin: 0, contentHash: '', simHash: '', headingStructureErrors: [], imageCount: 0, internalLinkDensity: 0, externalLinkDensity: 0 };
 
     if (fetchRes.statusCode === 200 && fetchRes.html && (fetchRes.contentType?.includes('html') || !fetchRes.contentType)) {
       $ = cheerio.load(fetchRes.html);
-      htmlData = this.htmlExtractor.extract($, normUrl);
+      htmlData = this.htmlExtractor.extract($, normUrl, headers);
       images = this.imageAnalyzer.analyzeImages($, normUrl);
       links = this.linkAnalyzer.analyzeLinks($, normUrl);
-      schemas = this.schemaValidator.validateSchemas(htmlData.jsonLd);
+      schemas = this.schemaValidator.validateSchemas(htmlData.jsonLd, {
+        isB2B: Boolean(schemaContext?.isB2B),
+        microdataEntities: (htmlData as any).microdataEntities,
+        rdfaEntities: (htmlData as any).rdfaEntities,
+        malformedJsonLd: (htmlData as any).malformedJsonLd,
+        pageUrl: normUrl,
+      } as any);
       content = this.contentAnalyzer.analyzeContent(fetchRes.html, htmlData.h1, htmlData.h2, htmlData.h3, images.length, links.internalCount, links.externalCount);
     }
 
@@ -1542,7 +1696,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Every internal URL a page points at: its anchors, plus the ones only its
-   * structured data, canonical and pagination links name.
+   * structured data, canonical, hreflang, and pagination links name.
    */
   private collectInternalTargets(links: any, htmlData: any, $: cheerio.CheerioAPI, normUrl: string) {
     const allInternalTargets = [...links.internalLinks];
@@ -1554,7 +1708,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       for (const jUrl of jsonUrls) {
         if (!existingTargets.has(jUrl)) {
           existingTargets.add(jUrl);
-          allInternalTargets.push({ targetUrl: jUrl, anchorText: 'structured_data' });
+          allInternalTargets.push({ targetUrl: jUrl, anchorText: 'structured_data', isSyntheticDiscovery: true });
         }
       }
     }
@@ -1563,7 +1717,17 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     if (htmlData.canonicalUrl && isInternalTargetUrl(htmlData.canonicalUrl, normUrl)) {
       if (!existingTargets.has(htmlData.canonicalUrl)) {
         existingTargets.add(htmlData.canonicalUrl);
-        allInternalTargets.push({ targetUrl: htmlData.canonicalUrl, anchorText: 'canonical' });
+        allInternalTargets.push({ targetUrl: htmlData.canonicalUrl, anchorText: 'canonical', isSyntheticDiscovery: true });
+      }
+    }
+
+    // Hreflang alternate internal targets
+    if (Array.isArray(htmlData.hreflangs)) {
+      for (const hl of htmlData.hreflangs) {
+        if (hl?.href && isInternalTargetUrl(hl.href, normUrl) && !existingTargets.has(hl.href)) {
+          existingTargets.add(hl.href);
+          allInternalTargets.push({ targetUrl: hl.href, anchorText: 'hreflang', isSyntheticDiscovery: true });
+        }
       }
     }
 
@@ -1575,7 +1739,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           const abs = new URL(href, normUrl).toString();
           if (isInternalTargetUrl(abs, normUrl) && !existingTargets.has(abs)) {
             existingTargets.add(abs);
-            allInternalTargets.push({ targetUrl: abs, anchorText: 'pagination' });
+            allInternalTargets.push({ targetUrl: abs, anchorText: 'pagination', isSyntheticDiscovery: true });
           }
         } catch {}
       }
@@ -1694,12 +1858,17 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const alreadyClaimed: string[] = [];
     const batchKeys = new Set<string>();
 
+    const SYNTHETIC_ANCHORS = new Set(['bundle', 'structured_data', 'canonical', 'pagination', 'hreflang']);
+    const edgeRows: Array<any> = [];
+
     for (const link of internalLinks) {
       const targetClean = this.state.normalizeUrl(link.targetUrl);
+      const isSynthetic = Boolean(link.isSyntheticDiscovery) || SYNTHETIC_ANCHORS.has(String(link.anchorText || '').toLowerCase());
 
-      // Bundle-discovered routes are not hyperlinks in the DOM; do not create a
-      // synthetic link edge so truly unlinked SPA routes are still caught as orphans.
-      if (link.anchorText !== 'bundle') {
+      // Only persist real HTML <a href> hyperlinks to `Link` and `InternalLinkEdge`
+      // so synthetic discovery references (sitemap/canonical/JSON-LD/bundle/hreflang)
+      // never masquerade as real incoming HTML internal links during orphan detection.
+      if (!isSynthetic) {
         this.prisma.link.create({
           data: {
             sourcePageId,
@@ -1709,15 +1878,32 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             isNofollow: link.isNofollow || false,
           },
         }).catch(() => {});
+
+        edgeRows.push({
+          crawlJobId: payload.jobId,
+          sourcePageId,
+          sourceUrl: this.state.normalizeUrl(payload.targetUrl),
+          destinationUrl: targetClean,
+          originalHref: link.originalHref || link.targetUrl,
+          resolvedUrl: targetClean,
+          anchorText: link.anchorText || null,
+          domLocation: link.domLocation || null,
+          linkPlacement: link.linkPlacement || 'CONTENT',
+          sourceStage: jsOnlyTargets.has(targetClean) ? 'RENDERED' : 'RAW',
+          isNofollow: Boolean(link.isNofollow),
+          isJsOnlyControl: false,
+        });
       }
 
       // The link is still recorded above — it exists on the page and the graph
-      // should know about it — but a file is not fetched. This is the half of
-      // the fix that saves a third party's bandwidth rather than just our
-      // counts: a page ceiling bounds how many requests are made and says
-      // nothing about their weight, and 74 images is a great deal heavier than
-      // the HTML the limit was meant to protect.
+      // should know about it — but a file is not fetched.
       if (!isCrawlablePage(targetClean)) continue;
+
+      const trap = detectCrawlTrap(targetClean);
+      if (trap.isTrap) {
+        await this.inventory.markExcluded(payload.jobId, targetClean, 'crawl_trap').catch(() => {});
+        continue;
+      }
 
       const key = this.state.visitKey(targetClean);
       if (batchKeys.has(key)) continue;
@@ -1742,6 +1928,12 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           renderBudget: payload.renderBudget,
         });
       }
+    }
+
+    if (edgeRows.length > 0 && (this.prisma as any).internalLinkEdge?.createMany) {
+      await (this.prisma as any).internalLinkEdge
+        .createMany({ data: edgeRows, skipDuplicates: true })
+        .catch(() => {});
     }
 
     if (internalLinks.length > 0) {
@@ -1846,7 +2038,14 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`[JOB ${jobId}] Graph analysis error`, graphErr);
     }
 
-    // 1. Retrieve crawled pages and issues to calculate authoritative health score and diagnostics
+    // Site-level findings MUST run BEFORE querying issues and computing the
+    // finalized crawl summary & health score, otherwise site-level findings
+    // (sitemap errors, domain blocks, etc.) are omitted from totalFindings,
+    // uniqueIssuesCount, and the persisted healthScore.
+    await this.recorder.persistSiteFindings(jobId, job.websiteId);
+
+    // 1. Retrieve crawled pages, issues, and performance records to calculate
+    // the single authoritative health score and diagnostics.
     const pages = await findAll((paging) =>
       this.prisma.page.findMany({
         where: { crawlJobId: jobId },
@@ -1880,11 +2079,16 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       }),
     );
 
-    // Site-level findings: defects about the site as a whole rather than about
-    // any one page. A sitemap pointing at another domain is the reason a crawl
-    // like dronaarchery.com's ends at one page, and it belongs to the crawl,
-    // not to whichever URL happened to be fetched first.
-    await this.recorder.persistSiteFindings(jobId, job.websiteId);
+    const performanceRows = this.prisma.performance?.findMany
+      ? (
+          await this.prisma.performance
+            .findMany({
+              where: { page: { crawlJobId: jobId } },
+              select: { lcpMs: true, inpMs: true, clsScore: true },
+            })
+            .catch(() => [])
+        ).map((row) => ({ lcpMs: row.lcpMs, inpMs: row.inpMs, cls: row.clsScore }))
+      : [];
 
     // Continuity across crawls. Runs after site findings so everything this
     // crawl has to say is on the table before it is compared with last time's;
@@ -1962,6 +2166,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         confidence: (i as any).confidence || 'CONFIRMED',
         affectedUrl: i.page?.url || i.affectedUrl,
       })),
+      performance: performanceRows,
       discoveryMetrics: {
         urlsDiscovered,
         urlsQueued: inventoryMetrics?.urlsQueued ?? urlsDiscovered,
@@ -1986,7 +2191,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const crawlerIdentity = {
       name: 'Reigel Crawler',
       userAgentToken: process.env.CRAWLER_UA_TOKEN || 'GrowthXBot',
-      userAgent: process.env.CRAWLER_USER_AGENT || DEFAULT_CHROME_UA,
+      userAgent: process.env.CRAWLER_USER_AGENT || REIGEL_CRAWLER_UA,
       isVerifiedGooglebot: false,
       renderMode: rendersUsedCount > 0 || (inventoryMetrics?.renderedPages ?? 0) > 0
         ? 'hybrid_static_and_playwright'
@@ -2017,10 +2222,26 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         );
 
         const currentKeys = new Set(uniqueIssueMap.keys());
-        const prevKeys = new Set(prevIssues.map(issueKey));
-
-        for (const prevKey of prevKeys) {
-          if (!currentKeys.has(prevKey)) {
+        // Only count a prior issue as genuinely resolved when its URL was
+        // actually re-crawled cleanly (non-blocked 2xx/3xx) in this run.
+        // Never mark an issue resolved simply because its URL was skipped.
+        const cleanlyCrawledUrls = new Set(
+          pages
+            .filter((p) => !p.blockedSuspected && typeof p.statusCode === 'number' && p.statusCode >= 200 && p.statusCode < 400)
+            .map((p) => this.state.normalizeUrl(p.url)),
+        );
+        const countedPrevKeys = new Set<string>();
+        for (const prev of prevIssues) {
+          const prevKey = issueKey(prev);
+          if (countedPrevKeys.has(prevKey)) continue;
+          countedPrevKeys.add(prevKey);
+          if (currentKeys.has(prevKey)) continue;
+          const rawUrl = prev.page?.url || prev.affectedUrl;
+          // Site-level issues without a page URL are verifiable when the crawl read >=1 clean page;
+          // page-level issues require the specific affected URL to have been re-crawled cleanly.
+          if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+            if (cleanlyCrawledUrls.size > 0) resolvedIssuesCount++;
+          } else if (cleanlyCrawledUrls.has(this.state.normalizeUrl(rawUrl))) {
             resolvedIssuesCount++;
           }
         }
@@ -2119,6 +2340,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     });
 
     this.releaseActiveCrawlMetric(jobId);
+    this.psiTriggeredPerJob.delete(jobId);
     this.state.dropLocal(jobId);
     await this.state.forgetCrawlState(jobId);
 

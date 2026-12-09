@@ -191,6 +191,27 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     fixClass: FIX_CLASS.MULTIPLE_H1 ?? 'APPROVAL',
     technical: 'Document body contains more than one <h1> element.',
   },
+  INTENTIONAL_FORM_PREFILL_CANONICAL: {
+    title: '{n} contact links prefill the form and point to the main contact page (expected)',
+    cost: 'No cost: this is intentional behaviour that keeps helpful form prefilling while consolidating search signals',
+    action: 'No change needed. Keep the main contact page as the preferred address and do not redirect away the prefill options',
+    fixClass: FIX_CLASS.INTENTIONAL_FORM_PREFILL_CANONICAL ?? 'MANUAL',
+    technical: 'Parameterized form URL canonicalizes to the clean base form URL.',
+  },
+  REPEATED_BRAND_SUFFIX: {
+    title: '{n} page titles repeat your brand name twice',
+    cost: 'Repeated brand names waste headline space in search results and make Google more likely to rewrite the title',
+    action: 'Ask your web developer to fix the shared title template so the brand name is added only once',
+    fixClass: FIX_CLASS.REPEATED_BRAND_SUFFIX ?? 'APPROVAL',
+    technical: 'Title tag contains the same brand segment more than once.',
+  },
+  HREFLANG_INVALID: {
+    title: '{n} pages have language-targeting tags that are invalid',
+    cost: 'Google may ignore invalid language/region annotations, so the wrong version of a page could be shown',
+    action: 'Use valid language/region codes with full https addresses in every hreflang tag',
+    fixClass: FIX_CLASS.HREFLANG_INVALID ?? 'APPROVAL',
+    technical: 'hreflang uses an invalid code or non-absolute URL.',
+  },
   BROKEN_LINK_4XX: {
     title: "{n} links on your site lead to pages that don't exist",
     cost: 'Visitors hit a dead end and leave. Google reads broken links as a sign the site is unmaintained',

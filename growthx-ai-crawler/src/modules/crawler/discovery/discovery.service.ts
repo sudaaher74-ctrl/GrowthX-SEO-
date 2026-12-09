@@ -7,7 +7,7 @@ import { parseSitemapXml, SitemapEntry } from './sitemap-parser';
 import { describeHtmlResponse, isHtmlResponse } from './html-response';
 import { normalizeUrl } from '../url/url-normalizer';
 import { registrableDomain, sameRegistrableDomain } from '../url/registrable-domain';
-import { DEFAULT_CHROME_UA } from '../fetch/browser-pool.service';
+import { REIGEL_CRAWLER_UA } from '../fetch/fetch.service';
 import { deadlineSignal } from '../fetch/http-deadline';
 import { extractUrlsFromJsonLd } from '../page-extract';
 import { crawlExclusionReason } from '../crawlable';
@@ -19,6 +19,16 @@ export type DiscoverySource =
   | 'internal_links'
   | 'javascript_dom'
   | 'canonical'
+  | 'hreflang'
+  | 'redirect_destination'
+  | 'pagination'
+  | 'breadcrumb'
+  | 'navigation'
+  | 'footer'
+  | 'gsc_data'
+  | 'ga4_data'
+  | 'server_logs'
+  | 'user_list'
   | 'other'
   | 'link'
   | 'bundle'
@@ -91,7 +101,7 @@ export class DiscoveryService {
 
   private get httpHeaders(): Record<string, string> {
     return {
-      'User-Agent': process.env.CRAWLER_USER_AGENT || DEFAULT_CHROME_UA,
+      'User-Agent': process.env.CRAWLER_USER_AGENT || REIGEL_CRAWLER_UA,
       Accept: 'application/xml, text/xml, text/plain, */*;q=0.8',
       'Accept-Language': 'en-US,en;q=0.9',
       'Accept-Encoding': 'gzip, deflate',
@@ -149,6 +159,7 @@ export class DiscoveryService {
   ): Promise<{ status: number; xml?: string; contentType?: string; error?: string }> {
     const sitemapTimeout = Number(process.env.SITEMAP_TIMEOUT_MS || 15000);
     try {
+      const maxSitemapBytes = Number(process.env.MAX_SITEMAP_BYTES || 50 * 1024 * 1024);
       const response = await publicAxios.get(sitemapUrl, {
         headers: this.httpHeaders,
         timeout: sitemapTimeout,
@@ -156,7 +167,8 @@ export class DiscoveryService {
         validateStatus: () => true,
         responseType: 'arraybuffer',
         decompress: true,
-        maxContentLength: Number(process.env.MAX_SITEMAP_BYTES || 50 * 1024 * 1024),
+        maxContentLength: maxSitemapBytes,
+        maxBodyLength: maxSitemapBytes,
       });
       if (response.status !== 200) return { status: response.status };
       const contentType = String(response.headers?.['content-type'] ?? '') || undefined;
@@ -164,9 +176,10 @@ export class DiscoveryService {
       let buffer = Buffer.from(response.data as ArrayBuffer);
       if (buffer.length > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) {
         try {
-          buffer = zlib.gunzipSync(buffer);
+          // Bound decompressed output to prevent gzip decompression bombs from OOMing workers.
+          buffer = zlib.gunzipSync(buffer, { maxOutputLength: maxSitemapBytes });
         } catch (err) {
-          return { status: response.status, error: `gzip could not be decoded: ${(err as Error).message}` };
+          return { status: response.status, error: `gzip could not be decoded (or exceeded size cap): ${(err as Error).message}` };
         }
       }
       return { status: response.status, xml: buffer.toString('utf8'), contentType };
@@ -399,13 +412,29 @@ export class DiscoveryService {
       }
     };
 
-    $('a[href]').each((_, el) => add($(el).attr('href'), linkSource));
+    $('a[href]').each((_, el) => {
+      const $el = $(el);
+      let source: DiscoverySource = linkSource;
+      if ($el.closest('nav[aria-label*="breadcrumb" i], [class*="breadcrumb" i], ol.breadcrumb').length > 0) {
+        source = 'breadcrumb';
+      } else if ($el.closest('footer, [role="contentinfo"]').length > 0) {
+        source = 'footer';
+      } else if ($el.closest('header, nav, [role="navigation"]').length > 0) {
+        source = isHomepage ? 'homepage' : 'navigation';
+      }
+      add($el.attr('href'), source);
+    });
     $('link[rel]').each((_, el) => {
-      const rel = ($(el).attr('rel') || '').toLowerCase();
-      if (['next', 'prev', 'previous', 'alternate'].includes(rel)) {
-        add($(el).attr('href'), linkSource);
+      const $el = $(el);
+      const rel = ($el.attr('rel') || '').toLowerCase();
+      if (['next', 'prev', 'previous'].includes(rel)) {
+        add($el.attr('href'), 'pagination');
+      } else if (rel === 'alternate' && $el.attr('hreflang')) {
+        add($el.attr('href'), 'hreflang');
+      } else if (rel === 'alternate') {
+        add($el.attr('href'), linkSource);
       } else if (rel === 'canonical') {
-        add($(el).attr('href'), 'canonical');
+        add($el.attr('href'), 'canonical');
       }
     });
 
@@ -436,6 +465,44 @@ export class DiscoveryService {
     }
 
     return [...found.values()];
+  }
+
+  /**
+   * Normalizes and validates URLs from authorized external/user-supplied
+   * discovery sources (Google Search Console, GA4 landing pages, server logs,
+   * or user-provided URL lists), strictly scoped to the crawl origin's
+   * registrable domain.
+   */
+  discoverFromAuthorizedSources(
+    origin: string,
+    sources: {
+      gscUrls?: string[];
+      ga4Urls?: string[];
+      serverLogUrls?: string[];
+      userProvidedUrls?: string[];
+    },
+  ): DiscoveredUrl[] {
+    const out: DiscoveredUrl[] = [];
+    const seen = new Set<string>();
+    const addBatch = (rawUrls: string[] | undefined, source: DiscoverySource, foundIn: string) => {
+      if (!Array.isArray(rawUrls)) return;
+      for (const raw of rawUrls) {
+        if (!raw || typeof raw !== 'string') continue;
+        const normalized = normalizeUrl(raw.trim(), { base: origin });
+        if (!normalized || !sameRegistrableDomain(normalized, origin)) continue;
+        if (crawlExclusionReason(normalized)) continue;
+        const key = `${source}:${normalized}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ url: raw.trim(), normalizedUrl: normalized, source, foundIn });
+      }
+    };
+
+    addBatch(sources.gscUrls, 'gsc_data', 'authorized:google_search_console');
+    addBatch(sources.ga4Urls, 'ga4_data', 'authorized:google_analytics_4');
+    addBatch(sources.serverLogUrls, 'server_logs', 'authorized:server_logs');
+    addBatch(sources.userProvidedUrls, 'user_list', 'authorized:user_list');
+    return out;
   }
 
   /**

@@ -119,7 +119,6 @@ export const DEFAULT_CHROME_UA =
 export class BrowserPoolService implements OnModuleDestroy {
   private readonly logger = new Logger(BrowserPoolService.name);
   private browser?: Browser;
-  private context?: BrowserContext;
   private launching?: Promise<Browser | undefined>;
   private readonly semaphore: Semaphore;
 
@@ -273,6 +272,7 @@ export class BrowserPoolService implements OnModuleDestroy {
         viewport: { width: 1366, height: 900 },
         ignoreHTTPSErrors: false,
         javaScriptEnabled: true,
+        serviceWorkers: 'block',
       }),
       'creating a context',
     );
@@ -399,10 +399,10 @@ export class BrowserPoolService implements OnModuleDestroy {
 
   private async shutdownBrowser(): Promise<void> {
     if (this.closing) return this.closing;
-    const context = this.context;
     const browser = this.browser;
-    this.context = undefined;
     this.browser = undefined;
+    // Also clear any legacy test-injected context reference so wedged mocks do not persist
+    if ((this as any).context) (this as any).context = undefined;
     this.rendersSinceLaunch = 0;
     // Bounded like a render, because a wedged render's permit is now held
     // until this settles, and every launch waits on it too. Playwright's
@@ -412,7 +412,6 @@ export class BrowserPoolService implements OnModuleDestroy {
     // every render for the life of this one.
     this.closing = this.bounded(
       (async () => {
-        await context?.close().catch(() => {});
         await browser?.close().catch(() => {});
       })(),
       'closing',

@@ -221,15 +221,15 @@ export function TechnicalSeoTab({
     ];
   }, [severityCounts]);
 
-  // Categories Breakdown
+  // Categories Breakdown (scoped to seoIssues so percentages reconcile strictly to 100%)
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const issue of issues) {
+    for (const issue of seoIssues) {
       const cat = issue.category ? issue.category.replace(/_/g, " ") : "Other";
       map[cat] = (map[cat] || 0) + 1;
     }
     return Object.entries(map).sort((a, b) => b[1] - a[1]);
-  }, [issues]);
+  }, [seoIssues]);
 
   // Crawl Status duration & latency
   const durationText = useMemo(() => {

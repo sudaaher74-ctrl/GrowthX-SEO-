@@ -167,7 +167,179 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
     });
   }
 
-  // ── 0. Explicit high-specificity guides matched on primaryKey (type + title) FIRST ──
+  // ── 0. Exact rule_id matches FIRST (prevents generic keyword hijacking across all 6+ specialized rules) ──
+  const exactRuleId = (input.issueType ?? "").trim().toUpperCase();
+
+  if (exactRuleId === "REPEATED_BRAND_SUFFIX") {
+    return finalize({
+      whatIsWrong:
+        "This page's <title> tag repeats the brand name suffix more than once (usually because both the page title and the global layout template append it).",
+      whyItMatters:
+        "Repeated brand suffixes waste search snippet headline space and increase the likelihood of Google rewriting your title link.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "10–15 mins",
+      platformSteps: {
+        wordpress: [
+          "Open your SEO plugin Title Separator / Template settings and verify the brand suffix is appended only once.",
+          "Edit affected page titles that manually include the brand name at the end.",
+        ],
+        shopify: [
+          "Inspect layout/theme.liquid around <title> and ensure shop.name is not duplicated when page_title already includes it.",
+        ],
+        webflow: [
+          "Check Page Settings → SEO Title Tag and remove the redundant repeated brand suffix.",
+        ],
+        wix: [
+          "Open SEO Tools → SEO Settings and verify the site name pattern is not doubled on individual page titles.",
+        ],
+        developer: [
+          "Inspect your root layout title template (e.g., Next.js metadata title.template) so the brand suffix is appended once and never duplicated.",
+        ],
+      },
+      exampleLabel: "Clean single brand suffix",
+      exampleCode: `<title>Commercial Office Interior Design | Brand Name</title>`,
+      verifySteps: [
+        `Re-crawl ${firstUrl} and confirm the <title> contains the brand suffix at most once.`,
+      ],
+    });
+  }
+
+  if (exactRuleId === "INTENTIONAL_FORM_PREFILL_CANONICAL") {
+    return finalize({
+      whatIsWrong:
+        "This parameterized contact or inquiry URL intentionally prefills form fields and consolidates search signals to the clean base contact page via its canonical tag.",
+      whyItMatters:
+        "This is expected UX behavior — no destructive redirect is needed, and stripping parameters would break helpful form prefilling.",
+      difficulty: "no_code",
+      estimatedTime: "5 mins",
+      platformSteps: {
+        wordpress: ["Keep the canonical tag pointing to the clean base contact URL and omit parameterized form URLs from sitemap.xml."],
+        shopify: ["Keep canonical pointing to the base contact page; do not redirect away helpful prefill parameters."],
+        webflow: ["Verify the canonical tag points to the base contact URL and keep the form prefill parameters working."],
+        wix: ["No destructive redirect needed; keep canonical pointing to the base contact page."],
+        developer: [
+          "Preserve the query parameter form prefill behavior and retain <link rel=\"canonical\"> pointing to the clean base contact URL.",
+          "Ensure parameterized contact URLs are omitted from XML sitemaps.",
+        ],
+      },
+      verifySteps: [
+        "Confirm prefilled inquiry links still load with preselected options and declare the clean base URL as canonical.",
+      ],
+    });
+  }
+
+  if (exactRuleId === "SLOW_SERVER_TTFB") {
+    return finalize({
+      whatIsWrong:
+        "Your web server takes over 1 second just to start answering requests before the browser can begin drawing the page.",
+      whyItMatters:
+        "Slow server response times delay every page load and hurt Core Web Vitals (LCP).",
+      difficulty: "developer",
+      estimatedTime: "20–30 mins",
+      platformSteps: {
+        wordpress: [
+          "Enable page caching and connect your domain to a CDN to cache HTML and static assets closer to visitors.",
+          "Audit slow database queries or heavy plugins running on every request.",
+        ],
+        shopify: [
+          "Remove unused storefront apps adding Liquid rendering overhead and audit heavy collection loops.",
+        ],
+        webflow: ["Reduce nested CMS Collection Lists on this page and republish to Webflow's edge CDN."],
+        wix: ["Enable page caching in Site Speed Dashboard and remove heavy third-party widgets above the fold."],
+        developer: [
+          `Measure TTFB on ${firstUrl} and add CDN/edge caching (Cache-Control / s-maxage or ISR/static rendering).`,
+          "Profile slow backend queries or uncached API calls blocking initial HTML response.",
+        ],
+      },
+      verifySteps: [`Re-check ${firstUrl} and confirm server response time improves cleanly.`],
+    });
+  }
+
+  if (exactRuleId === "IMAGE_CLS_DIMENSIONS_MISSING") {
+    return finalize({
+      whatIsWrong:
+        "Multiple images on this page do not declare explicit width and height attributes, so the browser cannot reserve layout space before they load.",
+      whyItMatters:
+        "Content jumps down the screen as images load on mobile, degrading Cumulative Layout Shift (CLS).",
+      difficulty: "cms_or_dev",
+      estimatedTime: "10–15 mins",
+      platformSteps: {
+        wordpress: ["Enable explicit image dimensions in your theme or caching plugin and verify width/height attributes on <img> tags."],
+        shopify: ["Use Shopify's image_tag filter or pass explicit width and height attributes in Liquid templates."],
+        webflow: ["Set explicit Width and Height or Aspect Ratio on each image in Designer and Publish."],
+        wix: ["Set fixed container aspect ratios on image galleries and strips, then Publish."],
+        developer: [
+          "Add explicit width and height HTML attributes (or CSS aspect-ratio) to every <img> element.",
+          "In Next.js, use next/image with explicit dimensions or a fixed aspect-ratio wrapper.",
+        ],
+      },
+      exampleLabel: "Clean image markup preventing layout shifts",
+      exampleCode: `<img src="/hero.webp" alt="Product hero photograph" width="800" height="600" />`,
+      verifySteps: ["Reload on a throttled connection and verify zero layout jump while images load."],
+    });
+  }
+
+  if (exactRuleId === "INTERNAL_NOFOLLOW_LEAK") {
+    return finalize({
+      whatIsWrong: "One or more internal links pointing to pages on your own website carry rel=\"nofollow\".",
+      whyItMatters: "Nofollow prevents internal links from passing normal crawl discovery and link equity across your own site.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "5–10 mins",
+      platformSteps: {
+        wordpress: ["Edit the affected page or menu item and remove rel=\"nofollow\" from internal links."],
+        shopify: ["Remove rel=\"nofollow\" from internal navigation or template links in theme Liquid files."],
+        webflow: ["Delete the rel=\"nofollow\" custom attribute from the internal link element and Publish."],
+        wix: ["Disable the nofollow toggle on the flagged internal link."],
+        developer: ["Remove rel=\"nofollow\" from internal <a> anchors targeting indexable routes on your own domain."],
+      },
+      verifySteps: ["Inspect the updated internal link in browser DevTools and confirm rel=\"nofollow\" is gone."],
+    });
+  }
+
+  if (exactRuleId === "TEMPORARY_REDIRECT_302") {
+    return finalize({
+      whatIsWrong: "This URL uses a temporary (HTTP 302/307) redirect instead of a permanent (HTTP 301/308) redirect.",
+      whyItMatters: "Permanent moves should use 301/308 so search engines consolidate signals onto the destination URL.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "5–10 mins",
+      platformSteps: {
+        wordpress: ["Change the redirect rule from 302 to 301 Permanent in your redirect manager or .htaccess."],
+        shopify: ["Save the redirect in Online Store → Navigation → URL Redirects (permanent 301)."],
+        webflow: ["Update the rule under Site Settings → Publishing → 301 Redirects and Publish."],
+        wix: ["Save a permanent 301 redirect in Marketing & SEO → URL Redirect Manager."],
+        developer: ["Update server/CDN/router redirect rules to return HTTP 301 or 308 permanently."],
+      },
+      verifySteps: ["Verify curl -I returns HTTP 301/308 directly to the final destination."],
+    });
+  }
+
+  if (exactRuleId === "BROKEN_HEADING_HIERARCHY" || exactRuleId === "LOW_CONTENT_SIGNAL_RATIO") {
+    const isSignal = exactRuleId === "LOW_CONTENT_SIGNAL_RATIO";
+    return finalize({
+      whatIsWrong: isSignal
+        ? "A large portion of this page's HTML consists of repeated boilerplate chrome compared to unique main content."
+        : "Heading tags skip levels (for example jumping from H1 directly to H4), weakening document outline clarity.",
+      whyItMatters: isSignal
+        ? "Clear unique main copy helps visitors and crawlers understand what makes this specific page useful."
+        : "Sequential H1 → H2 → H3 headings improve accessibility for screen readers and page structure clarity.",
+      difficulty: "cms_or_dev",
+      estimatedTime: "15–20 mins",
+      platformSteps: {
+        wordpress: [isSignal ? "Add concise, page-specific information inside the main body region." : "Update skipped heading blocks so sections follow H1 → H2 → H3 order."],
+        shopify: [isSignal ? "Add product/collection-specific details in the main template section." : "Adjust section heading tags in theme templates to follow sequential order."],
+        webflow: [isSignal ? "Expand unique page copy inside <main> and trim redundant repeated blocks." : "Update heading levels in Designer to preserve H1 → H2 → H3 hierarchy."],
+        wix: [isSignal ? "Add page-specific details to the main content section." : "Ensure section titles use H2 and subsections use H3 sequentially."],
+        developer: [
+          isSignal
+            ? "Keep navigation/footer inside <header>/<nav>/<footer> and enrich unique content inside <main>."
+            : "Update template heading tags so levels progress sequentially without skipping from H1 to H4.",
+        ],
+      },
+      verifySteps: ["Re-crawl the page and confirm heading hierarchy and main content extraction are clean."],
+    });
+  }
+
+  // ── 0b. High-specificity guides matched on primaryKey (type + title) ──
 
   if (
     primaryKey.includes("SEARCH CONSOLE") ||
@@ -1126,7 +1298,7 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
         ],
       },
       exampleLabel: "Clean image markup preventing layout shifts",
-      exampleCode: `<img src="/hero.webp" alt="Fresh farm milk bottles" width="800" height="600" />`,
+      exampleCode: `<img src="/hero.webp" alt="Product hero photograph" width="800" height="600" />`,
       verifySteps: [
         "Reload the page on a throttled mobile connection and verify no text or buttons jump while images load.",
       ],

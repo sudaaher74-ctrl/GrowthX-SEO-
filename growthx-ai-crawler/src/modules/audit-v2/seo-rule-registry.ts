@@ -1,0 +1,986 @@
+/**
+ * Reigel Deterministic Technical SEO Rule Registry & Official Google Documentation Registry
+ *
+ * Every SEO rule is versioned, deterministic, evidence-backed, and explicitly
+ * classified into one of six source types so customers always know whether a
+ * finding is a Google technical requirement, a rich-result eligibility rule,
+ * a Google best practice, a Reigel heuristic, a business opportunity, or an
+ * informational observation.
+ */
+
+export const SEO_RULES_VERSION = '3.0.0';
+export const DOCUMENTATION_REVIEW_DATE = '2026-12-09';
+
+export type RuleSourceType =
+  | 'GOOGLE_TECHNICAL_REQUIREMENT'
+  | 'GOOGLE_SEARCH_FEATURE_ELIGIBILITY'
+  | 'GOOGLE_DOCUMENTED_BEST_PRACTICE'
+  | 'REIGEL_INTERNAL_HEURISTIC'
+  | 'BUSINESS_OPTIMIZATION_OPPORTUNITY'
+  | 'INFORMATIONAL_OBSERVATION';
+
+export type RuleCategory =
+  | 'CRAWLABILITY'
+  | 'INDEXABILITY'
+  | 'ON_PAGE'
+  | 'INTERNATIONAL'
+  | 'STRUCTURED_DATA'
+  | 'INTERNAL_LINKING'
+  | 'CONTENT'
+  | 'PERFORMANCE'
+  | 'SECURITY'
+  | 'BUSINESS_CONVERSION';
+
+export type RuleSeverity =
+  | 'CRITICAL'
+  | 'HIGH'
+  | 'MEDIUM'
+  | 'LOW'
+  | 'ADVISORY'
+  | 'INFORMATIONAL';
+
+export type RuleConfidence =
+  | 'CONFIRMED'
+  | 'LIKELY'
+  | 'NEEDS_VERIFICATION'
+  | 'UNKNOWN';
+
+export interface GoogleDocReference {
+  id: string;
+  title: string;
+  url: string;
+  reviewDate: string;
+  summary: string;
+}
+
+/**
+ * Maintainable official Google Search Central Documentation Registry.
+ * Rules reference these IDs so updates propagate cleanly when Google updates guidance.
+ */
+export const GOOGLE_DOCUMENTATION_REGISTRY: Record<string, GoogleDocReference> = {
+  TECHNICAL_ESSENTIALS: {
+    id: 'TECHNICAL_ESSENTIALS',
+    title: 'Google Search Technical Requirements',
+    url: 'https://developers.google.com/search/docs/essentials/technical',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Minimum requirements for Google to crawl and index a page: non-blocked access, HTTP 200 status, and indexable content.',
+  },
+  SPAM_POLICIES: {
+    id: 'SPAM_POLICIES',
+    title: 'Spam Policies for Google Web Search',
+    url: 'https://developers.google.com/search/docs/essentials/spam-policies',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Practices that can result in lower rankings or omission from Google Search results.',
+  },
+  LINKS_CRAWLABLE: {
+    id: 'LINKS_CRAWLABLE',
+    title: 'Make Your Links Crawlable',
+    url: 'https://developers.google.com/search/docs/crawling-indexing/links-crawlable',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Google discovers links reliably only via standard <a href> HTML elements with resolvable URLs.',
+  },
+  JAVASCRIPT_SEO: {
+    id: 'JAVASCRIPT_SEO',
+    title: 'Understand JavaScript SEO Basics',
+    url: 'https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Googlebot renders JavaScript in a second wave; JavaScript alone is not a penalty, but rendering failures, blocked resources, or delayed critical metadata/content create indexing risk.',
+  },
+  CONSOLIDATE_DUPLICATES: {
+    id: 'CONSOLIDATE_DUPLICATES',
+    title: 'Consolidate Duplicate URLs (Canonicalization)',
+    url: 'https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Canonical tags are hints (not directives) that help Google consolidate duplicate or parameterized variants.',
+  },
+  ROBOTS_META_TAG: {
+    id: 'ROBOTS_META_TAG',
+    title: 'Robots Meta Tag, data-nosnippet, and X-Robots-Tag',
+    url: 'https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Page-level indexing and snippet controls via HTML meta robots and HTTP X-Robots-Tag headers.',
+  },
+  TITLE_LINK: {
+    id: 'TITLE_LINK',
+    title: 'Influencing Your Title Links in Search Results',
+    url: 'https://developers.google.com/search/docs/appearance/title-link',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Provide unique, descriptive <title> elements; Google has no strict character-count requirement, though very long titles may be truncated or rewritten.',
+  },
+  SNIPPET: {
+    id: 'SNIPPET',
+    title: 'Control Your Snippets in Search Results',
+    url: 'https://developers.google.com/search/docs/appearance/snippet',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Meta descriptions help inform search snippets; Google has no mandatory minimum or maximum character length.',
+  },
+  INTRO_STRUCTURED_DATA: {
+    id: 'INTRO_STRUCTURED_DATA',
+    title: 'Intro to How Structured Data Markup Works',
+    url: 'https://developers.google.com/search/docs/appearance/structured-data/intro-structured-data',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Structured data must accurately represent visible main page content; valid markup enables eligibility but never guarantees rich results.',
+  },
+  PRODUCT_SNIPPET: {
+    id: 'PRODUCT_SNIPPET',
+    title: 'Product Snippet Structured Data',
+    url: 'https://developers.google.com/search/docs/appearance/structured-data/product-snippet',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Requires "name" plus at least one of "offers", "review", or "aggregateRating" for Product Snippet eligibility.',
+  },
+  MERCHANT_LISTING: {
+    id: 'MERCHANT_LISTING',
+    title: 'Merchant Listing Structured Data',
+    url: 'https://developers.google.com/search/docs/appearance/structured-data/merchant-listing',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'Evaluated separately from Product Snippets for purchasable retail products with public pricing, currency, and availability.',
+  },
+  CORE_WEB_VITALS: {
+    id: 'CORE_WEB_VITALS',
+    title: 'Understanding Core Web Vitals and Google Search Results',
+    url: 'https://developers.google.com/search/docs/appearance/core-web-vitals',
+    reviewDate: DOCUMENTATION_REVIEW_DATE,
+    summary: 'LCP (<=2.5s), INP (<=200ms), and CLS (<=0.1) measure real-world page experience; HTML byte size alone is not a Core Web Vital.',
+  },
+};
+
+/**
+ * Prohibited SEO myth patterns that must never be stated as Google requirements
+ * in rule copy, AI recommendations, or generated reports.
+ */
+export const PROHIBITED_SEO_MYTHS: Array<{ id: string; pattern: RegExp; correction: string }> = [
+  {
+    id: 'MYTH_TITLE_UNDER_55',
+    pattern: /\bgoogle requires titles? (?:to be )?(?:below|under|less than)\s*\d+\s*characters?\b/i,
+    correction: 'Google has no strict character limit for titles; pixel-width truncation guidelines are Reigel editorial heuristics.',
+  },
+  {
+    id: 'MYTH_DESC_120_160',
+    pattern: /\bgoogle requires (?:meta )?descriptions? (?:to be )?between\s*\d+\s*(?:and|-|to)\s*\d+\s*characters?\b/i,
+    correction: 'Google does not enforce a required character range for meta descriptions.',
+  },
+  {
+    id: 'MYTH_MIN_WORD_COUNT',
+    pattern: /\bgoogle requires (?:at least|a minimum of)\s*\d+\s*words?\b/i,
+    correction: 'Google does not use a fixed minimum word count requirement.',
+  },
+  {
+    id: 'MYTH_MULTIPLE_H1_PENALTY',
+    pattern: /\bmultiple h1s? (?:automatically )?(?:cause|trigger|result in) a (?:google )?(?:ranking )?penalty\b/i,
+    correction: 'Multiple H1 elements do not cause a Google ranking penalty; a single primary H1 is a clarity/accessibility best practice.',
+  },
+  {
+    id: 'MYTH_JS_AUTO_PENALTY',
+    pattern: /\bjavascript (?:automatically )?(?:damages|hurts|penalizes) seo\b/i,
+    correction: 'Using JavaScript is not penalized; report specific rendering failures, missing metadata, or blocked resources.',
+  },
+  {
+    id: 'MYTH_STRUCTURED_DATA_GUARANTEE',
+    pattern: /\bstructured data guarantees? rich results?\b/i,
+    correction: 'Valid structured data establishes feature eligibility only and never guarantees rich results.',
+  },
+  {
+    id: 'MYTH_CRAWL_GUARANTEES_INDEXING',
+    pattern: /\b(?:third-party|reigel) crawl guarantees? google indexing\b/i,
+    correction: 'A successful third-party crawl does not guarantee Googlebot crawling or Google Search indexing.',
+  },
+];
+
+export interface SeoRuleDefinition {
+  rule_id: string;
+  rule_name: string;
+  rule_version: string;
+  category: RuleCategory;
+  applicable_business_types: string[];
+  applicable_page_types: string[];
+  exclusion_conditions: string[];
+  required_evidence: string[];
+  detection_logic: string;
+  default_confidence: RuleConfidence;
+  default_severity: RuleSeverity;
+  source_type: RuleSourceType;
+  google_documentation_url: string | null;
+  documentation_review_date: string;
+  business_impact: string;
+  recommendation_template: string;
+  prerequisites: string[];
+  contraindications: string[];
+  verification_logic: string;
+  scoring_eligibility: boolean;
+  /** Security observations must remain decoupled from SEO ranking claims. */
+  is_security_observation?: boolean;
+}
+
+const ALL_BUSINESS = ['ALL'];
+const PUBLIC_PAGES = ['HOMEPAGE', 'PRODUCT_DETAIL', 'PRODUCT_CATEGORY', 'SERVICE_PAGE', 'LOCATION_LANDING', 'PORTFOLIO', 'CASE_STUDY', 'BLOG_ARTICLE', 'BLOG_CATEGORY', 'PRICING_PAGE', 'ABOUT_PAGE', 'CONTACT_PAGE', 'BOOKING_PAGE'];
+
+function rule(def: Omit<SeoRuleDefinition, 'rule_version' | 'documentation_review_date'>): SeoRuleDefinition {
+  return {
+    ...def,
+    rule_version: SEO_RULES_VERSION,
+    documentation_review_date: DOCUMENTATION_REVIEW_DATE,
+  };
+}
+
+export const SEO_RULE_REGISTRY: Record<string, SeoRuleDefinition> = {
+  // === CRAWLABILITY ===
+  SERVER_ERROR_5XX: rule({
+    rule_id: 'SERVER_ERROR_5XX',
+    rule_name: 'HTTP 5xx Server Error',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['transient_crawler_transport_error'],
+    required_evidence: ['http_status_5xx', 'requested_url'],
+    detection_logic: 'Origin returned HTTP status >= 500.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'CRITICAL',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TECHNICAL_ESSENTIALS.url,
+    business_impact: 'Visitors and search engines cannot load affected pages; persistent 5xx errors lead to URL removal from search.',
+    recommendation_template: 'Inspect server/application logs for the exact 5xx route and restore HTTP 200 responses.',
+    prerequisites: ['Confirm error is reproducible on origin server'],
+    contraindications: ['Do not confuse temporary 503 maintenance windows with permanent breakage'],
+    verification_logic: 'Targeted recrawl returns HTTP 200 without 5xx hops.',
+    scoring_eligibility: true,
+  }),
+  BROKEN_LINK_4XX: rule({
+    rule_id: 'BROKEN_LINK_4XX',
+    rule_name: 'HTTP 4xx Client Error on Crawled URL',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['http_401_403_429_fetch_refusal', 'expected_removed_page_without_internal_links'],
+    required_evidence: ['http_status_4xx', 'referring_or_sitemap_source'],
+    detection_logic: 'Origin returned confirmed 4xx (excluding 401/403/429 bot-refusal candidates).',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TECHNICAL_ESSENTIALS.url,
+    business_impact: 'Users following internal links or sitemaps reach dead ends; crawl budget and internal link equity are wasted.',
+    recommendation_template: 'Update referring internal links and sitemap entries to the live URL, or implement a 301 redirect to the closest equivalent page.',
+    prerequisites: ['Identify referring pages or sitemap entries pointing to this URL'],
+    contraindications: ['Do not blindly 301-redirect unrelated deleted pages to the homepage (creates soft 404s)'],
+    verification_logic: 'Targeted recrawl confirms HTTP 200 or single-hop 301 to a relevant 200 URL.',
+    scoring_eligibility: true,
+  }),
+  SOFT_404: rule({
+    rule_id: 'SOFT_404',
+    rule_name: 'Soft 404 (HTTP 200 Not-Found Page)',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['render_unavailable'],
+    required_evidence: ['http_status_200', 'not_found_body_or_title_signals'],
+    detection_logic: 'Page returns HTTP 200 while rendering not-found messaging with minimal unique content.',
+    default_confidence: 'LIKELY',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TECHNICAL_ESSENTIALS.url,
+    business_impact: 'Search engines treat soft 404s as missing pages while continuing to spend crawl capacity on them.',
+    recommendation_template: 'Return a genuine HTTP 404/410 status for non-existent routes or restore the intended page content.',
+    prerequisites: ['Confirm route is not an intentionally sparse app route'],
+    contraindications: ['Do not return 404 on valid out-of-stock products that remain permanently offered'],
+    verification_logic: 'Recrawl returns HTTP 404/410 for invalid paths or full HTTP 200 content for valid paths.',
+    scoring_eligibility: true,
+  }),
+  REDIRECT_LOOP: rule({
+    rule_id: 'REDIRECT_LOOP',
+    rule_name: 'Redirect Loop',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['redirect_chain_cycle'],
+    detection_logic: 'Redirect chain revisits a URL already seen in the hop sequence.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'CRITICAL',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TECHNICAL_ESSENTIALS.url,
+    business_impact: 'Browsers and crawlers abort loading completely.',
+    recommendation_template: 'Fix conflicting CDN/server/application redirect rules so the URL resolves directly to its final canonical destination.',
+    prerequisites: ['Capture full redirect chain headers'],
+    contraindications: [],
+    verification_logic: 'Recrawl resolves to HTTP 200 in <=1 redirect hop.',
+    scoring_eligibility: true,
+  }),
+  REDIRECT_CHAIN: rule({
+    rule_id: 'REDIRECT_CHAIN',
+    rule_name: 'Multi-Hop Redirect Chain',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['redirect_chain_hops_gt_1'],
+    detection_logic: 'URL requires more than 1 redirect hop to reach its final destination.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CONSOLIDATE_DUPLICATES.url,
+    business_impact: 'Adds latency per hop and increases risk of crawler truncation on deep chains.',
+    recommendation_template: 'Update internal links and server rules to point directly to the final canonical URL in a single hop.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Recrawl confirms <=1 redirect hop and direct internal links.',
+    scoring_eligibility: true,
+  }),
+  APEX_WWW_REDIRECT: rule({
+    rule_id: 'APEX_WWW_REDIRECT',
+    rule_name: 'Apex vs WWW Host Inconsistency',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: ['HOMEPAGE'],
+    exclusion_conditions: [],
+    required_evidence: ['apex_and_www_status_comparison', 'canonical_host_comparison'],
+    detection_logic: 'Both apex and www hostnames serve HTTP 200 independently or disagree with declared canonical host.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CONSOLIDATE_DUPLICATES.url,
+    business_impact: 'Splits crawl activity, internal link references, and canonical signals across two hostnames.',
+    recommendation_template: 'Enforce a single preferred host (apex or www) via 301/308 redirect and align all canonical tags and sitemaps to that host.',
+    prerequisites: ['Confirm preferred production hostname with business owner'],
+    contraindications: [],
+    verification_logic: 'Non-preferred host returns 301/308 directly to preferred host and canonicals match.',
+    scoring_eligibility: true,
+  }),
+  FETCH_BLOCKED_SUSPECTED: rule({
+    rule_id: 'FETCH_BLOCKED_SUSPECTED',
+    rule_name: 'Crawler Fetch Refused / Rate-Limited (Unconfirmed for Googlebot)',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['http_401_403_429_or_challenge'],
+    detection_logic: 'Reigel crawler received HTTP 401/403/429 or bot challenge; cannot confirm Googlebot behavior.',
+    default_confidence: 'NEEDS_VERIFICATION',
+    default_severity: 'INFORMATIONAL',
+    source_type: 'INFORMATIONAL_OBSERVATION',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TECHNICAL_ESSENTIALS.url,
+    business_impact: 'Limits Reigel audit coverage on affected URLs; does NOT establish whether Googlebot is blocked.',
+    recommendation_template: 'Inspect affected URLs in Google Search Console URL Inspection / Crawl Stats before altering WAF rules.',
+    prerequisites: [],
+    contraindications: ['Never assert Googlebot is blocked solely from Reigel crawler 403/429 responses'],
+    verification_logic: 'Verify via GSC URL Inspection or authorized crawler allow-listing.',
+    scoring_eligibility: false,
+  }),
+  RENDER_FAILED_OR_BLOCKED: rule({
+    rule_id: 'RENDER_FAILED_OR_BLOCKED',
+    rule_name: 'JavaScript Rendering Failed or Critical Resources Blocked',
+    category: 'CRAWLABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['render_error_or_failed_core_resources'],
+    detection_logic: 'Headless browser rendering failed or essential JS/API subresources errored, preventing full DOM inspection.',
+    default_confidence: 'UNKNOWN',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.JAVASCRIPT_SEO.url,
+    business_impact: 'Dependent metadata and content checks are marked UNKNOWN until rendering succeeds.',
+    recommendation_template: 'Inspect failed subresources and console errors in Chrome DevTools / GSC URL Inspection rendered HTML.',
+    prerequisites: [],
+    contraindications: ['Do not treat render unavailability as missing title/content'],
+    verification_logic: 'Recrawl renders cleanly with zero failed core subresources.',
+    scoring_eligibility: false,
+  }),
+
+  // === INDEXABILITY ===
+  NOINDEX_DETECTED: rule({
+    rule_id: 'NOINDEX_DETECTED',
+    rule_name: 'Noindex Directive Present',
+    category: 'INDEXABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'expected_non_indexable_intent', 'intentional_exclusion'],
+    required_evidence: ['meta_robots_or_x_robots_noindex'],
+    detection_logic: 'Page outputs noindex/none via meta robots or X-Robots-Tag header.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.ROBOTS_META_TAG.url,
+    business_impact: 'Prevents the URL from appearing in Google Search results; critical on homepage/primary landing pages, expected on cart/login/private routes.',
+    recommendation_template: 'Confirm page intent first: keep noindex on utility/private/cart routes, and remove it only on intended public SEO landing pages.',
+    prerequisites: ['Confirm whether URL is intended to be publicly indexed'],
+    contraindications: ['Never remove noindex from cart, checkout, login, account, dashboard, or thank-you pages'],
+    verification_logic: 'Intended public pages serve indexable headers/meta without noindex.',
+    scoring_eligibility: true,
+  }),
+  INCORRECT_ROBOTS: rule({
+    rule_id: 'INCORRECT_ROBOTS',
+    rule_name: 'Conflicting Robots Directives',
+    category: 'INDEXABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['conflicting_index_and_noindex_tokens'],
+    detection_logic: 'Page declares both index and noindex (within meta robots or across meta robots vs X-Robots-Tag).',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.ROBOTS_META_TAG.url,
+    business_impact: 'Google obeys the most restrictive directive (noindex), which can unintentionally drop intended pages.',
+    recommendation_template: 'Remove duplicate/conflicting robots tags so exactly one unambiguous directive is emitted.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Recrawl confirms a single consistent robots directive.',
+    scoring_eligibility: true,
+  }),
+  CONFLICTING_CANONICALS: rule({
+    rule_id: 'CONFLICTING_CANONICALS',
+    rule_name: 'Multiple Conflicting Canonical Tags',
+    category: 'INDEXABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['distinct_canonical_urls_gt_1'],
+    detection_logic: 'Document head and/or HTTP Link header declare two or more distinct canonical URLs.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CONSOLIDATE_DUPLICATES.url,
+    business_impact: 'Search engines may ignore conflicting canonical hints entirely.',
+    recommendation_template: 'Deduplicate canonical injection across base HTML template, CMS SEO plugins, and client-side head managers.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Recrawl confirms exactly 1 canonical target per page.',
+    scoring_eligibility: true,
+  }),
+  MISSING_CANONICAL: rule({
+    rule_id: 'MISSING_CANONICAL',
+    rule_name: 'Missing Canonical Tag',
+    category: 'INDEXABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'explicit_noindex'],
+    required_evidence: ['no_html_or_header_canonical'],
+    detection_logic: 'Indexable HTTP 200 public page declares neither HTML link[rel=canonical] nor HTTP Link canonical header.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CONSOLIDATE_DUPLICATES.url,
+    business_impact: 'Increases duplicate-URL risk when query parameters, tracking tags, or case variants are linked externally.',
+    recommendation_template: 'Emit an absolute self-referencing <link rel="canonical"> on every primary public URL.',
+    prerequisites: [],
+    contraindications: ['Not required on noindex utility/private routes'],
+    verification_logic: 'Recrawl confirms valid absolute canonical URL.',
+    scoring_eligibility: true,
+  }),
+  BROKEN_CANONICAL: rule({
+    rule_id: 'BROKEN_CANONICAL',
+    rule_name: 'Invalid or Protocol-Mismatched Canonical URL',
+    category: 'INDEXABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['canonical_target_error_or_http_on_https'],
+    detection_logic: 'Canonical points to HTTP from HTTPS, returns 4xx/5xx, redirects, or forms a loop.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CONSOLIDATE_DUPLICATES.url,
+    business_impact: 'Breaks canonical consolidation signals.',
+    recommendation_template: 'Point canonical tags exclusively to live HTTPS HTTP-200 destination URLs.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Canonical target resolves to HTTP 200 HTTPS.',
+    scoring_eligibility: true,
+  }),
+  CANONICAL_CROSS_DOMAIN: rule({
+    rule_id: 'CANONICAL_CROSS_DOMAIN',
+    rule_name: 'Cross-Domain Canonical Tag',
+    category: 'INDEXABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['intentional_syndication'],
+    required_evidence: ['canonical_external_domain'],
+    detection_logic: 'Canonical host belongs to a different registrable domain.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'CRITICAL',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CONSOLIDATE_DUPLICATES.url,
+    business_impact: 'Signals Google to consolidate ranking credit to the external domain instead of this website.',
+    recommendation_template: 'Verify whether cross-domain syndication is intentional; otherwise update to a self-referencing canonical on your domain.',
+    prerequisites: ['Confirm page is not syndicated partner copy'],
+    contraindications: [],
+    verification_logic: 'Canonical host matches the site primary domain.',
+    scoring_eligibility: true,
+  }),
+  INTENTIONAL_FORM_PREFILL_CANONICAL: rule({
+    rule_id: 'INTENTIONAL_FORM_PREFILL_CANONICAL',
+    rule_name: 'Intentional Form-Prefill Parameter Consolidation',
+    category: 'INDEXABILITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: ['PARAMETERIZED_FORM', 'CONTACT_PAGE'],
+    exclusion_conditions: [],
+    required_evidence: ['form_prefill_query_params', 'canonical_points_to_base_form'],
+    detection_logic: 'Parameterized contact/inquiry URL (e.g. ?location=... or ?service=...) canonicalizes cleanly to the base form page.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'INFORMATIONAL',
+    source_type: 'INFORMATIONAL_OBSERVATION',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CONSOLIDATE_DUPLICATES.url,
+    business_impact: 'Expected UX behavior — preserves prefilled inquiry forms while consolidating search signals.',
+    recommendation_template: 'No destructive redirect needed; keep canonical pointing to the base contact page and omit parameterized URLs from XML sitemaps.',
+    prerequisites: [],
+    contraindications: ['Never recommend 301-redirecting away query parameters that prefill useful contact forms'],
+    verification_logic: 'Canonical target remains the clean base contact/inquiry URL.',
+    scoring_eligibility: false,
+  }),
+
+  // === ON-PAGE SEO ===
+  MISSING_TITLE: rule({
+    rule_id: 'MISSING_TITLE',
+    rule_name: 'Missing <title> Element',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'canonicalized_elsewhere', 'render_unavailable'],
+    required_evidence: ['empty_or_absent_title_in_parsed_dom'],
+    detection_logic: 'Parsed HTTP 200 primary indexable page has no non-empty <title> tag.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TITLE_LINK.url,
+    business_impact: 'Forces Google to synthesize a search headline from page text or anchors, reducing topical clarity and CTR.',
+    recommendation_template: 'Add a unique, descriptive <title> summarizing the specific page topic and brand.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Recrawl confirms one unique non-empty <title> element.',
+    scoring_eligibility: true,
+  }),
+  MULTIPLE_TITLE_TAGS: rule({
+    rule_id: 'MULTIPLE_TITLE_TAGS',
+    rule_name: 'Multiple <title> Elements on One URL',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['title_count_gt_1', 'raw_vs_rendered_title_comparison'],
+    detection_logic: 'Document head contains >1 <title> tag (differentiating identical hydrated copies vs conflicting titles).',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TITLE_LINK.url,
+    business_impact: 'Ambiguous or conflicting titles across SSR/CSR templates can cause fallback titles to display in search.',
+    recommendation_template: 'Ensure the template/head manager updates the existing <title> in place rather than appending a second tag.',
+    prerequisites: ['Inspect raw HTML vs rendered DOM head tags'],
+    contraindications: [],
+    verification_logic: 'Both raw and rendered DOM contain exactly 1 <title> tag.',
+    scoring_eligibility: true,
+  }),
+  DUPLICATE_TITLE: rule({
+    rule_id: 'DUPLICATE_TITLE',
+    rule_name: 'Duplicate <title> Across Distinct Primary URLs',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'canonicalized_elsewhere', 'parameterized_variant'],
+    required_evidence: ['shared_title_cluster_urls'],
+    detection_logic: 'Two or more distinct primary indexable URLs share an identical <title> text.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TITLE_LINK.url,
+    business_impact: 'Makes distinct pages appear identical in search results and dilutes topical differentiation.',
+    recommendation_template: 'Update the page template or CMS metadata fields so every primary URL generates a unique, page-specific <title>.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Every URL in the cluster renders a distinct <title>.',
+    scoring_eligibility: true,
+  }),
+  REPEATED_BRAND_SUFFIX: rule({
+    rule_id: 'REPEATED_BRAND_SUFFIX',
+    rule_name: 'Repeated Brand Suffix in <title> Template',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'canonicalized_elsewhere'],
+    required_evidence: ['title_with_duplicated_brand_segment'],
+    detection_logic: 'Title tag repeats the same brand/suffix segment twice (e.g. "Topic | Brand | Brand" or "Topic - Brand - Brand").',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TITLE_LINK.url,
+    business_impact: 'Wastes snippet headline space and triggers Google title rewrites; typically caused by a single shared title template bug.',
+    recommendation_template: 'Fix the shared layout/SEO plugin title template so the brand suffix is appended once (not both in page data and global layout).',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Recrawl confirms title ends with at most one brand segment.',
+    scoring_eligibility: true,
+  }),
+  LONG_TITLE: rule({
+    rule_id: 'LONG_TITLE',
+    rule_name: 'Long Title (Editorial Display Heuristic)',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'canonicalized_elsewhere'],
+    required_evidence: ['title_char_length'],
+    detection_logic: 'Reigel internal editorial heuristic: title exceeds ~65 chars and may visually truncate on desktop/mobile SERPs (not a Google technical requirement).',
+    default_confidence: 'LIKELY',
+    default_severity: 'LOW',
+    source_type: 'REIGEL_INTERNAL_HEURISTIC',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TITLE_LINK.url,
+    business_impact: 'Key value propositions near the end of long titles may be visually truncated in SERPs.',
+    recommendation_template: 'Front-load the primary topic and keep display titles concise where natural (Reigel editorial guideline, not a Google hard limit).',
+    prerequisites: [],
+    contraindications: ['Never claim Google requires titles under 55 or 60 characters'],
+    verification_logic: 'Title communicates primary subject clearly within visible snippet width.',
+    scoring_eligibility: true,
+  }),
+  MULTIPLE_META_DESCRIPTIONS: rule({
+    rule_id: 'MULTIPLE_META_DESCRIPTIONS',
+    rule_name: 'Multiple Meta Description Tags on One URL',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['meta_description_count_gt_1', 'raw_vs_rendered_comparison'],
+    detection_logic: 'Document head contains >1 <meta name="description"> tag.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.SNIPPET.url,
+    business_impact: 'Competing meta descriptions across base HTML and hydrated head tags can cause stale fallback snippets.',
+    recommendation_template: 'Remove duplicate meta description injection so each page renders one unique <meta name="description">.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Recrawl confirms exactly 1 <meta name="description"> tag in rendered head.',
+    scoring_eligibility: true,
+  }),
+  MISSING_META_DESCRIPTION: rule({
+    rule_id: 'MISSING_META_DESCRIPTION',
+    rule_name: 'Missing Meta Description',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'canonicalized_elsewhere'],
+    required_evidence: ['absent_meta_description'],
+    detection_logic: 'Primary public page has no <meta name="description"> tag.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.SNIPPET.url,
+    business_impact: 'Cedes snippet wording entirely to automatic extraction from page body.',
+    recommendation_template: 'Write a clear, page-specific summary describing what the visitor will find on this page.',
+    prerequisites: [],
+    contraindications: ['Never claim Google requires a specific character count'],
+    verification_logic: 'Recrawl confirms a unique non-empty meta description.',
+    scoring_eligibility: true,
+  }),
+  DUPLICATE_META_DESCRIPTION: rule({
+    rule_id: 'DUPLICATE_META_DESCRIPTION',
+    rule_name: 'Duplicate Meta Description Across Distinct URLs',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'canonicalized_elsewhere', 'parameterized_variant'],
+    required_evidence: ['shared_description_cluster_urls'],
+    detection_logic: 'Two or more distinct primary public URLs share an identical meta description.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.SNIPPET.url,
+    business_impact: 'Repeated generic boilerplate descriptions are frequently ignored by Google and reduce snippet relevance.',
+    recommendation_template: 'Provide distinct page-level meta descriptions tailored to each URL’s unique topic or offering.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Every URL in the cluster emits a unique meta description.',
+    scoring_eligibility: true,
+  }),
+  MISSING_H1: rule({
+    rule_id: 'MISSING_H1',
+    rule_name: 'Missing Primary H1 Heading',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['utility_page', 'canonicalized_elsewhere'],
+    required_evidence: ['zero_visible_h1_elements'],
+    detection_logic: 'Primary page contains zero non-loading H1 headings.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TITLE_LINK.url,
+    business_impact: 'Weakens visible document structure and accessibility; Google also uses prominent headings when generating title links.',
+    recommendation_template: 'Add one clear, visible <h1> inside <main> describing the page’s primary topic.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Rendered DOM contains a descriptive visible <h1> in main content.',
+    scoring_eligibility: true,
+  }),
+  MULTIPLE_H1: rule({
+    rule_id: 'MULTIPLE_H1',
+    rule_name: 'Multiple Competing H1 Headings',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['loading_placeholder_h1_only', 'utility_page'],
+    required_evidence: ['multiple_visible_non_loading_h1s'],
+    detection_logic: 'Page renders >1 visible non-loading <h1> elements (advisory accessibility/structure best practice — NOT a Google penalty).',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'ADVISORY',
+    source_type: 'REIGEL_INTERNAL_HEURISTIC',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TITLE_LINK.url,
+    business_impact: 'Minor document-outline ambiguity; does NOT cause a Google ranking penalty.',
+    recommendation_template: 'Optionally reserve <h1> for the single primary page headline and use <h2>/<h3> for section titles.',
+    prerequisites: [],
+    contraindications: ['Never claim multiple H1s trigger a Google penalty'],
+    verification_logic: 'Rendered DOM contains 1 primary <h1>.',
+    scoring_eligibility: false,
+  }),
+  MISSING_ALT_TEXT: rule({
+    rule_id: 'MISSING_ALT_TEXT',
+    rule_name: 'Informative Images Missing Alt Text',
+    category: 'ON_PAGE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['decorative_empty_alt_aria_hidden'],
+    required_evidence: ['image_urls_missing_alt'],
+    detection_logic: 'One or more informative <img> elements lack an alt attribute.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: 'https://developers.google.com/search/docs/appearance/google-images',
+    business_impact: 'Hurts screen-reader accessibility and reduces image context for Google Images.',
+    recommendation_template: 'Add concise, descriptive alt attributes describing what each informative image depicts.',
+    prerequisites: [],
+    contraindications: ['Keep alt="" empty on purely decorative icons/spacers'],
+    verification_logic: 'Recrawl confirms zero informative images missing alt attributes.',
+    scoring_eligibility: true,
+  }),
+
+  // === INTERNAL LINKING ===
+  ORPHAN_PAGE: rule({
+    rule_id: 'ORPHAN_PAGE',
+    rule_name: 'Confirmed Orphan Page (0 Incoming Internal HTML Links)',
+    category: 'INTERNAL_LINKING',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['homepage', 'utility_page', 'canonicalized_elsewhere', 'incomplete_crawl_coverage'],
+    required_evidence: ['zero_incoming_html_anchors_directed_graph', 'crawl_coverage_complete'],
+    detection_logic: 'Directed internal HTML anchor graph shows 0 unique referring pages within complete crawl scope.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.LINKS_CRAWLABLE.url,
+    business_impact: 'Search engines and users have no internal HTML navigation path from other pages to discover or prioritize this URL.',
+    recommendation_template: 'Add contextual <a href> links from relevant hub, category, or related pages (do not suggest creating navigation menus that already exist).',
+    prerequisites: ['Verify complete crawl scope and inspect existing navigation before recommending menu changes'],
+    contraindications: ['Never output Product Offer schema instructions for an internal linking issue'],
+    verification_logic: 'Directed graph shows >=1 incoming crawlable <a href> link from another page.',
+    scoring_eligibility: true,
+  }),
+  CARDS_WITHOUT_ANCHORS: rule({
+    rule_id: 'CARDS_WITHOUT_ANCHORS',
+    rule_name: 'JavaScript-Only Navigation Controls Without <a href>',
+    category: 'INTERNAL_LINKING',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['clickable_cards_lacking_a_href'],
+    detection_logic: 'Interactive product/service/project cards use onClick/role="link" without a crawlable <a href> element.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.LINKS_CRAWLABLE.url,
+    business_impact: 'Google recommends standard <a href> anchors; JS-only card click handlers can leave detail pages unlinked in the crawl graph.',
+    recommendation_template: 'Wrap clickable product/service/project cards or their headings in semantic <a href="..."> elements.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'Rendered DOM exposes <a href> elements pointing to each card target.',
+    scoring_eligibility: true,
+  }),
+
+  // === INTERNATIONAL SEO ===
+  HREFLANG_INVALID: rule({
+    rule_id: 'HREFLANG_INVALID',
+    rule_name: 'Invalid or Non-Reciprocal Hreflang Annotation',
+    category: 'INTERNATIONAL',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['invalid_hreflang_code_or_missing_return_link'],
+    detection_logic: 'link[rel="alternate"][hreflang] uses an invalid BCP-47/x-default code, relative URL, or lacks reciprocal return link.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: 'https://developers.google.com/search/docs/specialty/international/localized-versions',
+    business_impact: 'Google may ignore invalid or non-reciprocal hreflang annotations when serving localized URLs.',
+    recommendation_template: 'Use valid ISO 639-1 / ISO 3166-1 hreflang codes with absolute canonical URLs and mutual return links.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'All localized versions validate BCP-47 syntax and reciprocate cleanly.',
+    scoring_eligibility: true,
+  }),
+
+  // === STRUCTURED DATA ===
+  SCHEMA_INVALID_JSON_LD: rule({
+    rule_id: 'SCHEMA_INVALID_JSON_LD',
+    rule_name: 'Syntactically Invalid JSON-LD Structured Data',
+    category: 'STRUCTURED_DATA',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['json_parse_error', 'raw_json_ld_excerpt'],
+    detection_logic: '<script type="application/ld+json"> block fails JSON.parse.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_SEARCH_FEATURE_ELIGIBILITY',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.INTRO_STRUCTURED_DATA.url,
+    business_impact: 'Search engines discard malformed JSON-LD completely.',
+    recommendation_template: 'Fix JSON syntax errors and validate the rendered output in Google Rich Results Test.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'JSON-LD parses cleanly with zero syntax errors.',
+    scoring_eligibility: true,
+  }),
+  SCHEMA_PRODUCT_OFFERS: rule({
+    rule_id: 'SCHEMA_PRODUCT_OFFERS',
+    rule_name: 'Product Structured Data Missing Offers/Reviews (Context-Dependent)',
+    category: 'STRUCTURED_DATA',
+    applicable_business_types: ['ecommerce', 'b2c_ecommerce', 'b2b_ecommerce', 'food_delivery', 'subscription'],
+    applicable_page_types: ['PRODUCT_DETAIL'],
+    exclusion_conditions: ['b2b_quote_no_public_price', 'coexisting_complete_product_schema', 'offer_present_after_js_hydration'],
+    required_evidence: ['product_schema_without_offers_or_reviews', 'visible_public_price_confirmed'],
+    detection_logic: 'Retail/priced Product schema lacks offers, review, and aggregateRating across ALL Product entities in the settled rendered DOM.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_SEARCH_FEATURE_ELIGIBILITY',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.PRODUCT_SNIPPET.url,
+    business_impact: 'Limits eligibility for Google Product Snippets / Merchant Listings on pages that display fixed retail prices.',
+    recommendation_template: 'Add Offer (price, priceCurrency, availability) matching the visible selected variant — ONLY when a real public price exists. Never fabricate prices on quote-only B2B catalogs.',
+    prerequisites: ['Confirm visible public pricing exists on the page and check settled rendered DOM'],
+    contraindications: ['Never require retail Offer schema on quote-based B2B exporter/manufacturer pages without public prices'],
+    verification_logic: 'Settled rendered DOM Product entity contains valid Offer or Review matching visible content.',
+    scoring_eligibility: true,
+  }),
+
+  // === CONTENT ===
+  THIN_CONTENT: rule({
+    rule_id: 'THIN_CONTENT',
+    rule_name: 'Purpose-Fit Content Opportunity (Low Visible Detail)',
+    category: 'CONTENT',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: ['PRODUCT_DETAIL', 'SERVICE_PAGE', 'BLOG_ARTICLE', 'LOCATION_LANDING'],
+    exclusion_conditions: ['utility_page', 'portfolio_gallery_with_project_details', 'contact_page', 'canonicalized_elsewhere'],
+    required_evidence: ['extracted_main_word_count', 'missing_purpose_specific_information'],
+    detection_logic: 'Primary page lacks purpose-specific buyer/reader information (Reigel internal heuristic; never claims word count alone prevents ranking).',
+    default_confidence: 'LIKELY',
+    default_severity: 'ADVISORY',
+    source_type: 'BUSINESS_OPTIMIZATION_OPPORTUNITY',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.SPAM_POLICIES.url,
+    business_impact: 'Visitors may lack key details (specs, scope, coverage, outcomes) needed to convert.',
+    recommendation_template: 'Add specific missing buyer information appropriate to the page purpose; avoid adding repetitive filler text.',
+    prerequisites: ['Inspect page intent and linked case studies/specs first'],
+    contraindications: ['Never apply article word-count expectations to image galleries, portfolios, or contact forms'],
+    verification_logic: 'Page includes relevant purpose-specific details verified on recrawl.',
+    scoring_eligibility: false,
+  }),
+
+  // === PERFORMANCE ===
+  LARGE_HTML: rule({
+    rule_id: 'LARGE_HTML',
+    rule_name: 'Large Decoded HTML Document Payload',
+    category: 'PERFORMANCE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['decoded_html_bytes', 'transfer_bytes_if_available'],
+    detection_logic: 'Decoded HTML exceeds 150 KB (measured separately from transfer bytes, server TTFB, and Core Web Vitals).',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'LOW',
+    source_type: 'REIGEL_INTERNAL_HEURISTIC',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CORE_WEB_VITALS.url,
+    business_impact: 'Increases DOM parsing work and memory overhead on mobile devices; does NOT by itself prove slow loading when gzip/brotli transfer and TTFB are fast.',
+    recommendation_template: 'Audit inline SVG/JSON hydration state and keep HTML markup lean; verify actual loading speed with LCP/TTFB separately.',
+    prerequisites: [],
+    contraindications: ['Never equate decoded HTML byte size alone with slow page loading speed'],
+    verification_logic: 'Decoded HTML payload reduced and Core Web Vitals confirmed healthy.',
+    scoring_eligibility: true,
+  }),
+  POOR_CORE_WEB_VITALS: rule({
+    rule_id: 'POOR_CORE_WEB_VITALS',
+    rule_name: 'Core Web Vitals Below Good Threshold',
+    category: 'PERFORMANCE',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: ['no_cwv_measurement_data'],
+    required_evidence: ['measured_lcp_inp_or_cls'],
+    detection_logic: 'Measured LCP > 2.5s (Poor > 4.0s), INP > 200ms (Poor > 500ms), or CLS > 0.1 (Poor > 0.25).',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'MEDIUM',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.CORE_WEB_VITALS.url,
+    business_impact: 'Degrades real user experience and page-experience signals.',
+    recommendation_template: 'Optimize LCP hero image preload/sizing, reduce main-thread JS blocking for INP, and reserve explicit aspect-ratio dimensions for CLS.',
+    prerequisites: ['Requires actual PSI/CrUX/Lighthouse measurement — never infer from HTML size alone'],
+    contraindications: [],
+    verification_logic: 'Re-measured CWV meets Good thresholds (LCP <= 2.5s, INP <= 200ms, CLS <= 0.1).',
+    scoring_eligibility: true,
+  }),
+
+  // === SECURITY & ACCESS (kept explicitly separate from SEO ranking claims) ===
+  HTTPS_ISSUE: rule({
+    rule_id: 'HTTPS_ISSUE',
+    rule_name: 'Unencrypted HTTP Delivery',
+    category: 'SECURITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['http_protocol_url'],
+    detection_logic: 'Public URL is served over unencrypted http:// without redirecting to https://.',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'CRITICAL',
+    source_type: 'GOOGLE_TECHNICAL_REQUIREMENT',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TECHNICAL_ESSENTIALS.url,
+    business_impact: 'Browsers display security warnings that erode visitor trust; HTTPS is also a lightweight security/experience signal.',
+    recommendation_template: 'Provision a valid TLS certificate and enforce permanent 301/308 redirects from HTTP to HTTPS.',
+    prerequisites: [],
+    contraindications: [],
+    verification_logic: 'HTTP requests 301/308 redirect to valid HTTPS with zero certificate errors.',
+    scoring_eligibility: true,
+    is_security_observation: true,
+  }),
+  MIXED_CONTENT: rule({
+    rule_id: 'MIXED_CONTENT',
+    rule_name: 'Mixed HTTP Resources on HTTPS Page',
+    category: 'SECURITY',
+    applicable_business_types: ALL_BUSINESS,
+    applicable_page_types: PUBLIC_PAGES,
+    exclusion_conditions: [],
+    required_evidence: ['http_subresource_urls_on_https'],
+    detection_logic: 'HTTPS page loads scripts, stylesheets, or images over insecure http:// (security/access observation, separate from ranking claims).',
+    default_confidence: 'CONFIRMED',
+    default_severity: 'HIGH',
+    source_type: 'GOOGLE_DOCUMENTED_BEST_PRACTICE',
+    google_documentation_url: GOOGLE_DOCUMENTATION_REGISTRY.TECHNICAL_ESSENTIALS.url,
+    business_impact: 'Modern browsers block active mixed content and warn visitors about insecure media.',
+    recommendation_template: 'Serve all embedded images, scripts, and stylesheets over HTTPS.',
+    prerequisites: [],
+    contraindications: ['Keep security hygiene observations distinct from unverified SEO ranking penalty claims'],
+    verification_logic: 'Zero http:// subresources remain on HTTPS pages.',
+    scoring_eligibility: true,
+    is_security_observation: true,
+  }),
+};
+
+/** Looks up a rule definition by exact rule_id (or normalized alias). */
+export function getSeoRuleDefinition(issueType: string): SeoRuleDefinition | undefined {
+  const key = String(issueType || '').trim().toUpperCase();
+  if (SEO_RULE_REGISTRY[key]) return SEO_RULE_REGISTRY[key];
+  if (key.startsWith('SCHEMA_PRODUCT_OFFER')) return SEO_RULE_REGISTRY.SCHEMA_PRODUCT_OFFERS;
+  if (key.startsWith('SCHEMA_INVALID') || key === 'SCHEMA_ERROR_INVALID_JSON_LD') return SEO_RULE_REGISTRY.SCHEMA_INVALID_JSON_LD;
+  return undefined;
+}
+
+/** Validates text against prohibited Google SEO myths. */
+export function detectSeoMyths(text: string): Array<{ id: string; match: string; correction: string }> {
+  const hits: Array<{ id: string; match: string; correction: string }> = [];
+  for (const myth of PROHIBITED_SEO_MYTHS) {
+    const m = text.match(myth.pattern);
+    if (m) {
+      hits.push({ id: myth.id, match: m[0], correction: myth.correction });
+    }
+  }
+  return hits;
+}

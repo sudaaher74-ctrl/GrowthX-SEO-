@@ -118,8 +118,20 @@ export class VoiceAgentService {
   // ─── Session management ─────────────────────────────────────────────────────
 
   async createSession(userId: string, orgId: string, projectId?: string): Promise<string> {
+    let effectiveOrgId = orgId;
+    if (projectId) {
+      const project = await this.prisma.project.findUnique({
+        where: { id: projectId },
+        select: { organizationId: true },
+      });
+      if (!project) throw new NotFoundException('Project not found');
+      await this.orgContext.assertMembership(userId, project.organizationId);
+      effectiveOrgId = project.organizationId;
+    } else {
+      await this.orgContext.assertMembership(userId, orgId);
+    }
     const session = await this.prisma.voiceSession.create({
-      data: { userId, orgId, projectId: projectId ?? null },
+      data: { userId, orgId: effectiveOrgId, projectId: projectId ?? null },
     });
     return session.id;
   }
@@ -137,7 +149,16 @@ export class VoiceAgentService {
   // ─── Main dispatch ───────────────────────────────────────────────────────────
 
   async dispatch(req: VoiceChatRequest, userId: string, orgId: string): Promise<VoiceAgentResult> {
-    // Validate project membership
+    // Enforce session ownership so callers cannot read/inject into another tenant's voice session.
+    const session = await this.prisma.voiceSession.findUnique({
+      where: { id: req.sessionId },
+      select: { id: true, userId: true, orgId: true, projectId: true },
+    });
+    if (!session) throw new NotFoundException('Voice session not found');
+    if (session.userId !== userId) throw new ForbiddenException('Access denied to voice session');
+
+    let effectiveOrgId = session.orgId || orgId;
+    // Validate project membership and bind effectiveOrgId to the project's actual org
     if (req.projectId) {
       const project = await this.prisma.project.findUnique({
         where: { id: req.projectId },
@@ -145,6 +166,9 @@ export class VoiceAgentService {
       });
       if (!project) throw new NotFoundException('Project not found');
       await this.orgContext.assertMembership(userId, project.organizationId);
+      effectiveOrgId = project.organizationId;
+    } else {
+      await this.orgContext.assertMembership(userId, effectiveOrgId);
     }
 
     // Persist user message
@@ -161,13 +185,13 @@ export class VoiceAgentService {
     recentMessages.reverse();
     const historyPrompt = recentMessages.map(m => `${m.role === 'user' ? 'User' : 'Nexa'}: ${m.content}`).join('\n');
 
-    const autopilotReply = req.confirmed ? null : await this.autopilotTurn(req, userId, orgId);
+    const autopilotReply = req.confirmed ? null : await this.autopilotTurn(req, userId, effectiveOrgId);
 
     // If this is a confirmed continuation, execute directly
     if (autopilotReply) {
       result = autopilotReply;
     } else if (req.confirmed && req.pendingTool && ALLOWED_TOOLS.has(req.pendingTool)) {
-      result = await this.executeTool(req.pendingTool, req.pendingParams ?? {}, req.projectId, userId, orgId);
+      result = await this.executeTool(req.pendingTool, req.pendingParams ?? {}, req.projectId, userId, effectiveOrgId);
     } else {
       const nav = matchNavigation(req.text);
       if (nav) {
@@ -175,7 +199,7 @@ export class VoiceAgentService {
           { tool: 'navigate', params: { destination: nav.destination }, confidence: 1 },
           req.projectId,
           userId,
-          orgId,
+          effectiveOrgId,
         );
         // "Open website audit and recrawl the website": the page is opened
         // and the rest is run as its own command, on that page.
@@ -185,7 +209,7 @@ export class VoiceAgentService {
             followUp.tool !== 'navigate' &&
             !(followUp.tool === 'getTopRecommendations' && followUp.confidence < 0.5);
           if (isRealAction) {
-            const action = await this.handleIntent(followUp, req.projectId, userId, orgId);
+            const action = await this.handleIntent(followUp, req.projectId, userId, effectiveOrgId);
             result = {
               ...action,
               spokenSummary: `${result.spokenSummary} ${action.spokenSummary}`,
@@ -195,7 +219,7 @@ export class VoiceAgentService {
         }
       } else {
         const intent = await this.classifyIntent(req.text, req.projectId, req.context?.path, historyPrompt);
-        result = await this.handleIntent(intent, req.projectId, userId, orgId);
+        result = await this.handleIntent(intent, req.projectId, userId, effectiveOrgId);
       }
     }
 

@@ -1,11 +1,23 @@
 import { Injectable } from '@nestjs/common';
 import { AuditRulesConfigService } from './audit-rules-config.service';
-import { ApplicabilityResult, BusinessTypeV2 } from './audit-v2.types';
+import { ApplicabilityResult, AuditSeverityV2, BusinessTypeV2, EvidenceTier } from './audit-v2.types';
 
 export interface CheckEvaluationContext {
   businessType: BusinessTypeV2;
   visiblePriceOnPage?: boolean;
   zeroIncomingAnchorsRenderedDom?: boolean;
+  /** Original severity from the deterministic rule engine — preserved unless explicitly overridden by business context. */
+  originalSeverity?: AuditSeverityV2 | string;
+  /** Original evidence tier from the deterministic rule engine. */
+  originalEvidenceTier?: EvidenceTier;
+}
+
+function normalizeSeverity(input?: string): AuditSeverityV2 {
+  const upper = (input || '').toUpperCase();
+  if (upper === 'CRITICAL' || upper === 'HIGH' || upper === 'MEDIUM' || upper === 'LOW' || upper === 'ADVISORY') {
+    return upper;
+  }
+  return 'MEDIUM';
 }
 
 @Injectable()
@@ -17,11 +29,12 @@ export class ApplicabilityGateService {
     const rule = this.rulesConfig.getCheckConfig(normalized);
 
     if (!rule) {
+      // Preserve the rule engine's authoritative severity instead of silently rewriting CRITICAL/HIGH to MEDIUM.
       return {
         checkId: normalized,
         status: 'APPLICABLE',
-        severity: 'MEDIUM',
-        evidenceTier: 'OBSERVED',
+        severity: normalizeSeverity(ctx.originalSeverity),
+        evidenceTier: ctx.originalEvidenceTier ?? 'OBSERVED',
       };
     }
 
@@ -67,8 +80,8 @@ export class ApplicabilityGateService {
     return {
       checkId: normalized,
       status: 'APPLICABLE',
-      severity: override?.severity ?? rule.default_severity,
-      evidenceTier: override?.evidence_tier ?? rule.default_evidence_tier,
+      severity: override?.severity ?? (ctx.originalSeverity ? normalizeSeverity(ctx.originalSeverity) : rule.default_severity),
+      evidenceTier: override?.evidence_tier ?? ctx.originalEvidenceTier ?? rule.default_evidence_tier,
       ...(override?.title ? { titleOverride: override.title } : {}),
       ...(override?.why ? { whyOverride: override.why } : {}),
       ...(override?.action ? { actionOverride: override.action } : {}),

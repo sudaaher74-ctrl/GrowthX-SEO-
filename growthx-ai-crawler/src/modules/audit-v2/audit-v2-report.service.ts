@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditRulesConfigService } from './audit-rules-config.service';
 import { ApplicabilityGateService } from './applicability-gate.service';
@@ -147,33 +148,43 @@ export class AuditV2ReportService {
       url: `https://${siteFacts.domain}`,
     };
 
-    const productSchema: Record<string, any> =
-      siteFacts.businessType === 'b2b_quote'
-        ? {
-            '@context': 'https://schema.org',
-            '@type': 'Product',
-            name: siteFacts.products[0] || `${siteFacts.brand} Product`,
-            description: `Custom B2B supply & export inquiries available via ${siteFacts.brand}.`,
-          }
-        : {
-            '@context': 'https://schema.org',
-            '@type': 'Product',
-            name: siteFacts.products[0] || `${siteFacts.brand} Product`,
-            offers: {
-              '@type': 'Offer',
-              priceCurrency: 'USD',
-              availability: 'https://schema.org/InStock',
-            },
-          };
-
-    const jsonLdBlocks = [
+    const jsonLdBlocks: Array<{ label: string; jsonLd: Record<string, any>; draftNotice: 'DRAFT: review before publishing' }> = [
       { label: 'Organization JSON-LD', jsonLd: orgSchema, draftNotice },
-      {
-        label: siteFacts.businessType === 'b2b_quote' ? 'B2B Product JSON-LD (no retail price)' : 'Product Offer JSON-LD',
+    ];
+    const hasProductSchemaIssue = issues.some((iss) =>
+      ['SCHEMA_PRODUCT_OFFERS', 'MISSING_SCHEMA', 'INVALID_SCHEMA'].includes(iss.checkId.toUpperCase()),
+    );
+    if (hasProductSchemaIssue || siteFacts.businessType === 'ecommerce' || siteFacts.businessType === 'marketplace') {
+      const productSchema: Record<string, any> =
+        siteFacts.businessType === 'b2b_quote'
+          ? {
+              '@context': 'https://schema.org',
+              '@type': 'Product',
+              name: siteFacts.products[0] || `${siteFacts.brand} Product`,
+              description: `B2B specifications and quote inquiries available via ${siteFacts.brand}.`,
+            }
+          : {
+              '@context': 'https://schema.org',
+              '@type': 'Product',
+              name: siteFacts.products[0] || `${siteFacts.brand} Product`,
+              // Never hardcode USD or InStock: require verified on-page currency, price, and availability.
+              ...(siteFacts.currency
+                ? {
+                    offers: {
+                      '@type': 'Offer',
+                      priceCurrency: siteFacts.currency,
+                      price: 'VERIFY_VISIBLE_ON_PAGE_PRICE',
+                      availability: 'VERIFY_CURRENT_STOCK_STATUS',
+                    },
+                  }
+                : {}),
+            };
+      jsonLdBlocks.push({
+        label: siteFacts.businessType === 'b2b_quote' ? 'B2B Product JSON-LD (no retail price)' : 'Product JSON-LD (verify visible price & stock before publishing)',
         jsonLd: productSchema,
         draftNotice,
-      },
-    ];
+      });
+    }
 
     const hubUrl = siteFacts.existingLinksSample[0] || `https://${siteFacts.domain}/`;
     const internalLinkTable: ReadyToUseInternalLink[] = orphanUrls.slice(0, 15).map((targetUrl) => ({
@@ -218,6 +229,8 @@ export class AuditV2ReportService {
       const gate = this.applicability.evaluate(raw.checkId, {
         businessType: input.classification.businessType,
         visiblePriceOnPage: raw.visiblePriceOnPage,
+        originalSeverity: raw.severity,
+        originalEvidenceTier: raw.evidenceTier,
       });
       if (gate.status === 'NOT_APPLICABLE') {
         notApplicable.push(gate);
@@ -316,11 +329,21 @@ export class AuditV2ReportService {
     return rows.join('\n');
   }
 
-  async generateForProject(projectId: string): Promise<AuditV2ReportPayload> {
+  async generateForProject(projectId: string, organizationId?: string): Promise<AuditV2ReportPayload> {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      select: { name: true, websites: { select: { id: true, domain: true }, take: 1 } },
+      select: {
+        name: true,
+        organizationId: true,
+        websites: {
+          where: OWN_OR_CLAIM_SCOPE_WHERE,
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, domain: true },
+          take: 1,
+        },
+      },
     });
+    const effectiveOrgId = organizationId ?? project?.organizationId;
     const website = project?.websites?.[0];
     const domain = website?.domain ?? project?.name ?? 'website';
     const classification =
@@ -329,28 +352,36 @@ export class AuditV2ReportService {
 
     const job = website
       ? await this.prisma.crawlJob.findFirst({
-          where: { websiteId: website.id, status: 'COMPLETED' },
+          where: { websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
           orderBy: { createdAt: 'desc' },
           select: { id: true },
         })
       : null;
 
-    const [openIssues, crawledPages] = job
-      ? await Promise.all([
-          this.prisma.issue.findMany({
+    const [openIssues, crawledPages, gscIntegration, gscCount] = await Promise.all([
+      job
+        ? this.prisma.issue.findMany({
             where: { crawlJobId: job.id, status: 'OPEN' },
             select: { issueType: true, category: true, severity: true, affectedUrl: true, evidence: true },
+            take: 5000,
+          })
+        : Promise.resolve([]),
+      job && typeof this.prisma.page?.findMany === 'function'
+        ? this.prisma.page.findMany({
+            where: { crawlJobId: job.id, statusCode: 200 },
+            select: { url: true, title: true, h1: true },
             take: 500,
-          }),
-          typeof this.prisma.page?.findMany === 'function'
-            ? this.prisma.page.findMany({
-                where: { crawlJobId: job.id, statusCode: 200 },
-                select: { url: true, title: true, h1: true },
-                take: 200,
-              })
-            : Promise.resolve([]),
-        ])
-      : [[], []];
+          })
+        : Promise.resolve([]),
+      typeof (this.prisma as any).integration?.findUnique === 'function'
+        ? (this.prisma as any).integration
+            .findUnique({ where: { projectId_provider: { projectId, provider: 'search_console' } } })
+            .catch(() => null)
+        : Promise.resolve(null),
+      typeof (this.prisma as any).gscDailyMetric?.count === 'function'
+        ? (this.prisma as any).gscDailyMetric.count({ where: { projectId } }).catch(() => 0)
+        : Promise.resolve(0),
+    ]);
 
     const byType = new Map<
       string,
@@ -388,15 +419,23 @@ export class AuditV2ReportService {
         .map((url) => ({ url, selectorOrField: checkId, observedValue: data.evidence })),
     }));
 
-    const gscCount =
-      typeof (this.prisma as any).gscDailyMetric?.count === 'function'
-        ? await (this.prisma as any).gscDailyMetric.count({ where: { projectId } }).catch(() => 0)
-        : 0;
+    const gscConnected = Boolean(
+      (gscIntegration && gscIntegration.status === 'CONNECTED' && gscIntegration.selectedResourceId) || gscCount > 0,
+    );
+    const couldNotVerify: string[] = [];
+    if (!gscConnected) {
+      couldNotVerify.push('Google Search Console is not connected — indexing, impressions, and rankings were not verified.');
+    } else if (gscCount === 0) {
+      couldNotVerify.push('Google Search Console is connected, but no search performance rows have been retrieved yet.');
+    }
 
     return this.assembleReport({
       projectId,
       crawlJobId: job?.id ?? null,
       siteFacts: {
+        organizationId: effectiveOrgId,
+        projectId,
+        crawlJobId: job?.id ?? null,
         domain,
         brand: project?.name || domain,
         industry: classification.businessType,
@@ -404,12 +443,12 @@ export class AuditV2ReportService {
         platform: classification.platform,
         products: [],
         certifications: [],
-        existingLinksSample: [`https://${domain}/`],
+        existingLinksSample: crawledPages.slice(0, 10).map((p) => p.url),
       },
       classification,
       rawIssues,
-      searchConsoleConnected: gscCount > 0,
-      couldNotVerify: gscCount > 0 ? [] : ['Google Search Console is not connected — indexing, impressions, and rankings were not verified.'],
+      searchConsoleConnected: gscConnected,
+      couldNotVerify,
       crawledPages,
     });
   }

@@ -405,6 +405,7 @@ export class MultiAiRouterService {
           outputTokens: completion.usage.outputTokens,
           promptChars: scoped.prompt.length + (scoped.systemInstruction?.length ?? 0),
           responseChars: completion.text.length,
+          idempotencyKey: scoped.idempotencyKey,
         })
         .catch((error: unknown) => {
           this.logger.error(`Could not charge tokens for a completed AI call: ${(error as Error)?.message}`);

@@ -4,6 +4,7 @@ import * as path from 'path';
 import { PrismaService } from '../../database/prisma.service';
 import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
+import { sanitizeUntrustedObject, wrapUntrustedContent } from '../security/ai-sanitizer.util';
 import { AuditRulesConfigService } from './audit-rules-config.service';
 import { BusinessTypeV2, PlatformTypeV2 } from './audit-v2.types';
 import { AuditV2Finding } from './audit-v2-checks.service';
@@ -38,6 +39,19 @@ export interface SiteFactsV2 {
   products: string[];
   certifications: string[];
   existingLinksSample: string[];
+  /** Tenant isolation scope — required for SolutionCardCache partitioning and AI billing attribution. */
+  organizationId?: string;
+  projectId?: string;
+  crawlJobId?: string | null;
+  /** Detected site features so AI never recommends building features already present. */
+  existingFeatures?: {
+    hasProductsNav?: boolean;
+    hasRequestQuote?: boolean;
+    hasCart?: boolean;
+    hasWhatsApp?: boolean;
+    hasBlogNav?: boolean;
+  };
+  currency?: string;
 }
 
 function resolvePromptFile(name: string): string {
@@ -116,6 +130,19 @@ export class GeminiCardPipelineService {
     };
   }
 
+  private tenantScopeFor(siteFacts: SiteFactsV2): string | null {
+    if (siteFacts.organizationId && siteFacts.projectId) {
+      return `${siteFacts.organizationId}:${siteFacts.projectId}`;
+    }
+    if (siteFacts.projectId) {
+      return `project:${siteFacts.projectId}`;
+    }
+    if (siteFacts.domain) {
+      return `domain:${siteFacts.domain.toLowerCase()}`;
+    }
+    return null;
+  }
+
   async generateCard(
     issue: GroupedIssueInputV2,
     siteFacts: SiteFactsV2,
@@ -123,12 +150,15 @@ export class GeminiCardPipelineService {
   ): Promise<{ card: SolutionCardV2; source: 'cache' | 'gemini_verified' | 'playbook_fallback'; attempts: number }> {
     const rulesVersion = this.rulesConfig.getConfig().version;
     const cacheModel = (this.prisma as any).solutionCardCache;
+    const tenantScope = this.tenantScopeFor(siteFacts);
 
-    if (typeof cacheModel?.findUnique === 'function') {
+    // Strictly tenant-scoped cache lookup — never read cross-tenant cached cards.
+    if (tenantScope && typeof cacheModel?.findUnique === 'function') {
       try {
         const cached = await cacheModel.findUnique({
           where: {
-            checkId_platform_businessType_rulesVersion: {
+            tenantScope_checkId_platform_businessType_rulesVersion: {
+              tenantScope,
               checkId: issue.checkId,
               platform: siteFacts.platform,
               businessType: siteFacts.businessType,
@@ -136,7 +166,7 @@ export class GeminiCardPipelineService {
             },
           },
         });
-        if (cached?.cardJson) {
+        if (cached?.cardJson && (!siteFacts.projectId || !cached.projectId || cached.projectId === siteFacts.projectId)) {
           const hydrated: SolutionCardV2 = {
             ...(cached.cardJson as SolutionCardV2),
             affected_count: issue.affectedCount,
@@ -160,27 +190,32 @@ export class GeminiCardPipelineService {
     const cardSystem = resolvePromptFile('solution-card.system.txt');
     const verifierSystem = resolvePromptFile('verifier.system.txt');
     const playbook = getPlaybookForCheck(issue.checkId, siteFacts.businessType, siteFacts.platform);
+    const safeSiteFacts = sanitizeUntrustedObject(siteFacts);
+    const safeEvidence = sanitizeUntrustedObject(issue.evidence);
+    const safeRefs = sanitizeUntrustedObject(issue.evidenceRefs);
 
     let feedbackViolations: string[] = [];
     for (let attempt = 1; attempt <= this.maxRetries + 1; attempt++) {
       try {
-        const cardPrompt = JSON.stringify({
-          business_type: siteFacts.businessType,
-          industry: siteFacts.industry,
-          platform: siteFacts.platform,
+        const cardPayload = JSON.stringify({
+          business_type: safeSiteFacts.businessType,
+          industry: safeSiteFacts.industry,
+          platform: safeSiteFacts.platform,
+          existing_features: safeSiteFacts.existingFeatures ?? {},
           issue: {
             check_id: issue.checkId,
             severity: issue.severity,
             tier: issue.evidenceTier,
             affected_count: issue.affectedCount,
             affected_urls: issue.affectedUrls.slice(0, 5),
-            evidence: issue.evidence,
-            evidence_refs: issue.evidenceRefs,
+            evidence: safeEvidence,
+            evidence_refs: safeRefs,
           },
           playbook_skeleton: playbook,
-          site_facts: siteFacts,
+          site_facts: safeSiteFacts,
           ...(feedbackViolations.length > 0 ? { fix_these_violations_from_previous_attempt: feedbackViolations } : {}),
         });
+        const cardPrompt = wrapUntrustedContent(cardPayload, 'CRAWL_EVIDENCE_AND_SITE_FACTS');
 
         const completion = await this.router.generate({
           task: AiTask.FAST,
@@ -188,6 +223,11 @@ export class GeminiCardPipelineService {
           prompt: cardPrompt,
           jsonSchema: SOLUTION_CARD_RESPONSE_SCHEMA as any,
           maxTokens: 2000,
+          organizationId: siteFacts.organizationId,
+          projectId: siteFacts.projectId,
+          idempotencyKey: siteFacts.crawlJobId
+            ? `audit-card:${siteFacts.crawlJobId}:${issue.checkId}:gen:${attempt}`
+            : undefined,
         });
 
         const candidate = extractAndParseJson<SolutionCardV2>(completion.text);
@@ -204,27 +244,34 @@ export class GeminiCardPipelineService {
           continue;
         }
 
-        // Separate Verifier Gemini call
+        // Separate Verifier Gemini call (with fenced untrusted data)
+        const verifierPayload = JSON.stringify({
+          business_profile: { business_type: safeSiteFacts.businessType, platform: safeSiteFacts.platform },
+          site_facts: safeSiteFacts,
+          evidence: safeEvidence,
+          evidence_refs: safeRefs,
+          solution_card: sanitizeUntrustedObject(candidate),
+        });
         const verifierCompletion = await this.router.generate({
           task: AiTask.FAST,
           systemInstruction: verifierSystem,
-          prompt: JSON.stringify({
-            business_profile: { business_type: siteFacts.businessType, platform: siteFacts.platform },
-            site_facts: siteFacts,
-            evidence: issue.evidence,
-            evidence_refs: issue.evidenceRefs,
-            solution_card: candidate,
-          }),
+          prompt: wrapUntrustedContent(verifierPayload, 'SOLUTION_CARD_VERIFICATION'),
           jsonSchema: VERIFIER_RESPONSE_SCHEMA as any,
           maxTokens: 800,
+          organizationId: siteFacts.organizationId,
+          projectId: siteFacts.projectId,
+          idempotencyKey: siteFacts.crawlJobId
+            ? `audit-card:${siteFacts.crawlJobId}:${issue.checkId}:verify:${attempt}`
+            : undefined,
         });
         const verification = extractAndParseJson<VerifierResultV2>(verifierCompletion.text);
         if (verification && verification.pass) {
-          if (typeof cacheModel?.upsert === 'function') {
+          if (tenantScope && typeof cacheModel?.upsert === 'function') {
             await cacheModel
               .upsert({
                 where: {
-                  checkId_platform_businessType_rulesVersion: {
+                  tenantScope_checkId_platform_businessType_rulesVersion: {
+                    tenantScope,
                     checkId: issue.checkId,
                     platform: siteFacts.platform,
                     businessType: siteFacts.businessType,
@@ -232,13 +279,20 @@ export class GeminiCardPipelineService {
                   },
                 },
                 create: {
+                  tenantScope,
+                  organizationId: siteFacts.organizationId ?? null,
+                  projectId: siteFacts.projectId ?? null,
+                  domain: siteFacts.domain,
                   checkId: issue.checkId,
                   platform: siteFacts.platform,
                   businessType: siteFacts.businessType,
                   rulesVersion,
                   cardJson: candidate as any,
                 },
-                update: { cardJson: candidate as any },
+                update: {
+                  domain: siteFacts.domain,
+                  cardJson: candidate as any,
+                },
               })
               .catch(() => {});
           }
@@ -270,12 +324,19 @@ export class GeminiCardPipelineService {
     cards: SolutionCardV2[];
     roadmap: ExecutiveRoadmapV2;
   }> {
-    const cards: SolutionCardV2[] = [];
+    // Generate in parallel, then run deterministic cross-card deduplication check
+    // so two cards never ship identical boilerplate steps.
     const results = await Promise.all(
-      issues.map((issue) => this.generateCard(issue, siteFacts, cards)),
+      issues.map((issue) => this.generateCard(issue, siteFacts, [])),
     );
-    for (const r of results) {
-      cards.push(r.card);
+    const cards: SolutionCardV2[] = [];
+    for (let i = 0; i < results.length; i++) {
+      let card = results[i].card;
+      const crossLint = lintSolutionCard(this.rulesConfig, card, cards);
+      if (!crossLint.valid) {
+        card = this.buildDeterministicFallbackCard(issues[i], siteFacts);
+      }
+      cards.push(card);
     }
 
     const fallbackRoadmap = this.buildDeterministicRoadmap(cards, scoreSummary);
@@ -285,27 +346,41 @@ export class GeminiCardPipelineService {
 
     try {
       const system = resolvePromptFile('executive-roadmap.system.txt');
+      const roadmapPayload = JSON.stringify({
+        score_summary: scoreSummary,
+        business_type: siteFacts.businessType,
+        platform: siteFacts.platform,
+        cards: cards.map((c) => ({
+          issue_id: c.issue_id,
+          title: c.title,
+          severity: c.severity,
+          effort: c.effort,
+          impact: c.impact,
+          owner: c.how_to_fix.steps[0]?.owner ?? 'developer',
+        })),
+      });
       const completion = await this.router.generate({
         task: AiTask.REASONING,
         systemInstruction: system,
-        prompt: JSON.stringify({
-          score_summary: scoreSummary,
-          business_type: siteFacts.businessType,
-          platform: siteFacts.platform,
-          cards: cards.map((c) => ({
-            issue_id: c.issue_id,
-            title: c.title,
-            severity: c.severity,
-            effort: c.effort,
-            impact: c.impact,
-            owner: c.how_to_fix.steps[0]?.owner ?? 'developer',
-          })),
-        }),
+        prompt: wrapUntrustedContent(roadmapPayload, 'AUDIT_CARDS_AND_SCORE_SUMMARY'),
         jsonSchema: EXECUTIVE_ROADMAP_RESPONSE_SCHEMA as any,
         maxTokens: 1500,
+        organizationId: siteFacts.organizationId,
+        projectId: siteFacts.projectId,
+        idempotencyKey: siteFacts.crawlJobId ? `audit-roadmap:${siteFacts.crawlJobId}` : undefined,
       });
       const parsed = extractAndParseJson<ExecutiveRoadmapV2>(completion.text);
-      if (parsed?.executive_summary && parsed?.roadmap) {
+      const banned = this.rulesConfig.getConfig().banned_phrases ?? [];
+      const rawText = JSON.stringify(parsed ?? '').toLowerCase();
+      const hasBanned = banned.some((phrase) => rawText.includes(phrase.toLowerCase()));
+      const validIds = new Set(cards.map((c) => c.issue_id));
+      const allRoadmapItems = [
+        ...(parsed?.roadmap?.this_week ?? []),
+        ...(parsed?.roadmap?.this_month ?? []),
+        ...(parsed?.roadmap?.next_90_days ?? []),
+      ];
+      const allRefsValid = allRoadmapItems.every((item) => validIds.has(item.issue_id));
+      if (parsed?.executive_summary && parsed?.roadmap && !hasBanned && allRefsValid) {
         return { cards, roadmap: parsed };
       }
     } catch (err) {

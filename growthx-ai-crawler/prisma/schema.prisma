@@ -184,6 +184,16 @@ model Page {
   /// INDEXABLE | NOT_INDEXABLE | UNKNOWN. UNKNOWN is a real answer — a signal
   /// we could not read is not a signal that said no — and renders grey.
   indexability       String            @default("UNKNOWN")
+  /// Wire transfer size of the HTTP response in bytes (compressed or raw).
+  transferBytes      Int?
+  /// Decoded UTF-8 HTML document size in bytes.
+  decodedHtmlBytes   Int?
+  /// NONE | ADDITIONAL_CONTENT | CORE_CONTENT_DEPENDENT | RENDER_FAILED
+  jsDependencyClass  String?
+  /// Fine-grained 31-class page intent (HOMEPAGE, PRODUCT_DETAIL, CART, PARAMETERIZED_FORM, etc.).
+  pageIntent         String?
+  /// Structured per-URL evidence summary (raw vs rendered diff, canonical/parameter analysis, loading H1s).
+  evidenceJson       Json?
   screenshotUrl      String?
   crawledAt          DateTime          @default(now())
   aeoMetrics         AeoMetrics?
@@ -359,6 +369,12 @@ model Performance {
   lcpMs              Float?
   inpMs              Float?
   clsScore           Float?
+  fcpMs              Float?
+  tbtMs              Float?
+  ttfbMs             Float?
+  strategy           String?  @default("MOBILE")
+  totalByteWeight    Int?
+  resourceWeightsJson Json?
   fetchedAt          DateTime @default(now())
   page               Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
 
@@ -1262,11 +1278,20 @@ model ProjectBusinessProfile {
   /// ai | heuristic — how the profile was produced.
   source                String   @default("heuristic")
   /// Audit V2: 8-class business taxonomy & CMS platform detection (nullable, backward-compatible).
-  businessTypeV2        String?
-  platformDetected      String?
-  userOverrideType      String?
-  classificationSignals Json?
-  detectedAt            DateTime @default(now())
+  businessTypeV2           String?
+  platformDetected         String?
+  userOverrideType         String?
+  classificationSignals    Json?
+  /// Enterprise Business Intelligence v3: multi-model, HQ vs target market, detected features.
+  secondaryBusinessTypes   String[] @default([])
+  headquartersJson         Json?
+  targetGeographies        String[] @default([])
+  primaryObjective         String?
+  primaryConversionAction  String?
+  detectedFeaturesJson     Json?
+  currency                 String?
+  languages                String[] @default([])
+  detectedAt               DateTime @default(now())
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -2481,6 +2506,15 @@ model Integration {
 
   lastSyncedAt DateTime?
   nextSyncAt   DateTime?
+  /// Normalized 10-state machine: NOT_CONNECTED | CONNECTED | AUTHORIZED | SYNCING |
+  /// DATA_AVAILABLE | NO_DATA_AVAILABLE | PERMISSION_DENIED | EXPIRED | FAILED | STALE
+  connectionState         String?
+  verifiedDomainMatch     Boolean?
+  verifiedDomainCheckedAt DateTime?
+  permissionLevel         String?
+  lastErrorCode           String?
+  lastErrorAt             DateTime?
+  lastDataDate            DateTime? @db.Date
 
   createdAt   DateTime                @default(now())
   updatedAt   DateTime                @updatedAt
@@ -2564,7 +2598,7 @@ model GscDailyMetric {
   /// re-sync of an already-fetched day an upsert rather than a duplicate —
   /// Google restates recent days as data finalises, so the same day is
   /// deliberately fetched more than once.
-  @@unique([propertyId, date, grain, query, page, country, device])
+  @@unique([projectId, propertyId, date, grain, query, page, country, device])
   @@index([projectId, grain, date])
   @@index([projectId, grain, clicks])
   @@index([projectId, page])
@@ -4892,35 +4926,204 @@ model BacklinkOutreachItem {
   @@index([projectId, status])
 }
 
-/// Audit V2: Deterministic cache of verified Solution Cards keyed by (checkId, platform, businessType, rulesVersion).
+/// Audit V2/V3: Tenant-scoped cache of verified Solution Cards keyed by (tenantScope, checkId, platform, businessType, rulesVersion).
+/// tenantScope is ALWAYS `${organizationId}:${projectId}` for new entries so Tenant A's copy/brand can never leak to Tenant B.
 model SolutionCardCache {
-  id           String   @id @default(uuid())
-  checkId      String
-  platform     String
-  businessType String
-  rulesVersion String   @default("2.0.0")
-  cardJson     Json
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(uuid())
+  tenantScope    String   @default("global")
+  organizationId String?
+  projectId      String?
+  domain         String?
+  checkId        String
+  platform       String
+  businessType   String
+  rulesVersion   String   @default("2.0.0")
+  cardJson       Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  @@unique([checkId, platform, businessType, rulesVersion])
+  @@unique([tenantScope, checkId, platform, businessType, rulesVersion])
   @@index([checkId])
+  @@index([organizationId, projectId])
 }
 
 /// Audit V2: Operator feedback ("not_applicable" / "wrong_finding") feeding golden regression fixtures.
 model AuditFindingFeedback {
-  id           String   @id @default(uuid())
-  projectId    String
-  crawlJobId   String?
-  issueType    String
-  affectedUrl  String?
-  feedbackKind String
-  businessType String?
-  platform     String?
-  reason       String?
-  createdBy    String?
-  createdAt    DateTime @default(now())
+  id             String   @id @default(uuid())
+  organizationId String?
+  projectId      String
+  crawlJobId     String?
+  issueType      String
+  affectedUrl    String?
+  feedbackKind   String
+  businessType   String?
+  platform       String?
+  reason         String?
+  createdBy      String?
+  createdAt      DateTime @default(now())
 
   @@index([projectId, createdAt])
   @@index([issueType, feedbackKind])
+}
+
+/// Immutable Single Source of Truth for a completed crawl audit.
+/// Dashboards, PDFs, CSV exports, summaries, recommendations, and API responses read from this finalized snapshot.
+model AuditSnapshot {
+  id                    String    @id @default(uuid())
+  organizationId        String
+  userId                String?
+  projectId             String
+  crawlJobId            String    @unique
+  requestedDomain       String
+  finalDomain           String
+  crawlStartedAt        DateTime?
+  crawlCompletedAt      DateTime?
+  crawlerVersion        String    @default("3.0.0")
+  rulesVersion          String    @default("3.0.0")
+  scoringVersion        String    @default("3.0.0")
+  aiModelVersion        String?
+  reportVersion         String    @default("3.0.0")
+  deviceType            String    @default("desktop")
+  userAgent             String?
+  geographicRegion      String?
+  language              String?
+  crawlDepthLimit       Int       @default(10)
+  pageLimit             Int?
+  crawlConfigJson       Json?
+  renderingConfigJson   Json?
+  integrationStatusJson Json?
+  crawlCoverageJson     Json?
+  businessProfileJson   Json?
+  evidenceSummaryJson   Json?
+  issueRecordsJson      Json
+  rootCausesJson        Json
+  scoreBreakdownJson    Json
+  reconciliationJson    Json
+  qualityGateJson       Json?
+  healthScore           Int?
+  healthStatus          String    @default("SCORED")
+  contentHash           String
+  isLocked              Boolean   @default(true)
+  lockedAt              DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+
+  shareLinks            AuditShareLink[]
+
+  @@index([organizationId, projectId, createdAt])
+  @@index([projectId, createdAt])
+}
+
+/// Expiring, revocable signed share links bound to an immutable AuditSnapshot.
+model AuditShareLink {
+  id             String        @id @default(uuid())
+  tokenHash      String        @unique
+  organizationId String
+  projectId      String
+  snapshotId     String
+  viewType       String        @default("executive")
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdBy      String?
+  createdAt      DateTime      @default(now())
+  snapshot       AuditSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, projectId])
+  @@index([expiresAt])
+}
+
+/// Normalized per-URL multi-stage observation & verifiable evidence record.
+model UrlEvidence {
+  id                    String   @id @default(uuid())
+  organizationId        String?
+  projectId             String?
+  crawlJobId            String
+  pageId                String?
+  normalizedUrl         String
+  rawHtmlSha256         String?
+  renderedHtmlSha256    String?
+  transferBytes         Int?
+  decodedHtmlBytes      Int?
+  earlyDomJson          Json?
+  settledDomJson        Json?
+  visibleContentJson    Json?
+  rawVsRenderedDiffJson Json?
+  failedResourcesJson   Json?
+  structuredDataJson    Json?
+  canonicalAnalysisJson Json?
+  parameterAnalysisJson Json?
+  contentSignalsJson    Json?
+  capturedAt            DateTime @default(now())
+
+  @@unique([crawlJobId, normalizedUrl])
+  @@index([crawlJobId])
+  @@index([projectId, normalizedUrl])
+}
+
+/// Directed internal link graph edge with DOM placement, raw vs rendered attribution, and redirect resolution.
+model InternalLinkEdge {
+  id               String   @id @default(uuid())
+  crawlJobId       String
+  sourcePageId     String?
+  targetPageId     String?
+  sourceUrl        String
+  targetUrl        String
+  originalHref     String
+  resolvedUrl      String
+  finalDestination String
+  anchorText       String?
+  domLocation      String   @default("body")
+  linkPlacement    String   @default("contextual")
+  sourceStage      String   @default("RAW")
+  isNofollow       Boolean  @default(false)
+  isJsOnlyControl  Boolean  @default(false)
+  discoveredAt     DateTime @default(now())
+
+  @@index([crawlJobId, sourceUrl])
+  @@index([crawlJobId, finalDestination])
+  @@index([crawlJobId, linkPlacement])
+}
+
+/// Cross-crawl persistent 7-status issue workflow, assignment, intentional acceptance, and fix verification state.
+model IssueWorkflow {
+  id                   String         @id @default(uuid())
+  organizationId       String
+  projectId            String
+  fingerprint          String
+  groupKey             String?
+  issueType            String
+  affectedUrl          String?
+  /// OPEN | IN_PROGRESS | NEEDS_VERIFICATION | INTENTIONALLY_ACCEPTED | FIXED_AND_VERIFIED | REGRESSED | UNABLE_TO_VERIFY
+  status               String         @default("OPEN")
+  assigneeUserId       String?
+  intentionalReason    String?
+  disputeReason        String?
+  disputedAt           DateTime?
+  lastVerifiedAt       DateTime?
+  lastVerificationJson Json?
+  beforeEvidenceJson   Json?
+  afterEvidenceJson    Json?
+  historyJson          Json           @default("[]")
+  updatedBy            String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  comments             IssueComment[]
+
+  @@unique([projectId, fingerprint])
+  @@index([organizationId, projectId, status])
+  @@index([projectId, issueType])
+}
+
+/// Threaded customer/team comments on an IssueWorkflow item.
+model IssueComment {
+  id             String        @id @default(uuid())
+  workflowId     String
+  organizationId String
+  projectId      String
+  authorUserId   String
+  body           String
+  createdAt      DateTime      @default(now())
+  workflow       IssueWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId, createdAt])
+  @@index([organizationId, projectId])
 }

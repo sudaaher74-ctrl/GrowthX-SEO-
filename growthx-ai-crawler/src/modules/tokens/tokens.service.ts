@@ -87,6 +87,8 @@ export interface AiTokenUsage {
   /** Sizes of what was sent and received, used only when the provider reported no counts. */
   promptChars?: number;
   responseChars?: number;
+  /** Optional idempotency key so BullMQ/pipeline retries never double-bill the same logical AI work. */
+  idempotencyKey?: string;
 }
 
 export interface AdjustRequest {
@@ -375,6 +377,7 @@ export class TokensService implements OnModuleInit {
           tokens,
           projectId: usage.projectId,
           userId: usage.userId,
+          idempotencyKey: usage.idempotencyKey,
           detail: {
             task: usage.taskType,
             provider: usage.provider,

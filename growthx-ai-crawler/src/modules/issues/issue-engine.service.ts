@@ -11,6 +11,7 @@ import { detectSoft404 } from './soft-404';
 import { normalizeUrl } from '../crawler/url/url-normalizer';
 import { isBlockedOutcome } from '../crawler/page-outcome';
 import type { IndexabilityReasonCode } from '../crawler/indexability';
+import { analyzeCanonicalAndHost, analyzeUrlParameters } from '../crawler/canonical-parameter.util';
 
 export interface DetectedIssueInput {
   issueType: string;
@@ -124,6 +125,14 @@ export class IssueEngineService {
       });
     }
 
+    const paramAnalysis = analyzeUrlParameters(pageUrl);
+    const canonicalAnalysis = analyzeCanonicalAndHost({
+      requestedUrl: pageUrl,
+      finalUrl: pageUrl,
+      htmlCanonicals: htmlData.canonicalUrls || (htmlData.canonicalUrl ? [htmlData.canonicalUrl] : []),
+      headerCanonical: (htmlData as any).headerCanonical ?? null,
+    });
+
     if (is2xx && htmlParsedOk) {
     if (canonicalTargets.length > 1) issues.push({
       issueType: 'CONFLICTING_CANONICALS', severity: 'HIGH', confidence: 'CONFIRMED', category: 'TECHNICAL', affectedUrl: pageUrl,
@@ -133,43 +142,87 @@ export class IssueEngineService {
       recommendation: 'Choose the intended canonical URL and remove conflicting tags from the shared template or page.',
       evidence: canonicalTargets.join(' | '), dedupKey: `${pageUrl}::CONFLICTING_CANONICALS`, aiFixAvailable: false,
     });
-    else if (canonicalTargets.length === 1 && canonicalTargets[0] !== normalizeUrl(pageUrl)) issues.push({
+    else if (canonicalAnalysis.classification === 'INTENTIONAL_FORM_PREFILL_CANONICAL') {
+      // Intentional form-prefill canonical consolidation (e.g. /contact?location=Mumbai -> /contact):
+      // Preserve useful form behavior and never treat as an error or recommend destructive redirects.
+      issues.push({
+        issueType: 'INTENTIONAL_FORM_PREFILL_CANONICAL',
+        severity: 'LOW',
+        confidence: 'ADVISORY',
+        category: 'TECHNICAL',
+        affectedUrl: pageUrl,
+        description: 'Parameterized inquiry/contact URL intentionally canonicalizes to its base form page.',
+        explanation: canonicalAnalysis.explanation,
+        impact: 'Expected consolidation behavior — preserves prefilled user form UX while avoiding duplicate indexing.',
+        recommendation: canonicalAnalysis.recommendedAction,
+        evidence: `${pageUrl} -> ${canonicalAnalysis.effectiveCanonical} (params: ${paramAnalysis.parameters.map((p) => `${p.key}=${p.value}`).join('&')})`,
+        dedupKey: `${pageUrl}::INTENTIONAL_FORM_PREFILL_CANONICAL`,
+        aiFixAvailable: false,
+      });
+    } else if (canonicalTargets.length === 1 && canonicalTargets[0] !== normalizeUrl(pageUrl)) issues.push({
       issueType: 'CANONICAL_POINTS_ELSEWHERE', severity: 'LOW', confidence: 'ADVISORY', category: 'TECHNICAL', affectedUrl: pageUrl,
       description: 'Page declares another URL as its preferred version.',
-      explanation: 'This can be intentional for duplicate pages. A unique page should be reviewed.',
+      explanation: 'This can be intentional for duplicate pages. A unique page should be reviewed. Declaring an alternate canonical does not by itself prove Google excluded this page.',
       impact: 'Search engines may consolidate this page with the declared target.',
       recommendation: 'Check whether the target is intentional before changing the canonical.',
       evidence: `${pageUrl} -> ${canonicalTargets[0]}`, dedupKey: `${pageUrl}::CANONICAL_POINTS_ELSEWHERE`, aiFixAvailable: false,
     });
 
-    // 1. Missing & Multiple Title checks (explicitly distinguish initial HTML vs rendered HTML)
+    // 1. Missing & Multiple Title checks (explicitly distinguish initial HTML vs rendered HTML, and identical vs conflicting duplicates)
     if (htmlData.titles && htmlData.titles.length > 1) {
       const renderedCount = htmlData.titles.length;
+      const distinctTitles = new Set(htmlData.titles.map((t) => t.trim().toLowerCase()).filter(Boolean));
+      const hasConflictingValues = distinctTitles.size > 1;
       const scopeDescription =
         initialTitleCount !== null
           ? initialTitleCount <= 1
-            ? `Initial HTML has ${initialTitleCount} <title> tag; rendered HTML has ${renderedCount} <title> tags (duplicate injected by client-side JavaScript).`
-            : `Initial HTML has ${initialTitleCount} <title> tags; rendered HTML has ${renderedCount} <title> tags.`
-          : `Initial HTML contains ${renderedCount} <title> tags in the document head.`;
+            ? `Initial HTML has ${initialTitleCount} <title> tag; rendered HTML has ${renderedCount} <title> tags (${hasConflictingValues ? 'conflicting' : 'identical'} duplicate injected by client-side JavaScript).`
+            : `Initial HTML has ${initialTitleCount} <title> tags; rendered HTML has ${renderedCount} <title> tags (${hasConflictingValues ? 'conflicting' : 'identical'} values).`
+          : `Initial HTML contains ${renderedCount} <title> tags in the document head (${hasConflictingValues ? 'conflicting' : 'identical'} values).`;
       const scopeEvidence =
         initialTitleCount !== null
-          ? `Initial HTML: ${initialTitleCount} <title> | Rendered HTML: ${renderedCount} <title> (${htmlData.titles.slice(0, 3).map((t) => `"${t}"`).join(' | ')})`
-          : `Initial HTML: ${renderedCount} <title> tags: ${htmlData.titles.slice(0, 3).map((t) => `"${t}"`).join(' | ')}`;
+          ? `Initial HTML: ${initialTitleCount} <title> | Rendered HTML: ${renderedCount} <title> | Distinct values: ${distinctTitles.size} (${htmlData.titles.slice(0, 3).map((t) => `"${t}"`).join(' | ')})`
+          : `Initial HTML: ${renderedCount} <title> tags (${distinctTitles.size} distinct): ${htmlData.titles.slice(0, 3).map((t) => `"${t}"`).join(' | ')}`;
       issues.push({
         issueType: 'MULTIPLE_TITLE_TAGS',
-        severity: 'HIGH',
+        severity: hasConflictingValues ? 'HIGH' : 'MEDIUM',
         confidence: 'CONFIRMED',
         category: 'TECHNICAL',
         affectedUrl: pageUrl,
         description: scopeDescription,
         explanation:
-          'HTML allows only one <title> element per document. Duplicate title tags commonly occur when a CMS plugin or client-side library (such as React Helmet) injects a second title without removing the base template title.',
-        impact: 'Search engines may pick the wrong or fallback title tag, causing duplicate titles across the site and lower organic CTR.',
-        recommendation: 'Remove duplicate <title> elements so only a single authoritative <title> tag is rendered per page.',
+          'HTML allows only one <title> element per document. Duplicate title tags commonly occur when a CMS plugin or client-side head manager (such as React Helmet) appends a second title without removing the base template title.',
+        impact: hasConflictingValues
+          ? 'Conflicting titles across initial and rendered HTML can cause search engines to display an unintended fallback title.'
+          : 'Duplicate identical <title> tags reflect redundant head-injection markup that should be cleaned up in the shared layout.',
+        recommendation: 'Update the shared layout or head manager so only one authoritative <title> tag is rendered per page.',
         evidence: scopeEvidence,
         dedupKey: `${pageUrl}::MULTIPLE_TITLE_TAGS`,
         aiFixAvailable: false,
       });
+    }
+
+    // 1b. Repeated Brand Suffix in Title (e.g. "Services | Brand Name | Brand Name" — Case C)
+    if (eligibleForMetadataChecks && htmlData.title && htmlData.title.trim() !== '') {
+      const repeatedSuffix = this.detectRepeatedBrandSuffix(htmlData.title.trim());
+      if (repeatedSuffix) {
+        issues.push({
+          issueType: 'REPEATED_BRAND_SUFFIX',
+          severity: 'MEDIUM',
+          confidence: 'CONFIRMED',
+          category: 'CONTENT',
+          affectedUrl: pageUrl,
+          description: `Title tag repeats brand/suffix segment "${repeatedSuffix}" multiple times.`,
+          explanation:
+            'Repeated brand suffixes typically originate from a shared layout or SEO plugin appending the site name to titles that already contain it.',
+          impact: 'Wastes visible snippet headline space and increases the likelihood of Google rewriting the search title link.',
+          recommendation:
+            'Fix the shared title template so the brand suffix is appended once instead of both in page metadata and the layout wrapper.',
+          evidence: `Title: "${htmlData.title.trim()}" | Repeated segment: "${repeatedSuffix}"`,
+          dedupKey: `${pageUrl}::REPEATED_BRAND_SUFFIX`,
+          aiFixAvailable: true,
+        });
+      }
     }
 
     if (eligibleForMetadataChecks && (!htmlData.title || htmlData.title.trim() === '')) {
@@ -225,30 +278,34 @@ export class IssueEngineService {
       }
     }
 
-    // 4. Meta Description checks (Multiple, Missing, Long, Short — distinguish initial vs rendered HTML)
+    // 4. Meta Description checks (Multiple, Missing, Long, Short — distinguish initial vs rendered HTML & identical vs conflicting)
     if (htmlData.metaDescriptions && htmlData.metaDescriptions.length > 1) {
       const renderedDescCount = htmlData.metaDescriptions.length;
+      const distinctDescs = new Set(htmlData.metaDescriptions.map((d) => d.trim().toLowerCase()).filter(Boolean));
+      const hasConflictingDescs = distinctDescs.size > 1;
       const descScopeDescription =
         initialDescCount !== null
           ? initialDescCount <= 1
-            ? `Initial HTML has ${initialDescCount} meta description; rendered HTML has ${renderedDescCount} meta description tags (duplicates added after JavaScript rendering).`
-            : `Initial HTML has ${initialDescCount} meta descriptions; rendered HTML has ${renderedDescCount} meta description tags.`
-          : `Initial HTML contains ${renderedDescCount} meta description tags.`;
+            ? `Initial HTML has ${initialDescCount} meta description; rendered HTML has ${renderedDescCount} meta description tags (${hasConflictingDescs ? 'conflicting' : 'identical'} duplicates added after JavaScript rendering).`
+            : `Initial HTML has ${initialDescCount} meta descriptions; rendered HTML has ${renderedDescCount} meta description tags (${hasConflictingDescs ? 'conflicting' : 'identical'} values).`
+          : `Initial HTML contains ${renderedDescCount} meta description tags (${hasConflictingDescs ? 'conflicting' : 'identical'} values).`;
       const descScopeEvidence =
         initialDescCount !== null
-          ? `Initial HTML: ${initialDescCount} description(s) | Rendered HTML: ${renderedDescCount} descriptions (${htmlData.metaDescriptions.slice(0, 3).map((d) => `"${d.slice(0, 80)}"`).join(' | ')})`
-          : `Initial HTML: ${renderedDescCount} description tags: ${htmlData.metaDescriptions.slice(0, 3).map((d) => `"${d.slice(0, 80)}"`).join(' | ')}`;
+          ? `Initial HTML: ${initialDescCount} description(s) | Rendered HTML: ${renderedDescCount} descriptions | Distinct values: ${distinctDescs.size} (${htmlData.metaDescriptions.slice(0, 3).map((d) => `"${d.slice(0, 80)}"`).join(' | ')})`
+          : `Initial HTML: ${renderedDescCount} description tags (${distinctDescs.size} distinct): ${htmlData.metaDescriptions.slice(0, 3).map((d) => `"${d.slice(0, 80)}"`).join(' | ')}`;
       issues.push({
         issueType: 'MULTIPLE_META_DESCRIPTIONS',
-        severity: 'HIGH',
+        severity: hasConflictingDescs ? 'HIGH' : 'MEDIUM',
         confidence: 'CONFIRMED',
         category: 'CONTENT',
         affectedUrl: pageUrl,
         description: descScopeDescription,
         explanation:
           'Multiple <meta name="description"> tags usually occur when a theme, SEO plugin, or SPA hydration layer adds a new tag without replacing the fallback tag.',
-        impact: 'Search engines may display an outdated fallback snippet or ignore both descriptions altogether.',
-        recommendation: 'Deduplicate template and SEO plugin head tags so every page outputs exactly one <meta name="description"> tag.',
+        impact: hasConflictingDescs
+          ? 'Search engines may display an outdated fallback snippet or ignore conflicting descriptions.'
+          : 'Redundant identical description tags indicate duplicate head rendering in the shared template.',
+        recommendation: 'Deduplicate template and head-manager tags so every page outputs exactly one <meta name="description"> tag.',
         evidence: descScopeEvidence,
         dedupKey: `${pageUrl}::MULTIPLE_META_DESCRIPTIONS`,
         aiFixAvailable: false,
@@ -460,7 +517,7 @@ export class IssueEngineService {
       }
     }
 
-    // 9. Large HTML (> 150 KB)
+    // 9. Large Decoded HTML (> 150 KB) — measured separately from transfer size and loading speed (Case C)
     const htmlSizeKb = Buffer.byteLength(html || '', 'utf8') / 1024;
     if (htmlSizeKb > 150) {
       issues.push({
@@ -469,14 +526,40 @@ export class IssueEngineService {
         confidence: 'CONFIRMED',
         category: 'PERFORMANCE',
         affectedUrl: pageUrl,
-        description: `Raw HTML document size is ${htmlSizeKb.toFixed(1)} KB (exceeds 150 KB guideline).`,
-        explanation: 'Bulky HTML payloads slow down time to first byte (TTFB) and consume unnecessary mobile bandwidth.',
-        impact: 'Delays DOM parsing and increases crawl budget consumption.',
-        recommendation: 'Minify HTML, inline critical CSS only, and remove redundant embedded SVG or JSON data.',
-        evidence: `Document size: ${htmlSizeKb.toFixed(1)} KB`,
+        description: `Decoded HTML document size is ${htmlSizeKb.toFixed(1)} KB (exceeds 150 KB Reigel document-weight heuristic; does not by itself prove slow page loading).`,
+        explanation:
+          'Large decoded HTML documents increase mobile DOM parsing work and memory usage, though compressed HTTP transfer size (gzip/brotli) and actual Core Web Vitals (LCP/TTFB) must be evaluated separately.',
+        impact: 'Higher DOM parse work on low-powered devices; verify real load speed with TTFB and Core Web Vitals.',
+        recommendation: 'Trim redundant inline SVG/JSON state payloads and keep document markup lean; validate real loading speed via Core Web Vitals.',
+        evidence: `Decoded HTML size: ${htmlSizeKb.toFixed(1)} KB (measured separately from server TTFB and compressed wire transfer size)`,
         dedupKey: `${pageUrl}::LARGE_HTML`,
         aiFixAvailable: false,
       });
+    }
+
+    // 9b. Hreflang syntax validation
+    if (Array.isArray((htmlData as any).hreflangs) && (htmlData as any).hreflangs.length > 0) {
+      const invalidHreflangs = (htmlData as any).hreflangs.filter((hl: { lang: string; href: string }) => {
+        const validCode = hl.lang === 'x-default' || /^[a-z]{2,3}(?:-[a-z]{4})?(?:-[a-z]{2}|\d{3})?$/i.test(hl.lang);
+        const validAbsUrl = /^https?:\/\//i.test(hl.href);
+        return !validCode || !validAbsUrl;
+      });
+      if (invalidHreflangs.length > 0) {
+        issues.push({
+          issueType: 'HREFLANG_INVALID',
+          severity: 'MEDIUM',
+          confidence: 'CONFIRMED',
+          category: 'TECHNICAL',
+          affectedUrl: pageUrl,
+          description: `${invalidHreflangs.length} hreflang annotation(s) use an invalid language/region code or non-absolute URL.`,
+          explanation: 'Google ignores hreflang annotations that do not follow BCP-47 language/region syntax or omit absolute HTTPS URLs.',
+          impact: 'Localized pages may not serve to the intended language or regional audience.',
+          recommendation: 'Use valid ISO 639-1 / ISO 3166-1 hreflang values (or x-default) with absolute canonical URLs.',
+          evidence: invalidHreflangs.slice(0, 3).map((h: any) => `${h.lang} -> ${h.href}`).join(' | '),
+          dedupKey: `${pageUrl}::HREFLANG_INVALID`,
+          aiFixAvailable: false,
+        });
+      }
     }
 
     // 10. Missing Image Alt Text
@@ -978,6 +1061,7 @@ export class IssueEngineService {
         where: { crawlJobId: previous.id, projectId, fingerprint: { not: null } },
         select: {
           fingerprint: true,
+          affectedUrl: true,
           status: true,
           firstDetectedAt: true,
           regressionCount: true,
@@ -985,12 +1069,26 @@ export class IssueEngineService {
       }),
     ]);
 
+    // Determine which URLs were actually crawled cleanly in the current crawl so
+    // an issue on a skipped/blocked URL is NEVER falsely marked RESOLVED!
+    const currentCleanPages = this.prisma.page?.findMany
+      ? await this.prisma.page
+          .findMany({
+            where: { crawlJobId: currentCrawlJobId, blockedSuspected: false, statusCode: { gte: 200, lt: 400 } },
+            select: { url: true },
+          })
+          .catch(() => null)
+      : null;
+    const cleanlyCrawledUrlSet = Array.isArray(currentCleanPages)
+      ? new Set(currentCleanPages.map((p: any) => normalizeUrl(p.url) || p.url))
+      : null;
+
     // One entry per fingerprint. A fingerprint appears at most once per crawl
     // by construction, but a dedupKey collision in older data could break that
     // assumption, and the earliest first-seen date is the correct one to keep.
     const previousByFingerprint = new Map<
       string,
-      { status: string; firstDetectedAt: Date; regressionCount: number }
+      { status: string; firstDetectedAt: Date; regressionCount: number; affectedUrl?: string | null }
     >();
     for (const row of previousRows) {
       const fp = row.fingerprint as string;
@@ -1000,6 +1098,7 @@ export class IssueEngineService {
           status: row.status as string,
           firstDetectedAt: row.firstDetectedAt,
           regressionCount: row.regressionCount,
+          affectedUrl: (row as any).affectedUrl ?? null,
         });
       }
     }
@@ -1064,12 +1163,18 @@ export class IssueEngineService {
       });
     }
 
-    // In the previous crawl and not in this one: the site no longer has the
-    // problem. Recorded against the previous crawl's rows, because this crawl
-    // has no row to mark — that absence is the whole signal.
-    const goneFingerprints = [...previousByFingerprint.keys()].filter(
-      (fp) => !currentFingerprints.has(fp),
-    );
+    // In the previous crawl and not in this one: only mark RESOLVED when the
+    // affected URL was actually re-crawled cleanly in the current run (never
+    // mark an issue resolved simply because its URL was skipped or blocked).
+    const goneFingerprints = [...previousByFingerprint.entries()]
+      .filter(([fp, meta]) => {
+        if (currentFingerprints.has(fp)) return false;
+        if (!cleanlyCrawledUrlSet || cleanlyCrawledUrlSet.size === 0) return true;
+        if (!meta.affectedUrl || !/^https?:\/\//i.test(meta.affectedUrl)) return true;
+        const norm = normalizeUrl(meta.affectedUrl) || meta.affectedUrl;
+        return cleanlyCrawledUrlSet.has(norm);
+      })
+      .map(([fp]) => fp);
 
     if (goneFingerprints.length > 0) {
       const res = await this.prisma.issue.updateMany({
@@ -1093,6 +1198,31 @@ export class IssueEngineService {
     );
 
     return { resolved, regressed, carried };
+  }
+
+  /**
+   * Detects repeated trailing brand/suffix segments in a `<title>` tag, such as
+   * `"Office Interior Design | OS Interior | OS Interior"` or `"Home - Brand - Brand"`.
+   */
+  detectRepeatedBrandSuffix(title: string): string | null {
+    const segments = title
+      .split(/\s*(?:\||–|—|·|::|\s-\s)\s*/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    if (segments.length < 2) return null;
+
+    // Check consecutive duplicate segments (most common layout + page-title doubling)
+    for (let i = 1; i < segments.length; i++) {
+      if (segments[i].toLowerCase() === segments[i - 1].toLowerCase()) {
+        return segments[i];
+      }
+    }
+    // Check if the final brand suffix also appears earlier in the segments
+    const last = segments[segments.length - 1];
+    if (segments.slice(0, -1).some((s) => s.toLowerCase() === last.toLowerCase())) {
+      return last;
+    }
+    return null;
   }
 
   private isRootUrl(rawUrl: string): boolean {

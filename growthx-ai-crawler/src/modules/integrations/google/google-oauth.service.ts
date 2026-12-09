@@ -19,6 +19,7 @@ import { OAuthTransactionService } from '../../security/oauth-transaction.servic
 import { decryptToken, encryptToken, tokenEncryptionAvailable } from './token-crypto';
 import { decodeState, encodeState } from './oauth-state';
 import { GOOGLE_PROVIDERS, GoogleProviderId } from './google-provider';
+import { doesGooglePropertyMatchDomain } from './google-integration-state.service';
 
 export const GOOGLE_INTEGRATION_TX_PROVIDER = 'google_integration';
 export const GOOGLE_INTEGRATION_NONCE_COOKIE = 'oauth_google_int_nonce';
@@ -487,7 +488,7 @@ export class GoogleOAuthService {
     });
   }
 
-  /** Records which property, or location, the customer chose. */
+  /** Records which property, or location, the customer chose, and verifies domain ownership. */
   async selectResource(projectId: string, providerId: GoogleProviderId, resource: { id: string; name: string }) {
     const integration = await this.prisma.integration.findUnique({
       where: { projectId_provider: { projectId, provider: providerId } },
@@ -495,14 +496,35 @@ export class GoogleOAuthService {
     });
     if (!integration) throw new NotFoundException(`${GOOGLE_PROVIDERS[providerId].label} is not connected.`);
 
+    let verifiedDomainMatch: boolean | null = null;
+    if (providerId === 'search_console' || providerId === 'analytics') {
+      const website = await this.prisma.website?.findFirst?.({
+        where: { projectId },
+        orderBy: { createdAt: 'asc' },
+        select: { domain: true },
+      });
+      if (website?.domain) {
+        verifiedDomainMatch = doesGooglePropertyMatchDomain(providerId, resource.id, resource.name, website.domain);
+      }
+    }
+
+    const updateData: Record<string, any> = {
+      selectedResourceId: resource.id,
+      selectedResourceName: resource.name,
+      status: 'CONNECTED',
+      statusMessage:
+        verifiedDomainMatch === false
+          ? `Selected ${GOOGLE_PROVIDERS[providerId].label} property (${resource.id}) does not match this project's website domain.`
+          : null,
+      connectionState: 'CONNECTED',
+      ...(verifiedDomainMatch !== null
+        ? { verifiedDomainMatch, verifiedDomainCheckedAt: new Date() }
+        : {}),
+    };
+
     const updated = await this.prisma.integration.update({
       where: { id: integration.id },
-      data: {
-        selectedResourceId: resource.id,
-        selectedResourceName: resource.name,
-        status: 'CONNECTED',
-        statusMessage: null,
-      },
+      data: updateData as any,
     });
     // Cached figures belong to the property they were read from; choosing a
     // different property must immediately drop stale rows from previous properties.

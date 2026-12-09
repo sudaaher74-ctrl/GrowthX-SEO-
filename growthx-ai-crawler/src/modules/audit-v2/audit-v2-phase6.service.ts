@@ -11,6 +11,8 @@ export interface ReauditDiffResult {
   fixed: Array<{ issueType: string; affectedUrl: string }>;
   stillBroken: Array<{ issueType: string; affectedUrl: string }>;
   newIssues: Array<{ issueType: string; affectedUrl: string }>;
+  /** Issues whose URL was skipped/blocked/not crawled in the latest run — NEVER falsely counted as fixed. */
+  unableToVerify?: Array<{ issueType: string; affectedUrl: string; reason: string }>;
 }
 
 export interface ExportedTicket {
@@ -49,7 +51,7 @@ export class AuditV2Phase6Service {
       return { currentCrawlId: null, previousCrawlId: null, fixed: [], stillBroken: [], newIssues: [] };
     }
 
-    const [currIssues, prevIssues] = await Promise.all([
+    const [currIssues, prevIssues, currPages] = await Promise.all([
       this.prisma.issue.findMany({
         where: { crawlJobId: current, status: 'OPEN' },
         select: { issueType: true, affectedUrl: true },
@@ -60,9 +62,16 @@ export class AuditV2Phase6Service {
             select: { issueType: true, affectedUrl: true },
           })
         : Promise.resolve([]),
+      typeof this.prisma.page?.findMany === 'function'
+        ? this.prisma.page.findMany({
+            where: { crawlJobId: current, statusCode: { gte: 200, lt: 400 }, blockedSuspected: false },
+            select: { url: true },
+          })
+        : Promise.resolve(null),
     ]);
 
-    return this.diffIssueSets(current, previous, currIssues, prevIssues);
+    const verifiedCrawledUrls = Array.isArray(currPages) ? new Set(currPages.map((p) => p.url)) : undefined;
+    return this.diffIssueSets(current, previous, currIssues, prevIssues, verifiedCrawledUrls);
   }
 
   diffIssueSets(
@@ -70,6 +79,7 @@ export class AuditV2Phase6Service {
     previousCrawlId: string | null,
     currIssues: Array<{ issueType: string; affectedUrl: string }>,
     prevIssues: Array<{ issueType: string; affectedUrl: string }>,
+    verifiedCrawledUrls?: Set<string>,
   ): ReauditDiffResult {
     const keyOf = (i: { issueType: string; affectedUrl: string }) => `${i.issueType}::${i.affectedUrl}`;
     const currMap = new Map(currIssues.map((i) => [keyOf(i), i]));
@@ -78,16 +88,32 @@ export class AuditV2Phase6Service {
     const fixed: ReauditDiffResult['fixed'] = [];
     const stillBroken: ReauditDiffResult['stillBroken'] = [];
     const newIssues: ReauditDiffResult['newIssues'] = [];
+    const unableToVerify: NonNullable<ReauditDiffResult['unableToVerify']> = [];
 
     for (const [k, item] of prevMap) {
-      if (currMap.has(k)) stillBroken.push(item);
-      else fixed.push(item);
+      if (currMap.has(k)) {
+        stillBroken.push(item);
+      } else if (
+        verifiedCrawledUrls &&
+        verifiedCrawledUrls.size > 0 &&
+        item.affectedUrl &&
+        item.affectedUrl !== 'SITE_WIDE' &&
+        !verifiedCrawledUrls.has(item.affectedUrl)
+      ) {
+        // Never mark an issue fixed simply because the URL was skipped or blocked in the latest crawl.
+        unableToVerify.push({
+          ...item,
+          reason: 'URL was not successfully crawled in the latest run; fix could not be verified.',
+        });
+      } else {
+        fixed.push(item);
+      }
     }
     for (const [k, item] of currMap) {
       if (!prevMap.has(k)) newIssues.push(item);
     }
 
-    return { currentCrawlId, previousCrawlId, fixed, stillBroken, newIssues };
+    return { currentCrawlId, previousCrawlId, fixed, stillBroken, newIssues, unableToVerify };
   }
 
   filterCardsByRole(cards: SolutionCardV2[], role?: AuditRoleView): SolutionCardV2[] {
@@ -120,6 +146,7 @@ export class AuditV2Phase6Service {
   }
 
   async recordFeedback(input: {
+    organizationId?: string | null;
     projectId: string;
     crawlJobId?: string | null;
     issueType: string;
@@ -132,6 +159,7 @@ export class AuditV2Phase6Service {
   }) {
     return this.prisma.auditFindingFeedback.create({
       data: {
+        organizationId: input.organizationId ?? null,
         projectId: input.projectId,
         crawlJobId: input.crawlJobId ?? null,
         issueType: input.issueType,

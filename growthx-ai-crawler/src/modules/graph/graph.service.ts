@@ -1,25 +1,49 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { fingerprintFor, fingerprintScope, issueGroupKey } from '../issues/fingerprint.util';
+import { canonicalUrl } from '../crawler/canonical-url';
 
 export interface GraphNode {
   url: string;
-  crawlDepth: number;
+  /** Exact BFS click depth from homepage, or null when unreachable by HTML internal links (never fabricated as 4!). */
+  crawlDepth: number | null;
+  /** Total incoming internal HTML anchor edges (excluding self-links, sitemap, canonical, JSON-LD). */
   inDegree: number;
+  /** Distinct referring pages linking to this URL via HTML anchors. */
+  uniqueReferringPages: number;
   outDegree: number;
   linkEquityScore: number;
   isOrphan: boolean;
+  /** Distinguishes confirmed orphan (complete crawl) from possible orphan (partial/truncated crawl). */
+  orphanClassification: 'NONE' | 'CONFIRMED_IN_SCOPE' | 'POSSIBLE_INCOMPLETE_CRAWL';
+  isWeaklyLinked: boolean;
   isExcessiveDepth: boolean;
+  sitemapOnly: boolean;
+}
+
+export interface InternalLinkRecommendation {
+  sourceUrl: string;
+  destinationUrl: string;
+  suggestedAnchorText: string;
+  suggestedPlacement: 'category_grid' | 'contextual_body' | 'breadcrumb' | 'related_content';
+  reason: string;
 }
 
 export interface GraphAnalysisReport {
   jobId: string;
   totalNodes: number;
   totalEdges: number;
+  crawlComplete: boolean;
   orphanPages: string[];
+  possibleOrphanPages: string[];
+  weaklyLinkedPages: string[];
   excessiveDepthPages: string[];
+  recommendations: InternalLinkRecommendation[];
   nodes: GraphNode[];
 }
+
+const NON_HTML_SYNTHETIC_ANCHORS = new Set(['structured_data', 'canonical', 'pagination']);
+const UTILITY_PATH_RE = /\/(?:login|signin|sign-in|register|signup|cart|checkout|account|app|admin|dashboard|privacy[-_a-z]*|terms[-_a-z]*|cookie[-_a-z]*|refund[-_a-z]*|legal|disclaimer|api)(?:\/|$)/i;
 
 @Injectable()
 export class GraphService {
@@ -28,44 +52,65 @@ export class GraphService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Constructs the directed internal link graph, normalizes edge targets,
-   * calculates BFS crawl depth, link equity, and performs evidence-grounded orphan page analysis.
+   * Builds a true directed internal HTML link graph:
+   * - Normalizes URLs scheme/www-invariantly via `canonicalUrl`
+   * - Resolves redirect targets via `page.finalUrl`
+   * - Excludes self-links, sitemap references, canonicals, and JSON-LD URLs from HTML in-degree
+   * - Tracks unique referring pages separately from total incoming links
+   * - Runs BFS from homepage (`null` depth for unreachable, never fake `4`)
+   * - Runs O(V + E) iterative PageRank (replacing O(V^2 * d) nested scan)
+   * - Distinguishes confirmed in-scope orphans from possible orphans on incomplete crawls
+   * - Generates contextual internal-link recommendations using actual existing hub pages
    */
-  async generateGraphReport(crawlJobId: string): Promise<GraphAnalysisReport> {
-    // Identity for any finding this analysis raises. Resolved once: these
-    // findings go through the same reconciliation as every other, and one
-    // without a fingerprint can never resolve and never regress.
-    //
-    // A failed lookup costs these findings their project, not the report: the
-    // link analysis is the point of this method, and refusing to produce it
-    // because a join failed would trade something valuable for something
-    // recoverable on the next crawl.
+  async generateGraphReport(
+    crawlJobId: string,
+    options: { persistIssues?: boolean } = { persistIssues: true },
+  ): Promise<GraphAnalysisReport> {
     let graphProjectId: string | null = null;
     let graphWebsiteId: string | null = null;
+    let crawlComplete = true;
     try {
       const graphJob = await this.prisma.crawlJob.findUnique({
         where: { id: crawlJobId },
-        select: { websiteId: true, website: { select: { projectId: true } } },
+        select: {
+          websiteId: true,
+          pagesCrawled: true,
+          pagesDiscovered: true,
+          qualityDiagnostics: true,
+          website: { select: { projectId: true } },
+        },
       });
       graphProjectId = graphJob?.website?.projectId ?? null;
       graphWebsiteId = graphJob?.websiteId ?? null;
+      const qd = graphJob?.qualityDiagnostics as Record<string, any> | null | undefined;
+      const status = qd?.crawlStatus;
+      if (
+        status === 'PARTIAL' ||
+        status === 'LIMIT_REACHED' ||
+        (graphJob?.pagesDiscovered && graphJob.pagesCrawled && graphJob.pagesCrawled < graphJob.pagesDiscovered * 0.9)
+      ) {
+        crawlComplete = false;
+      }
     } catch {
-      this.logger.warn(`Could not resolve the project for crawl ${crawlJobId}; graph findings will carry none.`);
+      this.logger.warn(`Could not resolve project for crawl ${crawlJobId}; graph findings will carry none.`);
     }
     const graphScope = fingerprintScope(graphProjectId, graphWebsiteId ?? crawlJobId);
 
-    this.logger.log(`Generating internal link graph and equity analysis for Job: ${crawlJobId}`);
+    this.logger.log(`Generating directed internal link graph for Job: ${crawlJobId}`);
 
-    // Fetch all crawled pages for this job with canonical & robots metadata
     const pages = await this.prisma.page.findMany({
       where: { crawlJobId },
       select: {
         id: true,
         url: true,
+        finalUrl: true,
+        title: true,
         statusCode: true,
         canonicalUrl: true,
         robotsMeta: true,
+        indexability: true,
         pageType: true,
+        discoverySource: true,
       },
     });
 
@@ -74,39 +119,70 @@ export class GraphService {
         jobId: crawlJobId,
         totalNodes: 0,
         totalEdges: 0,
+        crawlComplete,
         orphanPages: [],
+        possibleOrphanPages: [],
+        weaklyLinkedPages: [],
         excessiveDepthPages: [],
+        recommendations: [],
         nodes: [],
       };
     }
 
-    const pageMap = new Map<string, { id: string; url: string; depth: number; pageType: string; canonicalUrl: string | null; isNoindex: boolean }>();
+    const pageMap = new Map<
+      string,
+      {
+        id: string;
+        url: string;
+        title: string | null;
+        depth: number | null;
+        pageType: string;
+        canonicalUrl: string | null;
+        isNoindex: boolean;
+        indexability: string;
+        discoverySource: string;
+      }
+    >();
+    const redirectResolutionMap = new Map<string, string>();
+
     for (const p of pages) {
-      const isNoindex = Boolean(p.robotsMeta && p.robotsMeta.toLowerCase().includes('noindex'));
-      pageMap.set(this.normalizeUrl(p.url), {
+      const norm = this.normalizeUrl(p.url);
+      const finalNorm = p.finalUrl ? this.normalizeUrl(p.finalUrl) : norm;
+      if (finalNorm && finalNorm !== norm) {
+        redirectResolutionMap.set(norm, finalNorm);
+      }
+      const isNoindex =
+        Boolean(p.robotsMeta && /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(p.robotsMeta)) ||
+        p.indexability === 'NOT_INDEXABLE';
+      pageMap.set(norm, {
         id: p.id,
         url: p.url,
-        depth: 999,
+        title: p.title ?? null,
+        depth: null,
         pageType: p.pageType || 'OTHER',
         canonicalUrl: p.canonicalUrl,
         isNoindex,
+        indexability: p.indexability || 'UNKNOWN',
+        discoverySource: p.discoverySource || 'seed',
       });
     }
 
-    // Fetch all internal graph edges from real extracted hyperlinks, falling back to internalGraph
+    // Load HTML internal hyperlinks ONLY (excluding synthetic canonical/JSON-LD/pagination rows)
     let realLinks: any[] = [];
     try {
       if (this.prisma.link?.findMany) {
-        realLinks = (await this.prisma.link.findMany({
-          where: {
-            sourcePage: { crawlJobId },
-            linkType: 'INTERNAL',
-          },
-          select: {
-            sourcePage: { select: { url: true } },
-            targetUrl: true,
-          },
-        })) || [];
+        realLinks =
+          (await this.prisma.link.findMany({
+            where: {
+              sourcePage: { crawlJobId },
+              linkType: 'INTERNAL',
+            },
+            select: {
+              sourcePage: { select: { url: true } },
+              targetUrl: true,
+              anchorText: true,
+            },
+          })) || [];
       }
     } catch {
       realLinks = [];
@@ -114,10 +190,12 @@ export class GraphService {
 
     let rawEdges: Array<{ sourceUrl: string; targetUrl: string }> = [];
     if (realLinks.length > 0) {
-      rawEdges = realLinks.map((l) => ({
-        sourceUrl: l.sourcePage.url,
-        targetUrl: l.targetUrl,
-      }));
+      rawEdges = realLinks
+        .filter((l) => !NON_HTML_SYNTHETIC_ANCHORS.has((l.anchorText || '').toLowerCase()))
+        .map((l) => ({
+          sourceUrl: l.sourcePage.url,
+          targetUrl: l.targetUrl,
+        }));
     } else {
       rawEdges = await this.prisma.internalGraph.findMany({
         where: { crawlJobId },
@@ -125,42 +203,53 @@ export class GraphService {
       });
     }
 
-    // Calculate in-degree and out-degree using normalized URLs
     const inDegreeMap = new Map<string, number>();
     const outDegreeMap = new Map<string, number>();
-    const adjacencyList = new Map<string, string[]>();
+    const uniqueReferrersMap = new Map<string, Set<string>>();
+    const uniqueOutNeighbors = new Map<string, Set<string>>();
+    const incomingNeighbors = new Map<string, Set<string>>();
 
-    for (const p of pages) {
-      const norm = this.normalizeUrl(p.url);
+    for (const norm of pageMap.keys()) {
       inDegreeMap.set(norm, 0);
       outDegreeMap.set(norm, 0);
-      adjacencyList.set(norm, []);
+      uniqueReferrersMap.set(norm, new Set());
+      uniqueOutNeighbors.set(norm, new Set());
+      incomingNeighbors.set(norm, new Set());
     }
 
+    let countedEdges = 0;
     for (const edge of rawEdges) {
       const srcNorm = this.normalizeUrl(edge.sourceUrl);
-      const tgtNorm = this.normalizeUrl(edge.targetUrl);
+      let tgtNorm = this.normalizeUrl(edge.targetUrl);
+      // Resolve 3xx redirect chain to final destination if destination was crawled
+      const resolvedRedirect = redirectResolutionMap.get(tgtNorm);
+      if (resolvedRedirect && pageMap.has(resolvedRedirect)) {
+        tgtNorm = resolvedRedirect;
+      }
 
       if (!pageMap.has(srcNorm) || !pageMap.has(tgtNorm)) continue;
-      if (srcNorm === tgtNorm) continue; // Ignore self-links for in-degree
+      if (srcNorm === tgtNorm) continue; // Never count self-links as proof of discovery from another page
 
+      countedEdges++;
       outDegreeMap.set(srcNorm, (outDegreeMap.get(srcNorm) || 0) + 1);
       inDegreeMap.set(tgtNorm, (inDegreeMap.get(tgtNorm) || 0) + 1);
-      adjacencyList.get(srcNorm)?.push(tgtNorm);
+      uniqueReferrersMap.get(tgtNorm)!.add(srcNorm);
+      uniqueOutNeighbors.get(srcNorm)!.add(tgtNorm);
+      incomingNeighbors.get(tgtNorm)!.add(srcNorm);
     }
 
-    // BFS from Homepage (depth 0) to compute exact minimal shortest-path depth
+    // BFS from Homepage (depth 0) using index pointer (O(V + E))
     const startPage = pages.find((p) => this.isRootPath(p.url)) || pages[0];
     const startNorm = this.normalizeUrl(startPage.url);
     if (startPage && pageMap.has(startNorm)) {
       const queue: Array<{ url: string; depth: number }> = [{ url: startNorm, depth: 0 }];
       const visited = new Set<string>([startNorm]);
-      const sp = pageMap.get(startNorm);
-      if (sp) sp.depth = 0;
+      pageMap.get(startNorm)!.depth = 0;
 
-      while (queue.length > 0) {
-        const curr = queue.shift()!;
-        const neighbors = adjacencyList.get(curr.url) || [];
+      for (let head = 0; head < queue.length; head++) {
+        const curr = queue[head];
+        const neighbors = uniqueOutNeighbors.get(curr.url);
+        if (!neighbors) continue;
         for (const nxt of neighbors) {
           if (!visited.has(nxt)) {
             visited.add(nxt);
@@ -172,132 +261,171 @@ export class GraphService {
       }
     }
 
-    // Calculate PageRank proxy link equity scores (3 iterations)
-    const equityMap = new Map<string, number>();
+    // O(V + E) iterative PageRank (5 iterations over unique outgoing edges)
+    const n = pageMap.size || 1;
     const d = 0.85;
-    const n = pages.length || 1;
-    for (const p of pages) {
-      equityMap.set(this.normalizeUrl(p.url), 1.0 / n);
-    }
+    const equityMap = new Map<string, number>();
+    for (const norm of pageMap.keys()) equityMap.set(norm, 1.0 / n);
 
-    for (let iter = 0; iter < 3; iter++) {
+    for (let iter = 0; iter < 5; iter++) {
       const nextEquity = new Map<string, number>();
-      for (const p of pages) {
-        const pNorm = this.normalizeUrl(p.url);
+      let danglingSum = 0;
+      for (const [norm, outSet] of uniqueOutNeighbors.entries()) {
+        if (outSet.size === 0) danglingSum += equityMap.get(norm) || 0;
+      }
+      const baseRank = (1 - d) / n + (d * danglingSum) / n;
+      for (const norm of pageMap.keys()) {
         let sumIn = 0;
-        for (const [src, targets] of adjacencyList.entries()) {
-          if (targets.includes(pNorm)) {
-            const outCount = outDegreeMap.get(src) || 1;
-            sumIn += (equityMap.get(src) || 0) / outCount;
+        const inSet = incomingNeighbors.get(norm);
+        if (inSet) {
+          for (const src of inSet) {
+            const srcOut = uniqueOutNeighbors.get(src)?.size || 1;
+            sumIn += (equityMap.get(src) || 0) / srcOut;
           }
         }
-        const newScore = (1 - d) / n + d * sumIn;
-        nextEquity.set(pNorm, newScore);
+        nextEquity.set(norm, baseRank + d * sumIn);
       }
-      for (const [k, v] of nextEquity.entries()) {
-        equityMap.set(k, v);
-      }
+      for (const [k, v] of nextEquity.entries()) equityMap.set(k, v);
     }
 
     const nodes: GraphNode[] = [];
-    const orphanPages: Array<{ url: string; pageId: string; reason: string; severity: 'HIGH' | 'MEDIUM' | 'LOW'; confidence: 'CONFIRMED' | 'LIKELY' | 'ADVISORY' }> = [];
+    const orphanRecords: Array<{
+      url: string;
+      pageId: string;
+      reason: string;
+      severity: 'HIGH' | 'MEDIUM' | 'LOW';
+      confidence: 'CONFIRMED' | 'LIKELY' | 'ADVISORY';
+      classification: 'CONFIRMED_IN_SCOPE' | 'POSSIBLE_INCOMPLETE_CRAWL';
+    }> = [];
+    const possibleOrphanPages: string[] = [];
+    const weaklyLinkedPages: string[] = [];
     const excessiveDepthPages: string[] = [];
 
     for (const p of pages) {
       const pNorm = this.normalizeUrl(p.url);
       const inDeg = inDegreeMap.get(pNorm) || 0;
+      const uniqueRef = uniqueReferrersMap.get(pNorm)?.size || 0;
       const outDeg = outDegreeMap.get(pNorm) || 0;
       const meta = pageMap.get(pNorm);
-      const depth = meta?.depth || 0;
+      const depth = meta?.depth ?? null;
       const equity = equityMap.get(pNorm) != null ? parseFloat((equityMap.get(pNorm)! * n).toFixed(4)) : 1.0;
 
       const isRoot = this.isRootPath(p.url);
-      const isUtility = this.isUtilityPage(p.url);
+      const isUtility = this.isUtilityPage(p.url) || meta?.pageType === 'LEGAL';
       const isCanonicalizedAway = Boolean(meta?.canonicalUrl && this.normalizeUrl(meta.canonicalUrl) !== pNorm);
-      const isIndexableCandidate = p.statusCode === 200 && !meta?.isNoindex;
+      const isIndexableCandidate =
+        p.statusCode === 200 && !meta?.isNoindex && p.indexability !== 'UNKNOWN';
+      const sitemapOnly = meta?.discoverySource === 'sitemap' && uniqueRef === 0;
 
       let isOrphan = false;
-      if (inDeg === 0 && !isRoot && !isUtility && !isCanonicalizedAway && isIndexableCandidate) {
+      let orphanClassification: GraphNode['orphanClassification'] = 'NONE';
+      if (uniqueRef === 0 && !isRoot && !isUtility && !isCanonicalizedAway && isIndexableCandidate) {
         isOrphan = true;
-        orphanPages.push({
+        orphanClassification = crawlComplete ? 'CONFIRMED_IN_SCOPE' : 'POSSIBLE_INCOMPLETE_CRAWL';
+        if (!crawlComplete) possibleOrphanPages.push(p.url);
+        orphanRecords.push({
           url: p.url,
           pageId: p.id,
-          reason: `Incoming internal HTML links: 0 | Source pages checked: ${pages.length} | Canonicalized elsewhere: false`,
-          severity: 'MEDIUM',
-          confidence: 'CONFIRMED',
+          classification: orphanClassification,
+          reason:
+            `Incoming internal HTML links: 0 (unique referring pages: 0) | Source pages checked: ${pages.length} | ` +
+            `Crawl complete: ${crawlComplete} | Discovery: ${meta?.discoverySource ?? 'unknown'} | Canonicalized elsewhere: false`,
+          severity: crawlComplete ? 'MEDIUM' : 'LOW',
+          confidence: crawlComplete ? 'CONFIRMED' : 'LIKELY',
         });
       }
 
-      const isExcessiveDepth = depth > 3 && depth < 999;
+      const isWeaklyLinked = !isOrphan && !isRoot && !isUtility && isIndexableCandidate && uniqueRef === 1;
+      if (isWeaklyLinked) weaklyLinkedPages.push(p.url);
+
+      const isExcessiveDepth = depth !== null && depth > 3;
       if (isExcessiveDepth) excessiveDepthPages.push(p.url);
 
       nodes.push({
         url: p.url,
-        crawlDepth: depth === 999 ? 4 : depth,
+        crawlDepth: depth,
         inDegree: inDeg,
+        uniqueReferringPages: uniqueRef,
         outDegree: outDeg,
         linkEquityScore: equity,
         isOrphan,
+        orphanClassification,
+        isWeaklyLinked,
         isExcessiveDepth,
+        sitemapOnly,
       });
 
-      this.prisma.internalGraph.updateMany({
-        where: { crawlJobId, targetUrl: p.url },
-        data: { crawlDepth: depth === 999 ? 4 : depth, linkEquityScore: equity },
-      }).catch(() => {});
-    }
-
-    // Persist verified orphan and depth issues with deduplication
-    for (const orphan of orphanPages) {
-      const dedupKey = `${orphan.url}::ORPHAN_PAGE`;
-      try {
-        const existing = await this.prisma.issue.findFirst({
-          where: { crawlJobId, dedupKey },
-        });
-
-        if (!existing) {
-          await this.prisma.issue.create({
-            data: {
-              crawlJobId,
-              projectId: graphProjectId,
-              fingerprint: fingerprintFor(graphScope, 'ORPHAN_PAGE', orphan.url),
-              groupKey: issueGroupKey(graphScope, 'ORPHAN_PAGE'),
-              pageId: orphan.pageId,
-              issueType: 'ORPHAN_PAGE',
-              severity: orphan.severity,
-              confidence: orphan.confidence,
-              category: 'LINKS',
-              affectedUrl: orphan.url,
-              description: 'Page has zero incoming internal links from crawlable HTML pages.',
-              explanation: 'Orphan pages cannot be reached by site visitors through standard navigation and receive no internal link equity.',
-              impact: 'Search engine crawlers may fail to index this page or consider it unimportant due to lack of internal link equity.',
-              recommendation: 'Add contextual internal links from relevant category, blog, or navigation menus.',
-              evidence: orphan.reason,
-              dedupKey,
-              status: 'OPEN',
-              aiFixAvailable: true,
-            },
-          });
-
-          await this.prisma.crawlJob.update({
-            where: { id: crawlJobId },
-            data: { issuesFound: { increment: 1 } },
-          });
-        }
-      } catch (err) {
-        this.logger.error(`Failed to record orphan page issue for ${orphan.url}`, err);
+      if (options.persistIssues !== false) {
+        this.prisma.internalGraph
+          .updateMany({
+            where: { crawlJobId, targetUrl: p.url },
+            data: { crawlDepth: depth ?? 999, linkEquityScore: equity },
+          })
+          .catch(() => {});
       }
     }
 
-    for (const deepUrl of excessiveDepthPages) {
-      const pObj = pages.find((p) => p.url === deepUrl);
-      if (pObj) {
+    // Build concrete, evidence-grounded internal linking recommendations using actual existing hub pages
+    const recommendations = this.buildInternalLinkRecommendations(
+      orphanRecords.map((o) => o.url).concat(weaklyLinkedPages.slice(0, 10)),
+      pages,
+      nodes,
+    );
+
+    if (options.persistIssues !== false) {
+      for (const orphan of orphanRecords) {
+        const dedupKey = `${orphan.url}::ORPHAN_PAGE`;
+        const rec = recommendations.find((r) => r.destinationUrl === orphan.url);
+        const specificRec = rec
+          ? `Add a contextual <a href="${orphan.url}"> link with anchor "${rec.suggestedAnchorText}" from ${rec.sourceUrl} (${rec.reason}).`
+          : 'Add crawlable <a href> internal links from relevant category, hub, or related content pages.';
+        try {
+          const existing = await this.prisma.issue.findFirst({ where: { crawlJobId, dedupKey } });
+          if (!existing) {
+            await this.prisma.issue.create({
+              data: {
+                crawlJobId,
+                projectId: graphProjectId,
+                fingerprint: fingerprintFor(graphScope, 'ORPHAN_PAGE', orphan.url),
+                groupKey: issueGroupKey(graphScope, 'ORPHAN_PAGE'),
+                pageId: orphan.pageId,
+                issueType: 'ORPHAN_PAGE',
+                severity: orphan.severity,
+                confidence: orphan.confidence,
+                category: 'LINKS',
+                affectedUrl: orphan.url,
+                description:
+                  orphan.classification === 'CONFIRMED_IN_SCOPE'
+                    ? 'Confirmed absence of incoming internal HTML links within crawl scope.'
+                    : 'Possible orphan page (0 incoming internal HTML links observed; crawl coverage was incomplete).',
+                explanation:
+                  'No other crawled page linked to this URL via a crawlable <a href> element. Sitemap references and JS-only click handlers do not pass standard internal link signals.',
+                impact:
+                  'Search engines and visitors may struggle to discover or prioritize pages with no internal HTML link pathways.',
+                recommendation: specificRec,
+                evidence: orphan.reason,
+                dedupKey,
+                status: 'OPEN',
+                aiFixAvailable: true,
+              },
+            });
+            await this.prisma.crawlJob.update({
+              where: { id: crawlJobId },
+              data: { issuesFound: { increment: 1 } },
+            });
+          }
+        } catch (err) {
+          this.logger.error(`Failed to record orphan page issue for ${orphan.url}`, err);
+        }
+      }
+
+      for (const deepUrl of excessiveDepthPages) {
+        const pObj = pages.find((p) => p.url === deepUrl);
+        if (!pObj) continue;
+        const measuredDepth = pageMap.get(this.normalizeUrl(deepUrl))?.depth;
         const dedupKey = `${deepUrl}::EXCESSIVE_CRAWL_DEPTH`;
         try {
-          const existing = await this.prisma.issue.findFirst({
-            where: { crawlJobId, dedupKey },
-          });
-
+          const existing = await this.prisma.issue.findFirst({ where: { crawlJobId, dedupKey } });
           if (!existing) {
             await this.prisma.issue.create({
               data: {
@@ -311,17 +439,16 @@ export class GraphService {
                 confidence: 'LIKELY',
                 category: 'LINKS',
                 affectedUrl: deepUrl,
-                description: `Page requires ${pageMap.get(this.normalizeUrl(deepUrl))?.depth} clicks from the homepage to reach (guideline is ≤ 3).`,
-                explanation: 'Deeply buried pages receive minimal PageRank and are crawled less frequently by search engines.',
-                impact: 'Slower discovery of page updates and lower ranking potential for secondary keywords.',
-                recommendation: 'Flatten the site architecture by introducing direct category links, breadcrumbs, or HTML sitemaps.',
-                evidence: `Measured click depth from homepage: ${pageMap.get(this.normalizeUrl(deepUrl))?.depth}`,
+                description: `Page requires ${measuredDepth} clicks from the homepage to reach (internal guideline is ≤ 3).`,
+                explanation: 'Deeply nested pages receive less internal link equity and slower discovery during crawls.',
+                impact: 'Lower discoverability for important commercial or editorial content.',
+                recommendation: 'Add direct crawlable links from relevant parent category pages, hub pages, or breadcrumbs.',
+                evidence: `Measured shortest-path BFS click depth from homepage: ${measuredDepth}`,
                 dedupKey,
                 status: 'OPEN',
                 aiFixAvailable: true,
               },
             });
-
             await this.prisma.crawlJob.update({
               where: { id: crawlJobId },
               data: { issuesFound: { increment: 1 } },
@@ -336,30 +463,83 @@ export class GraphService {
     return {
       jobId: crawlJobId,
       totalNodes: nodes.length,
-      totalEdges: rawEdges.length,
-      orphanPages: orphanPages.map((o) => o.url),
+      totalEdges: countedEdges,
+      crawlComplete,
+      orphanPages: orphanRecords.filter((o) => o.classification === 'CONFIRMED_IN_SCOPE').map((o) => o.url),
+      possibleOrphanPages,
+      weaklyLinkedPages,
       excessiveDepthPages,
+      recommendations,
       nodes,
     };
   }
 
-  private normalizeUrl(rawUrl: string): string {
-    try {
-      const parsed = new URL(rawUrl);
-      parsed.hash = ''; // strip fragments
-      // Remove standard tracking parameters
-      const trackingParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid', 'ref'];
-      for (const p of trackingParams) {
-        parsed.searchParams.delete(p);
+  private buildInternalLinkRecommendations(
+    targetUrls: string[],
+    pages: Array<{ url: string; title: string | null; pageType: string; statusCode: number }>,
+    nodes: GraphNode[],
+  ): InternalLinkRecommendation[] {
+    const nodeByUrl = new Map(nodes.map((n) => [n.url, n]));
+    const healthyHubs = pages
+      .filter((p) => p.statusCode === 200 && !this.isUtilityPage(p.url))
+      .sort((a, b) => (nodeByUrl.get(b.url)?.linkEquityScore ?? 0) - (nodeByUrl.get(a.url)?.linkEquityScore ?? 0));
+
+    const homeHub = healthyHubs.find((p) => this.isRootPath(p.url)) ?? healthyHubs[0];
+    const blogHub = healthyHubs.find((p) => /\/(blog|articles|insights|news|resources)\/?$/i.test(p.url));
+    const productsHub = healthyHubs.find((p) => /\/(products|shop|catalog|catalogue|collections)\/?$/i.test(p.url));
+    const servicesHub = healthyHubs.find((p) => /\/(services|solutions)\/?$/i.test(p.url));
+
+    const recs: InternalLinkRecommendation[] = [];
+    for (const destUrl of Array.from(new Set(targetUrls)).slice(0, 20)) {
+      const destPage = pages.find((p) => p.url === destUrl);
+      const pathLower = destUrl.toLowerCase();
+      let source = homeHub;
+      let placement: InternalLinkRecommendation['suggestedPlacement'] = 'contextual_body';
+      let reason = 'High-equity hub page within the site architecture';
+
+      if (/\/(blog|articles|insights|news)\//.test(pathLower) && blogHub && blogHub.url !== destUrl) {
+        source = blogHub;
+        placement = 'related_content';
+        reason = 'Existing blog/article index hub for editorial articles';
+      } else if (/\/(product|products|item)\//.test(pathLower) && productsHub && productsHub.url !== destUrl) {
+        source = productsHub;
+        placement = 'category_grid';
+        reason = 'Existing Products listing/category page (ensure product cards use crawlable <a href> links)';
+      } else if (/\/(service|services|solutions)\//.test(pathLower) && servicesHub && servicesHub.url !== destUrl) {
+        source = servicesHub;
+        placement = 'category_grid';
+        reason = 'Existing Services overview page';
       }
-      let pathname = parsed.pathname || '/';
-      if (pathname.length > 1 && pathname.endsWith('/')) {
-        pathname = pathname.slice(0, -1);
-      }
-      return `${parsed.protocol}//${parsed.hostname.toLowerCase()}${pathname}${parsed.search ? parsed.search : ''}`;
-    } catch {
-      return rawUrl.trim().toLowerCase();
+
+      if (!source || source.url === destUrl) continue;
+      const slugAnchor = this.humanAnchor(destUrl, destPage?.title);
+      recs.push({
+        sourceUrl: source.url,
+        destinationUrl: destUrl,
+        suggestedAnchorText: slugAnchor,
+        suggestedPlacement: placement,
+        reason,
+      });
     }
+    return recs;
+  }
+
+  private humanAnchor(rawUrl: string, title?: string | null): string {
+    if (title && title.trim().length >= 3) {
+      return title.split(/[|\-–—]/)[0].trim().slice(0, 70);
+    }
+    try {
+      const seg = new URL(rawUrl).pathname.replace(/^\/+|\/+$/g, '').split('/').pop() || 'Learn more';
+      return seg.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    } catch {
+      return 'View page';
+    }
+  }
+
+  private normalizeUrl(rawUrl: string): string {
+    // Use scheme/www-invariant canonicalUrl so apex <-> www and http <-> https links resolve cleanly
+    const canon = canonicalUrl(rawUrl);
+    return canon || rawUrl.trim().toLowerCase();
   }
 
   private isRootPath(rawUrl: string): boolean {
@@ -372,17 +552,10 @@ export class GraphService {
   }
 
   private isUtilityPage(rawUrl: string): boolean {
-    const lower = rawUrl.toLowerCase();
-    return (
-      lower.includes('/login') ||
-      lower.includes('/signin') ||
-      lower.includes('/register') ||
-      lower.includes('/signup') ||
-      lower.includes('/cart') ||
-      lower.includes('/checkout') ||
-      lower.includes('/privacy') ||
-      lower.includes('/terms') ||
-      lower.includes('/cookie')
-    );
+    try {
+      return UTILITY_PATH_RE.test(new URL(rawUrl).pathname);
+    } catch {
+      return UTILITY_PATH_RE.test(rawUrl);
+    }
   }
 }

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { IntegrationsService } from './integrations.service';
 import { IntegrationsController } from './integrations.controller';
 import { GoogleOAuthService } from './google/google-oauth.service';
+import { GoogleIntegrationStateService } from './google/google-integration-state.service';
 import { GoogleOAuthController, GoogleOAuthCallbackController } from './google/google-oauth.controller';
 import { SearchConsoleService } from './google/search-console.service';
 import { SearchConsoleInsightsService } from './google/search-console-insights.service';
@@ -20,6 +21,7 @@ import { DatabaseModule } from '../../database/database.module';
   providers: [
     IntegrationsService,
     GoogleOAuthService,
+    GoogleIntegrationStateService,
     SearchConsoleService,
     SearchConsoleInsightsService,
     SearchDemandService,
@@ -38,6 +40,7 @@ import { DatabaseModule } from '../../database/database.module';
   ],
   exports: [
     GoogleOAuthService,
+    GoogleIntegrationStateService,
     SearchConsoleService,
     // Exported so Keyword Intelligence, the Opportunity Center and the
     // Executive Dashboard read search data from one place rather than each

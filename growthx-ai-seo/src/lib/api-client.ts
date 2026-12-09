@@ -1043,8 +1043,12 @@ export const api = {
       post<{ auditV2Enabled: boolean; classification: any }>(`/api/projects/${projectId}/audit-v2/profile/override`, { businessType }),
     report: (projectId: string, role?: "owner" | "marketer" | "developer") =>
       get<any>(`/api/projects/${projectId}/audit-v2/report${role ? `?role=${role}` : ""}`),
+    snapshot: (projectId: string) =>
+      get<{ snapshot: any }>(`/api/projects/${projectId}/audit-v2/snapshot`),
+    rules: (projectId: string) =>
+      get<{ rulesVersion: string; rules: any[]; googleDocumentation: any[] }>(`/api/projects/${projectId}/audit-v2/rules`),
     reauditDiff: (projectId: string) =>
-      get<{ fixed: any[]; stillBroken: any[]; newIssues: any[] }>(`/api/projects/${projectId}/audit-v2/reaudit-diff`),
+      get<{ fixed: any[]; stillBroken: any[]; newIssues: any[]; unableToVerify?: any[] }>(`/api/projects/${projectId}/audit-v2/reaudit-diff`),
     tickets: (projectId: string, format: "jira" | "linear" | "github") =>
       get<{ format: string; tickets: Array<{ issue_id: string; title: string; body: string }> }>(
         `/api/projects/${projectId}/audit-v2/tickets?format=${format}`,
@@ -1053,6 +1057,51 @@ export const api = {
       projectId: string,
       body: { issueType: string; affectedUrl?: string; feedbackKind: "not_applicable" | "wrong_finding"; businessType?: string; reason?: string },
     ) => post(`/api/projects/${projectId}/audit-v2/feedback`, body),
+    workflows: (projectId: string) =>
+      get<Array<{ id: string; issueFingerprint: string; issueType: string; status: string; affectedUrl?: string | null; isIntentional?: boolean; isDisputed?: boolean; comments?: Array<{ id: string; body: string; createdAt: string }> }>>(
+        `/api/projects/${projectId}/audit-v2/workflow`,
+      ),
+    updateWorkflowStatus: (
+      projectId: string,
+      body: {
+        issueFingerprint: string;
+        issueType: string;
+        affectedUrl?: string | null;
+        status: "OPEN" | "IN_PROGRESS" | "NEEDS_VERIFICATION" | "INTENTIONALLY_ACCEPTED" | "FIXED_AND_VERIFIED" | "REGRESSED" | "UNABLE_TO_VERIFY";
+        intentionalReason?: string | null;
+        disputeReason?: string | null;
+      },
+    ) => post(`/api/projects/${projectId}/audit-v2/workflow/status`, body),
+    addWorkflowComment: (
+      projectId: string,
+      body: { issueFingerprint: string; issueType?: string; affectedUrl?: string | null; body: string },
+    ) => post(`/api/projects/${projectId}/audit-v2/workflow/comments`, body),
+    verifyFix: (
+      projectId: string,
+      body: { issueFingerprint: string; issueType: string; affectedUrl: string },
+    ) => post(`/api/projects/${projectId}/audit-v2/workflow/verify`, body),
+    downloadPdf: async (projectId: string, view: "executive" | "developer" = "executive") => {
+      const headers: Record<string, string> = { "x-auth-mode": "cookie" };
+      const orgId = auth.getOrgId();
+      if (orgId) headers["x-organization-id"] = orgId;
+      const res = await fetch(`${getApiBase()}/api/projects/${projectId}/audit-v2/report/pdf?view=${view}`, {
+        headers,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to download PDF report");
+      return res.blob();
+    },
+    downloadUrlsCsv: async (projectId: string) => {
+      const headers: Record<string, string> = { "x-auth-mode": "cookie" };
+      const orgId = auth.getOrgId();
+      if (orgId) headers["x-organization-id"] = orgId;
+      const res = await fetch(`${getApiBase()}/api/projects/${projectId}/audit-v2/report/urls.csv`, {
+        headers,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to download affected URLs CSV");
+      return res.blob();
+    },
   },
 
   /** The most recently generated competitor report, so it survives a reload. */

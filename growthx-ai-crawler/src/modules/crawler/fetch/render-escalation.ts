@@ -63,9 +63,15 @@ export function shouldEscalateToRender(rawHtml: string, opts: { force?: boolean;
   const html = rawHtml || '';
   const $ = cheerio.load(html);
 
-  const bodyText = $('body').text().replace(/\s+/g, ' ').trim();
+  // Strip script/style/noscript before measuring body text so large inline
+  // JSON hydration payloads (__NEXT_DATA__) never mask an empty SPA shell.
+  const $bodyClone = $('body').clone();
+  $bodyClone.find('script, style, noscript, template').remove();
+  const bodyText = $bodyClone.text().replace(/\s+/g, ' ').trim();
   const rawAnchorCount = $('a[href]').length;
   const rawTitle = $('title').first().text().trim() || undefined;
+  const rawH1Count = $('h1').length;
+  const hasStructuredData = $('script[type="application/ld+json" i]').length > 0;
 
   if (opts.force) reasons.push('FORCED');
   if (bodyText.length < MIN_BODY_TEXT_CHARS) reasons.push('EMPTY_BODY_TEXT');
@@ -77,15 +83,34 @@ export function shouldEscalateToRender(rawHtml: string, opts: { force?: boolean;
     reasons.push('INSUFFICIENT_LINKS');
   }
 
+  let hasEmptyMount = false;
   for (const selector of MOUNT_SELECTORS) {
     const node = $(selector).first();
     if (node.length > 0 && node.children().length === 0 && node.text().trim() === '') {
+      hasEmptyMount = true;
       reasons.push('EMPTY_MOUNT_NODE');
       break;
     }
   }
 
-  if (SPA_FINGERPRINTS.some((f) => f.test.test(html))) {
+  // SSR Next.js/Angular pages with complete server-rendered text, title, H1,
+  // anchors, and no bailout marker don't need unconditional Chromium rendering
+  // unless CSR fingerprints (Vite, CRA, empty mount, bailout) or missing dynamic
+  // product/schema signals warrant browser verification.
+  const matchedFingerprints = SPA_FINGERPRINTS.filter((f) => f.test.test(html)).map((f) => f.id);
+  const hasClientOnlyFingerprint = matchedFingerprints.some((id) =>
+    ['vite-asset-bundle', 'vite-favicon', 'next-bailout', 'vue-not-ssr', 'create-react-app'].includes(id),
+  );
+  const looksCompleteSsr =
+    !hasEmptyMount &&
+    !hasClientOnlyFingerprint &&
+    bodyText.length >= 600 &&
+    rawAnchorCount >= 10 &&
+    Boolean(rawTitle) &&
+    rawH1Count >= 1 &&
+    hasStructuredData;
+
+  if (matchedFingerprints.length > 0 && !looksCompleteSsr) {
     reasons.push('SPA_FINGERPRINT');
   }
 
