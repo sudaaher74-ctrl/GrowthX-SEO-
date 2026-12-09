@@ -1,0 +1,209 @@
+version: "2.0.0"
+
+feature_flag:
+  env_var: "AUDIT_V2"
+  default_enabled: false
+
+business_types:
+  b2b_quote:
+    label: "B2B Quote / Exporter"
+    signals:
+      - "quote_cta"
+      - "rfq_form"
+      - "moq_or_incoterms"
+      - "bulk_inquiry"
+      - "no_cart"
+      - "no_visible_price"
+  ecommerce:
+    label: "E-Commerce Store"
+    signals:
+      - "cart_or_checkout"
+      - "visible_price"
+      - "add_to_cart"
+      - "product_variants"
+  local_service:
+    label: "Local Service Business"
+    signals:
+      - "address_and_phone"
+      - "service_area"
+      - "booking_or_call_cta"
+  saas:
+    label: "SaaS / Software"
+    signals:
+      - "pricing_tiers"
+      - "free_trial_or_demo"
+      - "docs_or_api"
+  publisher:
+    label: "Publisher / Media / Blog"
+    signals:
+      - "high_article_volume"
+      - "author_bylines"
+      - "editorial_categories"
+  lead_gen:
+    label: "Lead Generation"
+    signals:
+      - "lead_form"
+      - "consultation_cta"
+      - "case_studies"
+  marketplace:
+    label: "Marketplace / Directory"
+    signals:
+      - "multi_vendor_listings"
+      - "search_and_filters"
+      - "seller_profiles"
+  portfolio:
+    label: "Portfolio / Showcase"
+    signals:
+      - "project_gallery"
+      - "about_and_contact"
+      - "low_page_count"
+
+platforms:
+  shopify:
+    label: "Shopify"
+    signatures: ["cdn.shopify.com", "Shopify.theme", "myshopify.com"]
+  wordpress:
+    label: "WordPress"
+    signatures: ["/wp-content/", "/wp-includes/", "wp-json"]
+  nextjs:
+    label: "Next.js"
+    signatures: ["/_next/static", "__NEXT_DATA__"]
+  wix:
+    label: "Wix"
+    signatures: ["static.wixstatic.com", "wix-warmup-data"]
+  custom:
+    label: "Custom / Other"
+    signatures: []
+
+page_types:
+  home:
+    min_words: 200
+    title_length: [30, 60]
+    meta_description_length: [110, 155]
+  category:
+    min_words: 120
+    title_length: [30, 60]
+    meta_description_length: [110, 155]
+  product:
+    min_words: 150
+    title_length: [30, 60]
+    meta_description_length: [110, 155]
+  article:
+    min_words: 350
+    title_length: [35, 65]
+    meta_description_length: [120, 155]
+  contact:
+    min_words: 50
+    title_length: [20, 60]
+    meta_description_length: [90, 155]
+  legal:
+    min_words: 80
+    title_length: [20, 60]
+    meta_description_length: [80, 155]
+
+scoring:
+  issue_cap_pct: 12
+  category_cap_pct: 35
+  severity_weights:
+    CRITICAL: 20
+    HIGH: 8
+    MEDIUM: 3
+    LOW: 1
+    ADVISORY: 0
+  evidence_tier_multipliers:
+    OBSERVED: 1.0
+    INFERRED: 0.5
+    ADVISORY: 0.0
+  labels:
+    excellent: { min_score: 90, label: "A+ · Excellent" }
+    healthy: { min_score: 80, label: "A · Healthy" }
+    fixable: { min_score: 65, label: "B · Fixable Gaps" }
+    attention: { min_score: 50, label: "C · Needs Attention" }
+    critical: { max_score: 49, requires_critical_issue: true, label: "D · Critical Fixes" }
+    needs_major_work: { max_score: 49, requires_critical_issue: false, label: "D · Major Improvements Needed" }
+
+banned_phrases:
+  - "cannot rank"
+  - "invisible to google"
+  - "ignored by google"
+  - "guaranteed traffic"
+  - "guaranteed rankings"
+  - "whitelist googlebot"
+  - "firewall is blocking google"
+
+checks:
+  SCHEMA_PRODUCT_OFFERS:
+    applies_to: ["ecommerce", "marketplace", "b2b_quote"]
+    conditions:
+      ecommerce: ["visible_price_on_page"]
+      marketplace: ["visible_price_on_page"]
+      b2b_quote: []
+    default_severity: "HIGH"
+    default_evidence_tier: "OBSERVED"
+    not_applicable_reason: "Offer price/stock schema only applies to pages with public pricing or B2B quote specifications."
+    by_business_type:
+      b2b_quote:
+        severity: "ADVISORY"
+        evidence_tier: "ADVISORY"
+        title: "Consider adding B2B quote specifications (MOQ, specs, Incoterms, certifications)"
+        why: "Quote-only B2B sites do not publish fixed checkout prices; structured product specs, MOQ, Incoterms, and certifications help B2B buyers and AI search."
+        action: "Add visible MOQ, lead time, Incoterms, and certification details to product pages; omit fixed e-commerce Offer pricing unless you sell at fixed online prices."
+      ecommerce:
+        severity: "HIGH"
+        evidence_tier: "OBSERVED"
+        title: "Product pages with visible prices are missing Offer structured data"
+        why: "Pages show visible prices without Product Offer schema (price, priceCurrency, availability)."
+        action: "Add Offer schema matching the visible on-page price and stock status."
+
+  ORPHAN_PAGE:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "HIGH"
+    default_evidence_tier: "OBSERVED"
+    conditions:
+      all: ["zero_incoming_anchors_rendered_dom"]
+    not_applicable_reason: "Page has incoming internal anchor links in the rendered DOM."
+
+  DEAD_FOOTER_OR_NAV_LINKS:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "HIGH"
+    default_evidence_tier: "OBSERVED"
+
+  APEX_WWW_REDIRECT:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "HIGH"
+    default_evidence_tier: "OBSERVED"
+
+  CARDS_WITHOUT_ANCHORS:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "MEDIUM"
+    default_evidence_tier: "INFERRED"
+
+  LOGO_AS_H1:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "LOW"
+    default_evidence_tier: "OBSERVED"
+
+  SOCIAL_PROFILE_TYPE:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "ADVISORY"
+    default_evidence_tier: "ADVISORY"
+
+  THIN_CONTENT:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "MEDIUM"
+    default_evidence_tier: "OBSERVED"
+
+  MISSING_TITLE:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "HIGH"
+    default_evidence_tier: "OBSERVED"
+
+  MISSING_META_DESCRIPTION:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "MEDIUM"
+    default_evidence_tier: "OBSERVED"
+
+  MISSING_H1:
+    applies_to: ["b2b_quote", "ecommerce", "local_service", "saas", "publisher", "lead_gen", "marketplace", "portfolio"]
+    default_severity: "HIGH"
+    default_evidence_tier: "OBSERVED"
