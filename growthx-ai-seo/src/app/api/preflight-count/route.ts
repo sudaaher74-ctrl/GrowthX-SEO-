@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cleanDomainInput } from "@/lib/domain-utils";
 
 const FREE_PAGE_LIMIT = 500;
 const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
@@ -44,12 +45,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ message: "Invalid JSON body" }, { status: 400 });
   }
 
-  const cleaned = rawDomain
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .replace(/[/?#].*$/, "");
+  const cleaned = cleanDomainInput(rawDomain);
 
   if (!cleaned || !DOMAIN_RE.test(cleaned) || isPrivateOrBlockedHost(cleaned)) {
     return NextResponse.json({ message: "Please enter a valid public website domain." }, { status: 400 });

@@ -33,15 +33,7 @@ import type { CrawlPage, PreflightCrawlCount } from "@/lib/api-types";
 import { setActiveProject, useWorkspace } from "@/hooks/use-growthx";
 import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
-
-function cleanDomainInput(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .replace(/[/?#].*$/, "");
-}
+import { cleanDomainInput } from "@/lib/domain-utils";
 
 function getPathname(rawUrl: string): string {
   try {
