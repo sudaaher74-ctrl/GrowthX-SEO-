@@ -31,7 +31,7 @@ interface DomainAuditFormProps {
 }
 
 export function DomainAuditForm({
-  buttonLabel = "Run free audit",
+  buttonLabel = "Count pages",
   className,
   inputContainerClassName,
 }: DomainAuditFormProps) {
@@ -75,7 +75,7 @@ export function DomainAuditForm({
     const clean = check.normalized ? encodeURIComponent(check.normalized) : "";
     window.location.href = signedIn
       ? clean
-        ? `/analyze?url=${clean}`
+        ? `/analyze?url=${clean}&autoCount=1`
         : "/analyze"
       : clean
         ? `/login?url=${clean}`

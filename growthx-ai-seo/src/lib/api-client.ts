@@ -1005,8 +1005,19 @@ export const api = {
 
                       
   // ── Voice Agent
-  preflightCrawlCount: (domain: string) =>
-    post<import("./api-types").PreflightCrawlCount>("/api/crawls/preflight-count", { domain }),
+  preflightCrawlCount: async (domain: string): Promise<import("./api-types").PreflightCrawlCount> => {
+    try {
+      return await post<import("./api-types").PreflightCrawlCount>("/api/crawls/preflight-count", { domain });
+    } catch {
+      const res = await fetch("/api/preflight-count", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domain }),
+      });
+      if (!res.ok) throw new Error("Could not count website pages");
+      return res.json();
+    }
+  },
   autopilot: {
     start: (domain: string, projectId?: string | null, options?: { forceRefresh?: boolean; pageLimit?: number }) =>
       post<AutopilotRun>("/api/autopilot", {
