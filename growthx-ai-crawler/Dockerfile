@@ -51,6 +51,7 @@ COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/config ./config
+COPY --from=builder --chown=node:node /app/prompts ./prompts
 COPY --from=builder --chown=node:node /app/package*.json ./
 COPY --from=builder --chown=node:node /app/prisma ./prisma
 

@@ -1,4 +1,4 @@
-import { SolutionCardV2 } from '../../../prompts/v1/schemas';
+import { SolutionCardV2 } from './prompts-v1.schemas';
 import { AuditRulesConfigService } from './audit-rules-config.service';
 
 export interface LintResultV2 {

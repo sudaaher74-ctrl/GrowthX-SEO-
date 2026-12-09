@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { SolutionCardV2 } from '../../../prompts/v1/schemas';
+import { SolutionCardV2 } from './prompts-v1.schemas';
 
 export type AuditRoleView = 'owner' | 'marketer' | 'developer';
 export type TicketFormat = 'jira' | 'linear' | 'github';
