@@ -7,7 +7,8 @@ Last verified: 2026-12-09
 - **GitHub `main`** (`sudaaher74-ctrl/GrowthX-SEO-`) is the single source of truth for production.
 - **Working branch:** `codex/remove-crawl-status-banners` — develop and verify all fixes locally before merging/cherry-picking into `main`.
 - **Frontend (`growthx-ai-seo`):** Hosted on **Vercel** (`https://www.reigel.in`), auto-deploys from `origin/main`.
-- **Backend (`growthx-ai-crawler`):** Hosted on **`IMMUNITY03`** (Windows host over Tailscale `100.127.45.54`, running Docker Compose inside WSL2 `Ubuntu`), exposed at `https://api.reigel.in`.
+- **`IMMUNITY03` (`100.127.45.54` — Primary):** Runs `api` (`https://api.reigel.in`), `postgres`, `redis`, and `worker-1` inside WSL2 `Ubuntu` (`/srv/reigel-fresh`).
+- **`IMMUNITY09` (`100.119.212.11` — Crawl Worker Node):** Runs an additional `worker` container inside WSL2 `Ubuntu-24.04` (`/srv/reigel-worker`), connected to `IMMUNITY03`'s PostgreSQL (`5432`) and Redis (`6379`) over Tailscale (`100.127.45.54`, firewalled to `100.119.212.11`).
 
 ---
 
