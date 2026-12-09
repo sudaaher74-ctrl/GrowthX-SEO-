@@ -20,6 +20,7 @@ import {
 function auditGrade(
   score: number | null,
   status?: 'SCORED' | 'INSUFFICIENT_DATA',
+  criticalCount = 0,
 ): { letter: string; label: string } {
   if (status === 'INSUFFICIENT_DATA' || score == null) {
     return { letter: 'N/A', label: 'Insufficient Data' };
@@ -28,7 +29,10 @@ function auditGrade(
   if (score >= 80) return { letter: 'A', label: `${score}/100 · Healthy` };
   if (score >= 65) return { letter: 'B', label: `${score}/100 · Fixable Gaps` };
   if (score >= 50) return { letter: 'C', label: `${score}/100 · Needs Attention` };
-  return { letter: 'D', label: `${score}/100 · Critical Fixes` };
+  return {
+    letter: 'D',
+    label: criticalCount > 0 ? `${score}/100 · Critical Fixes` : `${score}/100 · Major Improvements Needed`,
+  };
 }
 
 function epistemicBadge(kind: 'OBSERVED' | 'INFERRED' | 'RECOMMENDED' | 'ILLUSTRATIVE'): string {
@@ -313,7 +317,8 @@ export function renderAuditExecutivePdfHtml(
   const domain = facts.site?.domain || facts.site?.name || 'Website';
   const score = facts.health?.status === 'INSUFFICIENT_DATA' ? null : (facts.site?.healthScore ?? null);
   const scoreStatus = facts.health?.status ?? (score == null ? 'INSUFFICIENT_DATA' : 'SCORED');
-  const grade = auditGrade(score, scoreStatus);
+  const criticalCount = Number(facts.problemsBySeverity['CRITICAL'] ?? 0);
+  const grade = auditGrade(score, scoreStatus, criticalCount);
   const p = facts.pages;
   const r = facts.reconciliation;
   const urgentCount =
