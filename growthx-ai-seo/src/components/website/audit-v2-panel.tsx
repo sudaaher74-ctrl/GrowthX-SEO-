@@ -262,7 +262,7 @@ export function AuditV2Panel({ projectId }: { projectId: string }) {
       {cards.length > 0 && (
         <div className="space-y-2.5">
           {cards.slice(0, 12).map((c) => {
-            const fp = `${c.issue_id}::${c.affected_urls_sample?.[0] ?? "site"}`;
+            const fp = c.fingerprint ?? `${c.issue_id}::${c.affected_urls_sample?.[0] ?? "site"}`;
             const currentStatus: WorkflowStatusId =
               statusMap[fp] ?? savedWorkflowByFp.get(fp) ?? "OPEN";
             const sampleUrl = c.affected_urls_sample?.[0] ?? "";

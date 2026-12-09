@@ -262,9 +262,37 @@ export class CrawlEngine {
       }
     }
 
+    // Second-pass retry with backoff for transient fetch failures (timeout/dns/proxy/unknown)
+    // so temporary crawler/network hiccups are not reported as permanent site defects.
+    const transientFailures = pages
+      .map((p, idx) => ({ p, idx }))
+      .filter(({ p }) => p.fetchFailed && ['timeout', 'dns', 'proxy', 'unknown'].includes(p.fetchErrorKind || ''));
+    if (transientFailures.length > 0 && Date.now() - startedAt < this.limits.maxDurationMs) {
+      for (const { p, idx } of transientFailures.slice(0, 15)) {
+        if (Date.now() - startedAt >= this.limits.maxDurationMs) break;
+        await new Promise((r) => setTimeout(r, 750));
+        const retryRes = await this.crawlOne(
+          { url: p.url, normalizedUrl: normalizeUrl(p.url, { trailingSlash }) || p.url, depth: p.depth, source: p.discoverySource },
+          seeds,
+          renderedPages,
+          sitemapUrls,
+        );
+        if (!retryRes.page.fetchFailed) {
+          pages[idx] = retryRes.page;
+          failedURLs.delete(p.url);
+          if (retryRes.page.statusCode && retryRes.page.statusCode >= 200 && retryRes.page.statusCode < 300) {
+            successfulURLs.add(retryRes.page.url);
+          } else if (retryRes.page.blockedSuspected) {
+            blockedURLs.add(retryRes.page.url);
+          }
+        }
+      }
+    }
+
     // Sitemap URLs that turned out not to exist are a finding about the
     // sitemap, so they are read back off the crawl rather than guessed at.
-    // Exclude WAF-blocked (403/429) responses so anti-bot challenges are never misreported as dead sitemap URLs.
+    // Exclude WAF-blocked (403/429) responses and transient fetch failures so
+    // anti-bot challenges or crawler timeouts are never misreported as dead sitemap URLs.
     if (stoppedBecause === 'FRONTIER_EMPTY' && hitPageCeiling) stoppedBecause = 'MAX_PAGES';
 
     const deadSitemapUrls = pages
@@ -272,12 +300,13 @@ export class CrawlEngine {
         (p) =>
           sitemapUrls.has(normalizeUrl(p.url, { trailingSlash })) &&
           !isBlockedOutcome(p.statusCode, p.blockedSuspected) &&
-          (p.fetchFailed || (p.statusCode ?? 0) >= 400),
+          !p.fetchFailed &&
+          (p.statusCode ?? 0) >= 400,
       )
       .map((p) => ({
         url: p.url,
         status: p.statusCode,
-        reason: p.fetchFailed ? `${p.fetchErrorKind}: could not be fetched` : `HTTP ${p.statusCode}`,
+        reason: `HTTP ${p.statusCode}`,
       }));
 
     const healthyPages = pages.filter(

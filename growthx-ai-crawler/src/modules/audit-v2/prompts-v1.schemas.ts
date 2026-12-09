@@ -7,6 +7,8 @@ export interface SolutionCardStep {
 
 export interface SolutionCardV2 {
   issue_id: string;
+  /** Real persisted Issue.fingerprint for 1:1 workflow/comment/verify matching. */
+  fingerprint?: string;
   title: string;
   severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'ADVISORY';
   evidence_tier: 'OBSERVED' | 'INFERRED' | 'ADVISORY';

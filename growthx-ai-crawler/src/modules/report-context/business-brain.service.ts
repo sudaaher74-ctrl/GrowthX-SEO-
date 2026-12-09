@@ -66,6 +66,24 @@ function cleanStringList(v: unknown, max = 12): string[] {
 
 const BOGUS_LOCATION_RE = /^(?:a|an|the|your|our|my|this|that|these|those|any|all|every|some|each|new|best|top|free|online|home|shop|store|bag|box|set|pack|kit)\b/i;
 
+function inferHeuristicIndustry(text: string): string {
+  const s = text.toLowerCase();
+  if (/\b(a2|cow milk|buffalo milk|dairy|paneer|ghee|milk delivery)\b/.test(s)) return 'Dairy Retail & Delivery';
+  if (/\b(interior design|office interior|turnkey interior|commercial interior|architectural)\b/.test(s)) return 'Commercial Interior Design';
+  if (/\b(food processing|agro|spices|exporter|manufacturer|b2b|bulk|wholesale|moq)\b/.test(s)) return 'B2B Manufacturing & Export';
+  if (/\b(packaging|branding|creative agency|marketing agency|design studio)\b/.test(s)) return 'Branding & Design Agency';
+  if (/\b(shop|add to cart|ecommerce|e-commerce|apparels|clothing|fashion|accessories)\b/.test(s)) return 'E-Commerce Retail';
+  return 'General Commercial Website';
+}
+
+function cleanFallbackOfferings(list: string[], brandName: string): string[] {
+  const normBrand = brandName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return list.filter((item) => {
+    const norm = item.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return norm.length >= 3 && norm !== normBrand;
+  });
+}
+
 function isPlausibleLocation(val: string): boolean {
   const trimmed = val.trim();
   if (trimmed.length < 3) return false;
@@ -363,6 +381,23 @@ export class BusinessBrainService implements OnModuleInit {
     const homePage = commercialPages.find((p) => p.path === '/') ?? commercialPages[0];
     const fallbackAreas = cleanStringList([schemaCity, ...schemaCities, ...pageAreas], 10);
 
+    const brandForFilter = schemaName || project.name || website.domain;
+    const cleanedFallbackOfferings = cleanFallbackOfferings(fallbackOfferings, brandForFilter);
+    const heuristicIndustry = inferHeuristicIndustry(
+      [
+        project.name,
+        schemaDesc,
+        homePage?.title,
+        homePage?.metaDescription,
+        ...(homePage?.h1 ?? []),
+        ...catalogNames,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+    const effectiveExistingIndustry =
+      existing?.industry && existing.industry !== 'Business Services' ? existing.industry : '';
+
     let extracted: {
       businessName: string;
       industry: string;
@@ -378,10 +413,10 @@ export class BusinessBrainService implements OnModuleInit {
       confidence: 'high' | 'medium' | 'low';
       source: 'ai' | 'heuristic';
     } = {
-      businessName: schemaName || project.name || website.domain,
-      industry: existing?.industry || 'Business Services',
+      businessName: brandForFilter,
+      industry: effectiveExistingIndustry || heuristicIndustry,
       summary: schemaDesc || cleanStr(homePage?.metaDescription, 320) || '',
-      offerings: fallbackOfferings.slice(0, 10),
+      offerings: cleanedFallbackOfferings.slice(0, 10),
       businessModel: existing?.businessModel || '',
       city: schemaCity || fallbackAreas[0] || existing?.city || '',
       state: schemaState || existing?.state || '',

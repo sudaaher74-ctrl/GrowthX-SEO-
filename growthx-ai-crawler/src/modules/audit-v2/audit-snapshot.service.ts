@@ -1,7 +1,14 @@
-import { ForbiddenException, GoneException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, GoneException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { ReportQualityGateService, QualityGateResult } from './report-quality-gate.service';
+import { CrawlerService } from '../crawler/crawler.service';
+import { REIGEL_CRAWLER_UA } from '../crawler/fetch/fetch.service';
+import { UnifiedHealthScorerService } from './unified-health-scorer.service';
+import { BusinessClassifierService } from './business-classifier.service';
+import { GoogleIntegrationStateService } from '../integrations/google/google-integration-state.service';
+import { inferUrlTemplate } from './root-cause-grouper.service';
+import { getSeoRuleDefinition } from './seo-rule-registry';
 
 export const REIGEL_CRAWLER_VERSION = '3.0.0';
 export const REIGEL_RULES_VERSION = '3.0.0';
@@ -210,13 +217,284 @@ export function computeReconciledCounts(params: {
  * contradictory scores.
  */
 @Injectable()
-export class AuditSnapshotService {
+export class AuditSnapshotService implements OnModuleInit {
   private readonly logger = new Logger(AuditSnapshotService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly qualityGate: ReportQualityGateService,
+    @Optional() private readonly crawler?: CrawlerService,
+    @Optional() private readonly unifiedScorer?: UnifiedHealthScorerService,
+    @Optional() private readonly classifier?: BusinessClassifierService,
+    @Optional() private readonly googleState?: GoogleIntegrationStateService,
   ) {}
+
+  onModuleInit(): void {
+    this.crawler?.onCrawlCompleted(async (jobId, websiteId) => {
+      await this.captureCompletedCrawlSnapshot(jobId, websiteId);
+    });
+  }
+
+  /**
+   * Captures and locks an immutable V3 AuditSnapshot whenever a crawl finishes.
+   * Non-destructive: failures are logged and never un-complete a finished crawl.
+   */
+  async captureCompletedCrawlSnapshot(jobId: string, websiteId: string): Promise<AuditSnapshotDocument | null> {
+    try {
+      const job = await this.prisma.crawlJob.findUnique({
+        where: { id: jobId },
+        include: {
+          website: {
+            select: {
+              domain: true,
+              url: true,
+              projectId: true,
+              project: { select: { organizationId: true } },
+            },
+          },
+        },
+      });
+      const projectId = job?.website?.projectId;
+      const orgId = job?.website?.project?.organizationId;
+      if (!job || !projectId || !orgId) return null;
+
+      const [pages, issues, performanceRows, businessProfile, integrationSnapshot] = await Promise.all([
+        this.prisma.page.findMany({
+          where: { crawlJobId: jobId },
+          select: {
+            url: true,
+            finalUrl: true,
+            statusCode: true,
+            responseTimeMs: true,
+            indexability: true,
+            blockedSuspected: true,
+            fetchErrorKind: true,
+            pageIntent: true,
+            jsDependencyClass: true,
+          },
+        }),
+        this.prisma.issue.findMany({
+          where: { crawlJobId: jobId, status: 'OPEN' },
+          select: {
+            issueType: true,
+            severity: true,
+            confidence: true,
+            category: true,
+            affectedUrl: true,
+            evidence: true,
+            fingerprint: true,
+          },
+          take: 5000,
+        }),
+        this.prisma.performance
+          .findMany({
+            where: { page: { crawlJobId: jobId } },
+            select: { lcpMs: true, inpMs: true, clsScore: true },
+          })
+          .catch(() => []),
+        this.classifier?.getOrDetectForProject(projectId).catch(() => null) ?? Promise.resolve(null),
+        this.googleState?.getProjectSnapshot(projectId).catch(() => null) ?? Promise.resolve(null),
+      ]);
+
+      const scorer = this.unifiedScorer ?? new UnifiedHealthScorerService();
+      const scoreResult = scorer.calculate({
+        pages: pages.map((p: any) => ({
+          url: p.url,
+          statusCode: p.statusCode,
+          pageIntent: p.pageIntent ?? null,
+          indexability: p.indexability,
+          blockedSuspected: p.blockedSuspected,
+          fetchFailed: Boolean(p.fetchErrorKind),
+          renderUnavailable: p.jsDependencyClass === 'RENDER_FAILED',
+          responseTimeMs: p.responseTimeMs,
+        })),
+        findings: issues.map((i: any) => ({
+          issueType: i.issueType,
+          severity: (i.severity || 'MEDIUM') as any,
+          confidence: (i.confidence || 'CONFIRMED') as any,
+          category: i.category,
+          affectedUrl: i.affectedUrl,
+          evidence: i.evidence,
+        })),
+        discoveredUrlsCount: job.pagesDiscovered || pages.length,
+        performance: performanceRows.map((p: any) => ({
+          lcpMs: p.lcpMs,
+          inpMs: p.inpMs,
+          cls: p.clsScore,
+        })),
+      });
+
+      let successful2xx = 0;
+      let redirected3xx = 0;
+      let blockedOrRefused = 0;
+      let httpError4xx5xx = 0;
+      let unreachableTransport = 0;
+      for (const p of pages as any[]) {
+        if (p.fetchErrorKind || p.statusCode == null || p.statusCode === 0) unreachableTransport++;
+        else if (p.blockedSuspected || p.statusCode === 401 || p.statusCode === 403 || p.statusCode === 429) blockedOrRefused++;
+        else if (p.statusCode >= 400) httpError4xx5xx++;
+        else if (p.statusCode >= 300) redirected3xx++;
+        else if (p.statusCode >= 200) successful2xx++;
+      }
+
+      const reconciliation = computeReconciledCounts({
+        discoveredUrls: Math.max(job.pagesDiscovered || 0, pages.length),
+        successful2xx,
+        redirected3xx,
+        blockedOrRefused,
+        httpError4xx5xx,
+        unreachableTransport,
+        issues: issues.map((i: any) => {
+          const def = getSeoRuleDefinition(i.issueType);
+          return {
+            ruleId: i.issueType,
+            severity: i.severity,
+            confidence: i.confidence || 'CONFIRMED',
+            scoringEligible: def?.scoring_eligibility ?? true,
+            affectedUrl: i.affectedUrl,
+            rootCauseId: i.issueType,
+            templatePattern: i.affectedUrl ? inferUrlTemplate(i.affectedUrl) : null,
+          };
+        }),
+      });
+
+      const requestedDomain = job.website.domain;
+      const finalHost = (() => {
+        try {
+          return pages[0]?.finalUrl ? new URL(pages[0].finalUrl).hostname : requestedDomain;
+        } catch {
+          return requestedDomain;
+        }
+      })();
+
+      const qd = (job.qualityDiagnostics || {}) as Record<string, any>;
+      const qgResult = this.qualityGate.validate({
+        tenantId: orgId,
+        projectId,
+        crawlJobId: jobId,
+        targetDomain: requestedDomain,
+        sectionScores: {
+          snapshot: scoreResult.overallScore,
+          executive: scoreResult.overallScore,
+          dashboard: scoreResult.overallScore,
+        },
+        scoreBreakdown: {
+          score: scoreResult.overallScore,
+          status: scoreResult.status,
+          weights: scoreResult.weights,
+          scoredCounts: {
+            CRITICAL: scoreResult.counts.scoredCritical,
+            HIGH: scoreResult.counts.scoredHigh,
+            MEDIUM: scoreResult.counts.scoredMedium,
+            LOW: scoreResult.counts.scoredLow,
+          },
+          totalScoredFindings: scoreResult.counts.totalScoredFindings,
+        },
+        reconciliation: {
+          discovered: reconciliation.discoveredUrls,
+          attempted: reconciliation.attemptedUrls,
+          unattempted: reconciliation.unattemptedUrls,
+          successful: successful2xx,
+          redirected: redirected3xx,
+          blocked: blockedOrRefused,
+          errored: httpError4xx5xx,
+          unreachable: unreachableTransport,
+        },
+        findings: issues.slice(0, 500).map((i: any) => ({
+          ruleId: i.issueType,
+          severity: i.severity,
+          confidence: i.confidence || 'CONFIRMED',
+          scoringEligible: getSeoRuleDefinition(i.issueType)?.scoring_eligibility ?? true,
+          affectedUrls: i.affectedUrl ? [i.affectedUrl] : [],
+          affectedCount: 1,
+          evidence: i.evidence || null,
+        })),
+        recommendations: [],
+        integrationStatus: {
+          searchConsoleState: integrationSnapshot?.searchConsole?.state ?? 'NOT_CONNECTED',
+          analyticsState: integrationSnapshot?.analytics?.state ?? 'NOT_CONNECTED',
+        },
+        existingFeatures: businessProfile?.existingFeatures as any,
+        sectionSnapshotIds: { snapshot: jobId, executive: jobId, dashboard: jobId },
+        narrativeText: scoreResult.disclaimer,
+        limitationsDisclosed: [
+          ...(scoreResult.withheldReason ? [scoreResult.withheldReason] : []),
+          ...(integrationSnapshot?.reportingConstraints || []),
+        ],
+      });
+
+      const snapshot = await this.createImmutableSnapshot({
+        tenant_id: orgId,
+        user_id: null,
+        project_id: projectId,
+        crawl_run_id: jobId,
+        requested_domain: requestedDomain,
+        final_domain: finalHost,
+        crawl_started_at: job.startedAt ? job.startedAt.toISOString() : null,
+        crawl_completed_at: job.finishedAt ? job.finishedAt.toISOString() : new Date().toISOString(),
+        crawler_version: REIGEL_CRAWLER_VERSION,
+        rules_version: REIGEL_RULES_VERSION,
+        scoring_version: REIGEL_SCORING_VERSION,
+        AI_model_version: null,
+        report_version: REIGEL_REPORT_VERSION,
+        device_type: 'desktop',
+        user_agent: REIGEL_CRAWLER_UA,
+        geographic_region: businessProfile?.headquartersLocation ?? null,
+        language: businessProfile?.languages?.[0] ?? null,
+        crawl_depth_limit: job.depthLimit,
+        page_limit: job.pageLimit ?? null,
+        crawl_configuration: { concurrency: job.concurrency, depthLimit: job.depthLimit, pageLimit: job.pageLimit },
+        rendering_configuration: { renderMode: qd?.crawlerIdentity?.renderMode ?? 'hybrid_static_and_playwright' },
+        integration_status: {
+          searchConsole: (integrationSnapshot?.searchConsole ?? { state: 'NOT_CONNECTED' }) as Record<string, unknown>,
+          analytics4: (integrationSnapshot?.analytics ?? { state: 'NOT_CONNECTED' }) as Record<string, unknown>,
+        },
+        crawl_coverage: {
+          discoveredUrls: reconciliation.discoveredUrls,
+          attemptedUrls: reconciliation.attemptedUrls,
+          unattemptedUrls: reconciliation.unattemptedUrls,
+          coverageRatio: scoreResult.crawlCoverageRatio,
+        },
+        business_profile: (businessProfile ?? null) as Record<string, unknown> | null,
+        evidence_records: pages.slice(0, 200).map((p: any) => ({
+          url: p.url,
+          statusCode: p.statusCode,
+          indexability: p.indexability,
+          pageIntent: p.pageIntent ?? null,
+          jsDependencyClass: p.jsDependencyClass ?? null,
+        })),
+        issue_records: issues.slice(0, 1000).map((i: any) => ({
+          ruleId: i.issueType,
+          severity: i.severity,
+          confidence: i.confidence,
+          affectedUrl: i.affectedUrl,
+          fingerprint: i.fingerprint,
+        })),
+        root_causes: scoreResult.rootCauseGroups as unknown as Array<Record<string, unknown>>,
+        score_breakdown: {
+          score: scoreResult.overallScore,
+          status: scoreResult.status,
+          gradeLabel: scoreResult.gradeLabel,
+          subscores: scoreResult.subscores,
+          eligiblePagesCount: scoreResult.eligiblePagesCount,
+          excludedPagesCount: scoreResult.excludedPagesCount,
+          penaltyByRule: scoreResult.penaltyByRule,
+          exclusions: scoreResult.exclusions.slice(0, 200),
+          scoringVersion: scoreResult.scoringVersion,
+        },
+        reconciliation,
+        quality_gate: qgResult,
+      });
+
+      this.logger.log(
+        `[JOB ${jobId}] Immutable AuditSnapshot locked (${snapshot.snapshotId ?? jobId}, UnifiedScore=${scoreResult.overallScore ?? 'WITHHELD'}, QualityGate=${qgResult.status}).`,
+      );
+      return snapshot;
+    } catch (err) {
+      this.logger.warn(`[JOB ${jobId}] Failed to capture AuditSnapshot: ${(err as Error).message}`);
+      return null;
+    }
+  }
 
   computeContentHash(payload: unknown): string {
     return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
