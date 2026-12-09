@@ -1260,8 +1260,13 @@ model ProjectBusinessProfile {
   /// Who they sell to, in the operator's own words.
   targetAudience  String?
   /// ai | heuristic — how the profile was produced.
-  source          String   @default("heuristic")
-  detectedAt      DateTime @default(now())
+  source                String   @default("heuristic")
+  /// Audit V2: 8-class business taxonomy & CMS platform detection (nullable, backward-compatible).
+  businessTypeV2        String?
+  platformDetected      String?
+  userOverrideType      String?
+  classificationSignals Json?
+  detectedAt            DateTime @default(now())
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -4885,4 +4890,37 @@ model BacklinkOutreachItem {
 
   @@unique([projectId, sourceUrl])
   @@index([projectId, status])
+}
+
+/// Audit V2: Deterministic cache of verified Solution Cards keyed by (checkId, platform, businessType, rulesVersion).
+model SolutionCardCache {
+  id           String   @id @default(uuid())
+  checkId      String
+  platform     String
+  businessType String
+  rulesVersion String   @default("2.0.0")
+  cardJson     Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([checkId, platform, businessType, rulesVersion])
+  @@index([checkId])
+}
+
+/// Audit V2: Operator feedback ("not_applicable" / "wrong_finding") feeding golden regression fixtures.
+model AuditFindingFeedback {
+  id           String   @id @default(uuid())
+  projectId    String
+  crawlJobId   String?
+  issueType    String
+  affectedUrl  String?
+  feedbackKind String
+  businessType String?
+  platform     String?
+  reason       String?
+  createdBy    String?
+  createdAt    DateTime @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([issueType, feedbackKind])
 }

@@ -1025,6 +1025,25 @@ export const api = {
   downloadAuditReportPdf: (projectId: string) =>
     postPdf(`/api/projects/${encodeURIComponent(projectId)}/audit-report/pdf`, {}),
 
+  auditV2: {
+    profile: (projectId: string) =>
+      get<{ auditV2Enabled: boolean; rulesVersion: string; classification: any }>(`/api/projects/${projectId}/audit-v2/profile`),
+    overrideProfile: (projectId: string, businessType: string | null) =>
+      post<{ auditV2Enabled: boolean; classification: any }>(`/api/projects/${projectId}/audit-v2/profile/override`, { businessType }),
+    report: (projectId: string, role?: "owner" | "marketer" | "developer") =>
+      get<any>(`/api/projects/${projectId}/audit-v2/report${role ? `?role=${role}` : ""}`),
+    reauditDiff: (projectId: string) =>
+      get<{ fixed: any[]; stillBroken: any[]; newIssues: any[] }>(`/api/projects/${projectId}/audit-v2/reaudit-diff`),
+    tickets: (projectId: string, format: "jira" | "linear" | "github") =>
+      get<{ format: string; tickets: Array<{ issue_id: string; title: string; body: string }> }>(
+        `/api/projects/${projectId}/audit-v2/tickets?format=${format}`,
+      ),
+    submitFeedback: (
+      projectId: string,
+      body: { issueType: string; affectedUrl?: string; feedbackKind: "not_applicable" | "wrong_finding"; businessType?: string; reason?: string },
+    ) => post(`/api/projects/${projectId}/audit-v2/feedback`, body),
+  },
+
   /** The most recently generated competitor report, so it survives a reload. */
   getLatestCompetitorReport: (projectId: string) =>
     get<CompetitorIntelReport | null>(`/api/projects/${projectId}/action-engine/competitor-report/latest`),
