@@ -302,7 +302,8 @@ describe('groundAuditAnalysis', () => {
     expect(result.summary).toContain('7 pages');
     expect(utilityFix.steps.join(' ')).toContain('Keep https://milquufresh.in/cart excluded');
     expect(utilityFix.steps.join(' ')).not.toContain('Remove the Disallow rule');
-    expect(productFix.steps.join(' ')).toContain('[CONFIRM current stock status]');
+    expect(productFix.steps.join(' ')).toContain('confirmed current stock status');
+    expect(productFix.steps.join(' ')).not.toContain('[CONFIRM');
     expect(JSON.stringify(result)).not.toContain('₹90');
     expect(JSON.stringify(result)).toContain('PROPOSED EXPANSION ONLY');
     expect(JSON.stringify(result)).toContain('confirm service coverage with the owner');

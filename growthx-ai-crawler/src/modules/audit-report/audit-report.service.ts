@@ -29,6 +29,8 @@ import { normalizeUrl } from '../crawler/url/url-normalizer';
 import { clusterUrlsByTemplate, TemplateCluster } from '../issues/template-cluster.util';
 import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
 import { guardExistingContentRecommendation } from '../audit-v2/milquufresh-guards.util';
+import { BusinessClassifierService } from '../audit-v2/business-classifier.service';
+import { ApplicabilityGateService } from '../audit-v2/applicability-gate.service';
 
 /** Problems sent to the model and listed in the report, most harmful first. */
 const GROUPS_KEPT = 25;
@@ -92,6 +94,14 @@ export interface AuditFacts {
   } | null;
   /** Prominent audit scope, crawler identity, and data-source connection status. */
   scope?: AuditScopeMetadata;
+  /** Classified business type & CMS platform used to filter out irrelevant recommendations. */
+  businessProfile?: {
+    businessType: string;
+    platform: string;
+    confidence: string;
+  } | null;
+  /** Checks explicitly excluded because they do not apply to this business model. */
+  notApplicableChecks?: Array<{ checkId: string; reason: string }>;
   /** Reconciled population accounting from the exact single crawl run. */
   reconciliation?: CrawlPopulationReconciliation | null;
   /** Transparent health score calculation (weights, denominator, exclusions, or suppression reason). */
@@ -295,6 +305,8 @@ export class AuditReportService {
     private readonly router: MultiAiRouterService,
     @Optional() private readonly contentIdeas?: ContentIdeasService,
     @Optional() private readonly reportContext?: UnifiedReportContextService,
+    @Optional() private readonly businessClassifier?: BusinessClassifierService,
+    @Optional() private readonly applicabilityGate?: ApplicabilityGateService,
   ) {}
 
   async gatherFacts(projectId: string): Promise<AuditFacts> {
@@ -554,7 +566,12 @@ export class AuditReportService {
         ? 'INSUFFICIENT_DATA'
         : 'SCORED';
 
-    const problems: AuditProblem[] = groupList.groups.slice(0, GROUPS_KEPT).map((g) => {
+    const notApplicableChecks: Array<{ checkId: string; reason: string }> = [];
+    const classification = this.businessClassifier
+      ? await this.businessClassifier.getOrDetectForProject(projectId).catch(() => null)
+      : null;
+
+    const rawProblems: AuditProblem[] = groupList.groups.slice(0, GROUPS_KEPT).map((g) => {
       const upperType = (g.issueType || '').toUpperCase();
       const fullFromRun = urlsByIssueType.get(upperType) ?? [];
       const mergedFullUrls = Array.from(new Set([...(g.sampleUrls || []), ...fullFromRun])).slice(
@@ -593,6 +610,35 @@ export class AuditReportService {
       };
     });
 
+    const problems: AuditProblem[] = [];
+    for (const p of rawProblems) {
+      if (this.applicabilityGate && classification) {
+        const hasVisiblePrice = Boolean(
+          businessContext?.catalogHighlights?.some((item) => Boolean(item.price)),
+        );
+        const gate = this.applicabilityGate.evaluate(p.issueType, {
+          businessType: classification.businessType,
+          visiblePriceOnPage: hasVisiblePrice,
+        });
+        if (gate.status === 'NOT_APPLICABLE') {
+          notApplicableChecks.push({
+            checkId: p.issueType,
+            reason: gate.notApplicableReason || `Not applicable to ${classification.businessType}`,
+          });
+          continue;
+        }
+        problems.push({
+          ...p,
+          title: gate.titleOverride ?? p.title,
+          severity: gate.severity,
+          why: gate.whyOverride ?? p.why,
+          action: gate.actionOverride ?? p.action,
+        });
+      } else {
+        problems.push(p);
+      }
+    }
+
     return {
       site: website
         ? {
@@ -605,6 +651,16 @@ export class AuditReportService {
           }
         : null,
       scope,
+      ...(classification
+        ? {
+            businessProfile: {
+              businessType: classification.businessType,
+              platform: classification.platform,
+              confidence: classification.confidence,
+            },
+          }
+        : {}),
+      ...(notApplicableChecks.length > 0 ? { notApplicableChecks } : {}),
       reconciliation,
       health,
       pages,
@@ -852,6 +908,12 @@ export function buildAuditPrompt(f: AuditFacts): string {
         `- Render Mode: ${s.renderMode} (${s.renderedPages} JS-rendered pages)`,
         `- Google Search Console: ${s.searchConsoleConnected ? 'CONNECTED' : 'NOT CONNECTED (Google indexing, rankings, and Googlebot crawl stats are UNMEASURED)'}`,
         `- Google Analytics 4: ${s.analyticsConnected ? 'CONNECTED' : 'NOT CONNECTED (traffic, bounce rates, and conversions are UNMEASURED)'}`,
+        ...(f.businessProfile
+          ? [`- Detected Business Profile: ${f.businessProfile.businessType} (platform: ${f.businessProfile.platform}, confidence: ${f.businessProfile.confidence}) — tailor all advice strictly to this business model; never suggest retail cart/price Offer schema to quote-only B2B, SaaS, local-service, or portfolio sites.`]
+          : []),
+        ...(f.notApplicableChecks?.length
+          ? [`- Excluded as non-applicable for this business type: ${f.notApplicableChecks.map((n) => `${n.checkId} (${n.reason})`).join('; ')}`]
+          : []),
       ].join('\n')
     : '';
 
@@ -1083,7 +1145,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
               value.toLocaleLowerCase().includes(item.name.toLocaleLowerCase()) &&
               item.price.replace(/\s+/g, '').toLocaleLowerCase() === normalizedPrice,
           );
-          return supportedForNamedProduct ? price : '[CONFIRM: exact current price]';
+          return supportedForNamedProduct ? price : 'confirm exact current price from catalog';
         })
         .replace(
           /(?:set|enter|mark|use)\s+(?:the\s+)?(?:stock(?:\s+status)?|availability)\s+(?:to|as)\s+["']?in stock["']?/gi,
@@ -1098,7 +1160,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       );
       const withGroundedStock = supportedInStockClaim
         ? groundedText
-        : groundedText.replace(/\bin stock\b/gi, '[CONFIRM current stock status]');
+        : groundedText.replace(/\bin stock\b/gi, 'confirm current availability');
       return expansionAreas.reduce((text, area) => {
         if (!area.trim()) return text;
         const escaped = area.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
