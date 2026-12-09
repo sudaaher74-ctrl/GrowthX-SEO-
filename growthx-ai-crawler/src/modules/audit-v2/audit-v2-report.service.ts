@@ -11,6 +11,7 @@ import {
 } from './gemini-card-pipeline.service';
 import { ApplicabilityResult, BusinessClassificationResult } from './audit-v2.types';
 import { ExecutiveRoadmapV2, SolutionCardV2 } from '../../../prompts/v1/schemas';
+import { CrawledPageSummary, guardExistingContentRecommendation, isUtilityRouteV2 } from './milquufresh-guards.util';
 
 export interface ReadyToUseTitleMeta {
   url: string;
@@ -208,6 +209,7 @@ export class AuditV2ReportService {
     rawIssues: Array<GroupedIssueInputV2 & { category: 'TECHNICAL' | 'CONTENT' | 'SCHEMA' | 'LINKS' | 'PERFORMANCE'; visiblePriceOnPage?: boolean }>;
     searchConsoleConnected: boolean;
     couldNotVerify: string[];
+    crawledPages?: CrawledPageSummary[];
   }): Promise<AuditV2ReportPayload> {
     const applicableIssues: Array<GroupedIssueInputV2 & { category: 'TECHNICAL' | 'CONTENT' | 'SCHEMA' | 'LINKS' | 'PERFORMANCE' }> = [];
     const notApplicable: ApplicabilityResult[] = [];
@@ -269,11 +271,20 @@ export class AuditV2ReportService {
         note: input.searchConsoleConnected
           ? 'Search Console connected — validate opportunities against live impressions and clicks.'
           : 'Illustrative ideas only — Search Console is not connected; search volume and rankings are not measured.',
-        keywordIdeas: input.siteFacts.products.slice(0, 5).map((prod) => ({
-          phrase: `${prod.toLowerCase()} ${input.classification.businessType === 'b2b_quote' ? 'manufacturer supplier' : 'buy online'}`,
-          rationale: `Derived from observed offering "${prod}" on ${input.siteFacts.domain}.`,
-          illustrative: !input.searchConsoleConnected,
-        })),
+        keywordIdeas: input.siteFacts.products.slice(0, 5).map((prod) => {
+          const phrase = `${prod.toLowerCase()} ${input.classification.businessType === 'b2b_quote' ? 'manufacturer supplier' : 'buy online'}`;
+          const check = input.crawledPages?.length
+            ? guardExistingContentRecommendation(phrase, input.crawledPages)
+            : null;
+          return {
+            phrase,
+            rationale:
+              check?.action === 'IMPROVE_EXISTING' && check.matchedUrl
+                ? `Existing page already covers this topic (${check.matchedUrl}) — improve that page rather than creating a new one.`
+                : `Derived from observed offering "${prod}" on ${input.siteFacts.domain}.`,
+            illustrative: !input.searchConsoleConnected,
+          };
+        }),
       },
       notApplicable,
       couldNotVerify: input.couldNotVerify,
@@ -324,13 +335,22 @@ export class AuditV2ReportService {
         })
       : null;
 
-    const openIssues = job
-      ? await this.prisma.issue.findMany({
-          where: { crawlJobId: job.id, status: 'OPEN' },
-          select: { issueType: true, category: true, severity: true, affectedUrl: true, evidence: true },
-          take: 500,
-        })
-      : [];
+    const [openIssues, crawledPages] = job
+      ? await Promise.all([
+          this.prisma.issue.findMany({
+            where: { crawlJobId: job.id, status: 'OPEN' },
+            select: { issueType: true, category: true, severity: true, affectedUrl: true, evidence: true },
+            take: 500,
+          }),
+          typeof this.prisma.page?.findMany === 'function'
+            ? this.prisma.page.findMany({
+                where: { crawlJobId: job.id, statusCode: 200 },
+                select: { url: true, title: true, h1: true },
+                take: 200,
+              })
+            : Promise.resolve([]),
+        ])
+      : [[], []];
 
     const byType = new Map<
       string,
@@ -342,6 +362,7 @@ export class AuditV2ReportService {
       }
     >();
     for (const iss of openIssues) {
+      if (iss.affectedUrl && isUtilityRouteV2(iss.affectedUrl)) continue;
       const key = iss.issueType.toUpperCase();
       const entry = byType.get(key) ?? {
         category: (iss.category as any) || 'TECHNICAL',
@@ -389,6 +410,7 @@ export class AuditV2ReportService {
       rawIssues,
       searchConsoleConnected: gscCount > 0,
       couldNotVerify: gscCount > 0 ? [] : ['Google Search Console is not connected — indexing, impressions, and rankings were not verified.'],
+      crawledPages,
     });
   }
 }
