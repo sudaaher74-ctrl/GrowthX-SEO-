@@ -28,6 +28,7 @@ import { DEFAULT_CHROME_UA } from '../crawler/fetch/browser-pool.service';
 import { normalizeUrl } from '../crawler/url/url-normalizer';
 import { clusterUrlsByTemplate, TemplateCluster } from '../issues/template-cluster.util';
 import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
+import { guardExistingContentRecommendation } from '../audit-v2/milquufresh-guards.util';
 
 /** Problems sent to the model and listed in the report, most harmful first. */
 const GROUPS_KEPT = 25;
@@ -623,10 +624,11 @@ export class AuditReportService {
     if (!facts.site?.crawledAt) {
       report = { ...base, analysis: null, model: null, analysisError: "Your website hasn't been read yet. Run the audit first.", ideas: null, ideasError: null };
     } else {
-      const [analysis, ideas] = await Promise.all([
+      const [analysis, rawIdeas] = await Promise.all([
         this.analyse(facts, projectId, organizationId),
         this.contentIdeas ? this.contentIdeas.forReport(projectId, organizationId) : { ideas: null, ideasError: null },
       ]);
+      const ideas = await this.guardIdeasAgainstExistingPages(projectId, rawIdeas);
       report = { ...base, ...analysis, ...ideas };
     }
     return { ...report, snapshotId: await this.store(projectId, report) };
@@ -756,6 +758,47 @@ export class AuditReportService {
       buffer,
       filename: `website-audit-blueprint-${domain}-${report.generatedAt.slice(0, 10)}.pdf`,
     };
+  }
+
+  private async guardIdeasAgainstExistingPages(
+    projectId: string,
+    ideasResult: { ideas: ContentIdeas | null; ideasError: string | null },
+  ): Promise<{ ideas: ContentIdeas | null; ideasError: string | null }> {
+    if (!ideasResult.ideas || typeof this.prisma.page?.findMany !== 'function') return ideasResult;
+    try {
+      const website = await this.prisma.website?.findFirst({
+        where: { projectId },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (!website) return ideasResult;
+      const job = await this.prisma.crawlJob?.findFirst({
+        where: { websiteId: website.id, status: 'COMPLETED' },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      if (!job) return ideasResult;
+      const crawledPages = await this.prisma.page.findMany({
+        where: { crawlJobId: job.id, statusCode: 200 },
+        take: 150,
+        select: { url: true, title: true, h1: true },
+      });
+      if (!crawledPages.length) return ideasResult;
+
+      const blogIdeas = (ideasResult.ideas.blogIdeas ?? []).map((b) => {
+        const check = guardExistingContentRecommendation(`${b.title} ${b.keyword}`, crawledPages);
+        if (check.action === 'IMPROVE_EXISTING' && check.matchedUrl) {
+          return {
+            ...b,
+            title: `Improve existing page: ${b.title} (${check.matchedUrl})`,
+          };
+        }
+        return b;
+      });
+      return { ...ideasResult, ideas: { ...ideasResult.ideas, blogIdeas } };
+    } catch {
+      return ideasResult;
+    }
   }
 
   private async store(projectId: string, report: WebsiteAuditReport): Promise<string | null> {
@@ -1009,8 +1052,11 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     };
   });
 
-  // Ensure explicit data-gap disclosures when GSC/GA4 are not connected
-  const dataGaps = [...analysis.dataGaps];
+  // Ensure explicit data-gap disclosures when GSC/GA4 are not connected, and strip false "not connected" claims when connected
+  let dataGaps = [...analysis.dataGaps];
+  if (facts.scope && gscConnected) {
+    dataGaps = dataGaps.filter((d) => !/search console is not (connected|integrated)/i.test(d));
+  }
   if (facts.scope && !gscConnected && !dataGaps.some((d) => /search console/i.test(d))) {
     dataGaps.unshift(
       'Google Search Console is not connected — verified Googlebot crawl stats, actual Google indexing status, search impressions, and rankings were not measured.',
