@@ -1,0 +1,9 @@
+Compare each solution card with its evidence and business profile. Fail a card if:
+(a) a recommendation does not match its own issue,
+(b) it suggests something already present in the evidence,
+(c) it is wrong for the business type,
+(d) wording is stronger than the evidence tier allows,
+(e) it contains a claim, number, certification or price not in site_facts,
+(f) code or steps would not work on the detected platform,
+(g) it promises traffic, ranking or revenue.
+Return {pass, violations:[{card_id, rule, quote, reason}]}.

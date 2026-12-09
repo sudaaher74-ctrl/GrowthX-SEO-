@@ -51,25 +51,25 @@ export interface TokenRates {
 export type TokensOverview =
   | { enabled: false; mode: "off" }
   | {
-      enabled: true;
-      /** `shadow` counts usage but never blocks anything. */
-      mode: "enforce" | "shadow";
-      organizationId: string;
-      /** Everything spendable now: the monthly allowance left plus bonus tokens. */
-      available: number;
-      bonus: number;
-      allowance: {
-        remaining: number;
-        /** What this month's allowance was when it was granted: the "of" in "remaining of granted". */
-        granted: number;
-        /** What the next month will grant; differs from `granted` if the figure was changed mid-month. */
-        monthly: number;
-        periodStart: string;
-        periodEnd: string;
-      };
-      usage: { since: string; totalTokens: number; lines: TokenUsageLine[] };
-      rates: TokenRates;
+    enabled: true;
+    /** `shadow` counts usage but never blocks anything. */
+    mode: "enforce" | "shadow";
+    organizationId: string;
+    /** Everything spendable now: the monthly allowance left plus bonus tokens. */
+    available: number;
+    bonus: number;
+    allowance: {
+      remaining: number;
+      /** What this month's allowance was when it was granted: the "of" in "remaining of granted". */
+      granted: number;
+      /** What the next month will grant; differs from `granted` if the figure was changed mid-month. */
+      monthly: number;
+      periodStart: string;
+      periodEnd: string;
     };
+    usage: { since: string; totalTokens: number; lines: TokenUsageLine[] };
+    rates: TokenRates;
+  };
 
 export type TokenTransactionKind = "ALLOWANCE" | "EXPIRY" | "GRANT" | "ADJUSTMENT" | "SPEND" | "REFUND";
 
@@ -782,7 +782,7 @@ export interface CrawlHistoryPoint {
   issuesFound: number;
   startedAt: string | null;
   finishedAt: string | null;
-  performance?: {pagesMeasured:number;lcpMs:number|null;inpMs:number|null;clsScore:number|null;performanceScore:number|null};
+  performance?: { pagesMeasured: number; lcpMs: number | null; inpMs: number | null; clsScore: number | null; performanceScore: number | null };
 }
 
 export interface CrawlPage {
@@ -1082,17 +1082,17 @@ export interface GrowthOpportunity {
   updatedAt?: string | null;
   status: "OPEN" | "ACTIONED" | "DISMISSED" | "RESOLVED";
   lifecycle?:
-    | "DETECTED"
-    | "QUEUED"
-    | "SNOOZED"
-    | "DISMISSED"
-    | "APPROVED"
-    | "APPLYING"
-    | "VERIFYING"
-    | "VERIFIED"
-    | "MEASURED"
-    | "FAILED"
-    | "RESOLVED";
+  | "DETECTED"
+  | "QUEUED"
+  | "SNOOZED"
+  | "DISMISSED"
+  | "APPROVED"
+  | "APPLYING"
+  | "VERIFYING"
+  | "VERIFIED"
+  | "MEASURED"
+  | "FAILED"
+  | "RESOLVED";
   snoozeUntil?: string | null;
   dismissReason?: string | null;
   lastTransitionAt?: string;
@@ -1354,26 +1354,26 @@ export interface GoogleKeywordMovement {
   /** Null when no earlier period is stored, so nothing can be called new or rising. */
   new: { query: string; clicks: number; impressions: number; position: number }[] | null;
   rising:
-    | {
-        query: string;
-        clicks: number;
-        previousClicks: number;
-        clicksChange: number;
-        clicksChangePct: number | null;
-        position: number;
-        previousPosition: number;
-        movement: number;
-      }[]
-    | null;
+  | {
+    query: string;
+    clicks: number;
+    previousClicks: number;
+    clicksChange: number;
+    clicksChangePct: number | null;
+    position: number;
+    previousPosition: number;
+    movement: number;
+  }[]
+  | null;
   /** Null when the query-by-page data has not been fetched. */
   cannibalization:
-    | {
-        query: string;
-        impressions: number;
-        clicks: number;
-        pages: { page: string; clicks: number; impressions: number; position: number; share: number }[];
-      }[]
-    | null;
+  | {
+    query: string;
+    impressions: number;
+    clicks: number;
+    pages: { page: string; clicks: number; impressions: number; position: number; share: number }[];
+  }[]
+  | null;
   rules: {
     minImpressions: number;
     risingMinExtraClicks: number;
@@ -3124,12 +3124,12 @@ export interface CrawlerVsGooglebotRow {
   } | null;
   canonicalMatch: boolean | null;
   comparisonVerdict:
-    | "GOOGLE_INDEXED_REIGEL_BLOCKED"
-    | "BOTH_BLOCKED"
-    | "REIGEL_BLOCKED_UNVERIFIED"
-    | "CANONICAL_MISMATCH"
-    | "ALIGNED"
-    | "UNINSPECTED";
+  | "GOOGLE_INDEXED_REIGEL_BLOCKED"
+  | "BOTH_BLOCKED"
+  | "REIGEL_BLOCKED_UNVERIFIED"
+  | "CANONICAL_MISMATCH"
+  | "ALIGNED"
+  | "UNINSPECTED";
 }
 
 export interface CrawlerVsGooglebotReport {
@@ -3548,37 +3548,37 @@ export interface GbpFixProposal extends GbpFixSuggestion {
  */
 export type AivaUiPayload =
   | {
-      type: "crawl_status";
-      domain: string;
-      status: string;
-      pagesCrawled: number;
-      issuesFound: number;
-      errorMessage?: string | null;
-    }
+    type: "crawl_status";
+    domain: string;
+    status: string;
+    pagesCrawled: number;
+    issuesFound: number;
+    errorMessage?: string | null;
+  }
   | { type: "competitor_list"; competitors: Array<{ domain: string; label?: string | null }> }
   | {
-      type: "audit_summary";
-      domain: string;
-      pagesCrawled: number;
-      totalIssues: number;
-      criticalCount: number;
-      highCount: number;
-    }
+    type: "audit_summary";
+    domain: string;
+    pagesCrawled: number;
+    totalIssues: number;
+    criticalCount: number;
+    highCount: number;
+  }
   | {
-      type: "gap_insights";
-      // Shape fixed by the JSON schema seo-competitors.service.ts asks the
-      // model for: a prose paragraph plus exactly three content ideas.
-      insights: string;
-      recommendedContent: Array<{ title: string; type: string; targetKeyword: string }>;
-      missingKeywords: string[];
-    }
+    type: "gap_insights";
+    // Shape fixed by the JSON schema seo-competitors.service.ts asks the
+    // model for: a prose paragraph plus exactly three content ideas.
+    insights: string;
+    recommendedContent: Array<{ title: string; type: string; targetKeyword: string }>;
+    missingKeywords: string[];
+  }
   | {
-      // `contentPillars` and `campaignIdeas` are Json columns, so only the
-      // fields the panel reads are claimed here.
-      type: "seo_strategy";
-      pillars: Array<{ name: string; description: string }>;
-      campaigns: Array<{ name: string; rationale: string }>;
-    }
+    // `contentPillars` and `campaignIdeas` are Json columns, so only the
+    // fields the panel reads are claimed here.
+    type: "seo_strategy";
+    pillars: Array<{ name: string; description: string }>;
+    campaigns: Array<{ name: string; rationale: string }>;
+  }
   | { type: "blog_ideas"; topic: string; items: string[] }
   | { type: "meta_tags"; targetUrl: string; title: string; description: string }
   | { type: "competitor_scrape_result"; url: string; target: string; extractedData: string }

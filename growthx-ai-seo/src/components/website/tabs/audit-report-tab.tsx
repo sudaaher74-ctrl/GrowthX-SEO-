@@ -12,6 +12,7 @@ import { openPrintHtmlWindow, triggerBlobDownload } from "@/lib/executive-pdf-ch
 import { ContentIdeasPanels } from "@/components/content/content-ideas-panels";
 import { ImplementationHandoffPanel } from "@/components/reports/implementation-handoff-panel";
 import { BusinessContextStrip, ReportPlaybookSections } from "@/components/reports/report-playbook-sections";
+import { AuditV2Panel } from "@/components/website/audit-v2-panel";
 import { buildAuditImplementationSpecs } from "@/lib/implementation-specs";
 import { useWorkspace, useWhiteLabel } from "@/hooks/use-growthx";
 import { useSubscription } from "@/lib/subscription-engine";
@@ -130,6 +131,8 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
           </div>
         )}
       </Panel>
+
+      <AuditV2Panel projectId={projectId} />
 
       {data && (() => {
         const healthSuppressed = data.facts.health?.status === "INSUFFICIENT_DATA" || data.facts.site?.healthScore == null;

@@ -49,6 +49,7 @@ import { VoiceAgentModule } from './modules/voice-agent/voice-agent.module';
 import { RivalSnapshotsModule } from './modules/rival-snapshots/rival-snapshots.module';
 import { AutopilotModule } from './modules/autopilot/autopilot.module';
 import { AuditReportModule } from './modules/audit-report/audit-report.module';
+import { AuditV2Module } from './modules/audit-v2/audit-v2.module';
 import { MonthlyReportsModule } from './modules/monthly-reports/monthly-reports.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { CompetitorActionEngineModule } from './modules/competitor-action-engine/competitor-action-engine.module';
@@ -137,6 +138,7 @@ import { CsrfGuard } from './modules/auth/csrf.guard';
     RivalSnapshotsModule,
     AutopilotModule,
     AuditReportModule,
+    AuditV2Module,
     MonthlyReportsModule,
     WebhooksModule,
     SavedPlansModule,
