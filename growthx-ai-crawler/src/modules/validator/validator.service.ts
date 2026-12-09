@@ -1,4 +1,4 @@
-import { publicAxios } from '../security/ssrf';
+import { assertPublicUrl, publicAxios, safeLookup } from '../security/ssrf';
 import { Injectable, Logger } from '@nestjs/common';
 import * as tls from 'tls';
 import * as url from 'url';
@@ -29,6 +29,8 @@ export class ValidatorService {
     if (!formattedUrl.startsWith('http://') && !formattedUrl.startsWith('https://')) {
       formattedUrl = `https://${formattedUrl}`;
     }
+
+    assertPublicUrl(formattedUrl);
 
     const parsedUrl = url.parse(formattedUrl);
     const hostname = parsedUrl.hostname || targetDomainOrUrl;
@@ -91,8 +93,17 @@ export class ValidatorService {
    * Inspects SSL/TLS certificate via raw socket connection
    */
   private checkSslCertificate(hostname: string, port: number = 443): Promise<{ valid: boolean; expiryDate?: Date }> {
+    assertPublicUrl(`https://${hostname}:${port}`);
     return new Promise((resolve, reject) => {
-      const socket = tls.connect(port, hostname, { servername: hostname, rejectUnauthorized: false }, () => {
+      const socket = tls.connect(
+        {
+          host: hostname,
+          port,
+          servername: hostname,
+          rejectUnauthorized: false,
+          lookup: safeLookup as any,
+        },
+        () => {
         try {
           const cert = socket.getPeerCertificate();
           if (!cert || !cert.valid_to) {

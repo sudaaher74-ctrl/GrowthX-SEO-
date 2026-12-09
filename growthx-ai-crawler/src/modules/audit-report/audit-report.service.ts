@@ -1,7 +1,9 @@
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
+import { wrapUntrustedContent } from '../security/ai-sanitizer.util';
+import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { IssueCountService } from '../issues/issue-count.service';
 import { IssueGroupService } from '../issues/issue-group.service';
 import { ContentIdeas, ContentIdeasService } from '../content-ideas/content-ideas.service';
@@ -144,6 +146,8 @@ export interface AuditFacts {
 export type Priority = 'high' | 'medium' | 'low';
 
 export interface AuditFix {
+  /** Authoritative rule/issueType identifier this fix strictly binds to (never cross-matched by fuzzy text). */
+  issueType?: string;
   title: string;
   priority: Priority;
   whatIsWrong: string;
@@ -256,7 +260,9 @@ export function normaliseAuditAnalysis(raw: unknown): AuditAnalysis {
     const effort = str(f?.effort).toLowerCase();
     const who = str(f?.whoCanFix).toLowerCase();
     const prereqs = strList(f?.prerequisites);
+    const issueType = str(f?.issueType).toUpperCase() || undefined;
     return {
+      ...(issueType ? { issueType } : {}),
       title: str(f?.title, 'Untitled problem'),
       priority: p === 'critical' ? 'high' : (PRIORITIES as string[]).includes(p) ? (p as Priority) : 'medium',
       whatIsWrong: str(f?.whatIsWrong),
@@ -313,7 +319,10 @@ export class AuditReportService {
     const [project, counts, groupList, businessContext, gscCount, ga4Count] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: projectId },
-        select: { name: true, websites: { select: { id: true, domain: true }, take: 1 } },
+        select: {
+          name: true,
+          websites: { where: OWN_OR_CLAIM_SCOPE_WHERE, orderBy: { createdAt: 'asc' }, select: { id: true, domain: true }, take: 1 },
+        },
       }),
       this.counts.countsForProject(projectId),
       this.groups.groupsForProject(projectId, { limit: 200 }),
@@ -619,6 +628,7 @@ export class AuditReportService {
         const gate = this.applicabilityGate.evaluate(p.issueType, {
           businessType: classification.businessType,
           visiblePriceOnPage: hasVisiblePrice,
+          originalSeverity: p.severity,
         });
         if (gate.status === 'NOT_APPLICABLE') {
           notApplicableChecks.push({
@@ -673,6 +683,13 @@ export class AuditReportService {
   }
 
   async generate(projectId: string, organizationId?: string): Promise<WebsiteAuditReport> {
+    if (organizationId && typeof this.prisma.project?.findFirst === 'function') {
+      const owned = await this.prisma.project.findFirst({
+        where: { id: projectId, organizationId },
+        select: { id: true },
+      });
+      if (!owned) throw new ForbiddenException('Project not accessible in current organization.');
+    }
     const facts = await this.gatherFacts(projectId);
     const base = { generatedAt: new Date().toISOString(), facts };
     let report: WebsiteAuditReport;
@@ -823,7 +840,7 @@ export class AuditReportService {
     if (!ideasResult.ideas || typeof this.prisma.page?.findMany !== 'function') return ideasResult;
     try {
       const website = await this.prisma.website?.findFirst({
-        where: { projectId },
+        where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE },
         orderBy: { createdAt: 'asc' },
         select: { id: true },
       });
@@ -887,7 +904,7 @@ export function buildAuditPrompt(f: AuditFacts): string {
     ? f.problems
         .map(
           (x, i) =>
-            `${i + 1}. [${x.epistemicClass ?? 'OBSERVED'} · ${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. Evidence: ${x.evidence || 'not captured'}. e.g. ${x.exampleUrls.join(', ') || 'none'}`,
+            `${i + 1}. [rule_id=${x.issueType} · ${x.epistemicClass ?? 'OBSERVED'} · ${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. Evidence: ${x.evidence || 'not captured'}. e.g. ${x.exampleUrls.join(', ') || 'none'}`,
         )
         .join('\n')
     : 'No open problems.';
@@ -919,12 +936,22 @@ export function buildAuditPrompt(f: AuditFacts): string {
 
   const bizBlock = formatBusinessContextForPrompt(f.businessContext);
 
+  const untrustedEvidenceBlock = wrapUntrustedContent(
+    [
+      `WEBSITE\n${f.site ? `${f.site.name} (${f.site.domain}); read on ${f.site.crawledAt ?? 'never'}; ${scoreLine}` : 'Not set up.'}`,
+      scopeBlock,
+      bizBlock,
+      `PAGES (RECONCILED FROM SINGLE CRAWL RUN)\n${pages}`,
+      `PROBLEMS FOUND (most harmful first; SEO findings by severity: ${sev || 'none'}; separate crawl-access refusals/failures: ${f.crawlAccessIssuesCount ?? 0})\n${problems}${f.moreProblems ? `\n...and ${f.moreProblems} smaller problems not listed.` : ''}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+    'CRAWLED_SITE_AUDIT_FACTS',
+  );
+
   return `Write a complete, strictly evidence-grounded website audit report for a business owner who does not know SEO.
 
-WEBSITE
-${f.site ? `${f.site.name} (${f.site.domain}); read on ${f.site.crawledAt ?? 'never'}; ${scoreLine}` : 'Not set up.'}
-${scopeBlock}
-${bizBlock}
+${untrustedEvidenceBlock}
 
 BUSINESS FACT SAFETY & EPISTEMIC RULES
   - Treat fetch-refused URLs (HTTP 401/403/429) as an OBSERVED crawl outcome of Reigel Crawler ONLY, with an UNCONFIRMED cause.
@@ -933,13 +960,7 @@ BUSINESS FACT SAFETY & EPISTEMIC RULES
   - Catalog prices and stock statuses belong only to their named product and URL. Never invent prices or assert a product is in stock without exact data.
   - Service areas are only the explicitly configured profile areas and areas explicitly declared as areaServed. Label proposed expansion areas explicitly.
   - Never imply Google rankings, traffic drops, visitor bounce rates, or Google indexing status unless Search Console / Analytics are connected above.
-
-PAGES (RECONCILED FROM SINGLE CRAWL RUN)
-${pages}
-
-PROBLEMS FOUND (most harmful first; SEO findings by severity: ${sev || 'none'}; separate crawl-access refusals/failures: ${f.crawlAccessIssuesCount ?? 0})
-${problems}
-${f.moreProblems ? `\n...and ${f.moreProblems} smaller problems not listed.` : ''}
+  - Every fix MUST echo the exact "issueType" (rule_id) from PROBLEMS FOUND above. Never mix solutions across different rule IDs (e.g., never provide Product Offer schema steps for an internal linking / orphan page issue).
 
 Return JSON exactly in this shape:
 {
@@ -947,6 +968,7 @@ Return JSON exactly in this shape:
   "scoreExplained": "explain the health score calculation (or why it was suppressed for insufficient data) in 1-2 factual sentences",
   "fixes": [
     {
+      "issueType": "EXACT rule_id from PROBLEMS FOUND",
       "title": "the problem in plain words",
       "priority": "high|medium|low",
       "whatIsWrong": "directly observed evidence with the exact page count and an example address; clearly label any inferred cause as unconfirmed",
@@ -1050,14 +1072,19 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       };
     }
 
-    const relatedProblem = facts.problems.find(
-      (p) =>
-        fix.title === p.title ||
-        `${fix.title} ${fix.whatIsWrong}`.toLowerCase().includes(p.title.toLowerCase()) ||
-        (fix.pages === p.pages &&
-          /robots|google|index|search|crawl/i.test(`${fix.title} ${fix.whatIsWrong}`) &&
-          ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(p.issueType)),
-    );
+    // Strict rule-ID binding first; only fall back to exact title equality so
+    // an internal-linking/orphan fix on product pages can NEVER be hijacked by SCHEMA_PRODUCT_OFFERS.
+    const relatedProblem =
+      (fix.issueType
+        ? facts.problems.find((p) => p.issueType.toUpperCase() === fix.issueType!.toUpperCase())
+        : undefined) ??
+      facts.problems.find((p) => fix.title.trim().toLowerCase() === p.title.trim().toLowerCase()) ??
+      facts.problems.find(
+        (p) =>
+          fix.pages === p.pages &&
+          /robots|noindex|crawl\s*block/i.test(`${fix.title} ${fix.whatIsWrong}`) &&
+          ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(p.issueType),
+      );
     const utilityUrl = relatedProblem?.exampleUrls.find((url) =>
       /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(
         url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0],
@@ -1066,6 +1093,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     if (relatedProblem?.issueType === 'ROBOTS_TXT_BLOCKED' && !relatedProblem.evidence && !utilityUrl) {
       return {
         ...fix,
+        issueType: relatedProblem.issueType,
         epistemicClass: 'RECOMMENDED',
         whatIsWrong: 'This report did not capture the exact robots.txt directive or matching rule. The claimed block has not been verified.',
         whyItMatters: 'A robots.txt change should be based on the exact URL and directive so it does not expose private routes or affect unrelated pages.',
@@ -1079,6 +1107,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     if (relatedProblem && utilityUrl && ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(relatedProblem.issueType)) {
       return {
         ...fix,
+        issueType: relatedProblem.issueType,
         epistemicClass: 'RECOMMENDED',
         whatIsWrong: `The evidence is limited to the utility URL ${utilityUrl}. Cart, checkout, and account pages are normally excluded from search; this does not show that Googlebot is blocked site-wide. ${relatedProblem.evidence ? `Crawl evidence: ${relatedProblem.evidence}` : 'No site-wide blocking evidence was captured.'}`,
         whyItMatters: 'Keep transactional and private utility URLs out of search while checking public pages separately.',
@@ -1089,12 +1118,24 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
         ],
       };
     }
-    const problem = productOfferProblems.find(
-      (p) => fix.title === p.title || (fix.pages === p.pages && /product|price|stock|offer/i.test(`${fix.title} ${fix.whatIsWrong}`)),
-    );
+    // Only apply Product Offer guidance when this fix is strictly bound to SCHEMA_PRODUCT_OFFERS
+    // (never match internal-linking, orphan, thin-content, or other product-page issues!).
+    const isExplicitOfferFix =
+      relatedProblem?.issueType === 'SCHEMA_PRODUCT_OFFERS' ||
+      fix.issueType === 'SCHEMA_PRODUCT_OFFERS' ||
+      (!relatedProblem &&
+        productOfferProblems.length > 0 &&
+        !/\b(orphan|internal link|link graph|anchor|navigation|thin content|meta description|title tag|h1|canonical)\b/i.test(
+          `${fix.title} ${fix.whatIsWrong}`,
+        ) &&
+        productOfferProblems.some(
+          (p) => fix.title === p.title || (fix.pages === p.pages && /\b(schema|structured data|json-ld|offer|rich snippet)\b/i.test(`${fix.title} ${fix.whatIsWrong}`)),
+        ));
+    const problem = isExplicitOfferFix ? productOfferProblems[0] : undefined;
     if (problem) {
       return {
         ...fix,
+        issueType: 'SCHEMA_PRODUCT_OFFERS',
         epistemicClass: 'RECOMMENDED',
         steps: [
           'For each affected product page, add Offer structured data only after checking the exact current price shown on that page.',
@@ -1106,6 +1147,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     }
     return {
       ...fix,
+      ...(relatedProblem ? { issueType: relatedProblem.issueType } : {}),
       epistemicClass: 'RECOMMENDED',
       whatIsWrong: sanitizeGooglebotBlockClaim(fix.whatIsWrong),
       whyItMatters: sanitizeGooglebotBlockClaim(fix.whyItMatters),
@@ -1136,7 +1178,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     if (typeof value === 'string') {
       const safeGooglebot = sanitizeGooglebotBlockClaim(value);
       const groundedText = safeGooglebot
-        .replace(/(?:₹|\bINR\s*)\s*[\d,]+(?:\.\d{1,2})?/gi, (price) => {
+        .replace(/(?:₹|\$|€|£|\b(?:INR|USD|EUR|GBP)\s*)\s*[\d,]+(?:\.\d{1,2})?/gi, (price) => {
           const normalizedPrice = price.replace(/\s+/g, '').toLocaleLowerCase();
           const supportedForNamedProduct = knownCatalog.some(
             (item) =>

@@ -227,6 +227,25 @@ export class MonthlyReportsService {
       whiteLabel: this.buildWhiteLabel(project.organization),
     };
 
+    const alreadyLocked = await this.prisma.monthlyReportSnapshot.findUnique({
+      where: { projectId_month: { projectId, month } },
+    });
+    if (alreadyLocked?.isLocked) {
+      // Immutable once locked: return the existing frozen snapshot without silently overwriting historical metrics.
+      return {
+        id: alreadyLocked.id,
+        projectId: alreadyLocked.projectId,
+        month: alreadyLocked.month,
+        isLocked: alreadyLocked.isLocked,
+        lockedAt: alreadyLocked.lockedAt?.toISOString() ?? null,
+        agencyNotes: alreadyLocked.agencyNotes ?? '',
+        shareToken: alreadyLocked.shareToken,
+        shareExpiresAt: alreadyLocked.shareExpiresAt?.toISOString() ?? null,
+        payload: alreadyLocked.payload as unknown as MonthlyReportPayload,
+        updatedAt: alreadyLocked.updatedAt.toISOString(),
+      };
+    }
+
     const now = new Date();
     const row = await this.prisma.monthlyReportSnapshot.upsert({
       where: { projectId_month: { projectId, month } },
@@ -284,12 +303,15 @@ export class MonthlyReportsService {
       });
     }
 
-    const shareToken = existing?.shareToken || crypto.randomBytes(24).toString('base64url');
-    const days = input?.expiresInDays === undefined ? 30 : input.expiresInDays;
-    const shareExpiresAt =
-      days && Number.isFinite(days) && days > 0
-        ? new Date(Date.now() + Math.min(days, 365) * 24 * 60 * 60 * 1000)
-        : null;
+    const shareToken =
+      existing?.shareToken && existing.shareExpiresAt && new Date(existing.shareExpiresAt).getTime() > Date.now()
+        ? existing.shareToken
+        : crypto.randomBytes(24).toString('base64url');
+    // Mandatory finite expiry on all shared report URLs (1–365 days; default 30d). Never issue non-expiring links.
+    const requestedDays = typeof input?.expiresInDays === 'number' && Number.isFinite(input.expiresInDays) && input.expiresInDays > 0
+      ? Math.min(input.expiresInDays, 365)
+      : 30;
+    const shareExpiresAt = new Date(Date.now() + requestedDays * 24 * 60 * 60 * 1000);
 
     const updated = await this.prisma.monthlyReportSnapshot.update({
       where: { projectId_month: { projectId, month } },
@@ -364,30 +386,46 @@ export class MonthlyReportsService {
       ? (existing.payload as unknown as MonthlyReportPayload)
       : await this.captureServerPayload(organizationId, projectId, month);
 
-    const finalPayload: MonthlyReportPayload = {
-      ...basePayload,
-      ...(payloadOverride ?? {}),
-      domain: project.websites[0]?.domain || project.name,
-      month,
-      monthLabel: formatMonthLabel(month),
-      whiteLabel: this.buildWhiteLabel(project.organization),
-    };
-    const notes = notesOverride ?? existing?.agencyNotes ?? null;
+    const finalPayload: MonthlyReportPayload = existing?.isLocked
+      ? {
+          ...basePayload,
+          domain: project.websites[0]?.domain || project.name,
+          month,
+          monthLabel: formatMonthLabel(month),
+          whiteLabel: this.buildWhiteLabel(project.organization),
+        }
+      : {
+          ...basePayload,
+          ...(payloadOverride ?? {}),
+          domain: project.websites[0]?.domain || project.name,
+          month,
+          monthLabel: formatMonthLabel(month),
+          whiteLabel: this.buildWhiteLabel(project.organization),
+        };
+    const notes = existing?.isLocked ? (existing.agencyNotes ?? null) : (notesOverride ?? existing?.agencyNotes ?? null);
     const html = renderMonthlyReportHtml(finalPayload, notes);
 
     const { chromium } = await import('playwright');
+    const { handleBrowserPublicRoute } = await import('../security/ssrf');
     const browser = await chromium.launch({
       headless: true,
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
     try {
-      const page = await browser.newPage();
-      await page.setContent(html, { waitUntil: 'load' });
+      const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block', ignoreHTTPSErrors: false });
+      const page = await context.newPage();
+      await page.route('**/*', (route) => {
+        const reqUrl = route.request().url();
+        if (reqUrl.startsWith('data:') || reqUrl === 'about:blank') return route.continue();
+        return handleBrowserPublicRoute(route as any, { blockMedia: false, blockThirdPartyStylesheets: false, blockTrackers: true, timeoutMs: 8000 });
+      });
+      await page.setContent(html, { waitUntil: 'load', timeout: 15000 });
       const pdfBytes = await page.pdf({
         format: 'A4',
         printBackground: true,
         margin: { top: '14mm', bottom: '16mm', left: '12mm', right: '12mm' },
       });
+      await context.close().catch(() => undefined);
       const safeDomain = finalPayload.domain.replace(/[^a-z0-9.-]/gi, '-');
       return {
         buffer: Buffer.from(pdfBytes),

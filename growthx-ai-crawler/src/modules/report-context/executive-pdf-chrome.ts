@@ -7,6 +7,7 @@
  * and clean running A4 page numbers with zero `about:blank` browser chrome.
  */
 import type { BusinessContextSummary, ReportGrowthPlaybook } from './report-playbook.types';
+import { handleBrowserPublicRoute } from '../security/ssrf';
 
 export interface ExecutivePdfWhiteLabel {
   enabled: boolean;
@@ -428,8 +429,26 @@ export async function renderHtmlToPdfBuffer(
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
   });
   try {
-    const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'load' });
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      serviceWorkers: 'block',
+      ignoreHTTPSErrors: false,
+    });
+    const page = await context.newPage();
+    // Guard every external asset fetch (e.g. agency white-label logoUrl) against SSRF / private networks.
+    await page.route('**/*', (route) => {
+      const reqUrl = route.request().url();
+      if (reqUrl.startsWith('data:') || reqUrl === 'about:blank') {
+        return route.continue();
+      }
+      return handleBrowserPublicRoute(route as any, {
+        blockMedia: false,
+        blockThirdPartyStylesheets: false,
+        blockTrackers: true,
+        timeoutMs: 8000,
+      });
+    });
+    await page.setContent(html, { waitUntil: 'load', timeout: 15000 });
     const pdfBytes = await page.pdf({
       format: 'A4',
       printBackground: true,
@@ -438,6 +457,7 @@ export async function renderHtmlToPdfBuffer(
       footerTemplate: `<div style="width:100%;font-size:8.5px;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#64748b;padding:0 14mm;display:flex;justify-content:space-between;align-items:center;"><span>${safeBrand} (${safeDomain})</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
       margin: { top: '12mm', bottom: '16mm', left: '10mm', right: '10mm' },
     });
+    await context.close().catch(() => undefined);
     return Buffer.from(pdfBytes);
   } finally {
     await browser.close().catch(() => undefined);

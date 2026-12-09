@@ -26,7 +26,7 @@ const PATH_RULES: { type: PageType; keywords: string[] }[] = [
   { type: 'CASE_STUDY', keywords: ['case-study', 'case-studies', 'portfolio', 'our-work', 'projects', 'success-stories', 'testimonial', 'testimonials'] },
   { type: 'BLOG', keywords: ['blog', 'news', 'article', 'articles', 'insights', 'resources', 'guides', 'press', 'updates', 'tag', 'author'] },
   { type: 'LANDING', keywords: ['lp', 'landing-page', 'promo', 'promotion', 'special-offer'] },
-  { type: 'CATEGORY', keywords: ['category', 'categories', 'collection', 'collections', 'catalog', 'catalogue', 'aseptic', 'concentrates', 'iqf-fruits', 'iqf-frozen', 'vegetables'] },
+  { type: 'CATEGORY', keywords: ['category', 'categories', 'collection', 'collections', 'catalog', 'catalogue'] },
   { type: 'PRODUCT', keywords: ['product', 'products', 'shop', 'store', 'item', 'items'] },
   { type: 'SERVICE', keywords: ['service', 'services', 'solutions', 'what-we-do', 'capabilities', 'expertise'] },
   { type: 'LOCATION', keywords: ['location', 'locations', 'branch', 'branches', 'store-locator', 'areas-we-serve', 'near-me'] },

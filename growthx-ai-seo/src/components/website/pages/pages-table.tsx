@@ -121,6 +121,7 @@ export function PagesTable({
       else if (selectedStatus === "3xx") result = result.filter((p) => p.statusCode >= 300 && p.statusCode < 400);
       else if (selectedStatus === "4xx") result = result.filter((p) => p.statusCode >= 400 && p.statusCode < 500);
       else if (selectedStatus === "5xx") result = result.filter((p) => p.statusCode >= 500);
+      else if (selectedStatus === "4xx_5xx") result = result.filter((p) => p.statusCode >= 400);
     }
 
     if (selectedIndexability !== "ALL") {
@@ -417,12 +418,12 @@ export function PagesTable({
           <button
             type="button"
             onClick={() => {
-              setSelectedStatus("4xx");
+              setSelectedStatus("4xx_5xx");
               setCurrentPage(1);
             }}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition active:scale-[0.98] cursor-pointer",
-              selectedStatus === "4xx"
+              selectedStatus === "4xx_5xx"
                 ? "bg-error-600 text-white shadow-xs"
                 : "border border-brand-200 bg-surface-1 text-brand-700 hover:bg-surface-3 hover:text-brand-950"
             )}

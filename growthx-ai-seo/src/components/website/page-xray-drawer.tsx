@@ -8,7 +8,7 @@ import { VisualFixPreview } from "@/components/visual-preview/visual-fix-preview
 import { SEVERITY_PLAIN, humanizeIssue } from "@/lib/plain-language";
 import { cn } from "@/lib/utils";
 
-type DrawerTab = "overview" | "visual";
+type DrawerTab = "overview" | "evidence" | "visual";
 
 function safePath(url: string): string {
   try {
@@ -172,7 +172,7 @@ export function PageXrayDrawer({
           </button>
         </div>
 
-        {/* Clean 2-Tab Bar (Zero clipping, zero icon clutter) */}
+        {/* Clean 3-Tab Bar: Overview, Evidence (Raw vs Rendered), Visual */}
         <div className="border-b border-brand-200 bg-surface-2/60 px-6 py-2.5">
           <div className="inline-flex items-center gap-1 rounded-xl border border-brand-200/80 bg-surface-1 p-1">
             <button
@@ -201,6 +201,18 @@ export function PageXrayDrawer({
             </button>
             <button
               type="button"
+              onClick={() => setTab("evidence")}
+              className={cn(
+                "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer",
+                tab === "evidence"
+                  ? "bg-signal-400 text-signal-ink font-bold shadow-2xs"
+                  : "text-brand-600 hover:text-brand-950",
+              )}
+            >
+              Evidence &amp; Raw vs Rendered
+            </button>
+            <button
+              type="button"
               onClick={() => setTab("visual")}
               className={cn(
                 "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer",
@@ -216,6 +228,149 @@ export function PageXrayDrawer({
 
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-5">
+          {tab === "evidence" && (() => {
+            const ev = (xray?.page as any)?.evidenceJson ?? (page as any)?.evidenceJson ?? null;
+            const renderDiff = ev?.renderDiff ?? null;
+            const canonicalAnalysis = ev?.canonicalAnalysis ?? null;
+            const paramAnalysis = ev?.parameterAnalysis ?? null;
+            const pageIntent = ev?.pageIntent?.intent ?? (page as any)?.pageIntent ?? null;
+            const failedResources: Array<{ url: string; resourceType: string; status?: number }> = Array.isArray(ev?.failedResources)
+              ? ev.failedResources
+              : [];
+            return (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-brand-950">Crawl Evidence &amp; Page Classification</h3>
+                    {pageIntent && (
+                      <span className="rounded-md bg-brand-100 px-2 py-0.5 font-mono text-[10.5px] font-bold text-brand-800">
+                        Intent: {String(pageIntent)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="rounded-lg border border-brand-200/70 bg-surface-2/50 p-2.5">
+                      <div className="text-[10px] uppercase text-brand-500">JS Dependency</div>
+                      <div className="mt-0.5 font-mono font-bold text-brand-950">
+                        {ev?.jsDependencyClass ?? (page.jsRequired ? "CORE_CONTENT" : "STATIC")}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-brand-200/70 bg-surface-2/50 p-2.5">
+                      <div className="text-[10px] uppercase text-brand-500">Decoded HTML</div>
+                      <div className="mt-0.5 font-mono font-bold text-brand-950">
+                        {ev?.decodedHtmlBytes != null ? `${(ev.decodedHtmlBytes / 1024).toFixed(1)} KB` : "—"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-brand-200/70 bg-surface-2/50 p-2.5">
+                      <div className="text-[10px] uppercase text-brand-500">Wire Transfer</div>
+                      <div className="mt-0.5 font-mono font-bold text-brand-950">
+                        {ev?.transferBytes != null ? `${(ev.transferBytes / 1024).toFixed(1)} KB` : "—"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-brand-200/70 bg-surface-2/50 p-2.5">
+                      <div className="text-[10px] uppercase text-brand-500">Failed Assets</div>
+                      <div className="mt-0.5 font-mono font-bold text-brand-950">
+                        {failedResources.length}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Raw HTTP HTML vs Settled Rendered DOM comparison */}
+                <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-2.5">
+                  <h3 className="text-xs font-bold text-brand-950">Raw HTTP HTML vs Settled Rendered DOM</h3>
+                  {renderDiff ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-brand-200 text-[10.5px] uppercase text-brand-500">
+                            <th className="py-1.5 pr-3">Signal</th>
+                            <th className="py-1.5 pr-3">Initial Raw HTML</th>
+                            <th className="py-1.5">Settled Rendered DOM</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-brand-100 font-mono text-[11px]">
+                          <tr>
+                            <td className="py-1.5 pr-3 font-sans font-semibold text-brand-700">Title</td>
+                            <td className="py-1.5 pr-3 text-brand-800">{renderDiff.rawTitle || "—"} ({renderDiff.rawTitleCount ?? 0} tag)</td>
+                            <td className="py-1.5 text-brand-950">{renderDiff.renderedTitle || "—"} ({renderDiff.renderedTitleCount ?? 0} tag)</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 font-sans font-semibold text-brand-700">Meta Descriptions</td>
+                            <td className="py-1.5 pr-3 text-brand-800">{renderDiff.rawDescCount ?? 0} tag(s)</td>
+                            <td className="py-1.5 text-brand-950">{renderDiff.renderedDescCount ?? 0} tag(s)</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 font-sans font-semibold text-brand-700">Word Count</td>
+                            <td className="py-1.5 pr-3 text-brand-800">{renderDiff.rawWordCount ?? 0}</td>
+                            <td className="py-1.5 text-brand-950">{renderDiff.renderedWordCount ?? 0}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 font-sans font-semibold text-brand-700">Links</td>
+                            <td className="py-1.5 pr-3 text-brand-800">{renderDiff.rawLinkCount ?? 0}</td>
+                            <td className="py-1.5 text-brand-950">{renderDiff.renderedLinkCount ?? 0}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 font-sans font-semibold text-brand-700">JSON-LD Blocks</td>
+                            <td className="py-1.5 pr-3 text-brand-800">{renderDiff.rawJsonLdCount ?? 0}</td>
+                            <td className="py-1.5 text-brand-950">
+                              {renderDiff.renderedJsonLdCount ?? 0}
+                              {renderDiff.offerAppearedAfterJs ? " (Product Offer hydrated via JS)" : ""}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-brand-500">
+                      This page was evaluated cleanly from static HTML without requiring Chromium JS escalation, or was crawled prior to V3 evidence snapshots.
+                    </p>
+                  )}
+                </div>
+
+                {/* Canonical & Parameter Analysis */}
+                {(canonicalAnalysis || paramAnalysis?.hasParameters) && (
+                  <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-2 text-xs">
+                    <h3 className="font-bold text-brand-950">Canonical &amp; Parameter Classification</h3>
+                    {canonicalAnalysis && (
+                      <div className="space-y-1">
+                        <div className="font-mono text-[11px] font-bold text-brand-800">
+                          {canonicalAnalysis.classification}
+                        </div>
+                        <p className="text-brand-600">{canonicalAnalysis.explanation}</p>
+                        {canonicalAnalysis.effectiveCanonical && (
+                          <p className="font-mono text-[11px] text-brand-700 break-all">
+                            Target: {canonicalAnalysis.effectiveCanonical}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {paramAnalysis?.hasParameters && (
+                      <p className="text-brand-600">
+                        Parameters ({paramAnalysis.dominantRole}): {paramAnalysis.recommendedHandling}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Per-issue Captured Evidence */}
+                {pageIssues.length > 0 && (
+                  <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-2">
+                    <h3 className="text-xs font-bold text-brand-950">Captured Issue Evidence ({pageIssues.length})</h3>
+                    <ul className="space-y-2">
+                      {pageIssues.map((iss) => (
+                        <li key={iss.id} className="rounded-lg border border-brand-100 bg-surface-2/40 p-2.5 text-xs space-y-1">
+                          <div className="font-mono text-[10.5px] font-bold text-brand-800">{iss.issueType}</div>
+                          <p className="text-brand-700">{iss.evidence || iss.description}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {tab === "visual" && (
             <VisualFixPreview
               url={page.url}

@@ -123,6 +123,8 @@ export interface AiRequest {
    * `organizationId`). Leave unset/false for live probes (e.g. AI Visibility).
    */
   cacheable?: boolean;
+  /** Optional idempotency key passed to TokensService.settleAiUsage so retries never double-bill. */
+  idempotencyKey?: string;
 }
 
 export interface AiUsage {

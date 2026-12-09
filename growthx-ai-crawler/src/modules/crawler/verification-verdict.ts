@@ -13,13 +13,18 @@
 
 export interface PageFacts {
   url: string;
+  statusCode?: number;
   title: string | null;
+  titleCount?: number;
   metaDescription: string | null;
+  metaDescriptionCount?: number;
   canonical: string | null;
+  canonicalCount?: number;
   h1Count: number;
   imagesMissingAlt: number;
   metaRobots: string | null;
   schemaTypes: string[];
+  hasProductOfferSchema?: boolean;
 }
 
 export type Verdict =
@@ -103,10 +108,61 @@ export function verdictFor(issueType: string, page: PageFacts): Verdict {
         ? pass('Every image has an alt attribute', 'No <img> without an alt attribute on the re-fetched page.')
         : fail(`${page.imagesMissingAlt} image(s) without alt`, 'Images without an alt attribute remain.');
 
+    case 'NOINDEX_DETECTED':
     case 'META_ROBOTS_NOINDEX':
-      return page.metaRobots && /noindex/i.test(page.metaRobots)
+      return page.metaRobots && /\b(noindex|none)\b/i.test(page.metaRobots)
         ? fail(`meta robots: ${page.metaRobots}`, 'The page still asks not to be indexed.')
         : pass('No noindex directive', 'The meta robots tag no longer contains noindex.');
+
+    case 'MULTIPLE_TITLE_TAGS':
+      if (typeof page.titleCount === 'number') {
+        return page.titleCount === 1
+          ? pass('Exactly 1 <title> tag', 'Rendered document head now has a single <title> element.')
+          : fail(`${page.titleCount} <title> tags`, 'Document head still does not have exactly one <title> element.');
+      }
+      break;
+
+    case 'MULTIPLE_META_DESCRIPTIONS':
+      if (typeof page.metaDescriptionCount === 'number') {
+        return page.metaDescriptionCount === 1
+          ? pass('Exactly 1 meta description', 'Rendered document head now has a single meta description.')
+          : fail(`${page.metaDescriptionCount} meta descriptions`, 'Document head still does not have exactly one meta description.');
+      }
+      break;
+
+    case 'CONFLICTING_CANONICALS':
+      if (typeof page.canonicalCount === 'number') {
+        return page.canonicalCount === 1
+          ? pass(`1 canonical: ${page.canonical || ''}`, 'Conflicting duplicate canonical tags have been removed.')
+          : fail(`${page.canonicalCount} canonical tags`, 'Page still declares multiple or zero canonicals.');
+      }
+      break;
+
+    case 'REPEATED_BRAND_SUFFIX': {
+      if (!page.title) return fail('Missing <title> tag', 'No <title> element on re-fetched page.');
+      const segs = page.title.split(/\s*(?:\||–|—|·|::|\s-\s)\s*/).map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 2);
+      const hasDup = segs.length >= 2 && new Set(segs).size < segs.length;
+      return !hasDup
+        ? pass(`Clean title: "${page.title.slice(0, 60)}"`, 'Brand suffix is no longer repeated in the <title> tag.')
+        : fail(`Repeated suffix in "${page.title.slice(0, 60)}"`, 'The <title> tag still repeats a brand/suffix segment.');
+    }
+
+    case 'BROKEN_LINK_4XX':
+    case 'SERVER_ERROR_5XX':
+      if (typeof page.statusCode === 'number') {
+        return page.statusCode >= 200 && page.statusCode < 400
+          ? pass(`HTTP ${page.statusCode}`, `URL now resolves cleanly with HTTP ${page.statusCode}.`)
+          : fail(`HTTP ${page.statusCode}`, `URL still returns HTTP ${page.statusCode}.`);
+      }
+      break;
+
+    case 'SCHEMA_PRODUCT_OFFERS':
+      if (typeof page.hasProductOfferSchema === 'boolean') {
+        return page.hasProductOfferSchema
+          ? pass('Product Offer schema present', 'Settled DOM now contains valid Product Offer structured data.')
+          : fail('No Product Offer schema', 'Product Offer structured data was not detected on the re-fetched page.');
+      }
+      break;
   }
 
   // "Missing schema" can be settled by presence; a schema *error* cannot,

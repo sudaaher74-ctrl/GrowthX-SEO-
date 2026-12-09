@@ -79,13 +79,8 @@ export class ProjectsController {
     const isPlatformAdmin = await this.platformAdmin.isPlatformAdmin(req.user?.userId);
 
     if (!isPlatformAdmin) {
-      try {
-        // Prefer manager role (OWNER or ADMIN)
-        await this.orgContext.assertManager(req.user.userId, project.organizationId);
-      } catch (err) {
-        // Fallback to write access (e.g. member who created or manages the project)
-        await this.orgContext.assertCanWrite(req.user.userId, project.organizationId);
-      }
+      // Deleting a project destroys crawls, reports, and revokes integrations: manager (OWNER/ADMIN) only.
+      await this.orgContext.assertManager(req.user.userId, project.organizationId);
     }
 
     await this.projectsService.deleteProject(id);

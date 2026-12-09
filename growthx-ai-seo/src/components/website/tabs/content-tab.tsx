@@ -106,7 +106,7 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-bold text-brand-950">On-Page Content &amp; Snippet Quality</h3>
           <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10.5px] font-mono font-semibold text-brand-700">
-            {pages.length} pages
+            {contentPages.length} healthy 2xx pages
           </span>
         </div>
         <p className="mt-0.5 text-xs text-brand-500">
@@ -136,8 +136,8 @@ export function ContentTab({ pages, issues }: ContentTabProps) {
           <div className="flex items-center justify-center py-1">
             <DonutChart
               data={wordDepthDonut}
-              centerValue={pages.length}
-              centerLabel="Pages"
+              centerValue={contentPages.length}
+              centerLabel="2xx Pages"
               size={96}
               thickness={14}
             />

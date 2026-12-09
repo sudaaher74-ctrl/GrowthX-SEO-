@@ -31,6 +31,41 @@ export interface FetchOptions {
   };
 }
 
+export interface StageDomSnapshot {
+  capturedAtMs: number;
+  title?: string;
+  titlesCount: number;
+  metaDescription?: string;
+  metaDescriptionsCount: number;
+  canonicalUrls: string[];
+  robotsMeta?: string;
+  h1: string[];
+  loadingH1s: string[];
+  wordCount: number;
+  linkCount: number;
+  imageCount: number;
+  jsonLdCount: number;
+  hasProductOfferSchema: boolean;
+}
+
+export interface VisiblePageObservation {
+  visibleWordCount: number;
+  visibleH1: string[];
+  visiblePrices: string[];
+  availabilitySignals: string[];
+  ctaButtons: string[];
+  navigationLabels: string[];
+}
+
+export interface FailedResourceRecord {
+  url: string;
+  resourceType: string;
+  status?: number;
+  errorText?: string;
+}
+
+export type JsDependencyClass = 'NONE' | 'ADDITIONAL_CONTENT' | 'CORE_CONTENT_DEPENDENT' | 'RENDER_FAILED';
+
 export interface FetchOutcome {
   url: string;
   finalUrl: string;
@@ -40,6 +75,12 @@ export interface FetchOutcome {
   headers: Record<string, string>;
   contentType?: string;
   contentLength?: number;
+  /** Wire transfer bytes (compressed/HTTP Content-Length when reported). */
+  transferBytes?: number;
+  /** Decoded UTF-8 HTML document bytes. */
+  decodedHtmlBytes?: number;
+  /** Parsed Retry-After delay in milliseconds when origin returns 429/503 with Retry-After. */
+  retryAfterMs?: number;
   /** Origin ETag / Last-Modified validators for subsequent incremental re-crawls. */
   etag?: string | null;
   lastModified?: string | null;
@@ -52,8 +93,15 @@ export interface FetchOutcome {
   /** The HTML the SEO signals must be read from: rendered when we have it. */
   html: string;
   jsRequired: boolean;
+  /** Distinguishes static pages, JS-enhanced pages, core-JS-dependent pages, and render failures. */
+  jsDependencyClass?: JsDependencyClass;
   escalationReasons: EscalationReason[];
-  /** Raw-versus-rendered measurements, kept as JS_RENDER_REQUIRED's evidence. */
+  /** Multi-stage browser observations: (B) early DOM, (C) settled DOM, (D) visible content. */
+  earlyDom?: StageDomSnapshot;
+  settledDom?: StageDomSnapshot;
+  visibleContent?: VisiblePageObservation;
+  failedResources?: FailedResourceRecord[];
+  /** Raw-versus-rendered measurements, kept as verifiable evidence. */
   renderDiff?: {
     rawWordCount: number;
     renderedWordCount: number;
@@ -61,6 +109,15 @@ export interface FetchOutcome {
     renderedLinkCount: number;
     rawTitle?: string;
     renderedTitle?: string;
+    rawTitleCount?: number;
+    renderedTitleCount?: number;
+    rawDescCount?: number;
+    renderedDescCount?: number;
+    rawJsonLdCount?: number;
+    renderedJsonLdCount?: number;
+    offerAppearedAfterJs?: boolean;
+    loadingH1sFiltered?: string[];
+    failedResourcesCount?: number;
     fingerprints: string[];
   };
   blockedSuspected: boolean;
@@ -73,6 +130,28 @@ export interface FetchOutcome {
   /** True when the render tier was wanted but the browser was unavailable. */
   renderUnavailable?: boolean;
 }
+
+/** Parses numeric seconds OR HTTP-date `Retry-After` header into bounded milliseconds. */
+export function parseRetryAfterMs(headerValue?: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return undefined;
+  if (/^\d+$/.test(trimmed)) {
+    const secs = Number(trimmed);
+    return Number.isFinite(secs) && secs >= 0 ? Math.min(secs * 1000, 120_000) : undefined;
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (!Number.isNaN(parsedDate)) {
+    const delta = parsedDate - Date.now();
+    return delta > 0 ? Math.min(delta, 120_000) : 0;
+  }
+  return undefined;
+}
+
+/** Transparent Reigel crawler identity (Chrome-compatible for WAFs, never impersonates verified Googlebot). */
+export const REIGEL_CRAWLER_UA =
+  process.env.CRAWLER_USER_AGENT ||
+  `${DEFAULT_CHROME_UA} ReigelBot/1.0 (+https://reigel.in/bot)`;
 
 /** Statuses a WAF hands a non-browser client that a browser would not see. */
 const CHALLENGE_STATUSES = new Set([401, 403, 405, 406, 409, 418, 429, 503]);
@@ -139,7 +218,7 @@ export class FetchService {
   constructor(private readonly browserPool: BrowserPoolService) {}
 
   get defaultUserAgent(): string {
-    return process.env.CRAWLER_USER_AGENT || DEFAULT_CHROME_UA;
+    return process.env.CRAWLER_USER_AGENT || REIGEL_CRAWLER_UA || DEFAULT_CHROME_UA;
   }
 
   /** The host spelling this site actually serves, once we have seen one work. */
@@ -226,6 +305,14 @@ export class FetchService {
       : { reasons: [] as EscalationReason[], escalate: false, rawBodyTextLength: 0, rawAnchorCount: 0, rawTitle: undefined };
     const renderAllowed = options.renderAllowed !== false;
 
+    const decodedHtmlBytes = Buffer.byteLength(statik.body || '', 'utf8');
+    const reportedContentLength = Number(statik.headers['content-length']);
+    const transferBytes =
+      Number.isFinite(reportedContentLength) && reportedContentLength > 0
+        ? reportedContentLength
+        : decodedHtmlBytes;
+    const retryAfterMs = parseRetryAfterMs(statik.headers['retry-after']);
+
     const base: FetchOutcome = {
       url: targetUrl,
       finalUrl: statik.finalUrl,
@@ -233,13 +320,17 @@ export class FetchService {
       statusChain: statik.hops,
       headers: statik.headers,
       contentType: statik.headers['content-type'],
-      contentLength: statik.body.length,
+      contentLength: decodedHtmlBytes,
+      transferBytes,
+      decodedHtmlBytes,
+      retryAfterMs,
       etag: statik.headers['etag'] ?? null,
       lastModified: statik.headers['last-modified'] ?? null,
       notModified: false,
       rawHtml: statik.body,
       html: statik.body,
       jsRequired: false,
+      jsDependencyClass: 'NONE',
       escalationReasons: verdict.reasons,
       blockedSuspected,
       blockedEvidence,
@@ -257,7 +348,7 @@ export class FetchService {
     if (!wantsRender || !renderAllowed) {
       if (wantsRender && !renderAllowed) {
         this.logger.debug(`[${targetUrl}] needs rendering but the crawl's render budget is spent.`);
-        return { ...base, needsRender: true, renderUnavailable: true };
+        return { ...base, needsRender: true, renderUnavailable: true, jsDependencyClass: 'RENDER_FAILED' };
       }
       return { ...base, needsRender: false };
     }
@@ -272,6 +363,7 @@ export class FetchService {
       return {
         ...base,
         renderUnavailable: true,
+        jsDependencyClass: 'RENDER_FAILED',
         totalMs: Date.now() - startedAt,
       };
     }
@@ -279,6 +371,34 @@ export class FetchService {
     const rawWordCount = countWords(stripTags(statik.body));
     const renderedWordCount = countWords(rendered.text);
     const rawLinkCount = verdict.rawAnchorCount;
+    const rawTitleCount = (statik.body.match(/<title\b[^>]*>[\s\S]*?<\/title>/gi) || []).length;
+    const rawDescCount = (statik.body.match(/<meta\b[^>]*name\s*=\s*["']description["'][^>]*>/gi) || []).length;
+    const rawJsonLdBlocks = statik.body.match(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || [];
+    const rawHasOffer = rawJsonLdBlocks.some((b) => /"offers"\s*:|"@type"\s*:\s*"(?:Offer|AggregateOffer)"/i.test(b));
+    const renderedHasOffer = Boolean(rendered.settledDom?.hasProductOfferSchema);
+
+    // Meaningful JS dependency classification:
+    // - CORE_CONTENT_DEPENDENT: raw HTML lacked core copy (<40 words), title, or links, and JS hydrated it
+    // - ADDITIONAL_CONTENT: initial HTML already had core content/links, and JS added material content (>=25 words, >=3 links, title change, or delayed Product Offer)
+    // - NONE: negligible or zero delta (never flag static sites for a 1-word dynamic widget!)
+    const wordDelta = renderedWordCount - rawWordCount;
+    const linkDelta = rendered.linkCount - rawLinkCount;
+    const titleChanged = Boolean(rendered.title && rendered.title.trim() !== (verdict.rawTitle || '').trim());
+    const offerAppearedAfterJs = !rawHasOffer && renderedHasOffer;
+    const coreMissingInRaw = rawWordCount < 40 || rawLinkCount < 3 || !verdict.rawTitle?.trim();
+    const meaningfulJsAddition =
+      wordDelta >= 25 ||
+      (rawWordCount > 0 && wordDelta / rawWordCount >= 0.2 && wordDelta >= 15) ||
+      linkDelta >= 3 ||
+      titleChanged ||
+      offerAppearedAfterJs;
+
+    const jsDependencyClass: JsDependencyClass =
+      coreMissingInRaw && (renderedWordCount >= 25 || rendered.linkCount >= 3 || Boolean(rendered.title))
+        ? 'CORE_CONTENT_DEPENDENT'
+        : meaningfulJsAddition
+          ? 'ADDITIONAL_CONTENT'
+          : 'NONE';
 
     // A render that reached an origin status supersedes the static one: this is
     // the header-escalation path, where a WAF answers a plain client and serves
@@ -292,10 +412,15 @@ export class FetchService {
       statusCode: originStatus,
       renderedHtml: rendered.html,
       html: rendered.html,
-      contentLength: rendered.html.length,
-      // Rendering is what the page needed; whether it *changed* anything is the
-      // question the diff answers, and only a real gain counts as jsRequired.
-      jsRequired: renderedWordCount > rawWordCount || rendered.linkCount > rawLinkCount || (rendered.title || '') !== (verdict.rawTitle || ''),
+      contentLength: Buffer.byteLength(rendered.html, 'utf8'),
+      decodedHtmlBytes,
+      transferBytes,
+      jsRequired: jsDependencyClass === 'CORE_CONTENT_DEPENDENT' || jsDependencyClass === 'ADDITIONAL_CONTENT',
+      jsDependencyClass,
+      earlyDom: rendered.earlyDom,
+      settledDom: rendered.settledDom,
+      visibleContent: rendered.visibleContent,
+      failedResources: rendered.failedResources,
       blockedSuspected: blockedSuspected && stillBlocked,
       blockedEvidence: blockedSuspected && stillBlocked ? blockedEvidence : undefined,
       renderDiff: {
@@ -305,6 +430,15 @@ export class FetchService {
         renderedLinkCount: rendered.linkCount,
         rawTitle: verdict.rawTitle,
         renderedTitle: rendered.title,
+        rawTitleCount,
+        renderedTitleCount: rendered.settledDom?.titlesCount,
+        rawDescCount,
+        renderedDescCount: rendered.settledDom?.metaDescriptionsCount,
+        rawJsonLdCount: rawJsonLdBlocks.length,
+        renderedJsonLdCount: rendered.settledDom?.jsonLdCount,
+        offerAppearedAfterJs,
+        loadingH1sFiltered: rendered.settledDom?.loadingH1s ?? [],
+        failedResourcesCount: rendered.failedResources?.length ?? 0,
         fingerprints: spaFingerprints(statik.body),
       },
       totalMs: Date.now() - startedAt,
@@ -406,6 +540,7 @@ export class FetchService {
           responseType: 'text',
           transitional: { silentJSONParsing: false, forcedJSONParsing: false, clarifyTimeoutError: true },
           maxContentLength: Number(process.env.MAX_PAGE_BYTES || 10 * 1024 * 1024),
+          maxBodyLength: Number(process.env.MAX_PAGE_BYTES || 10 * 1024 * 1024),
         });
       } catch (err) {
         throw classifyTransportError(err);
@@ -492,37 +627,111 @@ export class FetchService {
 
       let documentStatus: number | undefined;
       const pendingDataRequests = new Set<object>();
+      const failedResources: FailedResourceRecord[] = [];
+      const renderStartedAt = Date.now();
 
-      // Track in-flight XHR/fetch requests (e.g. product catalogs, CMS APIs) so
-      // pre-rendered SPA shells do not settle before dynamic data finishes loading.
+      // Track in-flight XHR/fetch requests AND resource failures (blocked JS/CSS/API calls)
       page.on('request', (req) => {
         const type = req.resourceType();
         if (type === 'fetch' || type === 'xhr') pendingDataRequests.add(req);
       });
       page.on('requestfinished', (req) => pendingDataRequests.delete(req));
-      page.on('requestfailed', (req) => pendingDataRequests.delete(req));
-
-      // Only the main frame's own document response tells us the page's status.
-      // Matching on "any response whose URL equals page.url()" is what let an
-      // asset's status overwrite the document's on a client-routed SPA.
-      page.on('response', (res) => {
-        if (res.request().resourceType() === 'document' && res.request().isNavigationRequest() && res.frame() === page.mainFrame()) {
-          documentStatus = res.status();
+      page.on('requestfailed', (req) => {
+        pendingDataRequests.delete(req);
+        const type = req.resourceType();
+        if (['script', 'stylesheet', 'xhr', 'fetch', 'document'].includes(type) && failedResources.length < 30) {
+          failedResources.push({
+            url: req.url(),
+            resourceType: type,
+            errorText: req.failure()?.errorText || 'request_failed',
+          });
         }
       });
 
+      // Only the main frame's own document response tells us the page's status;
+      // record HTTP 4xx/5xx script/API subresource failures for diagnostics.
+      page.on('response', (res) => {
+        if (res.request().resourceType() === 'document' && res.request().isNavigationRequest() && res.frame() === page.mainFrame()) {
+          documentStatus = res.status();
+        } else if (
+          res.status() >= 400 &&
+          ['script', 'stylesheet', 'xhr', 'fetch'].includes(res.request().resourceType()) &&
+          failedResources.length < 30
+        ) {
+          failedResources.push({
+            url: res.url(),
+            resourceType: res.request().resourceType(),
+            status: res.status(),
+          });
+        }
+      });
+
+      const captureStageSnapshot = async (): Promise<StageDomSnapshot | undefined> => {
+        const capturedAtMs = Date.now() - renderStartedAt;
+        return page
+          .evaluate((atMs: number) => {
+            const loadingRe =
+              /^(?:loading(?:\s+(?:page|content|products|catalog|data|results|store|please wait))?(?:\.{0,3}|…)?|please\s+wait(?:\.{0,3}|…)?|initializing(?:\.{0,3}|…)?|fetching(?:\s+data)?(?:\.{0,3}|…)?)[.!\s]*$/i;
+            const titles = Array.from(document.querySelectorAll('title'))
+              .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+              .filter(Boolean);
+            const descs = Array.from(document.querySelectorAll('meta[name="description" i]'))
+              .map((el) => (el.getAttribute('content') || '').trim())
+              .filter(Boolean);
+            const canonicals = Array.from(document.querySelectorAll('link[rel="canonical" i]'))
+              .map((el) => (el.getAttribute('href') || '').trim())
+              .filter(Boolean);
+            const robotsMeta = Array.from(document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i]'))
+              .map((el) => (el.getAttribute('content') || '').trim())
+              .filter(Boolean)
+              .join(', ') || undefined;
+            const h1: string[] = [];
+            const loadingH1s: string[] = [];
+            document.querySelectorAll('h1').forEach((el) => {
+              const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
+              if (!t) return;
+              if (loadingRe.test(t) || el.closest('[aria-busy="true"], .loader, .loading, .skeleton')) {
+                loadingH1s.push(t);
+              } else {
+                h1.push(t);
+              }
+            });
+            const text = (document.body?.innerText || '').replace(/\s+/g, ' ').trim();
+            const wordCount = text ? text.split(' ').filter(Boolean).length : 0;
+            const ldNodes = Array.from(document.querySelectorAll('script[type="application/ld+json" i]'));
+            const hasProductOfferSchema = ldNodes.some((n) =>
+              /"offers"\s*:|"@type"\s*:\s*"(?:Offer|AggregateOffer)"/i.test(n.textContent || ''),
+            );
+            return {
+              capturedAtMs: atMs,
+              title: titles.length > 0 ? titles[titles.length - 1] : undefined,
+              titlesCount: titles.length,
+              metaDescription: descs.length > 0 ? descs[descs.length - 1] : undefined,
+              metaDescriptionsCount: descs.length,
+              canonicalUrls: canonicals,
+              robotsMeta,
+              h1,
+              loadingH1s,
+              wordCount,
+              linkCount: document.querySelectorAll('a[href]').length,
+              imageCount: document.querySelectorAll('img').length,
+              jsonLdCount: ldNodes.length,
+              hasProductOfferSchema,
+            };
+          }, capturedAtMs)
+          .catch(() => undefined);
+      };
+
       let navigationStatus: number | undefined;
       try {
-        // domcontentloaded first, then load + network idle as separate bounded waits.
-        // Handing the whole budget to a single `waitUntil: 'networkidle'` means
-        // one slow third-party asset - a font, an analytics beacon - consumes
-        // the time the page needed to hydrate, and we then read a DOM that is
-        // still the empty shell. Splitting them bounds each phase on its own.
         const response = await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
         navigationStatus = response?.status();
       } catch (err) {
         this.logger.debug(`[${targetUrl}] render navigation did not settle cleanly: ${(err as Error).message}`);
       }
+
+      // Stage B — Early Browser DOM snapshot immediately after domcontentloaded
+      const earlyDom = await captureStageSnapshot();
 
       // Deferred ES module scripts (`<script type="module">`) used by Vite/React/Vue
       // execute after `domcontentloaded` and before `load`. Since images, fonts,
@@ -606,6 +815,9 @@ export class FetchService {
       // as a finished one. Waiting through it turned a homepage that captured
       // 112 words into one that captured none. The cap bounds a page that
       // never settles at all.
+      // Wait for DOM text + <head> metadata + dynamic JSON-LD structured data to stabilize
+      // (3 consecutive identical polls = ~450ms quiet window) so delayed Product Offers and
+      // React Helmet/Next metadata finish hydrating before capture.
       await page
         .waitForFunction(
           (quietPolls: number) => {
@@ -613,21 +825,20 @@ export class FetchService {
             const length = (document.body?.innerText || '').length;
             if (length === 0) {
               w.__gxStable = 0;
-              w.__gxLast = -1;
+              w.__gxSig = '';
               return false;
             }
-            if (w.__gxLast === length) w.__gxStable = (w.__gxStable || 0) + 1;
+            const ldLen = Array.from(document.querySelectorAll('script[type="application/ld+json" i]'))
+              .reduce((sum, el) => sum + (el.textContent || '').length, 0);
+            const sig = `${length}|${document.title || ''}|${document.querySelectorAll('title').length}|${document.querySelectorAll('meta[name="description" i]').length}|${ldLen}|${document.querySelectorAll('a[href]').length}`;
+            if (w.__gxSig === sig) w.__gxStable = (w.__gxStable || 0) + 1;
             else {
-              w.__gxLast = length;
+              w.__gxSig = sig;
               w.__gxStable = 0;
             }
             return w.__gxStable >= quietPolls;
           },
           3,
-          // A ceiling, not a wait. The check returns as soon as the text has
-          // held steady for three polls (~450ms), so a page that renders quickly costs
-          // under half a second of this budget and a slow SPA or pre-rendered shell
-          // hydrating asynchronously is allowed to finish rather than being read half-built.
           { timeout: Number(process.env.RENDER_STABLE_TIMEOUT_MS || 12_000), polling: 150 },
         )
         .catch(() => undefined);
@@ -640,14 +851,68 @@ export class FetchService {
         return undefined;
       }
 
+      // Stage C — Settled Rendered DOM snapshot + Stage D — Visible Page Content observation
+      const settledDom = await captureStageSnapshot();
       const html = await page.content().catch(() => '');
       const measured = await page
-        .evaluate(() => ({
-          text: document.body ? document.body.innerText : '',
-          linkCount: document.querySelectorAll('a[href]').length,
-          title: document.title,
-        }))
-        .catch(() => ({ text: '', linkCount: 0, title: '' }));
+        .evaluate(() => {
+          const isVisible = (el: Element): boolean => {
+            const style = window.getComputedStyle(el);
+            return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity || '1') > 0.05;
+          };
+          const text = document.body ? document.body.innerText : '';
+          const visibleH1 = Array.from(document.querySelectorAll('h1'))
+            .filter(isVisible)
+            .map((el) => ((el as HTMLElement).innerText || '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+          const priceMatches = Array.from(
+            new Set(
+              (text.match(/(?:₹|\$|€|£|\b(?:INR|USD|EUR|GBP)\b)\s*\d[\d,]*(?:\.\d{1,2})?/gi) || []).slice(0, 15),
+            ),
+          );
+          const availMatches = Array.from(
+            new Set(
+              (text.match(/\b(?:in stock|out of stock|sold out|available now|currently unavailable|pre-?order|backorder)\b/gi) || []).slice(0, 8),
+            ),
+          );
+          const ctaButtons = Array.from(document.querySelectorAll('button, a[role="button"], input[type="submit"], a[class*="btn" i], a[class*="cta" i]'))
+            .filter(isVisible)
+            .map((el) => ((el as HTMLElement).innerText || (el as HTMLInputElement).value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim())
+            .filter((t) => t.length >= 2 && t.length <= 60)
+            .slice(0, 25);
+          const navigationLabels = Array.from(document.querySelectorAll('header a, nav a'))
+            .filter(isVisible)
+            .map((el) => ((el as HTMLElement).innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim())
+            .filter((t) => t.length >= 2 && t.length <= 40)
+            .slice(0, 30);
+
+          return {
+            text,
+            linkCount: document.querySelectorAll('a[href]').length,
+            title: document.title,
+            visibleContent: {
+              visibleWordCount: text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).length,
+              visibleH1,
+              visiblePrices: priceMatches,
+              availabilitySignals: availMatches,
+              ctaButtons: Array.from(new Set(ctaButtons)),
+              navigationLabels: Array.from(new Set(navigationLabels)),
+            },
+          };
+        })
+        .catch(() => ({
+          text: '',
+          linkCount: 0,
+          title: '',
+          visibleContent: {
+            visibleWordCount: 0,
+            visibleH1: [],
+            visiblePrices: [],
+            availabilitySignals: [],
+            ctaButtons: [],
+            navigationLabels: [],
+          },
+        }));
 
       return {
         html,
@@ -656,6 +921,10 @@ export class FetchService {
         text: measured.text,
         linkCount: measured.linkCount,
         title: measured.title,
+        earlyDom,
+        settledDom,
+        visibleContent: measured.visibleContent,
+        failedResources,
       };
     });
   }
@@ -695,6 +964,10 @@ interface RenderedResponse {
   text: string;
   linkCount: number;
   title: string;
+  earlyDom?: StageDomSnapshot;
+  settledDom?: StageDomSnapshot;
+  visibleContent?: VisiblePageObservation;
+  failedResources?: FailedResourceRecord[];
 }
 
 function stripTags(html: string): string {

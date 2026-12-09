@@ -66,8 +66,12 @@ const PRIVATE_V4: Array<[string, number]> = [
   ['169.254.0.0', 16], // link-local, where cloud metadata services live (AWS/GCP/Azure)
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
+  ['192.0.2.0', 24], // TEST-NET-1
+  ['192.88.99.0', 24], // 6to4 relay anycast
   ['192.168.0.0', 16],
   ['198.18.0.0', 15], // benchmarking
+  ['198.51.100.0', 24], // TEST-NET-2
+  ['203.0.113.0', 24], // TEST-NET-3
   ['224.0.0.0', 4], // multicast
   ['240.0.0.0', 4], // reserved, and 255.255.255.255
 ];
@@ -103,7 +107,15 @@ function isPrivateV6(ip: string): boolean {
   if (g.every((x) => x === 0)) return true; // ::
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true; // ::1
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return isPrivateV4(embeddedV4()); // ::ffff:a.b.c.d
-  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return isPrivateV4(embeddedV4()); // NAT64
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return isPrivateV4(embeddedV4()); // ::ffff:0:a.b.c.d (IPv4-translated)
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return isPrivateV4(embeddedV4()); // NAT64 well-known
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 0x0001) return true; // 64:ff9b:1::/48 local-use NAT64
+  if (g[0] === 0x2002) {
+    // 6to4 embeds an IPv4 address in groups 1 and 2
+    const embedded6to4 = `${g[1] >> 8}.${g[1] & 0xff}.${g[2] >> 8}.${g[2] & 0xff}`;
+    return isPrivateV4(embedded6to4);
+  }
+  if (g[0] === 0x2001 && g[1] === 0x0000) return true; // Teredo 2001::/32
   if (g[0] === 0x0100 && g.slice(1, 4).every((x) => x === 0)) return true; // 100::/64 discard-only
   if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local (includes fd00:ec2::254)
   if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
@@ -216,10 +228,11 @@ const httpsAgent = new https.Agent({ lookup: safeLookup as any, keepAlive: false
  * Axios options for any request to a URL a customer or a customer's site
  * chose. Spread into the request config: `axios.get(url, { ...publicOnly(), ... })`.
  */
-export function publicOnly(): Pick<AxiosRequestConfig, 'httpAgent' | 'httpsAgent' | 'beforeRedirect'> {
+export function publicOnly(): Pick<AxiosRequestConfig, 'httpAgent' | 'httpsAgent' | 'beforeRedirect' | 'proxy'> {
   return {
     httpAgent,
     httpsAgent,
+    proxy: false,
     beforeRedirect: (options: Record<string, any>) => {
       const blocked = blockedHostname(String(options.hostname ?? options.host ?? ''));
       if (blocked) throw new SsrfBlockedError(blocked);
@@ -438,8 +451,13 @@ export async function safePublicFetch(
   let currentBody = options.body;
   const initialParsed = validateUrl(currentUrl, options.allowedOrigin);
   const initialOrigin = initialParsed.origin;
+  const deadline = Date.now() + timeoutMs;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error(`Request timed out after ${timeoutMs}ms across redirect chain.`);
+    }
     const currentParsed = hop === 0 ? initialParsed : validateUrl(currentUrl, options.allowedOrigin);
     const hopHeaders = new Headers(baseHeaders);
     if (currentParsed.origin !== initialOrigin) {
@@ -455,7 +473,7 @@ export async function safePublicFetch(
       method: currentMethod,
       headers: toHeaderRecord(hopHeaders),
       body: currentBody,
-      timeoutMs,
+      timeoutMs: remainingMs,
       maxBytes,
     });
 

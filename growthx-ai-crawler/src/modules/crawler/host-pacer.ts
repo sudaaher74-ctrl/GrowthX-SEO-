@@ -24,10 +24,15 @@ export class HostPacer {
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
 
-  /** Record a WAF/rate-limit block (403/429) so subsequent requests to this host back off exponentially. */
-  recordBlock(host: string): void {
+  /** Record a WAF/rate-limit block (403/429) or Retry-After header so subsequent requests back off politely. */
+  recordBlock(host: string, retryAfterMs?: number): void {
     const strikes = Math.min(6, (this.blockStrikes.get(host) ?? 0) + 1);
     this.blockStrikes.set(host, strikes);
+    if (retryAfterMs && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
+      const target = this.now() + Math.min(retryAfterMs, 60_000);
+      const current = this.nextFree.get(host) ?? 0;
+      if (target > current) this.nextFree.set(host, target);
+    }
   }
 
   /** Record a clean 2xx response to gradually clear any prior WAF backoff. */

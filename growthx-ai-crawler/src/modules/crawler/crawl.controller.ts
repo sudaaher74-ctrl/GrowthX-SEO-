@@ -19,7 +19,7 @@ import { SubscriptionQuotaService } from '../organizations/subscription-quota.se
 import { VerificationEngineService } from './verification-engine.service';
 import { UrlInventoryService } from './inventory/url-inventory.service';
 import { DiscoveryService } from './discovery/discovery.service';
-import { assertPublicUrl } from '../security/ssrf';
+import { assertPublicUrl, safePublicFetch } from '../security/ssrf';
 import { crawlToShow, USABLE_CRAWL } from './crawl-selection';
 import { OWN_SCOPE, claimScope, websiteKey } from './website-scope';
 import {
@@ -202,10 +202,14 @@ export class CrawlController {
    * analysis on, preview the repository behind, or approve a fix for another
    * customer's issue.
    */
-  private async issueForCaller(req: any, issueId: string, level: Access = 'read') {
+  private async issueForCaller(req: any, issueId: string, level: Access = 'read'): Promise<{ organizationId: string; crawlJobId: string }> {
     const issue = await this.prisma.issue.findUnique({ where: { id: issueId }, select: { crawlJobId: true } });
     if (!issue) throw new NotFoundException('Issue not found');
-    await this.crawlJobForCaller(req, issue.crawlJobId, level);
+    const job = await this.crawlJobForCaller(req, issue.crawlJobId, level);
+    return {
+      organizationId: (job.website as any)?.project?.organizationId ?? req.organizationId,
+      crawlJobId: issue.crawlJobId,
+    };
   }
 
   @Post('websites')
@@ -513,7 +517,13 @@ export class CrawlController {
     }
     const latest = stripWebsiteSecrets(shown);
 
-    if (latest && latest.status === 'COMPLETED' && latest.healthScore === null) {
+    // Respect suppressed INSUFFICIENT_DATA scores: never backfill a fake numeric score
+    // when qualityDiagnostics explicitly recorded health.status === 'INSUFFICIENT_DATA'.
+    const latestDiagnostics = latest?.qualityDiagnostics as Record<string, any> | null | undefined;
+    const isSuppressedScore =
+      latestDiagnostics?.scoreBreakdown?.status === 'INSUFFICIENT_DATA' ||
+      latestDiagnostics?.summary?.health?.status === 'INSUFFICIENT_DATA';
+    if (latest && latest.status === 'COMPLETED' && latest.healthScore === null && !isSuppressedScore) {
       try {
         const uniqueKeys = new Set<string>();
         const calculator = new HealthScoreCalculator(latest.pagesCrawled);
@@ -632,7 +642,7 @@ export class CrawlController {
       where: { websiteId: website.id, status: JobStatus.COMPLETED, finishedAt: { not: null } },
       orderBy: { finishedAt: 'desc' },
       take,
-      select: { id: true, pagesCrawled: true, issuesFound: true, startedAt: true, finishedAt: true },
+      select: { id: true, pagesCrawled: true, issuesFound: true, healthScore: true, startedAt: true, finishedAt: true },
     });
 
     return runs.reverse();
@@ -876,7 +886,7 @@ export class CrawlController {
   @ApiParam({ name: 'id', description: 'Crawl Job ID' })
   async getGraphReport(@Req() req: any, @Param('id') id: string) {
     await this.crawlJobForCaller(req, id);
-    return this.graphService.generateGraphReport(id);
+    return this.graphService.generateGraphReport(id, { persistIssues: false });
   }
 
   @Get('crawls/:id/diff')
@@ -898,8 +908,8 @@ export class CrawlController {
   @ApiOperation({ summary: 'Trigger AI explanation (Why it matters, SEO/Business impact, Priority)' })
   @ApiParam({ name: 'id', description: 'Issue ID' })
   async analyzeIssue(@Req() req: any, @Param('id') id: string) {
-    await this.issueForCaller(req, id, 'write');
-    const result = await this.aiService.analyzeIssue(id, req.organizationId);
+    const { organizationId } = await this.issueForCaller(req, id, 'write');
+    const result = await this.aiService.analyzeIssue(id, organizationId);
     // Charged only once the analysis actually came back.
     return result;
   }
@@ -909,8 +919,8 @@ export class CrawlController {
   @ApiOperation({ summary: 'Generate code snippet / text patch for an automated fix (Pro plan)' })
   @ApiParam({ name: 'id', description: 'Issue ID' })
   async generateAutoFix(@Req() req: any, @Param('id') id: string) {
-    await this.issueForCaller(req, id, 'write');
-    const result = await this.autoFixService.generateFixPatch(id, req.organizationId);
+    const { organizationId } = await this.issueForCaller(req, id, 'write');
+    const result = await this.autoFixService.generateFixPatch(id, organizationId);
     return result;
   }
 
@@ -925,8 +935,8 @@ export class CrawlController {
   @ApiOperation({ summary: 'Real before/after, file location and evidence type for an issue fix' })
   @ApiParam({ name: 'id', description: 'Issue ID' })
   async fixPreview(@Req() req: any, @Param('id') id: string) {
-    await this.issueForCaller(req, id, 'write');
-    return this.fixPreviewService.buildPreview(id, req.organizationId);
+    const { organizationId } = await this.issueForCaller(req, id, 'write');
+    return this.fixPreviewService.buildPreview(id, organizationId);
   }
 
   @Post('issues/:id/approve')
@@ -1123,15 +1133,17 @@ export class CrawlController {
         where: { crawlJobId: jobId },
         select: { targetUrl: true, crawlDepth: true, linkEquityScore: true },
       }).catch(() => []),
-      fetch(`${origin}/robots.txt`, {
-        headers: { 'User-Agent': 'Reigel-AI-SEO-Audit/1.0' },
-        signal: AbortSignal.timeout(5000),
+      safePublicFetch(`${origin}/robots.txt`, {
+        headers: { 'User-Agent': 'ReigelBot/1.0 (+https://reigel.in/bot)' },
+        timeoutMs: 5000,
+        maxBytes: 256 * 1024,
       })
         .then(async (r) => ({ status: r.status, text: r.ok ? await r.text() : null }))
         .catch(() => ({ status: 0, text: null })),
-      fetch(`${origin}/llms.txt`, {
-        headers: { 'User-Agent': 'Reigel-AI-SEO-Audit/1.0' },
-        signal: AbortSignal.timeout(5000),
+      safePublicFetch(`${origin}/llms.txt`, {
+        headers: { 'User-Agent': 'ReigelBot/1.0 (+https://reigel.in/bot)' },
+        timeoutMs: 5000,
+        maxBytes: 256 * 1024,
       })
         .then(async (r) => ({
           exists: r.ok,
@@ -1254,10 +1266,14 @@ export class CrawlController {
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Render a public webpage via Playwright for Visual Before/After Preview' })
   @ApiQuery({ name: 'url', required: true, type: String })
-  async getRenderedVisualSnapshot(@Query('url') rawUrl: string) {
+  async getRenderedVisualSnapshot(@Req() req: any, @Query('url') rawUrl: string) {
     const trimmed = (rawUrl || '').trim();
     if (!trimmed || !/^https?:\/\//i.test(trimmed)) {
       throw new BadRequestException('A valid http(s) URL is required.');
+    }
+    assertPublicUrl(trimmed);
+    if (req?.organizationId && req?.user?.userId) {
+      await this.orgContext.assertCanWrite(req.user.userId, req.organizationId);
     }
 
     const result = await this.fetcherService.fetchPage(trimmed, true);
