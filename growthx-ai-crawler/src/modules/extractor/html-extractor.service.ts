@@ -315,11 +315,6 @@ export class HtmlExtractorService {
       rootHtml.trim().length > 0 &&
       ($('head, body, title, meta, h1, main, article, section, div, p, a').length > 0 || /<html\b/i.test(rootHtml));
 
-    const rootHtml = $.html() || '';
-    const htmlParsedOk =
-      rootHtml.trim().length > 0 &&
-      ($('head, body, title, meta, h1, main, article, section, div, p, a').length > 0 || /<html\b/i.test(rootHtml));
-
     return {
       title,
       titles,
