@@ -284,7 +284,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                   {data.facts.health.insufficientDataReason || data.facts.health.note}
                 </p>
                 <p className="mt-2 font-mono text-[11px] text-brand-500">
-                  {data.facts.health.formula} · Scored {data.facts.health.pagesScored.toLocaleString()} of {data.facts.health.pagesAttempted.toLocaleString()} attempted ({data.facts.health.pagesExcluded.toLocaleString()} excluded) · Weights: Critical {data.facts.health.weights.CRITICAL}, High {data.facts.health.weights.HIGH}, Medium {data.facts.health.weights.MEDIUM}, Low {data.facts.health.weights.LOW} · Cap: {data.facts.health.maxPenaltyPerUrl}/URL
+                  {data.facts.health.formula} · Numerator {data.facts.health.totalPenalty.toLocaleString()} capped penalty units ÷ denominator ({data.facts.health.pagesScored.toLocaleString()} score-eligible HTTP-response URLs × {data.facts.health.maxPenaltyPerUrl} = {(data.facts.health.pagesScored * data.facts.health.maxPenaltyPerUrl).toLocaleString()}) · {data.facts.health.pagesScored.toLocaleString()} score-eligible response URLs (2xx, 3xx, confirmed 4xx/5xx) of {data.facts.health.pagesAttempted.toLocaleString()} attempted; {data.facts.health.pagesExcluded.toLocaleString()} fetch-refused/unreachable excluded · Weights: Critical {data.facts.health.weights.CRITICAL}, High {data.facts.health.weights.HIGH}, Medium {data.facts.health.weights.MEDIUM}, Low {data.facts.health.weights.LOW} · Cap: {data.facts.health.maxPenaltyPerUrl}/URL
                 </p>
               </Panel>
             )}

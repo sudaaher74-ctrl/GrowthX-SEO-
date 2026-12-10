@@ -160,7 +160,7 @@ function renderScoreMethodologyHtml(report: WebsiteAuditReport): string {
         </div>
         <p class="body-p" style="margin:2px 0 6px;">${escHtml(h.insufficientDataReason || h.note)}</p>
         <div style="font-size:10px;color:rgb(71,85,105);">
-          <strong>Suppression Rule:</strong> When fewer than 25% of attempted URLs (on crawls of 10+ URLs) or 0 pages can be fetched cleanly, Reigel suppresses the 0–100 score instead of publishing a misleading rating.
+          <strong>Suppression Rule:</strong> When fewer than 25% of attempted URLs have a score-eligible HTTP response (2xx, 3xx, or confirmed 4xx/5xx) on crawls of 10+ URLs, or no URLs are score-eligible, Reigel suppresses the 0–100 score instead of publishing a misleading rating.
           <strong>Scoring Formula (when eligible):</strong> <code>${escHtml(h.formula)}</code> · Weights: Critical=${h.weights.CRITICAL}, High=${h.weights.HIGH}, Medium=${h.weights.MEDIUM}, Low=${h.weights.LOW} · Confidence: Confirmed=${h.confidenceMultipliers.CONFIRMED}x, Likely=${h.confidenceMultipliers.LIKELY}x, Advisory=${h.confidenceMultipliers.ADVISORY}x · Per-URL cap=${h.maxPenaltyPerUrl}.
         </div>
       </div>`;
@@ -181,7 +181,7 @@ function renderScoreMethodologyHtml(report: WebsiteAuditReport): string {
       </div>
       <p style="margin:2px 0 6px;font-size:10.5px;color:rgb(51,65,85);">
         <strong>Formula:</strong> <code>${escHtml(h.formula)}</code><br/>
-        <strong>Denominator:</strong> ${fmtNum(h.pagesScored)} scored pages (${fmtNum(h.pagesExcluded)} fetch-refused/unreachable excluded; ${Math.round(h.coverageRatio * 100)}% of ${fmtNum(h.pagesAttempted)} attempted) · <strong>Max Penalty Per URL:</strong> ${h.maxPenaltyPerUrl} pts<br/>
+        <strong>Scoring numerator / denominator:</strong> ${fmtNum(h.totalPenalty)} capped penalty units / (${fmtNum(h.pagesScored)} score-eligible HTTP-response URLs × ${h.maxPenaltyPerUrl}) = ${fmtNum(h.pagesScored * h.maxPenaltyPerUrl)} max units. Score-eligible responses are 2xx, 3xx, or confirmed 4xx/5xx; ${fmtNum(h.pagesExcluded)} fetch-refused/unreachable URLs are excluded (${Math.round(h.coverageRatio * 100)}% of ${fmtNum(h.pagesAttempted)} attempted). Readable 2xx coverage is a separate crawl metric.<br/>
         <strong>Weights:</strong> Critical=${h.weights.CRITICAL}, High=${h.weights.HIGH}, Medium=${h.weights.MEDIUM}, Low=${h.weights.LOW} · <strong>Confidence Multipliers:</strong> Confirmed=${h.confidenceMultipliers.CONFIRMED}x, Likely=${h.confidenceMultipliers.LIKELY}x, Advisory=${h.confidenceMultipliers.ADVISORY}x
       </p>
       <table class="data-table" style="margin:4px 0 6px;">

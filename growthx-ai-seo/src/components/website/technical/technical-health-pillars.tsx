@@ -127,7 +127,7 @@ export function TechnicalHealthPillars({
           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-brand-400">
             <span>{isInsufficientData ? "Score suppressed" : "Score breakdown"}</span>
             <span className="font-mono text-brand-400">
-              {summary.health.pagesScored.toLocaleString()} of {summary.health.pagesAttempted.toLocaleString()} scored
+              {summary.health.pagesScored.toLocaleString()} of {summary.health.pagesAttempted.toLocaleString()} URLs included in scoring
             </span>
           </div>
 
@@ -166,7 +166,7 @@ export function TechnicalHealthPillars({
                 <strong>Confidence:</strong> Confirmed {summary.health.confidenceMultipliers.CONFIRMED}× · Likely {summary.health.confidenceMultipliers.LIKELY}× · Advisory {summary.health.confidenceMultipliers.ADVISORY}×.
               </p>
               <p>
-                <strong>Denominator:</strong> {summary.health.pagesScored.toLocaleString()} scored ({summary.health.pagesExcluded.toLocaleString()} fetch-refused/unreachable excluded; suppressed if &lt;25% of 10+ attempted URLs are readable).
+                <strong>Numerator / denominator:</strong> {summary.health.totalPenalty.toLocaleString()} capped penalty units / ({summary.health.pagesScored.toLocaleString()} score-eligible HTTP-response URLs × {summary.health.maxPenaltyPerUrl} = {(summary.health.pagesScored * summary.health.maxPenaltyPerUrl).toLocaleString()}). Score-eligible responses are 2xx, 3xx, or confirmed 4xx/5xx; {summary.health.pagesExcluded.toLocaleString()} fetch-refused/unreachable URLs are excluded. Numeric scores are suppressed below 25% eligible response coverage on crawls of 10+ attempted URLs.
               </p>
             </div>
           </details>

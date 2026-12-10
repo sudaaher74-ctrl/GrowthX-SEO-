@@ -36,6 +36,49 @@ export interface ExportedTicket {
   body: string;
 }
 
+function isMetadataCheck(issueType: string): boolean {
+  return /MISSING_TITLE|DUPLICATE_TITLE|MISSING_META_DESCRIPTION|DUPLICATE_META_DESCRIPTION|META_DESCRIPTION|MISSING_H1|DUPLICATE_H1/.test(issueType.toUpperCase());
+}
+
+function hasEvidenceForCheck(issueType: string, page: any, metadataEligible: boolean): boolean {
+  const type = issueType.toUpperCase();
+  if (isMetadataCheck(type) && !metadataEligible) return false;
+  if (/MISSING_TITLE|DUPLICATE_TITLE/.test(type)) {
+    return typeof page.title === 'string' && page.title.trim().length > 0;
+  }
+  if (/MISSING_META_DESCRIPTION|DUPLICATE_META_DESCRIPTION|META_DESCRIPTION/.test(type)) {
+    return typeof page.metaDescription === 'string' && page.metaDescription.trim().length > 0;
+  }
+  if (/DUPLICATE_H1/.test(type)) {
+    return Array.isArray(page.h1) && page.h1.length === 1;
+  }
+  if (/MISSING_H1/.test(type)) {
+    return Array.isArray(page.h1) && page.h1.length > 0;
+  }
+  if (/THIN_CONTENT|WORD_COUNT/.test(type)) {
+    return typeof page.wordCount === 'number' && page.wordCount >= 250;
+  }
+  if (/NOINDEX|ROBOTS|INDEXABILITY/.test(type)) {
+    return page.indexability === 'INDEXABLE' &&
+      !(typeof page.robotsMeta === 'string' && /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(page.robotsMeta));
+  }
+  if (/CANONICAL/.test(type)) {
+    return typeof page.canonicalUrl === 'string' &&
+      page.canonicalUrl.trim().length > 0 &&
+      normaliseUrl(page.canonicalUrl) === normaliseUrl(page.url);
+  }
+  if (/BROKEN_LINK_4XX|SERVER_ERROR_5XX/.test(type)) {
+    return page.statusCode >= 200 && page.statusCode < 300;
+  }
+  if (/JS_RENDER|JAVASCRIPT/.test(type)) {
+    return page.jsRequired === false ||
+      ['NONE', 'ADDITIONAL_CONTENT'].includes(String(page.jsDependencyClass || '').toUpperCase());
+  }
+  // An unrecognised check has no declared passing-evidence field. Do not
+  // infer that it passed from a successful page fetch alone.
+  return false;
+}
+
 @Injectable()
 export class AuditV2Phase6Service {
   constructor(private readonly prisma: PrismaService) {}
@@ -77,11 +120,11 @@ export class AuditV2Phase6Service {
       typeof this.prisma.page?.findMany === 'function'
         ? this.prisma.page.findMany({
             where: { crawlJobId: current },
-            select: { url: true, finalUrl: true, statusCode: true, blockedSuspected: true, fetchErrorKind: true, statusChain: true },
+            select: { url: true, finalUrl: true, statusCode: true, blockedSuspected: true, fetchErrorKind: true, statusChain: true, title: true, metaDescription: true, h1: true, wordCount: true, indexability: true, robotsMeta: true, canonicalUrl: true, pageIntent: true, jsRequired: true, jsDependencyClass: true },
           })
         : Promise.resolve([]),
       previous && typeof this.prisma.page?.findMany === 'function'
-        ? this.prisma.page.findMany({ where: { crawlJobId: previous }, select: { url: true, finalUrl: true, statusCode: true, blockedSuspected: true, fetchErrorKind: true, statusChain: true } })
+        ? this.prisma.page.findMany({ where: { crawlJobId: previous }, select: { url: true, finalUrl: true, statusCode: true, blockedSuspected: true, fetchErrorKind: true, statusChain: true, title: true, metaDescription: true, h1: true, wordCount: true, indexability: true, robotsMeta: true, canonicalUrl: true, pageIntent: true, jsRequired: true, jsDependencyClass: true } })
         : Promise.resolve([]),
     ]);
 
@@ -89,9 +132,37 @@ export class AuditV2Phase6Service {
     const baselineByUrl = new Map((prevPages as any[]).map((p) => [normaliseUrl(p.url), p]));
     const currentByUrl = new Map((currPages as any[]).map((p) => [normaliseUrl(p.url), p]));
     const verifiedCrawledUrls = new Set((currPages as any[]).filter(readable).map((p) => normaliseUrl(p.url)));
+    const parseIncompleteUrls = new Set(
+      (currIssues as any[])
+        .filter((issue) => String(issue.issueType).toUpperCase() === 'PARSE_OR_RENDER_INCOMPLETE')
+        .map((issue) => normaliseUrl(issue.affectedUrl)),
+    );
+    const metadataEligible = (page: any): boolean => {
+      if (!page || page.statusCode < 200 || page.statusCode >= 300 || page.indexability !== 'INDEXABLE') return false;
+      if (parseIncompleteUrls.has(normaliseUrl(page.url))) return false;
+      if (typeof page.robotsMeta === 'string' && /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(page.robotsMeta)) return false;
+      if (typeof page.canonicalUrl === 'string' && page.canonicalUrl && normaliseUrl(page.canonicalUrl) !== normaliseUrl(page.url)) return false;
+      if (typeof page.pageIntent === 'string' && /CART|CHECKOUT|LOGIN|ACCOUNT|ADMIN|PRIVATE|UTILITY/i.test(page.pageIntent)) return false;
+      const path = page.url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0];
+      if (/\/(?:app|admin|dashboard|api|login|register|sign[-_]?in|signup|account|cart|checkout|wallet|private)(?:\/|$)/i.test(path)) return false;
+      // A parameterized URL may be a filter/variant excluded by the crawler's
+      // metadata rules. Without an explicit classification, keep it unverifiable.
+      if (page.url.includes('?')) return false;
+      return true;
+    };
+    const evaluatedChecksByUrl = new Map<string, Set<string>>();
+    for (const page of currPages as any[]) {
+      if (!readable(page)) continue;
+      const urlKey = normaliseUrl(page.url);
+      const checks = new Set<string>();
+      for (const issueType of new Set(prevIssues.map((issue) => issue.issueType))) {
+        if (hasEvidenceForCheck(issueType, page, metadataEligible(page))) checks.add(issueType.toUpperCase());
+      }
+      evaluatedChecksByUrl.set(urlKey, checks);
+    }
     const comparison = previous ? this.buildCoverageComparison(jobs[1], jobs[0], baselineByUrl, currentByUrl) : undefined;
     return {
-      ...this.diffIssueSets(current, previous, currIssues, prevIssues, verifiedCrawledUrls),
+      ...this.diffIssueSets(current, previous, currIssues, prevIssues, verifiedCrawledUrls, evaluatedChecksByUrl),
       ...(comparison ? { comparison } : {}),
     };
   }
@@ -102,6 +173,7 @@ export class AuditV2Phase6Service {
     currIssues: Array<{ issueType: string; affectedUrl: string }>,
     prevIssues: Array<{ issueType: string; affectedUrl: string }>,
     verifiedCrawledUrls?: Set<string>,
+    evaluatedChecksByUrl?: Map<string, Set<string>>,
   ): ReauditDiffResult {
     const readableUrls = verifiedCrawledUrls ? new Set([...verifiedCrawledUrls].map(normaliseUrl)) : undefined;
     const keyOf = (i: { issueType: string; affectedUrl: string }) => `${i.issueType.toUpperCase()}::${i.affectedUrl === 'SITE_WIDE' ? 'SITE_WIDE' : normaliseUrl(i.affectedUrl)}`;
@@ -120,17 +192,17 @@ export class AuditV2Phase6Service {
         readableUrls &&
         item.affectedUrl &&
         item.affectedUrl !== 'SITE_WIDE' &&
-        !readableUrls.has(normaliseUrl(item.affectedUrl))
+        evaluatedChecksByUrl?.get(normaliseUrl(item.affectedUrl))?.has(item.issueType.toUpperCase())
       ) {
-        // Never mark an issue fixed simply because the URL was skipped or blocked in the latest crawl.
-        unableToVerify.push({
-          ...item,
-          reason: 'URL was not successfully crawled in the latest run; fix could not be verified.',
-        });
-      } else if (readableUrls && (item.affectedUrl === 'SITE_WIDE' || readableUrls.has(normaliseUrl(item.affectedUrl)))) {
         fixed.push(item);
       } else {
-        unableToVerify.push({ ...item, reason: 'New-run URL evaluation evidence is unavailable; the previous finding cannot be called fixed.' });
+        const urlWasRead = Boolean(readableUrls && (!item.affectedUrl || item.affectedUrl === 'SITE_WIDE' || readableUrls.has(normaliseUrl(item.affectedUrl))));
+        unableToVerify.push({
+          ...item,
+          reason: urlWasRead
+            ? 'The URL returned a readable page, but the latest run lacks passing evidence for this exact check.'
+            : 'The URL was not successfully read in the latest run; this finding cannot be called fixed.',
+        });
       }
     }
     for (const [k, item] of currMap) {

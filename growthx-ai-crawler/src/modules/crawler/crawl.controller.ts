@@ -642,10 +642,35 @@ export class CrawlController {
       where: { websiteId: website.id, status: JobStatus.COMPLETED, finishedAt: { not: null } },
       orderBy: { finishedAt: 'desc' },
       take,
-      select: { id: true, pagesCrawled: true, issuesFound: true, healthScore: true, startedAt: true, finishedAt: true },
+      select: { id: true, pagesCrawled: true, pagesDiscovered: true, issuesFound: true, uniqueIssuesCount: true, healthScore: true, qualityDiagnostics: true, startedAt: true, finishedAt: true },
     });
 
-    return runs.reverse();
+    return runs.reverse().map((run) => {
+      const diagnostics = run.qualityDiagnostics as Record<string, any> | null;
+      const summary = diagnostics?.summary;
+      const reconciliation = summary?.reconciliation;
+      const health = summary?.health ?? diagnostics?.scoreBreakdown;
+      return {
+        id: run.id,
+        pagesCrawled: run.pagesCrawled,
+        pagesDiscovered: run.pagesDiscovered,
+        issuesFound: run.issuesFound,
+        uniqueIssuesCount: run.uniqueIssuesCount,
+        healthScore: run.healthScore,
+        startedAt: run.startedAt,
+        finishedAt: run.finishedAt,
+        // Old runs may predate the stored summary. Unknown stays null instead of
+        // being inferred from attempts or reported as zero.
+        attempted: reconciliation?.attempted ?? run.pagesCrawled,
+        readable: reconciliation?.successful ?? null,
+        redirected: reconciliation?.redirected ?? null,
+        errored: reconciliation?.errored ?? null,
+        blocked: reconciliation?.blocked ?? null,
+        unreachable: reconciliation?.unreachable ?? null,
+        healthPagesScored: health?.pagesScored ?? null,
+        healthCoverageRatio: health?.coverageRatio ?? null,
+      };
+    });
   }
 
   @Get('crawls/:id/issues')

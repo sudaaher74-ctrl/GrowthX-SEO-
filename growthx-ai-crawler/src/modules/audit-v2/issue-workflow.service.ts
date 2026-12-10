@@ -282,6 +282,8 @@ export class IssueWorkflowService {
       pagesCrawled: number;
       pagesDiscovered: number;
       crawledUrls: string[];
+      /** Checks with explicit passing evidence from the current run, keyed by issue type and URL. */
+      evaluatedChecks?: Array<{ issueType: string; affectedUrl: string }>;
       issues: Array<{ fingerprint: string; issueType: string; affectedUrl: string; severity: string; status?: string }>;
     };
   }): HistoricalCrawlComparison {
@@ -306,6 +308,11 @@ export class IssueWorkflowService {
     }
 
     const currentCrawledSet = new Set(input.currentCrawl.crawledUrls.map(normaliseUrl));
+    const evaluatedChecks = new Set(
+      (input.currentCrawl.evaluatedChecks ?? []).map(
+        (check) => `${check.issueType.toUpperCase()}::${normaliseUrl(check.affectedUrl)}`,
+      ),
+    );
     const baselineByFp = new Map(input.baselineCrawl.issues.map((i) => [i.fingerprint, i]));
     const currentByFp = new Map(input.currentCrawl.issues.map((i) => [i.fingerprint, i]));
 
@@ -345,7 +352,11 @@ export class IssueWorkflowService {
       if (currentByFp.has(fp)) continue;
       if (prev.status === 'RESOLVED' || prev.status === 'FIXED_AND_VERIFIED') continue;
       const isUrlPresent = !prev.affectedUrl || !/^https?:\/\//i.test(prev.affectedUrl) || currentCrawledSet.has(normaliseUrl(prev.affectedUrl));
-      if (isUrlPresent) {
+      const checkPassed = Boolean(
+        prev.affectedUrl &&
+        evaluatedChecks.has(`${prev.issueType.toUpperCase()}::${normaliseUrl(prev.affectedUrl)}`),
+      );
+      if (isUrlPresent && checkPassed) {
         resolved.push({
           fingerprint: fp,
           issueType: prev.issueType,
@@ -357,7 +368,9 @@ export class IssueWorkflowService {
           fingerprint: fp,
           issueType: prev.issueType,
           affectedUrl: prev.affectedUrl,
-          reason: 'Affected URL was not crawled in the latest run — cannot claim issue is resolved.',
+          reason: isUrlPresent
+            ? 'The URL was crawled, but the latest run has no passing evidence for this exact check — cannot claim issue is resolved.'
+            : 'Affected URL was not crawled in the latest run — cannot claim issue is resolved.',
         });
       }
     }

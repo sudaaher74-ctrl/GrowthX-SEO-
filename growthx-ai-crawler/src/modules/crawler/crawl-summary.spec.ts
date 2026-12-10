@@ -252,4 +252,23 @@ describe('computeHealth', () => {
     const sumNorm = summary.health.penalties.reduce((s, p) => s + p.normalizedPoints, 0);
     expect(Math.round(100 - sumNorm)).toBe(summary.health.score);
   });
+
+  it('keeps the existing score denominator while separating readable coverage from 3xx response outcomes', () => {
+    const summary = computeCrawlSummary({
+      pages: [
+        ...Array.from({ length: 12 }, (_, i) => ({ url: `https://aiva.test/page-${i}`, statusCode: 200 })),
+        ...Array.from({ length: 23 }, (_, i) => ({ url: `https://aiva.test/redirect-${i}`, statusCode: 301 })),
+      ],
+      issues: [{ issueType: 'MISSING_TITLE', severity: 'HIGH', affectedUrl: 'https://aiva.test/page-0' }],
+      discoveryMetrics: { urlsDiscovered: 43, urlsCrawled: 35 },
+    });
+
+    expect(summary.health.pagesScored).toBe(35);
+    expect(summary.health.pagesAttempted).toBe(35);
+    expect(summary.health.coverageRatio).toBe(1);
+    expect(summary.successful).toBe(12);
+    expect(summary.redirected).toBe(23);
+    expect(summary.readableCoveragePercent).toBe(28); // 12 readable 2xx pages / 43 discovered; redirects stay separate
+    expect(summary.health.score).toBe(99); // denominator stays unchanged by this reporting fix
+  });
 });

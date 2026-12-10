@@ -389,9 +389,10 @@ describe('Audit V2 Phase 6 — 24 Golden-Site Fixtures & Full Acceptance Suite',
       ],
       new Set(['https://aivaenterprises.com/']),
     );
-    expect(diff.fixed).toHaveLength(1);
+    expect(diff.fixed).toHaveLength(0);
     expect(diff.stillBroken).toHaveLength(1);
     expect(diff.newIssues).toHaveLength(1);
+    expect(diff.unableToVerify).toHaveLength(1);
 
     const card = pipeline.buildDeterministicFallbackCard(
       {

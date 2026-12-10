@@ -292,6 +292,80 @@ describe('groundAuditAnalysis', () => {
     dataGaps: [],
   };
 
+  it('turns Cloudflare email-protection 404s into a normal-browser verification task', () => {
+    const result = groundAuditAnalysis(
+      {
+        summary: 'One address returned a 404.',
+        scoreExplained: '',
+        fixes: [{
+          title: 'Fix broken links',
+          priority: 'high',
+          whatIsWrong: 'The email-protection address is broken.',
+          whyItMatters: 'Visitors may hit a dead end.',
+          steps: ['Redirect the address to a live page.'],
+          whoCanFix: 'developer',
+          effort: 'low',
+          pages: 1,
+          issueType: 'BROKEN_LINK_4XX',
+        }],
+        quickWins: [],
+        whatIsGood: ['3 URLs were discovered but could not be fetched.'],
+        plan: [],
+        dataGaps: [],
+      },
+      {
+        site: { name: 'Reigel', domain: 'reigel.in', crawledAt: '2026-12-10T12:00:00Z', healthScore: 91 },
+        scope: {
+          crawlJobId: 'reigel-run',
+          crawledAt: '2026-12-10T12:00:00Z',
+          crawlStatus: 'COMPLETED',
+          crawlerIdentity: 'Reigel Crawler',
+          userAgent: 'GrowthXBot',
+          isVerifiedGooglebot: false,
+          renderMode: 'hybrid',
+          renderedPages: 11,
+          excludedUrlClasses: [],
+          searchConsoleConnected: false,
+          analyticsConnected: false,
+        },
+        pages: { read: 12, attempted: 13, broken: 1, slow: 0, averageResponseMs: 155, thin: 0, medianWords: 178, missingTitle: 0, missingDescription: 0, missingHeadline: 0, hiddenFromGoogle: 7, withGoogleDetails: 1 },
+        reconciliation: {
+          discovered: 16, notFetched: 3, attempted: 13, fetchedWithResponse: 13,
+          successful: 12, redirected: 0, blocked: 0, errored: 1, unreachable: 0,
+          excludedFiles: 0, deduplicated: 0, canonicalized: 0, indexable: 0,
+          nonIndexable: 0, indexabilityUnknown: 13, indexableAssessed: 0,
+          attemptedReconciles: true, discoveryReconciles: true,
+          indexabilityReconciles: true, reconciliationNote: null,
+        },
+        problemsBySeverity: { HIGH: 1 },
+        problems: [{
+          title: '1 link on your site leads to pages that do not exist',
+          severity: 'HIGH',
+          pages: 1,
+          why: '',
+          action: 'Replace or redirect this address',
+          exampleUrls: ['https://reigel.in/cdn-cgi/l/email-protection'],
+          fullUrls: ['https://reigel.in/cdn-cgi/l/email-protection'],
+          issueType: 'BROKEN_LINK_4XX',
+          evidence: 'HTTP Status Code: 404',
+        }],
+        moreProblems: 0,
+      } as any,
+    );
+    expect(result.fixes[0]).toMatchObject({
+      title: 'Check the email link in a normal browser before changing it',
+      priority: 'medium',
+      issueType: 'BROKEN_LINK_4XX',
+    });
+    expect(result.fixes[0].steps[0]).toMatch(/normal browser/i);
+    expect(result.fixes[0].steps.join(' ')).toMatch(/If the link works, leave it unchanged/i);
+    expect(result.fixes[0].steps.join(' ')).toMatch(/do not redirect the provider-generated address/i);
+    expect(result.fixes[0].whatIsWrong).toMatch(/referring page was not recorded/i);
+    expect(result.summary).toMatch(/first action is verification, not a redirect/i);
+    expect(result.whatIsGood?.join(' ')).toContain('readable HTTP 2xx responses from 12 pages');
+    expect(result.whatIsGood?.join(' ')).not.toMatch(/3 URLs|not fetched/i);
+  });
+
   it('uses crawl counts instead of a broad invisibility claim, and replaces unsupported price and stock claims', () => {
     const result = groundAuditAnalysis(analysis, {
       site: null,
@@ -367,17 +441,15 @@ describe('groundAuditAnalysis', () => {
     expect(result.summary).toContain('43 URLs: 41 attempted, 41 read');
     expect(result.summary).toContain('Search Console was DATA_AVAILABLE and its organic clicks informed priority');
     expect(result.summary).not.toContain('258');
-    expect(result.scoreExplained).toContain('41 scored pages out of 41 attempted');
+    expect(result.scoreExplained).toContain('41 URLs with a score-eligible HTTP response');
+    expect(result.scoreExplained).toMatch(/readable 2xx coverage/i);
     expect(result.scoreExplained).not.toContain('20/100');
     expect(result.dataGaps.join(' ')).not.toMatch(/Google Analytics 4 is not connected/i);
     expect(result.dataGaps.join(' ')).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
-    expect(result.whatIsGood?.join(' ')).not.toMatch(/did not have access to Google Analytics/i);
-    expect(result.whatIsGood?.join(' ')).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
-    expect(result.whatIsGood?.join(' ')).not.toMatch(/Google Search Console data \(no clicks\/impressions measured\)/i);
-    expect(result.whatIsGood?.join(' ')).toMatch(/Search Console clicks informed finding priority/i);
-    expect(result.whatIsGood?.join(' ')).not.toMatch(/Analytics and Search Console data were not analyzed/i);
-    expect(result.whatIsGood?.join(' ')).toContain('Search Console was DATA_AVAILABLE and its organic clicks informed priority; Google Analytics 4 is connected');
-    expect(result.whatIsGood?.join(' ')).not.toMatch(/Google Analytics and Search Console data were not analyzed for this report;/i);
+    expect(result.summary).toContain('Search Console was DATA_AVAILABLE and its organic clicks informed priority');
+    expect(result.summary).toMatch(/Google Analytics 4 is connected, but its data was not used in this audit report/);
+    expect(result.whatIsGood?.join(' ')).not.toMatch(/not connected|not used|not analyzed|could not measure|not fetched/i);
+    expect(result.dataGaps.join(' ')).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
   });
 
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {

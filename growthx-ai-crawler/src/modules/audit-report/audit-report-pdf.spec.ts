@@ -233,7 +233,8 @@ describe('renderAuditExecutivePdfHtml — PDF & UI consistency, scope, score sup
 
     expect(html).toContain(`Health Score Calculation &amp; Methodology (${summary.health.score}/100)`);
     expect(html).toContain('Weights:</strong> Critical=20, High=8, Medium=3, Low=1');
-    expect(html).toContain('Max Penalty Per URL:</strong> 20 pts');
+    expect(html).toContain('Scoring numerator / denominator:</strong> 3 capped penalty units / (10 score-eligible HTTP-response URLs × 20) = 200 max units.');
+    expect(html).toContain('All 10 URLs with score-eligible HTTP responses were included in scoring.');
     expect(html).not.toContain('Insufficient Data (Numeric Score Suppressed)');
   });
 

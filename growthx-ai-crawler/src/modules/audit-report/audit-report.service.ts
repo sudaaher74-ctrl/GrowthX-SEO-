@@ -1157,7 +1157,14 @@ export function buildFactualAuditSummary(facts: AuditFacts): string {
   const findingSummary = `The report records ${severityParts.length ? severityParts.join(', ') : 'no critical-to-low'} affected finding-page occurrences across ${groups} issue groups; one page can contribute to multiple issue types.`;
   const integrationSummary = `Search Console was ${facts.scope?.searchConsoleState ?? (facts.scope?.searchConsoleConnected ? 'connected' : 'not connected')} and ${facts.scope?.searchConsoleDataUsed ? 'its organic clicks informed priority' : 'was not used for priority'}; Analytics was ${facts.scope?.analyticsState ?? (facts.scope?.analyticsConnected ? 'connected' : 'not connected')} and ${facts.scope?.analyticsDataUsed ? 'used' : 'not used'}.`;
   const first = facts.problems.find((problem) => problem.issueType !== 'FETCH_BLOCKED_SUSPECTED');
-  const firstAction = first
+  const providerEmailUrl = first?.issueType === 'BROKEN_LINK_4XX'
+    ? (first.fullUrls ?? first.exampleUrls).find((url) =>
+        /\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]),
+      )
+    : undefined;
+  const firstAction = providerEmailUrl
+    ? `The first action is verification, not a redirect: Reigel's crawler received HTTP 404 for the provider-generated email-protection address ${providerEmailUrl}. The referring page was not recorded. Test the original email link in a normal browser; leave it unchanged if it works, and update the source link only if the browser test fails.`
+    : first
     ? `The first listed action is “${first.title}” (${first.severity.toLowerCase()}, ${first.pages} affected ${first.pages === 1 ? 'page' : 'pages'}): ${first.action}`
     : 'Review the affected URLs and evidence before making site changes.';
   return [crawl, findingSummary, integrationSummary, firstAction].join(' ');
@@ -1177,7 +1184,30 @@ export function buildFactualScoreExplanation(facts: AuditFacts): string {
   const weights = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
     .map((key) => `${key.toLowerCase()} ${h.weights[key] ?? 0}`)
     .join(', ');
-  return `The ${score}/100 score uses ${h.pagesScored} scored pages out of ${h.pagesAttempted} attempted (${h.pagesExcluded} excluded); ${h.formula}. Weights are ${weights}; the calculation sums per-URL penalties capped at ${h.maxPenaltyPerUrl} before normalization. Crawl coverage is reported separately.`;
+  const denominator = h.pagesScored * h.maxPenaltyPerUrl;
+  return `The ${score}/100 score uses ${h.pagesScored} URLs with a score-eligible HTTP response (2xx, 3xx, or confirmed 4xx/5xx) out of ${h.pagesAttempted} attempted; ${h.pagesExcluded} fetch-refused or unreachable URLs are excluded. The numerator is ${h.totalPenalty} capped penalty units and the denominator is ${h.pagesScored} × ${h.maxPenaltyPerUrl} = ${denominator}. ${h.formula}. Weights are ${weights}; penalties are capped at ${h.maxPenaltyPerUrl} per URL before normalization. Readable 2xx coverage and discovered-but-unfetched URLs are reported separately.`;
+}
+
+/** Positive report bullets are derived from measured crawl facts, never model optimism. */
+export function buildFactualWhatIsGood(facts: AuditFacts): string[] {
+  const pages = facts.pages;
+  const items: string[] = [];
+  if (pages?.read != null && pages.read > 0) {
+    items.push(`The crawler received readable HTTP 2xx responses from ${pages.read.toLocaleString()} pages.`);
+  }
+  if (pages?.read && pages.averageResponseMs != null && pages.averageResponseMs >= 0 && pages.averageResponseMs < 1000) {
+    items.push(`Average response time was ${Math.round(pages.averageResponseMs).toLocaleString()} ms across readable pages.`);
+  }
+  if (pages?.withGoogleDetails != null && pages.withGoogleDetails > 0) {
+    items.push(`Structured data was detected on ${pages.withGoogleDetails.toLocaleString()} pages.`);
+  }
+  if (facts.problemsBySeverity?.CRITICAL === 0) {
+    items.push('The report recorded no critical-severity findings.');
+  }
+  if (!items.length) {
+    items.push('No positive website-quality claim could be verified from the measurements available in this report.');
+  }
+  return items;
 }
 
 /** Enforce factual & epistemic guardrails that AI narratives frequently violate. */
@@ -1270,6 +1300,9 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     : facts.health?.status === 'INSUFFICIENT_DATA' && facts.health.insufficientDataReason
       ? facts.health.insufficientDataReason
       : sanitizeGooglebotBlockClaim(analysis.scoreExplained);
+  const whatIsGood = facts.scope?.crawlJobId && !facts.scope.runUnavailable
+    ? buildFactualWhatIsGood(facts)
+    : analysis.whatIsGood;
 
   const productOfferProblems = facts.problems.filter((p) => p.issueType === 'SCHEMA_PRODUCT_OFFERS');
   const blockedProblem = facts.problems.find((p) => p.issueType === 'FETCH_BLOCKED_SUSPECTED');
@@ -1322,6 +1355,30 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
         url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0],
       ),
     );
+    const providerEmailUrl = relatedProblem?.issueType === 'BROKEN_LINK_4XX'
+      ? (relatedProblem.fullUrls ?? relatedProblem.exampleUrls).find((url) =>
+          /\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]),
+        )
+      : undefined;
+    if (relatedProblem && providerEmailUrl) {
+      return {
+        ...fix,
+        title: 'Check the email link in a normal browser before changing it',
+        priority: 'medium',
+        issueType: relatedProblem.issueType,
+        epistemicClass: 'RECOMMENDED',
+        whatIsWrong: 'Observed: Reigel’s crawler received HTTP 404 for the provider-generated email-protection address ' + providerEmailUrl + '. The referring page was not recorded, and this result alone does not establish whether a visitor’s browser can open the email link.',
+        whyItMatters: 'The email link may still work after the website decodes it in the browser. Its visitor impact is unknown until the original link is tested.',
+        prerequisites: ['Locate the page that contains this email link; the crawl did not record its referring page.'],
+        steps: [
+          'Open the page containing the email link in a normal browser and click it.',
+          'Confirm that the visitor’s email app opens with the correct recipient and that no error page appears.',
+          'If the link works, leave it unchanged. If it fails, update the source link to the verified contact address; do not redirect the provider-generated address.',
+          'Repeat the browser check after publishing any change.',
+        ],
+        affectedUrls: relatedProblem.fullUrls ?? relatedProblem.exampleUrls,
+      };
+    }
     if (relatedProblem?.issueType === 'ROBOTS_TXT_BLOCKED' && !relatedProblem.evidence && !utilityUrl) {
       return {
         ...fix,
@@ -1413,6 +1470,9 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       'Google Search Console is not connected — verified Googlebot crawl stats, actual Google indexing status, search impressions, and rankings were not measured.',
     );
   }
+  if (facts.scope && gscConnected && !facts.scope.searchConsoleDataUsed && !dataGaps.some((d) => /search console/i.test(d))) {
+    dataGaps.unshift('Search Console is connected, but its data was not used in this audit report; Google clicks and impressions did not inform these priorities.');
+  }
   if (facts.scope && !ga4Connected && !dataGaps.some((d) => /analytics/i.test(d))) {
     dataGaps.push(
       'Google Analytics 4 is not connected — organic traffic, bounce rates, and conversions were not measured.',
@@ -1489,6 +1549,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       : 'AI_SYNTHESIS',
     scoreExplained,
     fixes,
+    whatIsGood,
     dataGaps,
   }) as AuditAnalysis;
 }

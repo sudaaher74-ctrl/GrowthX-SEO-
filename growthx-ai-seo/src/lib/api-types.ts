@@ -779,7 +779,18 @@ export interface CrawlJob {
 export interface CrawlHistoryPoint {
   id: string;
   pagesCrawled: number;
+  pagesDiscovered?: number;
+  attempted?: number | null;
+  /** Successfully fetched HTTP 2xx pages. Null means this legacy crawl did not save outcomes. */
+  readable?: number | null;
+  redirected?: number | null;
+  errored?: number | null;
+  blocked?: number | null;
+  unreachable?: number | null;
+  healthPagesScored?: number | null;
+  healthCoverageRatio?: number | null;
   issuesFound: number;
+  uniqueIssuesCount?: number;
   startedAt: string | null;
   finishedAt: string | null;
   performance?: { pagesMeasured: number; lcpMs: number | null; inpMs: number | null; clsScore: number | null; performanceScore: number | null };

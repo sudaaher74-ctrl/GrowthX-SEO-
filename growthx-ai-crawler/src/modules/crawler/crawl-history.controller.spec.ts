@@ -113,6 +113,62 @@ describe('CrawlController — crawl history', () => {
     expect(result.map((r: any) => r.id)).toEqual(['c1', 'c2', 'c3']);
   });
 
+  it('returns saved readable, redirect, and score-coverage facts without guessing legacy outcomes', async () => {
+    prisma.crawlJob.findMany.mockResolvedValue([
+      {
+        ...run('c2', '2026-08-20T00:00:00Z', 35, 130),
+        pagesDiscovered: 43,
+        uniqueIssuesCount: 82,
+        healthScore: 93,
+        qualityDiagnostics: {
+          summary: {
+            reconciliation: { attempted: 35, successful: 12, redirected: 23, errored: 0, blocked: 0, unreachable: 0 },
+            health: { pagesScored: 35, coverageRatio: 1 },
+          },
+        },
+      },
+      {
+        ...run('c1', '2026-08-06T00:00:00Z', 35, 155),
+        pagesDiscovered: 43,
+        uniqueIssuesCount: 97,
+        healthScore: 57,
+        qualityDiagnostics: {
+          summary: {
+            reconciliation: { attempted: 35, successful: 32, redirected: 3, errored: 0, blocked: 0, unreachable: 0 },
+            health: { pagesScored: 35, coverageRatio: 1 },
+          },
+        },
+      },
+    ]);
+
+    const result = await controller.getCrawlHistory(REQ, 'milquufresh.in');
+    expect(result[1]).toMatchObject({
+      id: 'c2',
+      pagesDiscovered: 43,
+      attempted: 35,
+      readable: 12,
+      redirected: 23,
+      errored: 0,
+      blocked: 0,
+      unreachable: 0,
+      healthPagesScored: 35,
+      healthCoverageRatio: 1,
+    });
+    expect(result[0]).toMatchObject({ readable: 32, redirected: 3 });
+  });
+
+  it('returns null outcome counts for legacy runs with no reconciled summary', async () => {
+    prisma.crawlJob.findMany.mockResolvedValue([run('legacy', '2026-08-20T00:00:00Z', 10, 4)]);
+    const result = await controller.getCrawlHistory(REQ, 'milquufresh.in');
+    expect(result[0]).toMatchObject({
+      attempted: 10,
+      readable: null,
+      redirected: null,
+      healthPagesScored: null,
+      healthCoverageRatio: null,
+    });
+  });
+
   it("reads the caller's own site, never a competitor record of the same domain", async () => {
     // The same domain can be on file as a competitor for other projects, each
     // with crawls of its own. A lookup by domain alone could return theirs.

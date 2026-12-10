@@ -1,6 +1,26 @@
 import { AuditV2Phase6Service } from './audit-v2-phase6.service';
 
 describe('Audit V2 coverage-aware crawl comparison', () => {
+  it('only marks a disappeared finding fixed when the same check has passing evidence', () => {
+    const service = new AuditV2Phase6Service({} as any);
+    const previous = [{ issueType: 'MISSING_TITLE', affectedUrl: 'https://example.com/page' }];
+    const currentRead = new Set(['https://example.com/page']);
+    const withoutTitleEvidence = service.diffIssueSets('run-b', 'run-a', [], previous, currentRead);
+    expect(withoutTitleEvidence.fixed).toHaveLength(0);
+    expect(withoutTitleEvidence.unableToVerify?.[0].reason).toMatch(/lacks passing evidence for this exact check/i);
+
+    const withTitleEvidence = service.diffIssueSets(
+      'run-b',
+      'run-a',
+      [],
+      previous,
+      currentRead,
+      new Map([['https://example.com/page', new Set(['MISSING_TITLE'])]]),
+    );
+    expect(withTitleEvidence.fixed).toHaveLength(1);
+    expect(withTitleEvidence.unableToVerify).toHaveLength(0);
+  });
+
   it('normalizes equivalent URLs and never calls disappeared findings fixed without readable evidence', () => {
     const service = new AuditV2Phase6Service({} as any);
     const result = service.diffIssueSets(

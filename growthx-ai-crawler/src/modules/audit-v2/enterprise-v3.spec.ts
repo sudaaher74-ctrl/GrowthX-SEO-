@@ -405,6 +405,7 @@ describe('Reigel Enterprise Audit V3 — Unit, Security, Tenant Isolation, Quali
           pagesCrawled: 10,
           pagesDiscovered: 20,
           crawledUrls: ['https://s.com/a'], // /b was SKIPPED!
+          evaluatedChecks: [{ issueType: 'MISSING_TITLE', affectedUrl: 'https://s.com/a' }],
           issues: [],
         },
       });

@@ -50,7 +50,7 @@ export interface HealthScorePenaltyRow {
 }
 
 export interface HealthScoreBreakdown {
-  /** Numeric 0–100 score, or null when suppressed due to insufficient readable data. */
+  /** Numeric 0–100 score, or null when the score-eligible HTTP-response sample is insufficient. */
   score: number | null;
   status: 'SCORED' | 'INSUFFICIENT_DATA';
   insufficientDataReason: string | null;
@@ -259,8 +259,8 @@ export function computeCrawlSummary(params: {
 
   const notCrawled = Math.max(0, urlsDiscovered - urlsCrawled);
   const coveragePercent = urlsDiscovered > 0 ? Math.round((urlsCrawled / urlsDiscovered) * 100) : null;
-  const readablePages = successful + redirected;
-  const readableCoveragePercent = urlsDiscovered > 0 ? Math.round((readablePages / urlsDiscovered) * 100) : null;
+  const responsePages = successful + redirected;
+  const readableCoveragePercent = urlsDiscovered > 0 ? Math.round((successful / urlsDiscovered) * 100) : null;
 
   const renderedPages = params.discoveryMetrics?.renderedPages ?? pages.filter((p) => p.jsRequired === true).length;
   const javascriptDomScanned = params.discoveryMetrics?.renderingEnabled ?? renderedPages > 0;
@@ -326,7 +326,7 @@ export function computeCrawlSummary(params: {
     indexableAssessed,
     indexablePercent: indexableAssessed > 0 ? Math.round((indexable / indexableAssessed) * 100) : 0,
     indexableShareOfAttempted: attempted > 0 ? Math.round((indexable / attempted) * 100) : 0,
-    crawlablePercent: attempted > 0 ? Math.round((readablePages / attempted) * 100) : 0,
+    crawlablePercent: attempted > 0 ? Math.round((responsePages / attempted) * 100) : 0,
     readableCoveragePercent,
     jsRequiredPages: pages.filter((p) => p.jsRequired === true).length,
     bySource,

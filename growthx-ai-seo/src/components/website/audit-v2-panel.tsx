@@ -309,7 +309,7 @@ export function AuditV2Panel({ projectId }: { projectId: string }) {
                       }
                       className="rounded-md border border-brand-200 bg-surface-1 px-2 py-0.5 text-[10.5px] font-semibold text-brand-800"
                     >
-                      {WORKFLOW_STATUSES.map((st) => (
+                      {WORKFLOW_STATUSES.filter((st) => st.id !== "FIXED_AND_VERIFIED" || currentStatus === "FIXED_AND_VERIFIED").map((st) => (
                         <option key={st.id} value={st.id}>
                           {st.label}
                         </option>

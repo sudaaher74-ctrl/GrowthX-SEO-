@@ -37,7 +37,7 @@ export interface HealthScorePenaltyRow {
 }
 
 export interface HealthScoreBreakdown {
-  /** Numeric 0–100 score, or null when suppressed due to insufficient readable data. */
+  /** Numeric 0–100 score, or null when the eligible HTTP-response sample is insufficient. */
   score: number | null;
   /** Explicit scoring state so UI/PDF never fabricate precision from an unrepresentative sample. */
   status: 'SCORED' | 'INSUFFICIENT_DATA';
@@ -46,7 +46,7 @@ export interface HealthScoreBreakdown {
   pagesAttempted: number;
   pagesScored: number;
   pagesExcluded: number;
-  /** Share of attempted URLs that were eligible for scoring (0 to 1). */
+  /** Share of attempted URLs with a score-eligible HTTP response (2xx, 3xx, confirmed 4xx/5xx). */
   coverageRatio: number;
   formula: string;
   weights: Record<string, number>;
@@ -159,7 +159,7 @@ export interface CrawlSummary {
   indexableShareOfAttempted: number;
   /** Share of attempted URLs that returned a usable non-blocked, non-errored HTTP response (2xx/3xx). */
   crawlablePercent: number;
-  /** Share of discovered URLs that returned a readable 2xx/3xx response (null if nothing discovered). */
+  /** Share of discovered URLs that returned a readable 2xx page (null if nothing discovered). */
   readableCoveragePercent: number | null;
   jsRequiredPages: number;
   bySource: Record<string, number>;
@@ -211,7 +211,7 @@ export const HEALTH_CONFIDENCE_MULTIPLIERS: Readonly<Record<string, number>> = {
 export const HEALTH_MAX_PENALTY_PER_URL = 20;
 
 /**
- * Minimum share of attempted URLs that must be readable before publishing a
+ * Minimum share of attempted URLs with a score-eligible HTTP response before publishing a
  * numeric 0–100 health score on crawls of 10+ URLs. Below 25%, the sample is
  * too incomplete to represent the site and the score is suppressed.
  */
@@ -326,8 +326,8 @@ export function computeCrawlSummary(params: {
 
   const notCrawled = Math.max(0, urlsDiscovered - urlsCrawled);
   const coveragePercent = urlsDiscovered > 0 ? Math.round((urlsCrawled / urlsDiscovered) * 100) : null;
-  const readablePages = successful + redirected;
-  const readableCoveragePercent = urlsDiscovered > 0 ? Math.round((readablePages / urlsDiscovered) * 100) : null;
+  const responsePages = successful + redirected;
+  const readableCoveragePercent = urlsDiscovered > 0 ? Math.round((successful / urlsDiscovered) * 100) : null;
 
   const renderedPages = params.discoveryMetrics?.renderedPages ?? pages.filter((p) => p.jsRequired === true).length;
   const javascriptDomScanned = params.discoveryMetrics?.renderingEnabled ?? renderedPages > 0;
@@ -393,7 +393,7 @@ export function computeCrawlSummary(params: {
     indexableAssessed,
     indexablePercent: indexableAssessed > 0 ? Math.round((indexable / indexableAssessed) * 100) : 0,
     indexableShareOfAttempted: attempted > 0 ? Math.round((indexable / attempted) * 100) : 0,
-    crawlablePercent: attempted > 0 ? Math.round((readablePages / attempted) * 100) : 0,
+    crawlablePercent: attempted > 0 ? Math.round((responsePages / attempted) * 100) : 0,
     readableCoveragePercent,
     jsRequiredPages: pages.filter((p) => p.jsRequired === true).length,
     bySource,
@@ -448,7 +448,7 @@ export function summariseCoreWebVitals(rows: Array<{ lcpMs?: number | null; inpM
 
 /**
  * Health score with full arithmetic transparency and automatic suppression
- * ("Insufficient data") whenever readable coverage is too small to represent
+ * ("Insufficient data") whenever score-eligible response coverage is too small to represent
  * the site fairly.
  */
 export function computeHealth(issues: SummaryIssue[], pagesScored: number, pagesExcluded: number): HealthScoreBreakdown {
@@ -515,8 +515,8 @@ export function computeHealth(issues: SummaryIssue[], pagesScored: number, pages
       pagesAttempted === 0
         ? 'No pages have been crawled yet, so no health score can be calculated.'
         : insufficientByEmpty
-          ? `0 of ${pagesAttempted.toLocaleString()} attempted URLs returned a readable response (${pagesExcluded.toLocaleString()} refused or unreachable). Numeric score suppressed until pages can be fetched.`
-          : `Only ${pagesScored.toLocaleString()} of ${pagesAttempted.toLocaleString()} attempted URLs (${pct}%) were readable (${pagesExcluded.toLocaleString()} refused or unreachable — below the ${Math.round(MIN_SCORABLE_COVERAGE_RATIO * 100)}% minimum sample). Numeric score suppressed to avoid an unrepresentative rating.`;
+          ? `0 of ${pagesAttempted.toLocaleString()} attempted URLs had a score-eligible HTTP response (${pagesExcluded.toLocaleString()} were fetch-refused or unreachable). Numeric score suppressed until the response sample is sufficient.`
+          : `Only ${pagesScored.toLocaleString()} of ${pagesAttempted.toLocaleString()} attempted URLs (${pct}%) had a score-eligible HTTP response (${pagesExcluded.toLocaleString()} were fetch-refused or unreachable — below the ${Math.round(MIN_SCORABLE_COVERAGE_RATIO * 100)}% minimum sample). Numeric score suppressed to avoid an unrepresentative rating.`;
 
     return {
       score: null,
@@ -559,6 +559,6 @@ export function computeHealth(issues: SummaryIssue[], pagesScored: number, pages
     note:
       pagesExcluded > 0
         ? `${pagesExcluded.toLocaleString()} URL(s) we could not fetch were excluded from the score, so crawl-access failures are not counted as SEO defects.`
-        : `All ${pagesScored.toLocaleString()} fetched pages were scored.`,
+        : `All ${pagesScored.toLocaleString()} URLs with score-eligible HTTP responses were included in scoring.`,
   };
 }
