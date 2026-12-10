@@ -1355,23 +1355,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         this.crawlerGateway.broadcastProgress(payload.jobId, { pagesCrawled: updatedJob.pagesCrawled, currentUrl: normUrl });
         this.metrics.pagesCrawledTotal.inc({ jobId: payload.jobId, status: String(fetchRes.statusCode) });
 
-        if (Array.isArray(priorPage.schemas) && priorPage.schemas.length > 0 && this.prisma.schema?.create) {
-      for (const s of priorPage.schemas) {
-        await this.prisma.schema
-          .create({
-            data: {
-              pageId: page.id,
-              schemaType: s.schemaType,
-              isValid: Boolean(s.isValid),
-              validationErrors: Array.isArray(s.validationErrors) ? s.validationErrors : [],
-              rawJson: s.rawJson ?? null,
-            },
-          })
-          .catch(() => {});
-      }
-    }
-
-    if (payload.sourceUrl) {
+        if (payload.sourceUrl) {
           await this.prisma.internalGraph.create({
             data: {
               crawlJobId: payload.jobId,
