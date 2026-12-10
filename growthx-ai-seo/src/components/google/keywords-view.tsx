@@ -24,7 +24,7 @@ import { Caveat, Chip, EmptyNote, Gate, SearchRowsTable, detectSearchIntent, typ
 import { Table, Td, Th, Tr } from "@/components/ui/console";
 import { KeywordIdeasView } from "@/components/google/keyword-ideas-view";
 import { OrganicSearchCharts } from "@/components/google/organic-search-charts";
-import { useGoogleKeywords, useGoogleRefresh, useGscCtrOpportunities, useGscDeclining, useGscQueries, useGscStriking } from "@/hooks/use-google";
+import { useGoogleKeywords, useGoogleRefresh, useGscCtrOpportunities, useGscDeclining, useGscQueries, useGscStriking, useGscSummary } from "@/hooks/use-google";
 import { useWorkspace } from "@/hooks/use-growthx";
 import { api, visibilityJourneyApi } from "@/lib/api-client";
 import { count, pathOf, percent, position } from "@/lib/google-format";
@@ -63,6 +63,7 @@ export function KeywordsView() {
   const [intentFilter, setIntentFilter] = useState<"ALL" | SearchIntent>("ALL");
   const [sortBy, setSortBy] = useState<"clicks" | "impressions" | "position" | "ctr">("clicks");
   const top = useGscQueries(projectId, 100);
+  const totals = useGscSummary(projectId);
   const striking = useGscStriking(projectId);
   const ctr = useGscCtrOpportunities(projectId);
   const declining = useGscDeclining(projectId);
@@ -111,13 +112,14 @@ export function KeywordsView() {
 
   const allQueries = useMemo(() => top.query.data ?? [], [top.query.data]);
   const totalKeywords = allQueries.length;
-  const totalClicks = useMemo(() => allQueries.reduce((acc, r) => acc + (r.clicks || 0), 0), [allQueries]);
-  const totalImpressions = useMemo(() => allQueries.reduce((acc, r) => acc + (r.impressions || 0), 0), [allQueries]);
-  const avgPosition = useMemo(() => {
-    if (totalImpressions === 0) return allQueries[0]?.position ? allQueries[0].position.toFixed(1) : "—";
-    const weighted = allQueries.reduce((acc, r) => acc + (r.position * r.impressions), 0);
-    return (weighted / totalImpressions).toFixed(1);
-  }, [allQueries, totalImpressions]);
+  // Query rows can omit privacy-filtered searches and this table is capped at
+  // 100 rows. Property totals and average position must come from Google's
+  // TOTAL grain, not a sum over the visible-query subset.
+  const totalClicks = totals.query.data?.clicks.current;
+  const totalImpressions = totals.query.data?.impressions.current;
+  const avgPosition = totals.query.data?.impressions.current
+    ? totals.query.data.position.current.toFixed(1)
+    : "—";
 
   const page1Count = useMemo(() => allQueries.filter((r) => r.position <= 10).length, [allQueries]);
   const page2Count = useMemo(() => allQueries.filter((r) => r.position > 10 && r.position <= 20).length, [allQueries]);
@@ -623,7 +625,7 @@ export function KeywordsView() {
             <Hash size={18} />
           </span>
           <div>
-            <p className="text-[11px] font-semibold text-brand-400">Tracked Queries</p>
+            <p className="text-[11px] font-semibold text-brand-400">Queries Shown (up to 100)</p>
             <p className="font-mono text-xl font-bold text-brand-950">{totalKeywords}</p>
           </div>
         </div>
@@ -634,7 +636,7 @@ export function KeywordsView() {
           </span>
           <div>
             <p className="text-[11px] font-semibold text-brand-400">Total Organic Clicks</p>
-            <p className="font-mono text-xl font-bold text-brand-950">{count(totalClicks)}</p>
+            <p className="font-mono text-xl font-bold text-brand-950">{totalClicks == null ? "—" : count(totalClicks)}</p>
           </div>
         </div>
 
@@ -644,7 +646,7 @@ export function KeywordsView() {
           </span>
           <div>
             <p className="text-[11px] font-semibold text-brand-400">Total Impressions</p>
-            <p className="font-mono text-xl font-bold text-brand-950">{count(totalImpressions)}</p>
+            <p className="font-mono text-xl font-bold text-brand-950">{totalImpressions == null ? "—" : count(totalImpressions)}</p>
           </div>
         </div>
 

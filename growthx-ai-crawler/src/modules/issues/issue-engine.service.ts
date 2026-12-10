@@ -636,17 +636,30 @@ export class IssueEngineService {
         aiFixAvailable: false,
       });
     } else if (statusCode >= 400) {
+      const providerEmailProtectionUrl = /\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(
+        new URL(pageUrl).pathname,
+      );
       issues.push({
         issueType: 'BROKEN_LINK_4XX',
-        severity: isHomePage ? 'CRITICAL' : 'HIGH',
-        confidence: 'CONFIRMED',
+        severity: providerEmailProtectionUrl ? 'LOW' : isHomePage ? 'CRITICAL' : 'HIGH',
+        confidence: providerEmailProtectionUrl ? 'ADVISORY' : 'CONFIRMED',
         category: 'TECHNICAL',
         affectedUrl: pageUrl,
-        description: `Page returned HTTP status code ${statusCode} (Client Error).`,
-        explanation: '4xx errors occur when a page has been deleted, moved without a redirect, or linked with an incorrect URL.',
-        impact: 'Dead ends for visitors and wasted search engine crawl budget.',
-        recommendation: 'Restore missing content or establish a 301 permanent redirect to a relevant live page.',
-        evidence: `HTTP Status Code: ${statusCode}`,
+        description: providerEmailProtectionUrl
+          ? `The crawler received HTTP ${statusCode} for a provider-generated email-protection URL; browser behavior is unverified.`
+          : `Page returned HTTP status code ${statusCode} (Client Error).`,
+        explanation: providerEmailProtectionUrl
+          ? 'This Cloudflare email-protection endpoint may behave differently for visitors than for an automated crawler. The referring page and visitor impact were not established.'
+          : '4xx errors occur when a page has been deleted, moved without a redirect, or linked with an incorrect URL.',
+        impact: providerEmailProtectionUrl
+          ? 'Unknown until the original email link is checked in a normal browser.'
+          : 'Dead ends for visitors and wasted search engine crawl budget.',
+        recommendation: providerEmailProtectionUrl
+          ? 'Test the original email link in a normal browser. Leave it unchanged if it works; if it fails, update the referring source link to a verified destination. Do not add a redirect based only on this crawler response.'
+          : 'Restore missing content or establish a 301 permanent redirect to a relevant live page.',
+        evidence: providerEmailProtectionUrl
+          ? `Crawler HTTP Status Code: ${statusCode} | Provider-generated Cloudflare email-protection URL | Referring page: not recorded`
+          : `HTTP Status Code: ${statusCode}`,
         dedupKey: `${pageUrl}::BROKEN_LINK_4XX`,
         aiFixAvailable: false,
       });

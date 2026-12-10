@@ -643,6 +643,7 @@ export class OpportunityDetectionService {
 
         let confidence = 55;
         let potential: Detected['potential'] = 'MEDIUM';
+        const hasMeasuredDemand = related.impressions > 0;
 
         if (related.impressions > 0) {
           evidence.push({
@@ -655,9 +656,11 @@ export class OpportunityDetectionService {
           confidence = related.impressions >= 1000 ? 88 : 74;
           potential = related.impressions >= 1000 ? 'HIGH' : 'MEDIUM';
         } else {
+          confidence = 35;
+          potential = 'LOW';
           evidence.push({
             label: 'Your existing search demand',
-            value: 'Not known — Search Console is not connected, or has no impressions for this topic',
+            value: 'No related query rows were available to this detector for its 28-day Search Console lookup. Demand is unknown; connection, selected property, and coverage were not verified here.',
             source: 'Google Search Console',
           });
         }
@@ -666,12 +669,16 @@ export class OpportunityDetectionService {
           fingerprint: fingerprint('competitor-gap', competitor.domain, canonicalUrl(page.url)),
           source: 'COMPETITOR',
           category: 'CONTENT',
-          title: `Cover "${page.title || topicLabel(topic)}" — ${competitor.domain} does and you do not`,
+          title: hasMeasuredDemand
+            ? `Assess content for "${page.title || topicLabel(topic)}" — ${competitor.domain}`
+            : `Review whether "${page.title || topicLabel(topic)}" fits your offer`,
           summary: related.impressions
             ? `${competitor.domain} has a page for this and your site has nothing close, while your own Search Console already records ${related.impressions.toLocaleString()} impressions on related searches.`
-            : `${competitor.domain} has a page for this and your site has nothing close to it.`,
+            : `${competitor.domain} has a page for this and your crawl found no close match. Search demand is unknown, so this is a relevance check rather than a content gap validated by customer demand.`,
           evidence,
-          recommendedAction: `Create a page covering ${topicLabel(topic)}. Review ${page.url} for what they cover, then write something better — not a copy.`,
+          recommendedAction: related.impressions
+            ? `Review ${page.url} alongside the related queries in Search Console. Create or update a page only if the topic fits your catalog and target buyers; use verified product and commercial details.`
+            : `Check ${page.url} and compare the topic with your catalog, target buyers, and available search demand before planning content. Do not create a page based on competitor coverage alone.`,
           potential,
           effort: 'MEDIUM',
           confidence,

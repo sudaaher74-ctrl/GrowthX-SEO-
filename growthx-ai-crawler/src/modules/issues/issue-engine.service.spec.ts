@@ -308,6 +308,22 @@ describe('IssueEngineService', () => {
     expect(types).not.toContain('MISSING_H1');
   });
 
+  it('treats Cloudflare email-protection crawler 404s as browser verification, not redirect instructions', async () => {
+    const htmlData: any = { title: '', metaDescription: '', h1: [], h2: [], h3: [] };
+    const content: any = { wordCount: 0, readingTimeMin: 0, headingStructureErrors: [] };
+    const issues = await service.evaluateAndPersistIssues(
+      'job_email_404', 'proj_1', 'site_1', 'page_email_404',
+      'https://reigel.in/cdn-cgi/l/email-protection', 404,
+      ['https://reigel.in/cdn-cgi/l/email-protection'], '<html>404</html>', cheerio.load('<html>404</html>'),
+      htmlData, [], { internalCount: 0, externalCount: 0 } as any, content, [], false, true, 'OTHER',
+    );
+    const issue = issues.find((i) => i.issueType === 'BROKEN_LINK_4XX');
+    expect(issue).toMatchObject({ severity: 'LOW', confidence: 'ADVISORY' });
+    expect(issue?.recommendation).toMatch(/test the original email link in a normal browser/i);
+    expect(issue?.recommendation).toMatch(/do not add a redirect/i);
+    expect(issue?.impact).toMatch(/unknown/i);
+  });
+
   it('downgrades NOINDEX_DETECTED to LOW advisory on utility paths like /cart or /app/cart', async () => {
     const htmlData: any = {
       title: 'Cart - My Store',

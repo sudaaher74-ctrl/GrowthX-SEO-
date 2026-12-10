@@ -1162,7 +1162,7 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
       whatIsWrong:
         "This page doesn’t have enough helpful, detailed information to answer a buyer’s real questions compared to top-ranking sites.",
       whyItMatters:
-        "Google and AI assistants recommend pages that clearly explain what you offer, who it’s for, pricing/process, and common customer questions.",
+        "Useful pages explain what the business offers, who it serves, the relevant buying or service process, and common customer questions. Include commercial details only when they fit the business model and are verified.",
       difficulty: "no_code",
       estimatedTime: "20–30 mins",
       platformSteps: {

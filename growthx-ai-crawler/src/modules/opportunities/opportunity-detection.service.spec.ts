@@ -113,6 +113,10 @@ describe('OpportunityDetectionService', () => {
       const withoutDemand = build();
       await withoutDemand.service.detect('o1', 'p1');
       const bare = created(withoutDemand.written).find((o: any) => /guava/i.test(o.title));
+      expect(bare.confidence).toBe(35);
+      expect(bare.potential).toBe('LOW');
+      expect(bare.title).toMatch(/review whether/i);
+      expect(bare.recommendedAction).toMatch(/do not create a page based on competitor coverage alone/i);
 
       const withDemand = build({
         demand: [{ key: 'guava pulp supplier', clicks: 5, impressions: 4000, ctr: 0.001, position: 14 }],
@@ -122,6 +126,7 @@ describe('OpportunityDetectionService', () => {
 
       expect(evidenced.confidence).toBeGreaterThan(bare.confidence);
       expect(evidenced.potential).toBe('HIGH');
+      expect(evidenced.recommendedAction).toMatch(/only if the topic fits your catalog and target buyers/i);
     });
 
     it('says demand is unknown rather than implying there is none', async () => {
@@ -131,7 +136,7 @@ describe('OpportunityDetectionService', () => {
 
       const guava = created(written).find((o: any) => /guava/i.test(o.title));
       const demandRow = guava.evidence.find((e: any) => e.label === 'Your existing search demand');
-      expect(demandRow.value).toMatch(/not known/i);
+      expect(demandRow.value).toMatch(/demand is unknown/i);
     });
 
     it('still produces findings when Search Console is not connected', async () => {
