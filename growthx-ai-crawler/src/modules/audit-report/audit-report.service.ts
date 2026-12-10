@@ -1,3 +1,5 @@
+import { auditPublicationGate } from '../crawler/audit-publication-gate';
+import { extractPage } from '../crawler/page-extract';
 import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
@@ -477,6 +479,9 @@ export class AuditReportService {
             where: { crawlJobId: job.id },
             select: {
               url: true,
+              finalUrl: true,
+              rawHtml: true,
+              renderedHtml: true,
               statusCode: true,
               responseTimeMs: true,
               wordCount: true,
@@ -590,6 +595,35 @@ export class AuditReportService {
             discoveredNotCrawled: inventory?.discoveredNotCrawled ?? storedSummary?.discoveredNotCrawled,
           },
         });
+
+        const readableRows = rows.filter(p => !p.fetchErrorKind && !p.blockedSuspected && p.statusCode >= 200 && p.statusCode < 300);
+        const homepage = rows.find(p => {
+          try { return new URL(p.url).pathname === '/'; } catch { return false; }
+        });
+        const homepageReadable = Boolean(homepage && readableRows.includes(homepage));
+        const navigationUrls = homepage && (homepage.renderedHtml || homepage.rawHtml)
+          ? extractPage(homepage.renderedHtml || homepage.rawHtml || '', homepage.finalUrl || homepage.url)
+              .internalLinks.filter(link => link.location === 'navigation' || link.location === 'header').map(link => link.absoluteUrl)
+          : [];
+        const discoveredUrls = [...rows.map(p => p.url), ...(inventory?.discoveredNotCrawled ?? storedSummary?.discoveredNotCrawled ?? []).map((p: { url: string }) => p.url)];
+        const analysedFinalUrls = readableRows.map(p => p.finalUrl || p.url);
+        const redirects = rows.filter(p => p.finalUrl && p.finalUrl !== p.url).map(p => ({ sourceUrl: p.url, finalUrl: p.finalUrl }));
+        const publication = auditPublicationGate({
+          crawlStatus: crawlStatus || 'UNKNOWN', discoveredUrls, analysedFinalUrls, redirects,
+          homepageAnalysed: homepageReadable,
+          failedNavigationUrls: navigationUrls.filter(url => !auditPublicationGate({
+            crawlStatus: 'COMPLETED', discoveredUrls: [url], analysedFinalUrls, redirects,
+            homepageAnalysed: true, failedNavigationUrls: [],
+          }).canPublishScore),
+        });
+        // A truncated inventory must never make a partial report look complete.
+        const expectedDiscovered = inventory?.urlsDiscovered ?? qd?.urlsDiscovered ?? job.pagesDiscovered;
+        const navigationEvidenceAvailable = Boolean(homepage?.renderedHtml || homepage?.rawHtml);
+        if (!publication.canPublishScore || !navigationEvidenceAvailable || expectedDiscovered > discoveredUrls.length) {
+          summary.health.score = null;
+          summary.health.status = 'INSUFFICIENT_DATA';
+          summary.health.insufficientDataReason = publication.reasons.join('; ') || 'Complete discovery and navigation evidence is not available for this crawl.';
+        }
 
         reconciliation = summary.reconciliation;
         health = summary.health;

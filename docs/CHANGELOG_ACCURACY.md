@@ -36,3 +36,31 @@ All changes to crawler failure classification, coverage gates, severity/scoring 
 | `aivaenterprises.com` | `48` (graded despite 89% coverage & failed homepage) | `INCOMPLETE` (grade withheld); `0` Offer schema findings when no public price | 23 B2B `SCHEMA_PRODUCT_OFFERS` HIGH penalties; 23 false orphans while homepage failed | B2B price gate (`no_visible_price`); orphan suppression on failed hub |
 | `osinterior.in` | `85 (A)` despite 53/55 non-indexable & 19 `?location=` URLs | `www` vs apex canonical no longer `NOT_INDEXABLE`; `?location=` skipped at discovery | 53 false `NOT_INDEXABLE` canonicals; 19 `?location=` contact URLs in totals | `CANONICAL_HOST_MISMATCH` (`LOW` informational); `>10%` non-indexable grade cap |
 | `www.beupros.com` | `64` (graded despite 72% coverage) | `INCOMPLETE` (grade withheld); 243-word page not flagged thin against 250; `LONG_TITLE` `LOW` | `"too little content to rank for anything"` on 243-word pages; inconsistent `LONG_TITLE` severity | `PLACEHOLDER_OR_DUPLICATE_LINKS` (footer `/shop` links), `PLACEHOLDER_SOCIAL_LINKS`, `NO_STRUCTURED_DATA_ECOMMERCE` (`0%` JSON-LD) |
+
+
+## Current release review — 2026-12-10
+
+# Accuracy behavior changelog
+
+## 85798b8 — deployed
+
+- Cloudflare email protection crawler failures are advisory with browser verification guidance.
+- Competitor topic gaps without measured query demand have low confidence and require business-fit review.
+- Organic Search property totals use the GSC summary rather than summing the visible query subset.
+- Thin-content guidance includes commercial details only where verified and appropriate to the business model.
+
+Validation: clean backend build; eight relevant Jest suites, 138 passing tests; frontend data, design, typecheck and production build passed. Deployment script completed successfully on retry. Full post-deploy report verification remains in progress.
+
+## Working plan
+
+Recorded the ten-phase acceptance scope and live incomplete-crawl scoring defect in ACCURACY_PLAN.md. Documentation introduces no runtime behavior change.
+
+### Pending integration
+
+Added an explicit publication gate contract requiring completed crawl, 90% unique analysed URL coverage, homepage success and no failed main-navigation pages. This helper is not yet wired to report consumers; existing production behavior remains until integration and required verification pass.
+
+### Coverage integration in progress
+
+Full report generation now checks stored final URLs, homepage and navigation evidence before retaining a legacy score. Invalid URL evidence suppresses the score instead of throwing. Technical Health suppresses numeric scores during unfinished crawls and below 90% readable coverage. Gate/report regression suites: 47 tests passed. Backend clean build passed before the final validation changes; complete release checks remain pending.
+
+Release verification: clean backend build passed; 3 Jest suites / 47 tests passed; frontend check:data, check:design, typecheck and production build passed after final edits. Remaining score surfaces and ten-phase acceptance work remain open.

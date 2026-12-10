@@ -126,7 +126,7 @@ export function TechnicalSeoTab({
   const inventory = (qualityDiagnostics as { inventory?: { urlsDiscovered?: number; urlsQueued?: number; failed?: number; duplicates?: number; canonicalized?: number; filesLinked?: number; bySource?: Record<string, number>; multiSourceUrls?: number; renderedPages?: number } } | null | undefined)?.inventory;
   const storedSummary = qualityDiagnostics?.summary;
 
-  const summary = useMemo(
+  const computedSummary = useMemo(
     () =>
       computeCrawlSummary({
         pages: pages.map((p) => ({
@@ -166,12 +166,15 @@ export function TechnicalSeoTab({
     [pages, issues, inventory, qualityDiagnostics, storedSummary, totalPages],
   );
 
-  // Authoritative Health Score: suppresses numeric score when coverage < 25% on 10+ attempted URLs
-  // or 0 readable pages, even on historical crawl records saved prior to this suppression rule.
-  const healthScore =
-    summary.health.status === "INSUFFICIENT_DATA"
-      ? null
-      : (summary.health.score ?? (crawl?.healthScore != null ? Math.round(crawl.healthScore) : null));
+  const incompleteReason = crawl?.status !== "COMPLETED"
+    ? "Incomplete audit: wait for the crawl to finish before reviewing a health score."
+    : computedSummary.urlsDiscovered === 0 || computedSummary.successful / computedSummary.urlsDiscovered < 0.9
+      ? "Incomplete audit: fewer than 90% of discovered pages were readable. Re-run the audit to verify missing pages."
+      : null;
+  const summary = incompleteReason
+    ? { ...computedSummary, health: { ...computedSummary.health, score: null, status: "INSUFFICIENT_DATA" as const, insufficientDataReason: incompleteReason } }
+    : computedSummary;
+  const healthScore = summary.health.status === "INSUFFICIENT_DATA" ? null : summary.health.score;
 
   // Delta vs last crawl
   // Page-count growth is not a change in crawler accessibility.

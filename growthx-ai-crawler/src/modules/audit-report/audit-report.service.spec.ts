@@ -54,7 +54,7 @@ describe('AuditReportService', () => {
   it('counts the page facts from the latest crawl', async () => {
     const { service } = setup({ generate: jest.fn() });
     const facts = await service.gatherFacts('p1');
-    expect(facts.site).toMatchObject({ domain: 'milquufresh.in', healthScore: 72 });
+    expect(facts.site).toMatchObject({ domain: 'milquufresh.in', healthScore: null, healthScoreStatus: 'INSUFFICIENT_DATA' });
     expect(facts.pages).toMatchObject({ read: 3, broken: 1, slow: 1, thin: 1, missingTitle: 1, missingHeadline: 1, missingDescription: 1, hiddenFromGoogle: 1, withGoogleDetails: 1 });
     expect(facts.scope?.isVerifiedGooglebot).toBe(false);
     expect(facts.scope?.crawlerIdentity).toMatch(/Reigel Crawler.*NOT verified Googlebot/i);
@@ -246,7 +246,9 @@ describe('buildAuditPrompt', () => {
   it('carries the numbers and bans jargon in the answer', async () => {
     const { service } = setup({ generate: jest.fn() });
     const prompt = buildAuditPrompt(await service.gatherFacts('p1'));
-    expect(prompt).toContain('health score 72/100');
+    // This fixture lacks complete, valid URL evidence: the legacy score must be withheld.
+    expect(prompt).toContain('health score SUPPRESSED');
+    expect(prompt).not.toContain('health score 72/100');
     expect(prompt).toContain('confirmed HTTP error pages (404/410/5xx): 1');
     expect(prompt).toContain('fetch-refused / blocked outcome (401/403/429, cause unconfirmed): 0');
     expect(prompt).toContain('(12 pages)');

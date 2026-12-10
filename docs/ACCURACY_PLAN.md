@@ -17,3 +17,44 @@
 | **Phase 7: AI Text Isolation & Grounding** | AI only receives structured JSON of computed facts/extracted text; `[CONFIRM: ...]` requirement; post-check verifying every number & URL exists in input with deterministic fallback; topic-matched content ideas (never `/contact`, query-param, or utility URLs); brand/portfolio keyword labeling | `growthx-ai-crawler/src/modules/audit-report/audit-report.service.ts`, `growthx-ai-crawler/src/modules/audit-v2/recommendation-builder.service.ts`, `growthx-ai-crawler/src/modules/report-context/business-brain.service.ts` |
 | **Phase 8: Real Data Integrations** | PSI/CrUX separation from crawler fetch time, GSC data verification, `robots.txt` / XML sitemap / redirect-chain checks, placeholder/duplicate footer & bare social link checks, e-commerce `0%` JSON-LD finding | `growthx-ai-crawler/src/modules/crawler/issue-rules.ts`, `growthx-ai-crawler/src/modules/audit-report/audit-report.service.ts` |
 | **Phase 9: Regression Protection & Docs** | `/tests/fixtures` for 5 test sites + 5 healthy control sites, 11 regression tests (a–k) + determinism, CI workflow gate, nightly monitor job, `/docs/REPORT_RULES.md`, `/docs/CHANGELOG_ACCURACY.md`, before/after 5-site comparison | `growthx-ai-crawler/tests/fixtures/`, `growthx-ai-crawler/src/modules/audit-report/accuracy-regression.spec.ts`, `.github/workflows/ci.yml`, `docs/REPORT_RULES.md`, `docs/CHANGELOG_ACCURACY.md` |
+
+
+## Current release review — 2026-12-10
+
+# Audit accuracy implementation plan
+
+Status: in progress. Baseline release: 85798b8cbf23c53085600c8f510a08ffbf5c2e8f.
+
+## Evidence and acceptance
+
+The ten phases in the user accuracy brief remain required. Existing tests or a successful deployment do not establish report accuracy. Release acceptance requires hand-reviewed evaluation fixtures, precision >=95%, zero false High findings, all report validation checks, production deployment verification, and fresh crawls of the five customer projects.
+
+Live observations on 2026-12-10: an active BrandKettle crawl displayed score 84 while only 38 pages were scored, and displayed 39 pages elsewhere. MilQuuFresh completed run e09ca076-afcd-4b60-bb0e-f54572d2cb89 eventually displayed score 50 and 138 findings across 40 readable pages. Earlier intermediate values were not final results and must not be used as a baseline. BrandKettle crawl was already running when work resumed; do not restart it.
+
+## Files and implementation order
+
+1. Inspect crawler/fetcher.service.ts, crawler.processor.ts, page-outcome.ts and crawl-job-state.ts: attempts, timing, redirect chains, concurrency, failure classification and final retry pass.
+2. Inspect crawler/canonical-url.ts, canonical-parameter.util.ts, crawlable.ts, page-type.ts and crawl-summary.ts: URL identity, excluded variants, named unfetched URLs and consistent denominators.
+3. Inspect audit-v2/unified-health-scorer.service.ts, audit-v2-scorer.service.ts, audit-v2-report.service.ts and frontend audit score consumers: gate all numeric scores on completion, >=90% coverage and successful homepage/navigation reads. Gate link graph independently.
+4. Trace raw/rendered extraction in the crawler and schema detectors: preserve both evidence sources, render limitations and large-change rechecks.
+5. Consolidate crawler/issue-rules.ts, audit-v2/seo-rule-registry.ts and audit-rules-config.service.ts into one authoritative rule definition. Require justifications, applicability, evidence, confidence, acceptance checks and root-cause penalty caps.
+6. Extend report-quality-gate.service.ts and report generation with all thirteen validateReport invariants, re-fetch verification, FAILED_VALIDATION publication blocking and named limitations.
+7. Inspect business-classifier.service.ts, applicability-gate.service.ts and recommendation-builder.service.ts: evidence-backed taxonomy, offerings and locations; quote-led commercial guidance; reject generic actions.
+8. Inspect claim-verifier.util.ts, gemini-card-pipeline.service.ts and solution-card-lint.ts: verified facts only, claim grounding, TEMPLATE labels, existing-page matching and forecast wording.
+9. Add evaluation fixtures under eval covering >=15 businesses/platforms with independently reviewed ground truth. Measure precision/recall and false High findings; wire required CI gates.
+10. Add report version provenance, finding feedback storage/candidate fixtures, control-site monitoring and alerts. Keep tenant data isolated.
+
+## Validation and deployment
+
+For each source change run the relevant Jest suites and clean backend build. Run frontend data/design/typecheck/build checks. Commit small verified changes to main, push, deploy with scripts/deploy-all.sh, wait for exit zero and inspect scripts/ops-status.sh plus public HTTP status. Then fresh-crawl each target once and record exact run IDs and final results. Never report an accuracy percentage from health score changes.
+
+## Outstanding evidence
+
+All ten phases require source-level gap review and requirement-by-requirement proof. No 95% precision or 10/10 accuracy claim is established. Remaining current-release crawls: BrandKettle in progress; AIVA, OS Interior and Reigel pending. Google data provenance for the two connected projects needs final live inspection.
+
+## Source review findings
+
+- audit-v2/unified-health-scorer.service.ts currently gates discovered coverage at only 10% and computes it from attempted URLs, which fails the required analysed-final-URL 90% gate.
+- Frontend lib/crawl-summary.ts has a separate 25% eligible-response gate; technical-seo-tab.tsx recomputes scores and can fall back to stored crawl.healthScore. These paths must use the same publication verdict.
+- components/website/pages/page-score.ts independently penalises fixed word counts and character lengths and double-counts issue totals. It conflicts with the requested single rules source and template-relative content policy.
+- The live partial score therefore has multiple source paths; a UI-only hiding change would leave exports and backend scores unsupported. Implement and verify the shared verdict across consumers before deploying the next release.
