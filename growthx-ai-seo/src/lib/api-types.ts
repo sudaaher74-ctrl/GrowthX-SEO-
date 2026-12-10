@@ -3073,6 +3073,9 @@ export type EpistemicClass = "OBSERVED" | "INFERRED" | "RECOMMENDED" | "ILLUSTRA
 export interface AuditScopeMetadata {
   crawlJobId: string | null;
   crawledAt: string | null;
+  latestCrawlJobId?: string | null;
+  latestCrawledAt?: string | null;
+  runUnavailable?: boolean;
   crawlStatus: string | null;
   crawlerIdentity: string;
   userAgent: string;
@@ -3148,6 +3151,7 @@ export interface CrawlerVsGooglebotReport {
 
 export interface WebsiteAuditReport {
   generatedAt: string;
+  crawlRunId?: string | null;
   facts: {
     site: {
       name: string;

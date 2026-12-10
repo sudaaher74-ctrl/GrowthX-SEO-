@@ -140,14 +140,15 @@ export function auditToMarkdown(report: WebsiteAuditReport): string {
 }
 
 export function auditToCsv(report: WebsiteAuditReport): string {
-  const header = ["type", "title", "priority", "pages", "who_can_fix", "why_it_matters", "what_to_do", "example_urls"];
+  const header = ["crawl_run_id", "crawl_completed_at", "type", "title", "priority", "pages", "who_can_fix", "why_it_matters", "what_to_do", "example_urls"];
   const rows: unknown[][] = [];
+  const provenance = [report.crawlRunId ?? report.facts.scope?.crawlJobId ?? "", report.facts.scope?.crawledAt ?? report.facts.site?.crawledAt ?? ""];
   report.analysis?.fixes.forEach((f) =>
-    rows.push(["fix", f.title, f.priority, f.pages || "", f.whoCanFix === "you" ? "you" : "web developer", f.whyItMatters, f.steps.join(" | "), ""]),
+    rows.push([...provenance, "fix", f.title, f.priority, f.pages || "", f.whoCanFix === "you" ? "you" : "web developer", f.whyItMatters, f.steps.join(" | "), ""]),
   );
   report.facts.problems.forEach((p) =>
-    rows.push(["problem", p.title, severityWord(p.severity), p.pages, "", p.why, p.action, p.exampleUrls.join(" | ")]),
+    rows.push([...provenance, "problem", p.title, severityWord(p.severity), p.pages, "", p.why, p.action, p.exampleUrls.join(" | ")]),
   );
-  pageRows(report).forEach((r) => rows.push(["page_check", r.label, r.ok == null ? "" : r.ok ? "ok" : "needs work", r.value, "", "", "", ""]));
+  pageRows(report).forEach((r) => rows.push([...provenance, "page_check", r.label, r.ok == null ? "" : r.ok ? "ok" : "needs work", r.value, "", "", "", ""]));
   return [header, ...rows].map((r) => r.map(escapeCsvCell).join(",")).join("\n") + "\n";
 }

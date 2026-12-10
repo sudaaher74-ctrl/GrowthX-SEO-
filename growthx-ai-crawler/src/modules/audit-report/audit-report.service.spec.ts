@@ -19,7 +19,7 @@ const page = (over: Record<string, unknown> = {}) => ({
 function setup(router: { generate: jest.Mock }, crawledAt: string | null = '2026-09-24T00:00:00Z') {
   const prisma = {
     project: { findUnique: jest.fn().mockResolvedValue({ name: 'MilQuu Fresh', websites: [{ id: 'w1', domain: 'milquufresh.in' }] }) },
-    crawlJob: { findFirst: jest.fn().mockResolvedValue({ id: 'job1' }) },
+    crawlJob: { findFirst: jest.fn().mockResolvedValue({ id: 'job1', healthScore: 72 }) },
     page: {
       findMany: jest.fn().mockResolvedValue([
         page(),
@@ -58,6 +58,15 @@ describe('AuditReportService', () => {
     expect(facts.scope?.isVerifiedGooglebot).toBe(false);
     expect(facts.scope?.crawlerIdentity).toMatch(/Reigel Crawler.*NOT verified Googlebot/i);
     expect(facts.problems[0]).toMatchObject({ pages: 12, action: 'Write one or two sentences for each page' });
+  });
+
+  it('uses an explicitly selected crawl ID for grouped report findings', async () => {
+    const { service, prisma } = setup({ generate: jest.fn() });
+    const facts = await service.gatherFacts('p1', 'job1');
+    expect(prisma.crawlJob.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'job1' }),
+    }));
+    expect(facts.scope?.crawlJobId).toBe('job1');
   });
 
   it('prevents mixed crawl runs, reconciles 1218+1=1219 fetch refusals, suppresses score on <25% readable coverage, and preserves full URLs for PDF', async () => {
@@ -418,7 +427,7 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
     expect(allowed).toMatchObject({ snapshotId: 'snap_secret' });
   });
 
-  it('automatically re-hydrates stale pre-fix snapshots in latest() with reconciled counts, score suppression, and scrubbed Googlebot copy', async () => {
+  it('preserves legacy report facts and marks unknown crawl provenance for regeneration', async () => {
     const legacySnapshot: any = {
       generatedAt: '2026-12-07T08:00:00.000Z',
       model: 'gemini-3.1-flash-lite',
@@ -454,46 +463,13 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
 
     const router = { generate: jest.fn() };
     const { service, prisma } = setup(router);
-    prisma.crawlJob.findFirst.mockResolvedValue({
-      id: 'job_live',
-      status: 'COMPLETED',
-      healthScore: 57,
-      pagesCrawled: 17,
-      pagesDiscovered: 20,
-      finishedAt: new Date('2026-12-07T06:00:00.000Z'),
-      createdAt: new Date('2026-12-07T02:00:00.000Z'),
-      qualityDiagnostics: { crawlStatus: 'COMPLETED' },
-    });
-    prisma.page.findMany.mockResolvedValue([
-      { url: 'https://biancahome.com/', statusCode: 200, responseTimeMs: 300, wordCount: 400, title: 'Bianca', metaDescription: 'Desc', h1: ['Bianca'], canonicalUrl: 'https://biancahome.com/', robotsMeta: null, indexability: 'INDEXABLE', blockedSuspected: false, fetchErrorKind: null, jsRequired: false, _count: { schemas: 1 } },
-      ...Array.from({ length: 16 }, (_, i) => ({
-        url: `https://biancahome.com/p-${i}`,
-        statusCode: 403,
-        responseTimeMs: 120,
-        wordCount: 0,
-        title: null,
-        metaDescription: null,
-        h1: [],
-        canonicalUrl: null,
-        robotsMeta: null,
-        indexability: 'UNKNOWN',
-        blockedSuspected: i < 15, // 15 flagged + 1 HTTP 403 unflagged -> 16 total!
-        fetchErrorKind: null,
-        jsRequired: false,
-        _count: { schemas: 0 },
-      })),
-    ]);
-    (prisma as any).issue = { findMany: jest.fn().mockResolvedValue([]) };
     prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_legacy', report: legacySnapshot });
 
     const upgraded = await service.latest('p1');
     expect(router.generate).not.toHaveBeenCalled();
-    expect(upgraded?.facts.reconciliation?.blocked).toBe(16);
-    expect(upgraded?.facts.health?.status).toBe('INSUFFICIENT_DATA');
-    expect(upgraded?.facts.site?.healthScore).toBeNull();
-    expect(upgraded?.facts.scope?.isVerifiedGooglebot).toBe(false);
-    expect(upgraded?.analysis?.summary).not.toMatch(/firewall is blocking Google/i);
-    expect(upgraded?.analysis?.scoreExplained).toMatch(/insufficient data|suppressed/i);
-    expect(upgraded?.analysis?.fixes[0].steps.join(' ')).not.toMatch(/whitelist googlebot/i);
+    expect(upgraded?.facts.site?.healthScore).toBe(57);
+    expect(upgraded?.facts.scope?.runUnavailable).toBe(true);
+    expect(upgraded?.crawlRunId).toBeNull();
+    expect(upgraded?.analysis?.summary).toMatch(/firewall is blocking Google/i);
   });
 });

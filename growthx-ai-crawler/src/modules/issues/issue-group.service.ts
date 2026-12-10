@@ -82,6 +82,7 @@ export interface GroupFilters {
   source?: string;
   severity?: string;
   limit?: number;
+  crawlJobId?: string;
 }
 
 /** Lower is less certain. The group takes its least certain member's rating. */
@@ -118,11 +119,15 @@ export class IssueGroupService {
       return { groups: [], uniqueAffectedPages: 0, reachAvailable: false };
     }
 
-    const open = await this.counts.openFindings(projectId);
+    const selectedCrawl = filters.crawlJobId
+      ? await this.prisma.crawlJob.findFirst({ where: { id: filters.crawlJobId, website: { projectId } }, select: { id: true, websiteId: true, pagesCrawled: true, healthScore: true, finishedAt: true, createdAt: true } })
+      : null;
+    if (filters.crawlJobId && !selectedCrawl) return { groups: [], uniqueAffectedPages: 0, reachAvailable: false };
+    const open = await this.counts.openFindings(projectId, selectedCrawl ? [selectedCrawl] : undefined);
     const members = groupBy(open, (f) => f.groupKey);
     const [reach, text, fixLoops] = await Promise.all([
       this.reachByGroup(projectId, members, periodDays),
-      this.representativeText(projectId, members),
+      this.representativeText(projectId, members, filters.crawlJobId),
       this.fixLoopByIssueType(projectId),
     ]);
 
@@ -244,8 +249,11 @@ export class IssueGroupService {
   private async representativeText(
     projectId: string,
     members: Map<string, OpenFinding[]>,
+    crawlJobId?: string,
   ): Promise<Map<string, { summary: string; action: string; evidence: string | null }>> {
-    const crawls = await this.counts.latestCrawls(projectId);
+    const crawls = crawlJobId
+      ? [{ id: crawlJobId }]
+      : await this.counts.latestCrawls(projectId);
     if (crawls.length === 0 || members.size === 0) return new Map();
 
     const types = [...new Set([...members.values()].map((fs) => fs[0].issueType))];

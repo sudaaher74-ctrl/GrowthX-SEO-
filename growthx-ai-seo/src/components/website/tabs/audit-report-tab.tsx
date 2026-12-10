@@ -69,7 +69,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
   const downloadExecutivePdf = async (r: WebsiteAuditReport) => {
     setDownloadingPdf(true);
     try {
-      const { blob, filename } = await api.downloadAuditReportPdf(projectId);
+      const { blob, filename } = await api.downloadAuditReportPdf(projectId, r.snapshotId);
       triggerBlobDownload(blob, filename || auditReportFilename(r, "pdf"));
     } catch {
       printReport(r);
@@ -90,7 +90,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             onClick={() => report.refetch()}
             disabled={report.isFetching || !projectId}
           >
-            {report.isFetching ? "Writing report…" : data ? "Write a new report" : "Write my report"}
+            {report.isFetching ? "Writing report…" : data ? (data.facts.scope?.crawlJobId !== data.facts.scope?.latestCrawlJobId ? "Regenerate for latest crawl" : "Write a new report") : "Write my report"}
           </ActionButton>
         }
         padded
@@ -109,6 +109,11 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
               Written {relativeTime(data.generatedAt)}
               {isWhiteLabeled && whiteLabel?.agencyName ? ` · White-label: ${whiteLabel.agencyName}` : " · Reigel Audit Intelligence"}
             </span>
+            {data.facts.scope?.runUnavailable ? (
+              <Pill tone="warn">Crawl run unavailable · regenerate report</Pill>
+            ) : data.facts.scope?.crawlJobId && data.facts.scope.crawlJobId !== data.facts.scope.latestCrawlJobId ? (
+              <Pill tone="warn">Older crawl · {data.facts.scope.crawlJobId} · {data.facts.scope.crawledAt ? new Date(data.facts.scope.crawledAt).toLocaleString() : "date unavailable"}</Pill>
+            ) : null}
             <span className="ml-auto flex flex-wrap gap-2">
               <ActionButton icon={<FileText size={13} />} onClick={() => download(auditReportFilename(data, "md"), auditToMarkdown(data), "text/markdown")}>
                 Report (.md)
@@ -198,7 +203,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                 {s && (
                   <div className="grid grid-cols-1 gap-3 text-[12px] text-brand-700 md:grid-cols-2">
                     <div className="space-y-1">
-                      <p><span className="font-semibold text-brand-950">Crawl Run ID:</span> <code className="font-mono text-[11px]">{s.crawlJobId ?? "—"}</code></p>
+                      <p><span className="font-semibold text-brand-950">Crawl Run ID:</span> <code className="font-mono text-[11px]">{s.crawlJobId ?? "Run unavailable"}</code></p>
                       <p><span className="font-semibold text-brand-950">Crawled At:</span> {s.crawledAt ? new Date(s.crawledAt).toLocaleString() : "—"}</p>
                       <p><span className="font-semibold text-brand-950">Crawler Identity:</span> {s.crawlerIdentity}</p>
                       <p><span className="font-semibold text-brand-950">Render Mode:</span> {s.renderMode.replace(/_/g, " ")}{s.renderedPages > 0 ? ` (${s.renderedPages.toLocaleString()} JS-rendered)` : ""}</p>

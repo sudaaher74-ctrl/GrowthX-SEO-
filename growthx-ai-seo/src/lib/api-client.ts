@@ -1031,10 +1031,10 @@ export const api = {
     cancel: (runId: string) => post<AutopilotRun>(`/api/autopilot/${runId}/cancel`, {}),
   },
 
-  generateAuditReport: (projectId: string) => post<WebsiteAuditReport>(`/api/projects/${projectId}/audit-report`, {}),
+  generateAuditReport: (projectId: string, crawlJobId?: string | null) => post<WebsiteAuditReport>(`/api/projects/${projectId}/audit-report`, crawlJobId ? { crawlJobId } : {}),
   getLatestAuditReport: (projectId: string) => get<WebsiteAuditReport | null>(`/api/projects/${projectId}/audit-report/latest`),
-  downloadAuditReportPdf: (projectId: string) =>
-    postPdf(`/api/projects/${encodeURIComponent(projectId)}/audit-report/pdf`, {}),
+  downloadAuditReportPdf: (projectId: string, snapshotId?: string | null) =>
+    postPdf(`/api/projects/${encodeURIComponent(projectId)}/audit-report/pdf`, snapshotId ? { snapshotId } : {}),
 
   auditV2: {
     profile: (projectId: string) =>

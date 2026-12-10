@@ -74,6 +74,9 @@ export interface AuditProblem {
 export interface AuditScopeMetadata {
   crawlJobId: string | null;
   crawledAt: string | null;
+  latestCrawlJobId?: string | null;
+  latestCrawledAt?: string | null;
+  runUnavailable?: boolean;
   crawlStatus: string | null;
   /** Explicit crawler identity — always distinguishes Reigel Crawler from verified Googlebot. */
   crawlerIdentity: string;
@@ -178,6 +181,8 @@ export interface AuditAnalysis {
 
 export interface WebsiteAuditReport {
   generatedAt: string;
+  /** Immutable crawl identity selected before report generation begins. */
+  crawlRunId?: string | null;
   facts: AuditFacts;
   analysis: AuditAnalysis | null;
   model: string | null;
@@ -322,7 +327,7 @@ export class AuditReportService {
     @Optional() private readonly applicabilityGate?: ApplicabilityGateService,
   ) { }
 
-  async gatherFacts(projectId: string): Promise<AuditFacts> {
+  async gatherFacts(projectId: string, requestedCrawlJobId?: string): Promise<AuditFacts> {
     const [project, counts, groupList, businessContext, gscCount, ga4Count] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: projectId },
@@ -332,7 +337,7 @@ export class AuditReportService {
         },
       }),
       this.counts.countsForProject(projectId),
-      this.groups.groupsForProject(projectId, { limit: 200 }),
+      this.groups.groupsForProject(projectId, { limit: 200, ...(requestedCrawlJobId ? { crawlJobId: requestedCrawlJobId } : {}) }),
       this.reportContext ? this.reportContext.buildForProject(projectId) : Promise.resolve(null),
       typeof (this.prisma as any).gscDailyMetric?.count === 'function'
         ? (this.prisma as any).gscDailyMetric
@@ -359,11 +364,17 @@ export class AuditReportService {
     let qd: Record<string, any> | null = null;
     let renderedPages = 0;
     let javascriptDomScanned = false;
+    let selectedHealthScore: number | null = null;
 
     if (website) {
       // Bind ALL page rows, issue rows, summary math, and scope strictly to ONE crawl run
       // (ordered consistently with IssueCountService by createdAt desc) so runs are never mixed.
-      const job = await this.prisma.crawlJob.findFirst({
+      const job = requestedCrawlJobId
+        ? await this.prisma.crawlJob.findFirst({
+          where: { id: requestedCrawlJobId, websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+          select: { id: true, status: true, healthScore: true, pagesCrawled: true, pagesDiscovered: true, finishedAt: true, createdAt: true, qualityDiagnostics: true },
+        })
+        : await this.prisma.crawlJob.findFirst({
         where: { websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
         orderBy: [{ createdAt: 'desc' }, { finishedAt: 'desc' }],
         select: {
@@ -379,6 +390,7 @@ export class AuditReportService {
       });
       if (job) {
         crawlJobId = job.id;
+        selectedHealthScore = job.healthScore ?? null;
         crawlStatus = ((job.qualityDiagnostics as any)?.crawlStatus as string) ?? job.status ?? 'COMPLETED';
         crawledAt = job.finishedAt?.toISOString() ?? job.createdAt?.toISOString() ?? counts.crawledAt;
         qd = (job.qualityDiagnostics as Record<string, any>) ?? null;
@@ -539,6 +551,12 @@ export class AuditReportService {
         };
       }
     }
+    if (requestedCrawlJobId && !crawlJobId) {
+      // A requested run that cannot be verified for this website has no
+      // current-project fallback; all facts must remain explicitly unavailable.
+      crawledAt = null;
+      problemsBySeverity = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+    }
 
     const crawlerMeta = qd?.crawlerIdentity as
       | { name?: string; userAgentToken?: string; userAgent?: string; renderMode?: string }
@@ -558,9 +576,17 @@ export class AuditReportService {
       );
     }
 
+    const latestJob = website ? await this.prisma.crawlJob.findFirst({
+      where: { websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+      orderBy: [{ createdAt: 'desc' }, { finishedAt: 'desc' }],
+      select: { id: true, finishedAt: true, createdAt: true },
+    }).catch(() => null) : null;
     const scope: AuditScopeMetadata = {
       crawlJobId,
       crawledAt,
+      latestCrawlJobId: latestJob?.id ?? crawlJobId,
+      latestCrawledAt: latestJob?.finishedAt?.toISOString() ?? latestJob?.createdAt?.toISOString() ?? crawledAt,
+      runUnavailable: !crawlJobId,
       crawlStatus,
       crawlerIdentity: `${crawlerName} (${crawlerToken} — NOT verified Googlebot)`,
       userAgent: crawlerMeta?.userAgent || process.env.CRAWLER_USER_AGENT || DEFAULT_CHROME_UA,
@@ -577,10 +603,12 @@ export class AuditReportService {
     // Determine authoritative health score:
     // If single-crawl summary determined INSUFFICIENT_DATA, suppress the numeric score (null)
     // regardless of any legacy stored value on CrawlJob!
-    const effectiveHealthScore =
+    const effectiveHealthScore = !crawlJobId
+      ? null
+      : (
       health?.status === 'INSUFFICIENT_DATA'
         ? null
-        : (counts.healthScore ?? health?.score ?? null);
+        : (selectedHealthScore ?? health?.score ?? null));
     const effectiveHealthStatus: 'SCORED' | 'INSUFFICIENT_DATA' =
       health?.status === 'INSUFFICIENT_DATA' || effectiveHealthScore == null
         ? 'INSUFFICIENT_DATA'
@@ -734,7 +762,7 @@ export class AuditReportService {
     };
   }
 
-  async generate(projectId: string, organizationId?: string): Promise<WebsiteAuditReport> {
+  async generate(projectId: string, organizationId?: string, requestedCrawlJobId?: string): Promise<WebsiteAuditReport> {
     if (organizationId && typeof this.prisma.project?.findFirst === 'function') {
       const owned = await this.prisma.project.findFirst({
         where: { id: projectId, organizationId },
@@ -742,21 +770,40 @@ export class AuditReportService {
       });
       if (!owned) throw new ForbiddenException('Project not accessible in current organization.');
     }
-    const facts = await this.gatherFacts(projectId);
+    // Resolve the crawl identity before any expensive AI/report work. Every
+    // downstream query receives this immutable ID, even if another crawl ends.
+    const selectedCrawlJobId = requestedCrawlJobId ?? (await this.latestCompletedCrawl(projectId))?.id ?? null;
+    const facts = await this.gatherFacts(projectId, selectedCrawlJobId ?? undefined);
     const base = { generatedAt: new Date().toISOString(), facts };
     let report: WebsiteAuditReport;
 
     if (!facts.site?.crawledAt) {
-      report = { ...base, analysis: null, model: null, analysisError: "Your website hasn't been read yet. Run the audit first.", ideas: null, ideasError: null };
+      report = { ...base, crawlRunId: facts.scope?.crawlJobId ?? null, analysis: null, model: null, analysisError: "Your website hasn't been read yet. Run the audit first.", ideas: null, ideasError: null };
     } else {
       const [analysis, rawIdeas] = await Promise.all([
         this.analyse(facts, projectId, organizationId),
         this.contentIdeas ? this.contentIdeas.forReport(projectId, organizationId) : { ideas: null, ideasError: null },
       ]);
       const ideas = await this.guardIdeasAgainstExistingPages(projectId, rawIdeas);
-      report = { ...base, ...analysis, ...ideas };
+      report = { ...base, crawlRunId: facts.scope?.crawlJobId ?? null, ...analysis, ...ideas };
     }
     return { ...report, snapshotId: await this.store(projectId, report) };
+  }
+
+  private async latestCompletedCrawl(projectId: string): Promise<{ id: string; completedAt: string | null } | null> {
+    if (typeof this.prisma.website?.findFirst !== 'function' || typeof this.prisma.crawlJob?.findFirst !== 'function') return null;
+    const website = await this.prisma.website.findFirst({
+      where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (!website) return null;
+    const job = await this.prisma.crawlJob.findFirst({
+      where: { websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+      orderBy: [{ createdAt: 'desc' }, { finishedAt: 'desc' }],
+      select: { id: true, finishedAt: true, createdAt: true },
+    });
+    return job ? { id: job.id, completedAt: job.finishedAt?.toISOString() ?? job.createdAt?.toISOString() ?? null } : null;
   }
 
   private async analyse(
@@ -813,36 +860,44 @@ export class AuditReportService {
     if (!row) return null;
 
     const stored = row.report as unknown as WebsiteAuditReport;
-    const isStaleSchema =
-      !stored?.facts?.reconciliation ||
-      !stored?.facts?.scope ||
-      !stored?.facts?.health ||
-      (stored?.facts?.pages != null && stored.facts.pages.evaluatedForMetadata === undefined);
-
-    if (isStaleSchema && typeof this.prisma.project?.findUnique === 'function') {
-      try {
-        const freshFacts = await this.gatherFacts(projectId);
-        if (freshFacts.site) {
-          const safeAnalysis = stored.analysis ? groundAuditAnalysis(stored.analysis, freshFacts) : null;
-          return {
-            ...stored,
-            snapshotId: row.id,
-            facts: freshFacts,
-            analysis: safeAnalysis,
-          };
-        }
-      } catch (err) {
-        this.logger.warn(`[${projectId}] failed to re-hydrate stale snapshot ${row.id}: ${(err as Error).message}`);
-      }
-    }
-
-    return { ...stored, snapshotId: row.id };
+    // Historical reports are frozen. Never hydrate old prose against today's
+    // crawl; if no run identity was saved, say so and let the user regenerate.
+    const savedRunId = stored?.crawlRunId ?? stored?.facts?.scope?.crawlJobId ?? null;
+    const scope = stored?.facts?.scope;
+    const latestRun = await this.latestCompletedCrawl(projectId).catch(() => null);
+    return {
+      ...stored,
+      crawlRunId: savedRunId,
+      facts: stored.facts ? {
+        ...stored.facts,
+        scope: {
+          ...(scope ?? {
+            crawlJobId: null,
+            crawledAt: null,
+            crawlStatus: null,
+            crawlerIdentity: 'Run unavailable',
+            userAgent: 'Unknown',
+            isVerifiedGooglebot: false as const,
+            renderMode: 'unknown',
+            renderedPages: 0,
+            excludedUrlClasses: [],
+            searchConsoleConnected: false,
+            analyticsConnected: false,
+          }),
+          latestCrawlJobId: latestRun?.id ?? scope?.latestCrawlJobId ?? null,
+          latestCrawledAt: latestRun?.completedAt ?? scope?.latestCrawledAt ?? null,
+          runUnavailable: !savedRunId,
+        },
+      } : stored.facts,
+      snapshotId: row.id,
+    };
   }
 
   /** Renders the latest (or freshly generated) Website Audit as a boardroom A4 PDF via Playwright Chromium. */
   async exportPdf(
     projectId: string,
     organizationId?: string,
+    reportSnapshotId?: string,
   ): Promise<{ buffer: Buffer; filename: string }> {
     const project = await this.prisma.project.findFirst({
       where: organizationId ? { id: projectId, organizationId } : { id: projectId },
@@ -863,7 +918,9 @@ export class AuditReportService {
     });
     if (!project) throw new NotFoundException('Project not found.');
 
-    const report = (await this.latest(projectId, organizationId)) ?? (await this.generate(projectId, organizationId));
+    const report = reportSnapshotId
+      ? await this.bySnapshotId(projectId, organizationId, reportSnapshotId)
+      : (await this.latest(projectId, organizationId)) ?? (await this.generate(projectId, organizationId));
     const org = project.organization;
     const whiteLabel: ExecutivePdfWhiteLabel = {
       enabled: Boolean(org?.whiteLabelEnabled && org?.agencyName),
@@ -883,6 +940,16 @@ export class AuditReportService {
       buffer,
       filename: `website-audit-blueprint-${domain}-${report.generatedAt.slice(0, 10)}.pdf`,
     };
+  }
+
+  private async bySnapshotId(projectId: string, organizationId: string | undefined, snapshotId: string): Promise<WebsiteAuditReport> {
+    const row = await this.prisma.auditReportSnapshot.findFirst({
+      // exportPdf has already verified the project belongs to organizationId.
+      where: { id: snapshotId, projectId },
+      select: { id: true, report: true },
+    });
+    if (!row) throw new NotFoundException('The requested audit report is not available for this project.');
+    return { ...(row.report as unknown as WebsiteAuditReport), snapshotId: row.id };
   }
 
   private async guardIdeasAgainstExistingPages(
