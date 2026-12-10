@@ -328,6 +328,7 @@ describe('groundAuditAnalysis', () => {
           'We did not have access to Google Analytics data to measure visitor behavior.',
           'Google Search Console data (no clicks/impressions measured).',
           'We could not measure actual visitor behavior or specific search rankings as Google Analytics and Search Console data were not analyzed for this report.',
+          'We could not measure actual visitor behavior or specific search rankings as Google Analytics and Search Console data were not analyzed for this report; traffic and conversions were not measured here.',
         ],
         plan: [], dataGaps: [],
       },
@@ -376,6 +377,7 @@ describe('groundAuditAnalysis', () => {
     expect(result.whatIsGood?.join(' ')).toMatch(/Search Console clicks informed finding priority/i);
     expect(result.whatIsGood?.join(' ')).not.toMatch(/Analytics and Search Console data were not analyzed/i);
     expect(result.whatIsGood?.join(' ')).toContain('Search Console was DATA_AVAILABLE and its organic clicks informed priority; Google Analytics 4 is connected');
+    expect(result.whatIsGood?.join(' ')).not.toMatch(/Google Analytics and Search Console data were not analyzed for this report;/i);
   });
 
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {

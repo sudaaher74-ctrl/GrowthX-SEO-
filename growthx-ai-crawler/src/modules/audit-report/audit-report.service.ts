@@ -1210,11 +1210,26 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       : 'Google Analytics 4 is connected, but its data was not used in this audit report; traffic and conversions were not measured here';
     const combinedDisclosure = `${gscDisclosure}; ${analyticsDisclosure}.`;
     const contradiction = /not connected|not integrated|no access|did not have access|unavailable|not measured|not analyzed|not used|no visitor behavior|no clicks|no impressions/i;
+    // Also recognize semicolon-linked clauses: generated report bullets often
+    // join their GSC and GA4 claims with a semicolon instead of a sentence stop.
     const sentences = text.split(/(?<=[.!?])\s+/);
     return sentences.map((sentence) => {
       const mentionsSearchConsole = /search console/i.test(sentence);
       const mentionsAnalytics = /(?:google\s+analytics|\bga4\b|\banalytics\b)/i.test(sentence);
       if (scope.searchConsoleConnected && scope.analyticsConnected && mentionsSearchConsole && mentionsAnalytics && contradiction.test(sentence)) {
+        return combinedDisclosure;
+      }
+      // A GA4 disclosure can be factually correct while a joined GSC clause is
+      // stale (for example, “visitor behavior or rankings … both not analyzed”).
+      // Replace that whole combined sentence whenever either integration says
+      // the opposite of the generated claim.
+      if (
+        scope.searchConsoleConnected &&
+        scope.analyticsConnected &&
+        mentionsSearchConsole &&
+        mentionsAnalytics &&
+        contradiction.test(sentence)
+      ) {
         return combinedDisclosure;
       }
       if (
