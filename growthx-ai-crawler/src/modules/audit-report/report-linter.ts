@@ -47,6 +47,10 @@ export interface LintableReport {
   headlineUrgentCount?: number;
   quickWins?: Array<{ text: string; url?: string; issueType?: string }>;
   timestamps?: string[];
+  previousSchemaCoveragePct?: number | null;
+  currentSchemaCoveragePct?: number | null;
+  siteChangedFlagged?: boolean;
+  nonIndexableReasonsRecorded?: number;
 }
 
 export function validateReport(report: LintableReport): ReportLintResult {
@@ -183,6 +187,29 @@ export function validateReport(report: LintableReport): ReportLintResult {
         });
       }
     }
+  }
+
+  // 10. Schema coverage regression (> 30 percentage point drop vs previous run)
+  if (
+    report.previousSchemaCoveragePct != null &&
+    report.currentSchemaCoveragePct != null &&
+    !report.siteChangedFlagged &&
+    report.previousSchemaCoveragePct - report.currentSchemaCoveragePct > 30
+  ) {
+    violations.push({
+      checkId: 'SCHEMA_COVERAGE_REGRESSION',
+      severity: 'ERROR',
+      message: `Schema coverage dropped from ${report.previousSchemaCoveragePct}% to ${report.currentSchemaCoveragePct}% (>30pp regression) without siteChangedFlagged.`,
+    });
+  }
+
+  // 11. Non-indexable pages must have stored reasons
+  if (r && r.nonIndexable > 0 && report.nonIndexableReasonsRecorded === 0) {
+    violations.push({
+      checkId: 'NON_INDEXABLE_WITHOUT_REASON',
+      severity: 'ERROR',
+      message: `${r.nonIndexable} pages marked non-indexable with 0 stored reasons.`,
+    });
   }
 
   const passed = violations.filter((v) => v.severity === 'ERROR').length === 0;
