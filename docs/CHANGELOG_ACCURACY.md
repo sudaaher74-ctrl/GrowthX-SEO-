@@ -64,3 +64,7 @@ Added an explicit publication gate contract requiring completed crawl, 90% uniqu
 Full report generation now checks stored final URLs, homepage and navigation evidence before retaining a legacy score. Invalid URL evidence suppresses the score instead of throwing. Technical Health suppresses numeric scores during unfinished crawls and below 90% readable coverage. Gate/report regression suites: 47 tests passed. Backend clean build passed before the final validation changes; complete release checks remain pending.
 
 Release verification: clean backend build passed; 3 Jest suites / 47 tests passed; frontend check:data, check:design, typecheck and production build passed after final edits. Remaining score surfaces and ten-phase acceptance work remain open.
+
+### Pending comparison correction
+
+Live verification confirmed running-score suppression. Hide the historical comparison ribbon unless the current crawl is completed. Public website HTTP 200 confirmed after deployment.
