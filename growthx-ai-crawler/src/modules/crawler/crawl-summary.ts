@@ -1,5 +1,6 @@
 import { Indexability } from './indexability';
 import { isBlockedOutcome } from './page-outcome';
+import { normaliseUrl } from '../issues/fingerprint.util';
 
 export interface SummaryPage {
   url: string;
@@ -301,11 +302,11 @@ export function computeCrawlSummary(params: {
   // Pages we could not fetch (refused/blocked or unreachable) are excluded from
   // the SEO health score rather than scored as defects.
   const scorablePages = pages.filter((p) => !isUnreachable(p) && !isBlocked(p));
-  const excludedUrls = new Set(pages.filter((p) => isUnreachable(p) || isBlocked(p)).map((p) => p.url));
+  const excludedUrls = new Set(pages.filter((p) => isUnreachable(p) || isBlocked(p)).map((p) => normaliseUrl(p.url)));
   const scorableIssues = issues.filter(
     (i) =>
       !NON_SEO_CRAWL_OUTCOME_ISSUES.has((i.issueType || '').toUpperCase()) &&
-      (!i.affectedUrl || !excludedUrls.has(i.affectedUrl)),
+      (!i.affectedUrl || !excludedUrls.has(normaliseUrl(i.affectedUrl))),
   );
 
   const attempted = pages.length;
@@ -469,9 +470,17 @@ export function computeHealth(issues: SummaryIssue[], pagesScored: number, pages
   const perUrl = new Map<string, number>();
   const bySeverity = new Map<string, { count: number; penalty: number }>();
 
-  for (const issue of issues) {
+  const confidenceRank: Record<string, number> = { ADVISORY: 1, LIKELY: 2, CONFIRMED: 3 };
+  const severityRank: Record<string, number> = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+  const deterministicIssues = [...issues].sort((a, b) =>
+    (severityRank[(b.severity || 'LOW').toUpperCase()] ?? 0) - (severityRank[(a.severity || 'LOW').toUpperCase()] ?? 0) ||
+    (confidenceRank[(b.confidence || 'CONFIRMED').toUpperCase()] ?? 0) - (confidenceRank[(a.confidence || 'CONFIRMED').toUpperCase()] ?? 0) ||
+    (a.issueType || '').localeCompare(b.issueType || '') ||
+    normaliseUrl(a.affectedUrl || '').localeCompare(normaliseUrl(b.affectedUrl || '')),
+  );
+  for (const issue of deterministicIssues) {
     if (NON_SEO_CRAWL_OUTCOME_ISSUES.has((issue.issueType || '').toUpperCase())) continue;
-    const key = `${issue.affectedUrl || ''}::${issue.issueType}`;
+    const key = `${issue.affectedUrl ? normaliseUrl(issue.affectedUrl) : ''}::${issue.issueType.toUpperCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -480,7 +489,7 @@ export function computeHealth(issues: SummaryIssue[], pagesScored: number, pages
     const multiplier = HEALTH_CONFIDENCE_MULTIPLIERS[(issue.confidence || 'CONFIRMED').toUpperCase()] ?? 1;
     const penalty = weight * multiplier;
 
-    const urlKey = issue.affectedUrl || '(site)';
+    const urlKey = issue.affectedUrl ? normaliseUrl(issue.affectedUrl) : '(site)';
     const spent = perUrl.get(urlKey) || 0;
     const allowed = Math.max(0, Math.min(penalty, HEALTH_MAX_PENALTY_PER_URL - spent));
     perUrl.set(urlKey, spent + allowed);

@@ -1752,6 +1752,7 @@ export interface IssueGroup {
   severity: IssueSeverity;
   confidence: "CONFIRMED" | "LIKELY" | "ADVISORY";
   affectedCount: number;
+  findingOccurrences: number;
   sampleUrls: string[];
   aiFixAvailable: boolean;
   fixClass: FixClass;
@@ -3126,6 +3127,40 @@ export interface AuditScopeMetadata {
   analyticsState?: string;
   searchConsoleDataUsed?: boolean;
   analyticsDataUsed?: boolean;
+  searchConsolePropertyId?: string | null;
+  searchConsoleVerifiedDomainMatch?: boolean | null;
+  searchConsoleUsableForReporting?: boolean;
+  searchConsoleDataPeriodStart?: string | null;
+  searchConsoleDataPeriodEnd?: string | null;
+  searchConsoleRowCount?: number;
+  searchConsoleNonZeroMetricCount?: number;
+  analyticsPropertyId?: string | null;
+  analyticsVerifiedDomainMatch?: boolean | null;
+  analyticsUsableForReporting?: boolean;
+  analyticsDataPeriodStart?: string | null;
+  analyticsDataPeriodEnd?: string | null;
+  analyticsRowCount?: number;
+  analyticsNonZeroMetricCount?: number;
+}
+
+export interface AuditCrawlComparison {
+  currentCrawlId: string | null;
+  previousCrawlId: string | null;
+  fixed: Array<{ issueType: string; affectedUrl: string }>;
+  stillBroken: Array<{ issueType: string; affectedUrl: string }>;
+  newIssues: Array<{ issueType: string; affectedUrl: string }>;
+  unableToVerify?: Array<{ issueType: string; affectedUrl: string; reason: string }>;
+  comparison?: {
+    baseline: { crawledAt: string | null; discovered: number; attempted: number; readable: number; healthScore: number | null };
+    current: { crawledAt: string | null; discovered: number; attempted: number; readable: number; healthScore: number | null };
+    comparableUrls: number;
+    newlyDiscoveredUrls: number;
+    newlyReadableUrls: number;
+    previouslyReadableNowMissingOrUnfetched: number;
+    fetchOrRedirectStatusChanged: Array<{ previousUrl: string; currentUrl: string | null; previousFinalUrl: string | null; currentFinalUrl: string | null; previousStatus: number | null; currentStatus: number | null }>;
+    crawlSettingsChanged: boolean;
+    warnings: string[];
+  };
 }
 
 export interface PreflightCrawlCount {
@@ -3205,6 +3240,7 @@ export interface WebsiteAuditReport {
     scope?: AuditScopeMetadata;
     reconciliation?: import("./crawl-summary").CrawlPopulationReconciliation | null;
     health?: import("./crawl-summary").HealthScoreBreakdown | null;
+    crawlComparison?: AuditCrawlComparison | null;
     pages: {
       discovered?: number;
       notFetched?: number;
@@ -3229,11 +3265,20 @@ export interface WebsiteAuditReport {
       withGoogleDetails: number;
     } | null;
     problemsBySeverity: Record<string, number>;
+    findingOccurrencesBySeverity?: Record<string, number>;
+    findingOccurrences?: number;
+    uniqueAffectedUrls?: number;
+    scoredFindingOccurrences?: number;
     crawlAccessIssuesCount?: number;
     problems: Array<{
       title: string;
       severity: string;
       pages: number;
+      findingOccurrences?: number;
+      uniqueAffectedUrls?: number;
+      impactScore?: number;
+      pagePurpose?: "UTILITY_ROUTE" | "PUBLIC_OR_UNKNOWN";
+      evidenceConfidence?: string;
       why: string;
       action: string;
       exampleUrls: string[];
@@ -3278,6 +3323,8 @@ export interface WebsiteAuditReport {
       epistemicClass?: EpistemicClass;
       prerequisites?: string[];
       affectedUrls?: string[];
+      priorityReason?: string;
+      acceptanceCriteria?: string;
     }>;
     quickWins: string[];
     whatIsGood: string[];

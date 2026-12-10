@@ -24,6 +24,8 @@ export interface IssueGroup {
   /** The least certain member. A group is as trustworthy as its weakest evidence. */
   confidence: 'CONFIRMED' | 'LIKELY' | 'ADVISORY';
   affectedCount: number;
+  /** Distinct rule × normalized-URL finding occurrences. */
+  findingOccurrences: number;
   /** The first five, for the collapsed row. */
   sampleUrls: string[];
   affectedUrls?: string[];
@@ -149,7 +151,14 @@ export class IssueGroupService {
     for (const [groupKey, findings] of members) {
       const group = summarise(groupKey, findings, reach.get(groupKey) ?? null, text.get(groupKey));
       if (filters.severity && group.severity !== filters.severity.toUpperCase()) continue;
-      if (includeAllTargets) group.affectedUrls = [...new Set(findings.map(f => f.affectedUrl))];
+      if (includeAllTargets) {
+        const urlsByIdentity = new Map<string, string>();
+        for (const finding of findings) {
+          const identity = normaliseUrl(finding.affectedUrl);
+          if (!urlsByIdentity.has(identity)) urlsByIdentity.set(identity, finding.affectedUrl);
+        }
+        group.affectedUrls = [...urlsByIdentity.values()].sort();
+      }
       const matchedLoop = fixLoops.get(group.issueType.toUpperCase()) ?? null;
       if (matchedLoop) group.fixLoop = matchedLoop;
       groups.push(group);
@@ -380,9 +389,14 @@ function summarise(
 
   const fixClass = fixClassFor(first.issueType);
   const { impact, reachAvailable } = impactScore({ severity, confidence, fixClass, reach: reach?.share ?? null });
-  const urls = [...new Set(findings.map((f) => f.affectedUrl))].sort();
+  const urlsByIdentity = new Map<string, string>();
+  for (const finding of findings) {
+    const identity = normaliseUrl(finding.affectedUrl);
+    if (!urlsByIdentity.has(identity)) urlsByIdentity.set(identity, finding.affectedUrl);
+  }
+  const urls = [...urlsByIdentity.values()].sort();
 
-  const copy = renderCopy(first.issueType, { n: findings.length, traffic: reach?.share ?? null });
+    const copy = renderCopy(first.issueType, { n: urls.length, traffic: reach?.share ?? null });
 
   return {
     groupKey,
@@ -390,9 +404,10 @@ function summarise(
     category: first.category,
     severity,
     confidence: normaliseConfidence(confidence),
-    affectedCount: findings.length,
+    affectedCount: urls.length,
+    findingOccurrences: urls.length,
     sampleUrls: urls.slice(0, SAMPLE_SIZE),
-    fixTargets: allAutoFixable ? findings.map(f => ({ id: f.id, url: f.affectedUrl })).sort((a, b) => a.url.localeCompare(b.url)) : [],
+    fixTargets: allAutoFixable ? [...new Map(findings.map((f) => [normaliseUrl(f.affectedUrl), f])).values()].map(f => ({ id: f.id, url: f.affectedUrl })).sort((a, b) => a.url.localeCompare(b.url)) : [],
     aiFixAvailable: allAutoFixable,
     fixClass,
     impact,

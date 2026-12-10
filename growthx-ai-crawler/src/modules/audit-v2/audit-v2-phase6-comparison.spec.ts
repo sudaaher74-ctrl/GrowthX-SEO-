@@ -1,6 +1,46 @@
 import { AuditV2Phase6Service } from './audit-v2-phase6.service';
 
 describe('Audit V2 coverage-aware crawl comparison', () => {
+  it('verifies duplicate titles only when the crawl can compare the complete eligible page population', async () => {
+    const run = (id: string, createdAt: string, pagesCrawled: number, pagesDiscovered: number) => ({
+      id,
+      depthLimit: 5,
+      pageLimit: 50,
+      pagesCrawled,
+      pagesDiscovered,
+      healthScore: 80,
+      finishedAt: new Date(createdAt),
+      createdAt: new Date(createdAt),
+    });
+    const currentPages = [
+      { url: 'https://example.com/page-a', finalUrl: 'https://example.com/page-a', statusCode: 200, blockedSuspected: false, fetchErrorKind: null, title: 'Unique title A', metaDescription: 'Unique description A', h1: ['A'], indexability: 'INDEXABLE', robotsMeta: null, canonicalUrl: 'https://example.com/page-a', pageIntent: 'SERVICE' },
+      { url: 'https://example.com/page-b', finalUrl: 'https://example.com/page-b', statusCode: 200, blockedSuspected: false, fetchErrorKind: null, title: 'Unique title B', metaDescription: 'Unique description B', h1: ['B'], indexability: 'INDEXABLE', robotsMeta: null, canonicalUrl: 'https://example.com/page-b', pageIntent: 'SERVICE' },
+    ];
+    const prisma: any = {
+      website: { findFirst: jest.fn().mockResolvedValue({ id: 'website-1' }) },
+      crawlJob: { findFirst: jest.fn(async ({ where }: any) =>
+        where.id === 'run-current' ? run('run-current', '2026-12-10T00:00:00Z', 2, 2) : run('run-previous', '2026-12-09T00:00:00Z', 2, 2),
+      ) },
+      issue: { findMany: jest.fn(async ({ where }: any) => where.crawlJobId === 'run-previous'
+        ? [{ issueType: 'DUPLICATE_TITLE', affectedUrl: 'https://example.com/page-a', evidence: 'shared title' }]
+        : [],
+      ) },
+      page: { findMany: jest.fn(async ({ where }: any) => where.crawlJobId === 'run-current' ? currentPages : []) },
+    };
+
+    const complete = await new AuditV2Phase6Service(prisma).computeReauditDiff('project-1', 'run-current');
+    expect(complete.currentCrawlId).toBe('run-current');
+    expect(complete.previousCrawlId).toBe('run-previous');
+    expect(complete.fixed).toEqual([{ issueType: 'DUPLICATE_TITLE', affectedUrl: 'https://example.com/page-a', evidence: 'shared title' }]);
+
+    prisma.crawlJob.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'run-current' ? run('run-current', '2026-12-10T00:00:00Z', 2, 3) : run('run-previous', '2026-12-09T00:00:00Z', 2, 2),
+    );
+    const partial = await new AuditV2Phase6Service(prisma).computeReauditDiff('project-1', 'run-current');
+    expect(partial.fixed).toHaveLength(0);
+    expect(partial.unableToVerify?.[0].reason).toMatch(/lacks passing evidence/i);
+  });
+
   it('only marks a disappeared finding fixed when the same check has passing evidence', () => {
     const service = new AuditV2Phase6Service({} as any);
     const previous = [{ issueType: 'MISSING_TITLE', affectedUrl: 'https://example.com/page' }];

@@ -237,6 +237,40 @@ function renderSeveritySvg(bySeverity: Record<string, number>, crawlAccessCount 
   </div>`;
 }
 
+function renderCrawlComparisonHtml(report: WebsiteAuditReport): string {
+  const delta = report.facts.crawlComparison;
+  const c = delta?.comparison;
+  if (!delta || !c) return '';
+  const changes = c.fetchOrRedirectStatusChanged.map((item) =>
+    `<tr><td>${escHtml(item.previousUrl)}</td><td>${escHtml(String(item.previousStatus ?? 'unknown'))} → ${escHtml(String(item.currentStatus ?? 'not fetched'))}</td><td>${escHtml(item.previousFinalUrl ?? '—')} → ${escHtml(item.currentFinalUrl ?? '—')}</td></tr>`,
+  ).join('');
+  const pct = (readable: number, discovered: number) => discovered > 0 ? `${Math.round(readable / discovered * 100)}%` : 'not available';
+  return `
+    <div class="card" style="border-left:4px solid rgb(99,102,241);">
+      <div class="card-head"><div class="card-title">Compared with the previous crawl</div>${epistemicBadge('OBSERVED')}</div>
+      <table class="data-table" style="margin:0;">
+        <thead><tr><th>Run</th><th>Date</th><th>Score</th><th>Readable 2xx</th><th>Discovered / attempted</th></tr></thead>
+        <tbody>
+          <tr><td><code>${escHtml(delta.previousCrawlId ?? 'Unavailable')}</code></td><td>${escHtml(c.baseline.crawledAt ?? '—')}</td><td>${c.baseline.healthScore == null ? 'Insufficient data' : fmtNum(c.baseline.healthScore)}</td><td>${fmtNum(c.baseline.readable)} / ${fmtNum(c.baseline.discovered)} (${pct(c.baseline.readable, c.baseline.discovered)})</td><td>${fmtNum(c.baseline.attempted)} / ${fmtNum(c.baseline.discovered)}</td></tr>
+          <tr><td><code>${escHtml(delta.currentCrawlId ?? 'Unavailable')}</code></td><td>${escHtml(c.current.crawledAt ?? '—')}</td><td>${c.current.healthScore == null ? 'Insufficient data' : fmtNum(c.current.healthScore)}</td><td>${fmtNum(c.current.readable)} / ${fmtNum(c.current.discovered)} (${pct(c.current.readable, c.current.discovered)})</td><td>${fmtNum(c.current.attempted)} / ${fmtNum(c.current.discovered)}</td></tr>
+        </tbody>
+      </table>
+      <p style="margin:5px 0;font-size:9.5px;color:rgb(51,65,85);">Comparable URLs: ${fmtNum(c.comparableUrls)} · newly discovered: ${fmtNum(c.newlyDiscoveredUrls)} · newly readable: ${fmtNum(c.newlyReadableUrls)} · previously readable now missing or unfetched: ${fmtNum(c.previouslyReadableNowMissingOrUnfetched)}. Exact checks: ${fmtNum(delta.fixed.length)} verified fixed · ${fmtNum(delta.stillBroken.length)} still open · ${fmtNum(delta.newIssues.length)} new · ${fmtNum(delta.unableToVerify?.length ?? 0)} unable to verify.</p>
+      ${c.warnings.map((warning) => `<p style="margin:3px 0;font-size:9.5px;color:rgb(180,83,9);">${escHtml(warning)}</p>`).join('')}
+      ${changes ? `<div style="font-size:9.5px;font-weight:700;margin:6px 0 3px;">Observed fetch and redirect changes</div><table class="data-table" style="margin:0;"><thead><tr><th>Original URL</th><th>Status</th><th>Final destination</th></tr></thead><tbody>${changes}</tbody></table>` : ''}
+    </div>`;
+}
+
+function renderTopActionsHtml(report: WebsiteAuditReport): string {
+  const fixes = report.analysis?.fixes.slice(0, 3) ?? [];
+  if (!fixes.length) return '';
+  return `<div class="card" style="border-left:4px solid rgb(99,102,241);"><div class="card-head"><div class="card-title">Start here · first three actions</div>${epistemicBadge('RECOMMENDED')}</div>${fixes.map((fix, index) => {
+    const problem = fix.issueType ? report.facts.problems.find((p) => p.issueType.toUpperCase() === fix.issueType!.toUpperCase()) : undefined;
+    const url = fix.affectedUrls?.[0] ?? problem?.exampleUrls[0];
+    return `<div style="padding:5px 0;border-top:1px solid rgb(226,232,240);"><strong>${index + 1}. ${escHtml(fix.title)}</strong><div style="font-size:9.5px;margin-top:2px;">${escHtml(fix.priorityReason ?? 'Priority basis unavailable')} · ${escHtml(fix.whoCanFix === 'you' ? 'Owner' : 'Developer')} · ${escHtml(fix.effort)} effort${fix.pages ? ` · ${fmtNum(fix.pages)} affected URLs` : ''}</div>${problem?.evidence ? `<div style="font-size:9px;margin-top:2px;"><strong>Evidence:</strong> ${escHtml(problem.evidence)}</div>` : ''}${url ? `<div style="font-size:9px;word-break:break-all;"><strong>Representative URL:</strong> ${escHtml(url)}</div>` : ''}<div style="font-size:9px;margin-top:2px;"><strong>Next:</strong> ${escHtml(fix.steps[0] ?? 'Review the affected URLs and evidence.')}</div><div style="font-size:9px;margin-top:2px;"><strong>Acceptance:</strong> ${escHtml(fix.acceptanceCriteria ?? 'Verify the same rule on readable affected URLs.')}</div></div>`;
+  }).join('')}</div>`;
+}
+
 function renderOnPageReadinessSvg(pages: WebsiteAuditReport['facts']['pages']): string {
   if (!pages || pages.read <= 0) return '';
   const total = pages.read;
@@ -413,6 +447,10 @@ export function renderAuditExecutivePdfHtml(
   // 2. KPI Strip (OBSERVED)
   sections.push(kpis);
 
+  // 2a. Exact run comparison and first actions are visible in the first pages.
+  sections.push(renderCrawlComparisonHtml(report));
+  sections.push(renderTopActionsHtml(report));
+
   // 3. Score Methodology / Suppression Box (OBSERVED)
   sections.push(renderScoreMethodologyHtml(report));
 
@@ -453,13 +491,15 @@ export function renderAuditExecutivePdfHtml(
                 ${epistemicBadge('RECOMMENDED')}
                 <span class="badge ${pCls}">${escHtml(f.priority)} priority</span>
                 <span class="badge ${whoCls}">${f.whoCanFix === 'you' ? 'Owner / CMS' : 'Developer / PR'}</span>
-                <span class="badge badge-slate">${escHtml(f.effort)} effort${f.pages > 0 ? ` · ${fmtNum(f.pages)} pages` : ''}</span>
+              <span class="badge badge-slate">${escHtml(f.effort)} effort${f.pages > 0 ? ` · ${fmtNum(f.pages)} affected URLs` : ''}</span>
               </div>
             </div>
             ${f.whatIsWrong ? `<div class="evidence-strip" style="word-break:break-word;"><strong>Observed / Context:</strong> ${escHtml(f.whatIsWrong)}</div>` : ''}
             ${f.prerequisites?.length ? `<div style="margin:4px 0 6px;padding:6px 8px;border-radius:6px;background:rgb(255,251,235);border:1px solid rgb(253,230,138);font-size:10px;color:rgb(146,64,14);"><strong>Verify first (Prerequisite):</strong> ${f.prerequisites.map(escHtml).join(' · ')}</div>` : ''}
             ${f.whyItMatters ? `<p class="body-p">${escHtml(f.whyItMatters)}</p>` : ''}
+            ${f.priorityReason ? `<div class="evidence-strip"><strong>Priority basis:</strong> ${escHtml(f.priorityReason)}</div>` : ''}
             ${f.steps.length ? `<ol class="compact-list">${f.steps.map((s) => `<li>${escHtml(s)}</li>`).join('')}</ol>` : ''}
+            ${f.acceptanceCriteria ? `<div class="evidence-strip"><strong>How to verify:</strong> ${escHtml(f.acceptanceCriteria)}</div>` : ''}
           </div>`;
         })
         .join('')}`);

@@ -35,6 +35,8 @@ import { guardExistingContentRecommendation } from '../audit-v2/milquufresh-guar
 import { BusinessClassifierService } from '../audit-v2/business-classifier.service';
 import { ApplicabilityGateService } from '../audit-v2/applicability-gate.service';
 import { GoogleIntegrationStateService } from '../integrations/google/google-integration-state.service';
+import { AuditV2Phase6Service, type ReauditDiffResult } from '../audit-v2/audit-v2-phase6.service';
+import { normaliseUrl as normalizeFindingUrl } from '../issues/fingerprint.util';
 
 /** Problems sent to the model and listed in the report, most harmful first. */
 const GROUPS_KEPT = 25;
@@ -51,6 +53,13 @@ export interface AuditProblem {
   title: string;
   severity: string;
   pages: number;
+  /** Stored finding rows in this group before unique URL reconciliation. */
+    findingOccurrences?: number;
+  /** Unique normalized page identities represented by the affected URL list. */
+  uniqueAffectedUrls?: number;
+  impactScore?: number;
+  pagePurpose?: 'UTILITY_ROUTE' | 'PUBLIC_OR_UNKNOWN';
+  evidenceConfidence?: string;
   /** What it costs, in plain words. */
   why: string;
   /** What to do, and who does it. */
@@ -105,6 +114,20 @@ export interface AuditScopeMetadata {
   analyticsState?: string;
   searchConsoleDataUsed?: boolean;
   analyticsDataUsed?: boolean;
+  searchConsolePropertyId?: string | null;
+  searchConsoleVerifiedDomainMatch?: boolean | null;
+  searchConsoleUsableForReporting?: boolean;
+  searchConsoleDataPeriodStart?: string | null;
+  searchConsoleDataPeriodEnd?: string | null;
+  searchConsoleRowCount?: number;
+  searchConsoleNonZeroMetricCount?: number;
+  analyticsPropertyId?: string | null;
+  analyticsVerifiedDomainMatch?: boolean | null;
+  analyticsUsableForReporting?: boolean;
+  analyticsDataPeriodStart?: string | null;
+  analyticsDataPeriodEnd?: string | null;
+  analyticsRowCount?: number;
+  analyticsNonZeroMetricCount?: number;
 }
 
 export interface AuditFacts {
@@ -128,6 +151,8 @@ export interface AuditFacts {
   notApplicableChecks?: Array<{ checkId: string; reason: string }>;
   /** Reconciled population accounting from the exact single crawl run. */
   reconciliation?: CrawlPopulationReconciliation | null;
+  /** Coverage and exact-check delta against the preceding completed crawl, bound to this report's run. */
+  crawlComparison?: ReauditDiffResult | null;
   /** Transparent health score calculation (weights, denominator, exclusions, or suppression reason). */
   health?: HealthScoreBreakdown | null;
   pages: {
@@ -156,6 +181,11 @@ export interface AuditFacts {
     withGoogleDetails: number;
   } | null;
   problemsBySeverity: Record<string, number>;
+  /** Each count is a distinct rule × URL finding occurrence. */
+  findingOccurrencesBySeverity?: Record<string, number>;
+  findingOccurrences?: number;
+  uniqueAffectedUrls?: number;
+  scoredFindingOccurrences?: number;
   /** Crawl-access / transport outcomes (fetch-refused, unreachable, render-unavailable) counted separately from SEO defects. */
   crawlAccessIssuesCount?: number;
   problems: AuditProblem[];
@@ -182,6 +212,9 @@ export interface AuditFix {
   epistemicClass?: EpistemicClass;
   prerequisites?: string[];
   affectedUrls?: string[];
+  /** Deterministic reason for this action's position, derived from evidence and available first-party reach. */
+  priorityReason?: string;
+  acceptanceCriteria?: string;
 }
 
 export interface AuditAnalysis {
@@ -245,6 +278,32 @@ function isUtilityPath(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+function acceptanceCriteriaForIssue(issueType: string): string {
+  const type = issueType.toUpperCase();
+  if (type === 'BROKEN_LINK_4XX') {
+    return 'The source page and destination are identified; the original link works in a normal browser, or the source link is changed to a verified destination. Do not mark fixed from a provider-protection endpoint 404 alone.';
+  }
+  if (type === 'DUPLICATE_TITLE' || type === 'DUPLICATE_META_DESCRIPTION') {
+    return 'A complete eligible-page crawl records a unique value for the affected page; if any relevant pages were not evaluated, keep the result unable to verify.';
+  }
+  if (type === 'MULTIPLE_TITLE_TAGS' || type === 'MULTIPLE_META_DESCRIPTIONS') {
+    return 'Rendered HTML contains exactly one intended tag, and the initial-versus-rendered output is recorded for the affected URL.';
+  }
+  if (type === 'NOINDEX_DETECTED' || type === 'ROBOTS_TXT_BLOCKED' || type === 'INCORRECT_ROBOTS') {
+    return 'The owner confirms the URL’s intended public or utility purpose, and the next crawl records the matching page-level directive; unknown intent remains unverified.';
+  }
+  if (/^SCHEMA_PRODUCT_OFFERS$/.test(type)) {
+    return 'Structured data validates and matches the exact visible price, currency, and availability on that same product page; quote-only products do not receive invented Offer values.';
+  }
+  if (['LONG_TITLE', 'SHORT_TITLE', 'LONG_META_DESCRIPTION', 'SHORT_META_DESCRIPTION'].includes(type)) {
+    return 'The owner reviews and approves an accurate, useful page description. Length is an editorial guideline; Google display and click impact are checked separately in Search Console.';
+  }
+  if (type === 'ORPHAN_PAGE') {
+    return 'Each useful public page has a relevant incoming internal link, or the owner confirms it is intentionally a utility/private page.';
+  }
+  return 'A later readable check of the same rule and normalized URL records evidence that the rule passes; blocked, unfetched, or unevaluated pages remain unable to verify.';
 }
 
 function epistemicClassForIssue(issueType: string): 'OBSERVED' | 'INFERRED' {
@@ -345,9 +404,14 @@ export class AuditReportService {
     @Optional() private readonly businessClassifier?: BusinessClassifierService,
     @Optional() private readonly applicabilityGate?: ApplicabilityGateService,
     @Optional() private readonly googleState?: GoogleIntegrationStateService,
+    @Optional() private readonly auditDiff?: AuditV2Phase6Service,
   ) { }
 
   async gatherFacts(projectId: string, requestedCrawlJobId?: string): Promise<AuditFacts> {
+    // Choose the run before requesting findings. This prevents a crawl that
+    // completes during report generation from mixing its issues into the
+    // report's earlier page population.
+    const boundCrawlJobId = requestedCrawlJobId ?? (await this.latestCompletedCrawl(projectId))?.id ?? undefined;
     const [project, counts, groupList, businessContext, integrationSnapshot] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: projectId },
@@ -357,7 +421,7 @@ export class AuditReportService {
         },
       }),
       this.counts.countsForProject(projectId),
-      this.groups.groupsForProject(projectId, { limit: 200, ...(requestedCrawlJobId ? { crawlJobId: requestedCrawlJobId } : {}) }),
+      this.groups.groupsForProject(projectId, { limit: 200, ...(boundCrawlJobId ? { crawlJobId: boundCrawlJobId } : {}) }, 28, true),
       this.reportContext ? this.reportContext.buildForProject(projectId) : Promise.resolve(null),
       this.googleState?.getProjectSnapshot(projectId).catch(() => null) ?? Promise.resolve(null),
     ]);
@@ -370,7 +434,9 @@ export class AuditReportService {
     let crawledAt: string | null = counts.crawledAt;
     let crawlStatus: string | null = null;
     let crawlAccessIssuesCount = 0;
-    let problemsBySeverity: Record<string, number> = { ...(counts.bySeverity as unknown as Record<string, number>) };
+    let problemsBySeverity: Record<string, number> = boundCrawlJobId
+      ? { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 }
+      : { ...(counts.bySeverity as unknown as Record<string, number>) };
     let urlsByIssueType = new Map<string, string[]>();
     let qd: Record<string, any> | null = null;
     let renderedPages = 0;
@@ -380,9 +446,9 @@ export class AuditReportService {
     if (website) {
       // Bind ALL page rows, issue rows, summary math, and scope strictly to ONE crawl run
       // (ordered consistently with IssueCountService by createdAt desc) so runs are never mixed.
-      const job = requestedCrawlJobId
+      const job = boundCrawlJobId
         ? await this.prisma.crawlJob.findFirst({
-          where: { id: requestedCrawlJobId, websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
+          where: { id: boundCrawlJobId, websiteId: website.id, status: 'COMPLETED', pagesCrawled: { gt: 0 } },
           select: { id: true, status: true, healthScore: true, pagesCrawled: true, pagesDiscovered: true, finishedAt: true, createdAt: true, qualityDiagnostics: true },
         })
         : await this.prisma.crawlJob.findFirst({
@@ -446,23 +512,40 @@ export class AuditReportService {
         const storedSummary = qd?.summary;
 
         // Collect full un-truncated affected URLs per issueType from this exact crawl run
-        const issuesForSummary: Array<{
+        const rawRunIssues: Array<{
           issueType: string;
           severity: string;
           confidence?: string | null;
           affectedUrl?: string | null;
         }> = Array.isArray(jobIssues) ? jobIssues : [];
 
+        const uniqueRunIssues = new Map<string, typeof rawRunIssues[number]>();
+        const severityRank: Record<string, number> = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+        const confidenceRank: Record<string, number> = { ADVISORY: 1, LIKELY: 2, CONFIRMED: 3 };
+        for (const issue of rawRunIssues) {
+          const type = String(issue.issueType || '').toUpperCase();
+          const url = issue.affectedUrl ? normalizeFindingUrl(issue.affectedUrl) : 'SITE_WIDE';
+          const key = `${type}::${url}`;
+          const previous = uniqueRunIssues.get(key);
+          if (!previous ||
+            (severityRank[String(issue.severity || 'LOW').toUpperCase()] ?? 0) > (severityRank[String(previous.severity || 'LOW').toUpperCase()] ?? 0) ||
+            ((severityRank[String(issue.severity || 'LOW').toUpperCase()] ?? 0) === (severityRank[String(previous.severity || 'LOW').toUpperCase()] ?? 0) &&
+              (confidenceRank[String(issue.confidence || 'CONFIRMED').toUpperCase()] ?? 0) > (confidenceRank[String(previous.confidence || 'CONFIRMED').toUpperCase()] ?? 0))) {
+            uniqueRunIssues.set(key, issue);
+          }
+        }
+        const issuesForSummary = [...uniqueRunIssues.values()];
+
         if (Array.isArray(jobIssues)) {
           const sevCounts: Record<string, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
-          const urlMap = new Map<string, Set<string>>();
-          for (const iss of jobIssues) {
+          const urlMap = new Map<string, Map<string, string>>();
+          for (const iss of issuesForSummary) {
             const type = (iss.issueType || '').toUpperCase();
             if (iss.affectedUrl) {
-              if (!urlMap.has(type)) urlMap.set(type, new Set());
-              if (urlMap.get(type)!.size < APPENDIX_URLS_PER_PROBLEM) {
-                urlMap.get(type)!.add(iss.affectedUrl);
-              }
+              if (!urlMap.has(type)) urlMap.set(type, new Map());
+              const urls = urlMap.get(type)!;
+              const identity = normalizeFindingUrl(iss.affectedUrl);
+              if (!urls.has(identity)) urls.set(identity, iss.affectedUrl);
             }
             if (NON_SEO_CRAWL_OUTCOME_ISSUES.has(type)) {
               crawlAccessIssuesCount++;
@@ -471,8 +554,14 @@ export class AuditReportService {
               sevCounts[sev] = (sevCounts[sev] ?? 0) + 1;
             }
           }
-          urlsByIssueType = new Map(Array.from(urlMap.entries()).map(([k, v]) => [k, Array.from(v)]));
+          urlsByIssueType = new Map(Array.from(urlMap.entries()).map(([k, v]) => [k, Array.from(v.values()).slice(0, APPENDIX_URLS_PER_PROBLEM)]));
           problemsBySeverity = sevCounts;
+        } else {
+          for (const group of groupList.groups) {
+            if (NON_SEO_CRAWL_OUTCOME_ISSUES.has(group.issueType.toUpperCase())) continue;
+            const severity = group.severity.toUpperCase();
+            problemsBySeverity[severity] = (problemsBySeverity[severity] ?? 0) + group.affectedCount;
+          }
         }
 
         const summary = computeCrawlSummary({
@@ -562,7 +651,7 @@ export class AuditReportService {
         };
       }
     }
-    if (requestedCrawlJobId && !crawlJobId) {
+    if (boundCrawlJobId && !crawlJobId) {
       // A requested run that cannot be verified for this website has no
       // current-project fallback; all facts must remain explicitly unavailable.
       crawledAt = null;
@@ -613,6 +702,20 @@ export class AuditReportService {
       analyticsState: integrationSnapshot?.analytics.state ?? 'UNAVAILABLE',
       searchConsoleDataUsed: groupList.groups.some((group) => Boolean(group.priorityEvidence)),
       analyticsDataUsed: false,
+      searchConsolePropertyId: integrationSnapshot?.searchConsole.propertyId ?? null,
+      searchConsoleVerifiedDomainMatch: integrationSnapshot?.searchConsole.verifiedDomainMatch ?? null,
+      searchConsoleUsableForReporting: integrationSnapshot?.searchConsole.usableForReporting ?? false,
+      searchConsoleDataPeriodStart: integrationSnapshot?.searchConsole.dataPeriodStart ?? null,
+      searchConsoleDataPeriodEnd: integrationSnapshot?.searchConsole.dataPeriodEnd ?? null,
+      searchConsoleRowCount: integrationSnapshot?.searchConsole.rowCount ?? 0,
+      searchConsoleNonZeroMetricCount: integrationSnapshot?.searchConsole.nonZeroMetricCount ?? 0,
+      analyticsPropertyId: integrationSnapshot?.analytics.propertyId ?? null,
+      analyticsVerifiedDomainMatch: integrationSnapshot?.analytics.verifiedDomainMatch ?? null,
+      analyticsUsableForReporting: integrationSnapshot?.analytics.usableForReporting ?? false,
+      analyticsDataPeriodStart: integrationSnapshot?.analytics.dataPeriodStart ?? null,
+      analyticsDataPeriodEnd: integrationSnapshot?.analytics.dataPeriodEnd ?? null,
+      analyticsRowCount: integrationSnapshot?.analytics.rowCount ?? 0,
+      analyticsNonZeroMetricCount: integrationSnapshot?.analytics.nonZeroMetricCount ?? 0,
     };
 
     // Determine authoritative health score:
@@ -634,19 +737,21 @@ export class AuditReportService {
       ? await this.businessClassifier.getOrDetectForProject(projectId).catch(() => null)
       : null;
 
-    const rawProblems: AuditProblem[] = groupList.groups.slice(0, GROUPS_KEPT).map((g) => {
+    const rawProblems: AuditProblem[] = groupList.groups.map((g) => {
       const upperType = (g.issueType || '').toUpperCase();
-      const fullFromRun = urlsByIssueType.get(upperType) ?? [];
-      const mergedFullUrls = Array.from(new Set([...(g.sampleUrls || []), ...fullFromRun])).slice(
-        0,
-        APPENDIX_URLS_PER_PROBLEM,
-      );
+      const fullFromRun = g.affectedUrls ?? urlsByIssueType.get(upperType) ?? [];
+      const urlsByIdentity = new Map<string, string>();
+      for (const url of [...(g.sampleUrls || []), ...fullFromRun]) {
+        const identity = normalizeUrl(url);
+        if (!urlsByIdentity.has(identity)) urlsByIdentity.set(identity, url);
+      }
+      const mergedFullUrls = [...urlsByIdentity.values()].sort();
       // If this is FETCH_BLOCKED_SUSPECTED and we have reconciled blocked count from the exact same crawl run,
       // reconcile the page count so the report never prints 1,219 beside 1,218!
       const reconciledPages =
         upperType === 'FETCH_BLOCKED_SUSPECTED' && reconciliation && reconciliation.blocked > 0
           ? reconciliation.blocked
-          : g.affectedCount;
+          : (g.affectedUrls?.length ?? g.affectedCount);
 
       const templateClusters = g.templateClusters?.length
         ? g.templateClusters
@@ -659,6 +764,11 @@ export class AuditReportService {
             : g.title,
         severity: g.severity,
         pages: reconciledPages,
+        findingOccurrences: g.findingOccurrences ?? g.affectedCount,
+        uniqueAffectedUrls: upperType === 'FETCH_BLOCKED_SUSPECTED' && reconciliation && reconciliation.blocked > 0 ? reconciliation.blocked : mergedFullUrls.length || reconciledPages,
+        impactScore: g.impact,
+        pagePurpose: mergedFullUrls.length > 0 && mergedFullUrls.every(isUtilityPath) ? 'UTILITY_ROUTE' : 'PUBLIC_OR_UNKNOWN',
+        evidenceConfidence: g.confidence,
         why: g.summary,
         action: g.action,
         exampleUrls: mergedFullUrls.slice(0, EXAMPLES_KEPT),
@@ -742,8 +852,17 @@ export class AuditReportService {
       const upperType = (p.issueType || '').toUpperCase();
       if (NON_SEO_CRAWL_OUTCOME_ISSUES.has(upperType)) continue;
       const sev = (p.severity || 'LOW').toUpperCase();
-      reconciledProblemsBySeverity[sev] = (reconciledProblemsBySeverity[sev] ?? 0) + (p.pages ?? 1);
+      reconciledProblemsBySeverity[sev] = (reconciledProblemsBySeverity[sev] ?? 0) + (p.findingOccurrences ?? p.pages ?? 1);
     }
+
+    const listedProblems = problems.slice(0, GROUPS_KEPT);
+    const uniqueAffectedUrls = new Set(
+      problems.flatMap((problem) => problem.fullUrls ?? problem.exampleUrls).map((url) => normalizeUrl(url)),
+    ).size;
+    problems.sort((a, b) => {
+      if (a.pagePurpose !== b.pagePurpose) return a.pagePurpose === 'UTILITY_ROUTE' ? 1 : -1;
+      return (b.impactScore ?? 0) - (a.impactScore ?? 0);
+    });
 
     return {
       site: website
@@ -771,9 +890,13 @@ export class AuditReportService {
       health,
       pages,
       problemsBySeverity: reconciledProblemsBySeverity,
+      findingOccurrencesBySeverity: { ...reconciledProblemsBySeverity },
+      findingOccurrences: Object.values(reconciledProblemsBySeverity).reduce((sum, count) => sum + Number(count || 0), 0),
+      uniqueAffectedUrls,
+      scoredFindingOccurrences: health?.penalties.reduce((sum, row) => sum + row.count, 0) ?? 0,
       crawlAccessIssuesCount,
-      problems,
-      moreProblems: Math.max(0, groupList.groups.length - problems.length),
+      problems: listedProblems,
+      moreProblems: Math.max(0, problems.length - listedProblems.length),
       ...(businessContext ? { businessContext } : {}),
     };
   }
@@ -790,6 +913,13 @@ export class AuditReportService {
     // downstream query receives this immutable ID, even if another crawl ends.
     const selectedCrawlJobId = requestedCrawlJobId ?? (await this.latestCompletedCrawl(projectId))?.id ?? null;
     const facts = await this.gatherFacts(projectId, selectedCrawlJobId ?? undefined);
+    if (selectedCrawlJobId && this.auditDiff) {
+      const comparison = await this.auditDiff.computeReauditDiff(projectId, selectedCrawlJobId).catch((error) => {
+        this.logger.warn(`[${projectId}] crawl comparison unavailable for ${selectedCrawlJobId}: ${(error as Error).message}`);
+        return null;
+      });
+      facts.crawlComparison = comparison?.currentCrawlId === selectedCrawlJobId ? comparison : null;
+    }
     const base = { generatedAt: new Date().toISOString(), facts };
     let report: WebsiteAuditReport;
 
@@ -800,7 +930,7 @@ export class AuditReportService {
         this.analyse(facts, projectId, organizationId),
         this.contentIdeas ? this.contentIdeas.forReport(projectId, organizationId) : { ideas: null, ideasError: null },
       ]);
-      const ideas = await this.guardIdeasAgainstExistingPages(projectId, rawIdeas);
+      const ideas = await this.guardIdeasAgainstExistingPages(selectedCrawlJobId, rawIdeas);
       report = { ...base, crawlRunId: facts.scope?.crawlJobId ?? null, ...analysis, ...ideas };
     }
     return { ...report, snapshotId: await this.store(projectId, report) };
@@ -969,25 +1099,13 @@ export class AuditReportService {
   }
 
   private async guardIdeasAgainstExistingPages(
-    projectId: string,
+    crawlJobId: string | null,
     ideasResult: { ideas: ContentIdeas | null; ideasError: string | null },
   ): Promise<{ ideas: ContentIdeas | null; ideasError: string | null }> {
-    if (!ideasResult.ideas || typeof this.prisma.page?.findMany !== 'function') return ideasResult;
+    if (!ideasResult.ideas || !crawlJobId || typeof this.prisma.page?.findMany !== 'function') return ideasResult;
     try {
-      const website = await this.prisma.website?.findFirst({
-        where: { projectId, ...OWN_OR_CLAIM_SCOPE_WHERE },
-        orderBy: { createdAt: 'asc' },
-        select: { id: true },
-      });
-      if (!website) return ideasResult;
-      const job = await this.prisma.crawlJob?.findFirst({
-        where: { websiteId: website.id, status: 'COMPLETED' },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true },
-      });
-      if (!job) return ideasResult;
       const crawledPages = await this.prisma.page.findMany({
-        where: { crawlJobId: job.id, statusCode: 200 },
+        where: { crawlJobId, statusCode: 200 },
         take: 150,
         select: { url: true, title: true, h1: true },
       });
@@ -1539,6 +1657,33 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     };
   });
 
+    const groundedFixes = fixes.map((fix) => {
+    const problem = fix.issueType
+      ? facts.problems.find((candidate) => candidate.issueType.toUpperCase() === fix.issueType!.toUpperCase())
+      : undefined;
+    const priorityReason = !problem
+      ? 'This recommendation could not be matched to a measured finding, so its business impact and position are unverified.'
+      : problem.pagePurpose === 'UTILITY_ROUTE'
+        ? 'This finding affects a likely utility route. Confirm that the route is intended for public search before changing it.'
+        : problem.priorityEvidence
+          ? `Affected pages received ${problem.priorityEvidence.affectedClicks.toLocaleString()} of ${problem.priorityEvidence.totalClicks.toLocaleString()} project organic clicks in Search Console (${problem.priorityEvidence.dateStart} to ${problem.priorityEvidence.dateEnd}); data was available for ${problem.priorityEvidence.affectedPagesWithData} of ${problem.priorityEvidence.affectedPages} affected pages. This is measured exposure, not a forecast of fix impact.`
+          : `Priority uses ${problem.severity.toLowerCase()} severity and ${problem.evidenceConfidence?.toLowerCase() ?? 'available'} evidence confidence with the rule's fix class. No matching Search Console click data was used for these pages, so traffic impact is unknown.`;
+    return {
+      ...fix,
+      ...(problem ? { pages: problem.pages, affectedUrls: problem.fullUrls ?? problem.exampleUrls } : {}),
+      priorityReason,
+      acceptanceCriteria: problem
+        ? acceptanceCriteriaForIssue(problem.issueType)
+        : 'Do not mark this recommendation complete until it is matched to a measured rule and passes on a readable, rechecked URL.',
+    };
+  });
+  const problemOrder = new Map(facts.problems.map((problem, index) => [problem.issueType.toUpperCase(), index]));
+  groundedFixes.sort((a, b) => {
+    const aIndex = problemOrder.get((a.issueType ?? '').toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+    const bIndex = problemOrder.get((b.issueType ?? '').toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+    return aIndex - bIndex || PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority);
+  });
+
   // Ensure explicit data-gap disclosures when GSC/GA4 are not connected, and strip false "not connected" claims when connected
   let dataGaps = [...analysis.dataGaps];
   if (facts.scope && gscConnected) {
@@ -1645,11 +1790,17 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
         /\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]),
       )
     : undefined;
-  const quickWins = analysis.quickWins.map((win) =>
-    providerEmailUrl && /(?:remove|update|fix).{0,60}(?:broken|email|link)|(?:broken|email) link.{0,60}(?:remove|update|fix)/i.test(win)
-      ? `Test the provider-generated email link ${providerEmailUrl} in a normal browser before changing it; the crawler's 404 does not confirm what visitors see.`
-      : win,
-  );
+  const supportedIssueTypes = new Set(facts.problems.map((problem) => problem.issueType.toUpperCase()));
+  const quickWins = analysis.quickWins
+    .map((win) =>
+      providerEmailUrl && /(?:remove|update|fix).{0,60}(?:broken|email|link)|(?:broken|email) link.{0,60}(?:remove|update|fix)/i.test(win)
+        ? `Test the provider-generated email link ${providerEmailUrl} in a normal browser before changing it; the crawler's 404 does not confirm what visitors see.`
+        : win,
+    )
+    .filter((win) => {
+      const claims = /(?:missing|duplicate|broken|slow|thin|noindex|canonical|schema|structured data|title|description|heading|h1|orphan)/i.test(win);
+      return !claims || [...supportedIssueTypes].some((type) => new RegExp(type.split('_').join('|'), 'i').test(win));
+    });
 
   return scrubUnsupportedPrices({
     ...analysis,
@@ -1658,7 +1809,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       ? 'FACTS_AND_ACTION'
       : 'AI_SYNTHESIS',
     scoreExplained,
-    fixes,
+    fixes: groundedFixes,
     quickWins,
     whatIsGood,
     dataGaps,

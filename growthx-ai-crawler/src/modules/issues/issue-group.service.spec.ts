@@ -70,6 +70,17 @@ describe('IssueGroupService.groupsForProject', () => {
     expect(result.uniqueAffectedPages).toBe(2);
   });
 
+  it('counts normalized URL identities once within a rule group and preserves the stored URL for evidence', async () => {
+    const svc = service([
+      issue({ issueType: 'MISSING_TITLE', affectedUrl: 'http://www.x.com/a/?utm_source=mail' }),
+      issue({ issueType: 'MISSING_TITLE', affectedUrl: 'https://x.com/a' }),
+    ]);
+    const [group] = (await svc.groupsForProject('proj_1', {}, 28, true)).groups;
+    expect(group.affectedCount).toBe(1);
+    expect(group.findingOccurrences).toBe(1);
+    expect(group.affectedUrls).toEqual(['http://www.x.com/a/?utm_source=mail']);
+  });
+
   it('shows distinct problems instead of one problem on five pages', async () => {
     // The live Aiva queue: five rows, all SCHEMA_PRODUCT_OFFERS, while the
     // other kinds of finding never made it onto the list.

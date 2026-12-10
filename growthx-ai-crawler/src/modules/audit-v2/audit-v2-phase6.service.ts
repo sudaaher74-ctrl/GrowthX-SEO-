@@ -40,13 +40,22 @@ function isMetadataCheck(issueType: string): boolean {
   return /MISSING_TITLE|DUPLICATE_TITLE|MISSING_META_DESCRIPTION|DUPLICATE_META_DESCRIPTION|META_DESCRIPTION|MISSING_H1|DUPLICATE_H1/.test(issueType.toUpperCase());
 }
 
-function hasEvidenceForCheck(issueType: string, page: any, metadataEligible: boolean): boolean {
+function hasEvidenceForCheck(
+  issueType: string,
+  page: any,
+  metadataEligible: boolean,
+  duplicatePopulationComplete: boolean,
+  duplicateTitleUrls: Set<string>,
+  duplicateDescriptionUrls: Set<string>,
+): boolean {
   const type = issueType.toUpperCase();
   if (isMetadataCheck(type) && !metadataEligible) return false;
   if (/MISSING_TITLE|DUPLICATE_TITLE/.test(type)) {
+    if (/DUPLICATE_TITLE/.test(type)) return duplicatePopulationComplete && !duplicateTitleUrls.has(normaliseUrl(page.url));
     return typeof page.title === 'string' && page.title.trim().length > 0;
   }
   if (/MISSING_META_DESCRIPTION|DUPLICATE_META_DESCRIPTION|META_DESCRIPTION/.test(type)) {
+    if (/DUPLICATE_META_DESCRIPTION/.test(type)) return duplicatePopulationComplete && !duplicateDescriptionUrls.has(normaliseUrl(page.url));
     return typeof page.metaDescription === 'string' && page.metaDescription.trim().length > 0;
   }
   if (/DUPLICATE_H1/.test(type)) {
@@ -83,7 +92,7 @@ function hasEvidenceForCheck(issueType: string, page: any, metadataEligible: boo
 export class AuditV2Phase6Service {
   constructor(private readonly prisma: PrismaService) {}
 
-  async computeReauditDiff(projectId: string): Promise<ReauditDiffResult> {
+  async computeReauditDiff(projectId: string, currentCrawlId?: string): Promise<ReauditDiffResult> {
     const website = await this.prisma.website.findFirst({
       where: { projectId },
       orderBy: { createdAt: 'asc' },
@@ -93,7 +102,9 @@ export class AuditV2Phase6Service {
       return { currentCrawlId: null, previousCrawlId: null, fixed: [], stillBroken: [], newIssues: [] };
     }
 
-    const jobs = await this.prisma.crawlJob.findMany({
+    const jobs = currentCrawlId
+      ? await this.jobsForRequestedRun(website.id, currentCrawlId)
+      : await this.prisma.crawlJob.findMany({
       where: { websiteId: website.id, status: 'COMPLETED' },
       orderBy: { createdAt: 'desc' },
       take: 2,
@@ -150,13 +161,41 @@ export class AuditV2Phase6Service {
       if (page.url.includes('?')) return false;
       return true;
     };
+    const eligibleCurrentPages = (currPages as any[]).filter(metadataEligible);
+    const duplicateValues = (field: 'title' | 'metaDescription') => {
+      const ownersByValue = new Map<string, Set<string>>();
+      for (const page of eligibleCurrentPages) {
+        const value = typeof page[field] === 'string' ? page[field].trim() : '';
+        if (!value) continue;
+        const key = normaliseUrl(page.url);
+        const owners = ownersByValue.get(value) ?? new Set<string>();
+        owners.add(key);
+        ownersByValue.set(value, owners);
+      }
+      return new Set(
+        eligibleCurrentPages
+          .filter((page) => {
+            const value = typeof page[field] === 'string' ? page[field].trim() : '';
+            return value && (ownersByValue.get(value)?.size ?? 0) > 1;
+          })
+          .map((page) => normaliseUrl(page.url)),
+      );
+    };
+    const duplicateTitleUrls = duplicateValues('title');
+    const duplicateDescriptionUrls = duplicateValues('metaDescription');
+    const duplicatePopulationComplete =
+      Number(jobs[0]?.pagesDiscovered ?? currPages.length) <= currPages.length &&
+      currPages.length >= Number(jobs[0]?.pagesCrawled ?? currPages.length) &&
+      (currPages as any[]).every((page) => !page.blockedSuspected && !page.fetchErrorKind && page.statusCode !== 0);
     const evaluatedChecksByUrl = new Map<string, Set<string>>();
     for (const page of currPages as any[]) {
       if (!readable(page)) continue;
       const urlKey = normaliseUrl(page.url);
       const checks = new Set<string>();
       for (const issueType of new Set(prevIssues.map((issue) => issue.issueType))) {
-        if (hasEvidenceForCheck(issueType, page, metadataEligible(page))) checks.add(issueType.toUpperCase());
+        if (hasEvidenceForCheck(issueType, page, metadataEligible(page), duplicatePopulationComplete, duplicateTitleUrls, duplicateDescriptionUrls)) {
+          checks.add(issueType.toUpperCase());
+        }
       }
       evaluatedChecksByUrl.set(urlKey, checks);
     }
@@ -165,6 +204,20 @@ export class AuditV2Phase6Service {
       ...this.diffIssueSets(current, previous, currIssues, prevIssues, verifiedCrawledUrls, evaluatedChecksByUrl),
       ...(comparison ? { comparison } : {}),
     };
+  }
+
+  private async jobsForRequestedRun(websiteId: string, currentCrawlId: string): Promise<any[]> {
+    const current = await this.prisma.crawlJob.findFirst({
+      where: { id: currentCrawlId, websiteId, status: 'COMPLETED' },
+      select: { id: true, depthLimit: true, pageLimit: true, pagesCrawled: true, pagesDiscovered: true, healthScore: true, finishedAt: true, createdAt: true },
+    });
+    if (!current) return [];
+    const previous = await this.prisma.crawlJob.findFirst({
+      where: { websiteId, status: 'COMPLETED', createdAt: { lt: current.createdAt } },
+      orderBy: [{ createdAt: 'desc' }, { finishedAt: 'desc' }],
+      select: { id: true, depthLimit: true, pageLimit: true, pagesCrawled: true, pagesDiscovered: true, healthScore: true, finishedAt: true, createdAt: true },
+    });
+    return previous ? [current, previous] : [current];
   }
 
   diffIssueSets(

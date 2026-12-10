@@ -142,6 +142,15 @@ describe('computeHealth', () => {
     expect(computeHealth(many, 10, 0).totalPenalty).toBe(20);
   });
 
+  it('deduplicates one rule and URL across protocol, www, slash, and tracking variants', () => {
+    const result = computeHealth([
+      { issueType: 'MISSING_TITLE', severity: 'HIGH', affectedUrl: 'http://www.example.com/page/?utm_source=mail' },
+      { issueType: 'MISSING_TITLE', severity: 'HIGH', affectedUrl: 'https://example.com/page' },
+    ], 1, 0);
+    expect(result.penalties.find((row) => row.severity === 'HIGH')).toMatchObject({ count: 1, penalty: 8 });
+    expect(result.totalPenalty).toBe(8);
+  });
+
   it('excludes pages we could not fetch, and says so', () => {
     const summary = computeCrawlSummary({
       pages: [

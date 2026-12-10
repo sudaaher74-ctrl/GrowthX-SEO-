@@ -169,12 +169,14 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                 </p>
               </div>
               <div className="platform-data-card rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs" data-kpi="health">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">SEO Critical &amp; High</p>
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Critical &amp; High issue groups</p>
                 <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
                   {((data.facts.problemsBySeverity.CRITICAL ?? 0) + (data.facts.problemsBySeverity.HIGH ?? 0)).toLocaleString("en-US")}
                 </p>
                 <p className="mt-1 text-[11px] text-brand-500">
-                  {data.facts.problems.length + data.facts.moreProblems} issue groups
+                  {data.facts.findingOccurrencesBySeverity?.CRITICAL != null
+                    ? `${((data.facts.findingOccurrencesBySeverity.CRITICAL ?? 0) + (data.facts.findingOccurrencesBySeverity.HIGH ?? 0)).toLocaleString("en-US")} finding occurrences · `
+                    : ""}{data.facts.problems.length + data.facts.moreProblems} groups · {data.facts.uniqueAffectedUrls?.toLocaleString("en-US") ?? "—"} unique URLs
                   {(data.facts.crawlAccessIssuesCount ?? 0) > 0
                     ? ` · ${(data.facts.crawlAccessIssuesCount ?? 0).toLocaleString("en-US")} fetch outcomes separate`
                     : ""}
@@ -269,6 +271,30 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
               </Panel>
             )}
 
+            {data.facts.crawlComparison?.comparison && (() => {
+              const delta = data.facts.crawlComparison!;
+              const c = delta.comparison!;
+              const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
+              return (
+                <Panel title="Compared with previous crawl" subtitle="Only comparable URLs and exact checks are used to call an issue fixed." actions={<Pill tone="info">Run-to-run evidence</Pill>} padded>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-[11px]">
+                      <thead><tr className="text-brand-500"><th className="p-2">Run</th><th className="p-2">Date</th><th className="p-2">Score</th><th className="p-2">Readable 2xx / discovered</th><th className="p-2">Attempted / discovered</th></tr></thead>
+                      <tbody>
+                        {[{ id: delta.previousCrawlId, run: c.baseline }, { id: delta.currentCrawlId, run: c.current }].map(({ id, run }) => (
+                          <tr key={id ?? "missing"} className="border-t border-brand-100"><td className="p-2 font-mono">{id ?? "Unavailable"}</td><td className="p-2">{date(run.crawledAt)}</td><td className="p-2">{run.healthScore == null ? "Insufficient data" : `${run.healthScore}/100`}</td><td className="p-2">{run.readable.toLocaleString()} / {run.discovered.toLocaleString()} ({run.discovered ? Math.round(run.readable / run.discovered * 100) : 0}%)</td><td className="p-2">{run.attempted.toLocaleString()} / {run.discovered.toLocaleString()}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-2 text-[11.5px] text-brand-700">Comparable URLs: {c.comparableUrls.toLocaleString()} · new: {c.newlyDiscoveredUrls.toLocaleString()} · missing or unfetched: {c.previouslyReadableNowMissingOrUnfetched.toLocaleString()} · readable now: {c.newlyReadableUrls.toLocaleString()}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5"><Pill tone="good">{delta.fixed.length} verified fixed</Pill><Pill tone="warn">{delta.stillBroken.length} still open</Pill><Pill tone="info">{delta.newIssues.length} new</Pill><Pill tone="warn">{delta.unableToVerify?.length ?? 0} unable to verify</Pill></div>
+                  {c.warnings.length > 0 && <ul className="mt-2 list-disc pl-5 text-[11px] text-warning-700">{c.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+                  {c.fetchOrRedirectStatusChanged.length > 0 && <details className="mt-2"><summary className="cursor-pointer text-[11px] font-semibold text-brand-700">{c.fetchOrRedirectStatusChanged.length} fetch or redirect changes</summary><ul className="mt-1 space-y-1 text-[11px]">{c.fetchOrRedirectStatusChanged.map((item) => <li key={item.previousUrl} className="break-all"><code>{item.previousUrl}</code>: {item.previousStatus ?? "unknown"} → {item.currentStatus ?? "not fetched"}; destination {item.previousFinalUrl ?? "—"} → {item.currentFinalUrl ?? "—"}</li>)}</ul></details>}
+                </Panel>
+              );
+            })()}
+
             {data.facts.health && (
               <Panel
                 title={
@@ -320,15 +346,12 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             )}
           </Panel>
 
-          {data.analysis.quickWins.length > 0 && (
-            <Panel title="Quick wins" subtitle="Things you can do today, in under an hour" padded>
-              <ul className="list-disc space-y-0.5 pl-5 text-[12.5px] text-brand-950">
-                {data.analysis.quickWins.map((q) => (
-                  <li key={q}>{q}</li>
-                ))}
-              </ul>
+          {data.analysis.fixes.length > 0 && (
+            <Panel title="Start here · first three actions" subtitle="Ordered by measured impact, evidence confidence, site purpose, and available traffic data." actions={<Pill tone="info">Recommended</Pill>} padded>
+              <ol className="space-y-2">{data.analysis.fixes.slice(0, 3).map((f, i) => <li key={`${f.title}-${i}`} className="rounded-lg border border-brand-200 p-3 text-[12px]"><div className="font-semibold text-brand-950">{i + 1}. {f.title}</div><p className="mt-1 text-brand-600">{f.priorityReason ?? "Priority reflects the measured issue and its evidence."} · {f.whoCanFix === "you" ? "Owner/CMS" : "Developer"} · {f.effort} effort</p>{f.steps[0] && <p className="mt-1"><span className="font-semibold">Next:</span> {f.steps[0]}</p>}{f.acceptanceCriteria && <p className="mt-1"><span className="font-semibold">Verify:</span> {f.acceptanceCriteria}</p>}{f.affectedUrls?.[0] && <p className="mt-1 break-all font-mono text-[11px]">Example: {f.affectedUrls[0]}</p>}{(f.affectedUrls?.length ?? 0) > 1 && <details className="mt-1"><summary className="cursor-pointer">All affected URLs ({f.affectedUrls!.length})</summary><ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-[11px]">{f.affectedUrls!.map((url) => <li key={url} className="break-all">{url}</li>)}</ul></details>}</li>)}</ol>
             </Panel>
           )}
+          {data.analysis.quickWins.length > 0 && <Panel title="Additional quick wins" subtitle="Suggestions grounded in the measured report." padded><ul className="list-disc space-y-0.5 pl-5 text-[12.5px] text-brand-950">{data.analysis.quickWins.map((q) => <li key={q}>{q}</li>)}</ul></Panel>}
 
           <Panel title={`Recommended actions (${data.analysis.fixes.length})`} subtitle="Recommended next steps from the measured findings; the full issue list follows below." actions={<Pill tone="info">Recommended Actions</Pill>} padded>
             <ol className="space-y-3">
@@ -372,6 +395,8 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                       </ol>
                     </>
                   )}
+                  {f.priorityReason && <p className="mt-2 text-[11.5px] text-brand-600"><span className="font-semibold text-brand-950">Priority basis: </span>{f.priorityReason}</p>}
+                  {f.acceptanceCriteria && <p className="mt-1 text-[11.5px] text-brand-600"><span className="font-semibold text-brand-950">How to verify: </span>{f.acceptanceCriteria}</p>}
                 </li>
               ))}
             </ol>
@@ -466,6 +491,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                       {p.epistemicClass === "INFERRED" ? "Inferred cause" : "Observed"}
                     </Pill>
                     <span className="flex-1 text-[12.5px] font-semibold text-brand-950">{p.title}</span>
+                    <span className="text-[10.5px] text-brand-500">{(p.findingOccurrences ?? p.pages).toLocaleString()} findings · {p.uniqueAffectedUrls?.toLocaleString() ?? p.pages.toLocaleString()} URLs</span>
                     <ChevronDown size={13} className="text-brand-400 transition-transform group-open:rotate-180" />
                   </summary>
                   <div className="mt-2 space-y-1.5 text-[12px] text-brand-600">
