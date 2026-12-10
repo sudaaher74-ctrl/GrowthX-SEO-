@@ -10,7 +10,10 @@ function setup(options: { running?: { id: string } | null } = {}) {
       create: jest.fn(),
     },
   };
-  const orgContext = { assertMembership: jest.fn().mockResolvedValue(undefined) };
+  const orgContext = {
+    assertMembership: jest.fn().mockResolvedValue(undefined),
+    assertCanWrite: jest.fn().mockResolvedValue(undefined),
+  };
   const crawler = { startCrawlJob: jest.fn().mockResolvedValue('job-1') };
   const tools = new VoiceToolsService(
     prisma as any,

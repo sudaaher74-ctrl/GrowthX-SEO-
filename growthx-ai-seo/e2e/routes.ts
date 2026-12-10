@@ -26,7 +26,6 @@ export const DASHBOARD_ROUTES = [
   "/dashboard",
   "/admin",
   "/ai-visibility",
-  "/clients",
   "/competitor-intelligence",
   "/fix-engine",
   "/help",

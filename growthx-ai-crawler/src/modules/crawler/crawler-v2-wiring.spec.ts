@@ -205,7 +205,9 @@ describe('CrawlerService writes the v2 columns', () => {
   });
 
   it('persists ETag/Last-Modified and reuses prior page analysis on HTTP 304 Not Modified delta re-crawl (Optimization #2)', async () => {
-    const htmlExtractor = { extract: jest.fn() };
+    const previousIncrementalSetting = process.env.ENABLE_INCREMENTAL_CRAWL;
+    process.env.ENABLE_INCREMENTAL_CRAWL = 'true';
+    const htmlExtractor = { extract: jest.fn(() => ({ title: undefined, h1: [], h2: [], h3: [], metaDescription: undefined, canonicalUrl: undefined, robotsMeta: undefined, openGraph: {}, twitterCards: {}, jsonLd: [], microdataTypes: [], rawStructuredDataCount: 0 })) };
     const issueEngine = { evaluateAndPersistIssues: jest.fn() };
     const saveSnapshot = jest.fn();
     const fetchMock = jest.fn(async () =>
@@ -235,6 +237,7 @@ describe('CrawlerService writes the v2 columns', () => {
           finalUrl: 'https://example.com/',
           statusCode: 200,
           contentType: 'text/html',
+          schemas: [{ schemaType: 'Organization', isValid: true, validationErrors: [], rawJson: '{}' }],
           title: 'Prior Title',
           metaDescription: 'Prior description',
           canonicalUrl: 'https://example.com/',
@@ -296,6 +299,8 @@ describe('CrawlerService writes the v2 columns', () => {
       rawHtml: null,
       renderedHtml: null,
     });
+    if (previousIncrementalSetting === undefined) delete process.env.ENABLE_INCREMENTAL_CRAWL;
+    else process.env.ENABLE_INCREMENTAL_CRAWL = previousIncrementalSetting;
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ issueType: 'MISSING_SCHEMA', crawlJobId: 'job1', pageId: 'page1' });
   });

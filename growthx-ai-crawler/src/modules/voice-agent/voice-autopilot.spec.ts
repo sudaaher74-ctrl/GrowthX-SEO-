@@ -23,6 +23,7 @@ const view = (over: Record<string, unknown> = {}) => ({
 function setup() {
   const prisma = {
     project: { findUnique: jest.fn().mockResolvedValue({ organizationId: 'o1' }) },
+    voiceSession: { findUnique: jest.fn().mockResolvedValue({ id: 's1', userId: 'u1', orgId: 'o1', projectId: null }) },
     voiceMessage: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
     agentToolCall: { create: jest.fn().mockResolvedValue({}) },
   };

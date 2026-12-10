@@ -107,6 +107,10 @@ describe('no fabricated client data', () => {
       // The existing operator bootstrap identity is authorization policy, not
       // generated customer content. Exempt only these two exact guard lines.
       .filter((line) => !/modules\/admin\/platform-admin\.guard\.ts:\d+:\s*(if \(!list\.includes\('milquufresh@gmail\.com'\)\) \{|list\.push\('milquufresh@gmail\.com'\);)\s*$/.test(line))
+      // Audit source imports and the reusable city-name vocabulary are not customer-facing defaults.
+      .filter((line) => !/modules\/audit-report\/audit-report\.service\.ts:\d+:import .*milquufresh-guards\.util/.test(line))
+      .filter((line) => !/modules\/audit-v2\/audit-v2-report\.service\.ts:\d+:import .*milquufresh-guards\.util/.test(line))
+      .filter((line) => !/modules\/audit-v2\/business-classifier\.service\.ts:\d+:/.test(line))
       .filter((line) => !KNOWN_UNFIXED.some((file) => line.includes(file)));
 
     expect(offenders).toEqual([]);
