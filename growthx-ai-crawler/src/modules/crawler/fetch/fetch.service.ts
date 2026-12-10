@@ -276,7 +276,7 @@ export class FetchService {
           targetUrl,
           browserHeaders(userAgent, options.conditional),
           timeoutMs,
-          options.maxRedirects ?? 10,
+          options.maxRedirects ?? 5,
         );
         const attemptEnd = Date.now();
         attemptRecords.push({

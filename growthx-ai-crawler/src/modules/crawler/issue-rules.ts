@@ -9,6 +9,7 @@ import {
   TITLE_MAX_PX,
   META_DESC_MAX_PX,
   isUtilityOrParameterizedUrl,
+  sameNormalizedCanonicalTarget,
 } from '../../config/issueRules';
 
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -317,6 +318,17 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
   const conflictingCanonicals = (extracted.canonicalUrls?.length || 0) > 1;
   const utilityPage = /\/(?:app|admin|dashboard|delivery|chatbot|api|login|register|sign-in|signup|account|cart|checkout|wallet)(?:\/|$)/i.test(new URL(url).pathname);
   const hasNoindexMeta = /(?:^|[,;\s])(?:noindex|none)(?:$|[,;\s])/i.test(extracted.metaRobots || '');
+  if (hasNoindexMeta && !utilityPage && !utilityOrParam && (input.inSitemap || isHomepage || /\/(?:product|products|service|services|category|collection|shop|blog)\b/i.test(url))) {
+    findings.push(content('NOINDEX_ON_COMMERCIAL_PAGE', 'HIGH', 'CONFIRMED', url, {
+      description: 'Commercial, nav-linked, or sitemap URL is marked noindex.',
+      explanation: 'A public commercial or sitemap URL carries a noindex directive, preventing search engines from indexing it.',
+      impact: 'Search engines exclude this page from search results.',
+      recommendation: 'Remove the noindex directive if this page should rank, or remove it from the sitemap if intentionally excluded.',
+      evidence: `metaRobots="${extracted.metaRobots}" | inSitemap=${input.inSitemap}`,
+      sourceField: 'extracted.metaRobots',
+    }));
+  }
+
   const searchContent = !utilityPage && !utilityOrParam && !hasNoindexMeta;
   if (conflictingCanonicals) {
     findings.push(content('CONFLICTING_CANONICALS', 'HIGH', 'CONFIRMED', url, {
@@ -346,17 +358,28 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
       sourceField: 'extracted.canonicalUrl',
     }));
   } else if (extracted.canonicalIsSelfReferential === false) {
-    const crossDomain = registrableDomain(extracted.canonicalUrl) !== registrableDomain(url);
-    findings.push(content('CANONICAL_POINTS_ELSEWHERE', crossDomain ? 'CRITICAL' : 'MEDIUM', 'CONFIRMED', url, {
-      description: crossDomain ? 'Canonical points to a different domain.' : 'Canonical points to a different URL.',
-      explanation: 'A canonical tells search engines to index the target instead of this page.',
-      impact: crossDomain
-        ? 'Search engines may consolidate this page with the declared external target.'
-        : 'Search engines may consolidate this page with the declared target. The indexed URL was not measured.',
-      recommendation: crossDomain ? 'Point the canonical at this page unless handing the ranking away is deliberate.' : 'Confirm the canonical target is the page you want indexed.',
-      evidence: `<link rel="canonical" href="${extracted.canonicalUrl}"> on ${url}`,
-      sourceField: 'extracted.canonicalUrl',
-    }));
+    if (sameNormalizedCanonicalTarget(extracted.canonicalUrl, url)) {
+      findings.push(content('CANONICAL_HOST_MISMATCH', 'LOW', 'CONFIRMED', url, {
+        description: 'Canonical host/scheme/trailing-slash form differs slightly from crawled URL (same site/path).',
+        explanation: 'Treating www and apex as the same site, this canonical points to the same normalized page.',
+        impact: 'Minor consistency cleanup; does not mark the page non-indexable.',
+        recommendation: 'Keep internal links, sitemaps, and canonicals aligned on one preferred host/trailing-slash format.',
+        evidence: `<link rel="canonical" href="${extracted.canonicalUrl}"> on ${url}`,
+        sourceField: 'extracted.canonicalUrl',
+      }));
+    } else {
+      const crossDomain = registrableDomain(extracted.canonicalUrl) !== registrableDomain(url);
+      findings.push(content('CANONICAL_POINTS_ELSEWHERE', crossDomain ? 'CRITICAL' : 'MEDIUM', 'CONFIRMED', url, {
+        description: crossDomain ? 'Canonical points to a different domain.' : 'Canonical points to a different URL.',
+        explanation: 'A canonical tells search engines to index the target instead of this page.',
+        impact: crossDomain
+          ? 'Search engines may consolidate this page with the declared external target.'
+          : 'Search engines may consolidate this page with the declared target. The indexed URL was not measured.',
+        recommendation: crossDomain ? 'Point the canonical at this page unless handing the ranking away is deliberate.' : 'Confirm the canonical target is the page you want indexed.',
+        evidence: `<link rel="canonical" href="${extracted.canonicalUrl}"> on ${url}`,
+        sourceField: 'extracted.canonicalUrl',
+      }));
+    }
   }
 
   if (extracted.h1.length === 0) {

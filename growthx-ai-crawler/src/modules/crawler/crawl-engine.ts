@@ -9,6 +9,7 @@ import { evaluatePage, evaluateSite, Finding } from './issue-rules';
 import { normalizeUrl, inferTrailingSlashPolicy, TrailingSlashPolicy, isInternalTargetUrl } from './url/url-normalizer';
 import { computeCrawlSummary, CrawlSummary } from './crawl-summary';
 import { isCrawlablePage } from './crawlable';
+import { isDiscoveryParameterVariant } from '../../config/issueRules';
 
 export interface CrawlLimits {
   maxPages: number;
@@ -41,20 +42,6 @@ async function withGlobalCrawlSlot<T>(fn: () => Promise<T>): Promise<T> {
     activeGlobalFetches = Math.max(0, activeGlobalFetches - 1);
     const next = globalWaiters.shift();
     if (next) next();
-  }
-}
-
-const SKIPPED_DISCOVERY_PARAM_RE = /^(?:service|location|sort|sort_by|brand|category|variant|filter.*|utm_.*|gclid|fbclid)$/i;
-
-function isDiscoveryParameterVariant(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    for (const key of parsed.searchParams.keys()) {
-      if (SKIPPED_DISCOVERY_PARAM_RE.test(key)) return true;
-    }
-    return false;
-  } catch {
-    return false;
   }
 }
 
@@ -249,7 +236,13 @@ export class CrawlEngine {
 
       for (const { page, discovered, rendered, externalUrls } of results) {
         if (rendered) renderedPages++;
-        pages.push(page);
+        const normFinal = normalizeUrl(page.finalUrl || page.url, { trailingSlash }) || page.url;
+        const alreadyHaveFinal = pages.some((existing) => (normalizeUrl(existing.finalUrl || existing.url, { trailingSlash }) || existing.url) === normFinal);
+        if (!alreadyHaveFinal) {
+          pages.push(page);
+        } else {
+          recordDiscoveredNotCrawled(page.url, 'duplicate final URL');
+        }
         crawledURLs.add(page.url);
 
         if (page.statusCode && page.statusCode >= 200 && page.statusCode < 300) {

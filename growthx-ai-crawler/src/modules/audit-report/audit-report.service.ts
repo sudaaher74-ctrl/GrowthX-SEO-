@@ -661,6 +661,46 @@ export class AuditReportService {
       }
     }
 
+    if (
+      pages &&
+      pages.read > 0 &&
+      pages.withGoogleDetails === 0 &&
+      classification &&
+      /ecommerce|d2c|retail/i.test(`${classification.businessType} ${classification.industry ?? ''}`) &&
+      !problems.some((p) => p.issueType === 'NO_STRUCTURED_DATA_ECOMMERCE')
+    ) {
+      problems.unshift({
+        title: 'No structured data (0% JSON-LD) detected on e-commerce site',
+        severity: 'MEDIUM',
+        pages: pages.read,
+        why: '0% of readable pages carry Organization, BreadcrumbList, or Product JSON-LD structured data.',
+        action: 'Add valid JSON-LD structured data matching visible product and brand information.',
+        exampleUrls: [],
+        fullUrls: [],
+        issueType: 'NO_STRUCTURED_DATA_ECOMMERCE',
+        evidence: `0 of ${pages.read} readable 2xx pages have JSON-LD`,
+        epistemicClass: 'OBSERVED',
+        severityRationale: severityRationaleFor('MEDIUM', 'NO_STRUCTURED_DATA_ECOMMERCE'),
+        crawlJobId,
+        crawledAt,
+      });
+    }
+
+    const reconciledProblemsBySeverity: Record<string, number> = {
+      CRITICAL: 0,
+      HIGH: 0,
+      MEDIUM: 0,
+      LOW: 0,
+      ADVISORY: 0,
+      INFORMATIONAL: 0,
+    };
+    for (const p of problems) {
+      const upperType = (p.issueType || '').toUpperCase();
+      if (upperType === 'FETCH_BLOCKED_SUSPECTED' || upperType === 'FETCH_FAILED') continue;
+      const sev = (p.severity || 'LOW').toUpperCase();
+      reconciledProblemsBySeverity[sev] = (reconciledProblemsBySeverity[sev] ?? 0) + (p.pages ?? 1);
+    }
+
     return {
       site: website
         ? {
@@ -686,7 +726,7 @@ export class AuditReportService {
       reconciliation,
       health,
       pages,
-      problemsBySeverity,
+      problemsBySeverity: reconciledProblemsBySeverity,
       crawlAccessIssuesCount,
       problems,
       moreProblems: Math.max(0, groupList.groups.length - problems.length),
@@ -1155,6 +1195,18 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
           'Keep the structured data consistent with the visible product page, then validate it with Google Rich Results Test.',
         ],
         affectedUrls: problem.fullUrls ?? problem.exampleUrls,
+      };
+    }
+    if (relatedProblem && ['ADVISORY', 'INFORMATIONAL'].includes((relatedProblem.severity || '').toUpperCase())) {
+      return {
+        ...fix,
+        priority: 'low',
+        issueType: relatedProblem.issueType,
+        epistemicClass: 'RECOMMENDED',
+        whatIsWrong: sanitizeGooglebotBlockClaim(fix.whatIsWrong),
+        whyItMatters: sanitizeGooglebotBlockClaim(fix.whyItMatters),
+        steps: fix.steps.map(sanitizeGooglebotBlockClaim),
+        affectedUrls: relatedProblem.fullUrls ?? relatedProblem.exampleUrls,
       };
     }
     return {
