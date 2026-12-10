@@ -1239,7 +1239,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       ? `Google Analytics 4 was ${scope.analyticsState ?? 'connected'} and its data was used in this audit report`
       : 'Google Analytics 4 is connected, but its data was not used in this audit report; traffic and conversions were not measured here';
     const combinedDisclosure = `${gscDisclosure}; ${analyticsDisclosure}.`;
-    const contradiction = /not connected|not integrated|no access|did not have access|unavailable|not measured|not analyzed|not used|no visitor behavior|no clicks|no impressions/i;
+    const contradiction = /not connected|not integrated|no access|do not have access|don't have access|did not have access|unavailable|not measured|not analyzed|not used|no visitor behavior|no clicks|no impressions/i;
     // Also recognize semicolon-linked clauses: generated report bullets often
     // join their GSC and GA4 claims with a semicolon instead of a sentence stop.
     const sentences = text.split(/(?<=[.!?])\s+/);
@@ -1350,6 +1350,32 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
           /robots|noindex|crawl\s*block/i.test(`${fix.title} ${fix.whatIsWrong}`) &&
           ['NOINDEX_DETECTED', 'ROBOTS_TXT_BLOCKED', 'INCORRECT_ROBOTS'].includes(p.issueType),
       );
+    const duplicateTagType = relatedProblem?.issueType.toUpperCase();
+    if (relatedProblem && ['MULTIPLE_TITLE_TAGS', 'MULTIPLE_META_DESCRIPTIONS'].includes(duplicateTagType ?? '')) {
+      const tagName = duplicateTagType === 'MULTIPLE_TITLE_TAGS' ? 'title' : 'meta description';
+      const count = relatedProblem.evidence?.match(/Distinct values:\s*(\d+)/i)?.[1];
+      const distinctCount = count == null ? null : Number(count);
+      const duplicateValues = distinctCount === 1;
+      const distinctValuesUnknown = distinctCount == null;
+      return {
+        ...fix,
+        issueType: relatedProblem.issueType,
+        epistemicClass: 'RECOMMENDED',
+        whatIsWrong: `Observed: ${relatedProblem.pages.toLocaleString()} pages output multiple ${tagName} tags in the rendered page. ${duplicateValues ? 'The recorded sample contains one distinct value, so the repeated tags are identical.' : distinctValuesUnknown ? 'The recorded evidence does not establish whether the repeated values differ.' : `The recorded sample contains ${distinctCount} distinct values.`} This check does not show what a search engine displayed.`,
+        whyItMatters: duplicateValues
+          ? `Repeated identical ${tagName} tags add duplicate page-head output; their effect on search display or rankings was not measured.`
+          : distinctValuesUnknown
+            ? `Review the rendered ${tagName} values before changing the page; their effect on search display or rankings was not measured.`
+            : `Different ${tagName} values can leave the intended page summary unclear; this crawl does not show which value a search engine displayed.`,
+        prerequisites: ['Compare the initial HTML and rendered page head for a representative affected URL.'],
+        steps: [
+          `Compare the initial and rendered ${tagName} tags on each affected page.`,
+          `Remove a repeated ${tagName} only when the page output confirms it is accidental; preserve one intended value.`,
+          `Re-crawl the affected URLs and confirm the rendered page contains one intended ${tagName}.`,
+        ],
+        affectedUrls: relatedProblem.fullUrls ?? relatedProblem.exampleUrls,
+      };
+    }
     const utilityUrl = relatedProblem?.exampleUrls.find((url) =>
       /\/(?:cart|checkout|account|login|sign[-_]?in|admin|private)(?:\/|$)/i.test(
         url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0],
@@ -1488,7 +1514,24 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
   const expansionAreas = facts.businessContext?.missingAreas ?? [];
   const scrubUnsupportedPrices = (value: unknown): unknown => {
     if (typeof value === 'string') {
-      const safeGooglebot = sanitizeConnectedIntegrationClaims(sanitizeGooglebotBlockClaim(value));
+      let safeGooglebot = sanitizeConnectedIntegrationClaims(sanitizeGooglebotBlockClaim(value));
+      const scope = facts.scope;
+      if (scope?.searchConsoleConnected && /\bconnect\s+(?:your\s+)?(?:google\s+)?search console\b/i.test(safeGooglebot)) {
+        safeGooglebot = safeGooglebot.replace(
+          /\bconnect\s+(?:your\s+)?(?:google\s+)?search console\b/gi,
+          scope.searchConsoleDataUsed
+            ? 'review the Search Console data already used in this report'
+            : 'include the already available Search Console data in a future report to inform action priorities',
+        );
+      }
+      if (scope?.analyticsConnected && /\bconnect\s+(?:your\s+)?(?:google\s+)?analytics(?:\s*4|\s*\(ga4\))?\b/i.test(safeGooglebot)) {
+        safeGooglebot = safeGooglebot.replace(
+          /\bconnect\s+(?:your\s+)?(?:google\s+)?analytics(?:\s*4|\s*\(ga4\))?\b/gi,
+          scope.analyticsDataUsed
+            ? 'review the Analytics data already used in this report'
+            : 'use the already connected Analytics data in a future audit priority review',
+        );
+      }
       const groundedText = safeGooglebot
         .replace(/(?:₹|\$|€|£|\b(?:INR|USD|EUR|GBP)\s*)\s*[\d,]+(?:\.\d{1,2})?/gi, (price) => {
           const normalizedPrice = price.replace(/\s+/g, '').toLocaleLowerCase();

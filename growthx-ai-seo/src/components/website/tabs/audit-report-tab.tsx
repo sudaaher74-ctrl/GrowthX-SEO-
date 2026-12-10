@@ -330,7 +330,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             </Panel>
           )}
 
-          <Panel title={`What to fix (${data.analysis.fixes.length})`} subtitle="Most important first" actions={<Pill tone="info">Recommended Actions</Pill>} padded>
+          <Panel title={`Recommended actions (${data.analysis.fixes.length})`} subtitle="Recommended next steps from the measured findings; the full issue list follows below." actions={<Pill tone="info">Recommended Actions</Pill>} padded>
             <ol className="space-y-3">
               {data.analysis.fixes.map((f, i) => (
                 <li key={`${f.title}-${i}`} className="rounded-xl border p-4">

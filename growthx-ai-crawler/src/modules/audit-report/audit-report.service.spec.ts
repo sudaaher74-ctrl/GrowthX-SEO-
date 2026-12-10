@@ -452,6 +452,85 @@ describe('groundAuditAnalysis', () => {
     expect(result.dataGaps.join(' ')).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
   });
 
+  it('replaces lack-of-access and connect-again prose when Google integrations are already connected', () => {
+    const result = groundAuditAnalysis(
+      {
+        summary: 'A summary.',
+        scoreExplained: '',
+        fixes: [],
+        quickWins: [],
+        whatIsGood: [],
+        plan: [{ week: 'Week 4', actions: ['Connect Google Search Console to monitor how your pages appear in search results.'] }],
+        dataGaps: ['We do not have access to your Google Search Console or Google Analytics data, so we cannot measure actual visitor traffic or current search rankings.'],
+      },
+      {
+        site: null,
+        scope: {
+          crawlJobId: 'connected-run',
+          crawledAt: '2026-12-10T12:00:00Z',
+          crawlStatus: 'COMPLETED',
+          crawlerIdentity: 'Reigel Crawler',
+          userAgent: 'GrowthXBot',
+          isVerifiedGooglebot: false,
+          renderMode: 'hybrid',
+          renderedPages: 1,
+          excludedUrlClasses: [],
+          searchConsoleConnected: true,
+          analyticsConnected: true,
+          searchConsoleState: 'DATA_AVAILABLE',
+          analyticsState: 'DATA_AVAILABLE',
+          searchConsoleDataUsed: false,
+          analyticsDataUsed: false,
+        },
+        pages: null,
+        problemsBySeverity: {},
+        problems: [],
+        moreProblems: 0,
+      } as any,
+    );
+
+    const narrative = JSON.stringify(result);
+    expect(narrative).toMatch(/Search Console was DATA_AVAILABLE but its data was not used/i);
+    expect(narrative).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
+    expect(narrative).not.toMatch(/do not have access|connect Google Search Console/i);
+  });
+
+  it('describes identical repeated head tags without claiming conflicting values or measured search impact', () => {
+    const result = groundAuditAnalysis(
+      {
+        summary: 'A summary.',
+        scoreExplained: '',
+        fixes: [{
+          title: 'Remove duplicate page titles',
+          priority: 'high',
+          whatIsWrong: 'Different titles confuse search engines.',
+          whyItMatters: 'Google may show outdated titles.',
+          steps: ['Remove the conflicting title.'],
+          whoCanFix: 'developer',
+          effort: 'low',
+          pages: 1,
+          issueType: 'MULTIPLE_TITLE_TAGS',
+        }],
+        quickWins: [], whatIsGood: [], plan: [], dataGaps: [],
+      },
+      {
+        site: null,
+        pages: null,
+        problemsBySeverity: { MEDIUM: 1 },
+        problems: [{
+          title: 'Multiple title tags', severity: 'MEDIUM', pages: 1, why: '', action: '',
+          exampleUrls: ['https://example.com/'], fullUrls: ['https://example.com/'],
+          issueType: 'MULTIPLE_TITLE_TAGS', evidence: 'Initial HTML: 1 <title> | Rendered HTML: 2 <title> | Distinct values: 1 ("Example | Brand" | "Example | Brand")',
+        }],
+        moreProblems: 0,
+      } as any,
+    );
+
+    expect(result.fixes[0].whatIsWrong).toMatch(/one distinct value.*repeated tags are identical/i);
+    expect(result.fixes[0].whyItMatters).toMatch(/effect on search display or rankings was not measured/i);
+    expect(result.fixes[0].whatIsWrong).not.toMatch(/different titles|confuse search engines/i);
+  });
+
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {
     const result = groundAuditAnalysis(
       {
