@@ -6,6 +6,7 @@ import { impactScore } from './impact-score.util';
 import { IssueCountService, OpenFinding, Severity } from './issue-count.service';
 import { renderCopy } from './issue-copy';
 import { clusterUrlsByTemplate, TemplateCluster } from './template-cluster.util';
+import { doesGooglePropertyMatchDomain } from '../integrations/google/google-integration-state.service';
 
 /**
  * One problem on one site, however many pages it touches.
@@ -34,6 +35,19 @@ export interface IssueGroup {
   impact: number;
   /** False when impact used the neutral stand-in because Search Console is not connected. */
   reachAvailable: boolean;
+  priorityEvidence?: {
+    source: 'Google Search Console';
+    propertyId: string;
+    metric: 'clicks';
+    dateStart: string;
+    dateEnd: string;
+    totalClicks: number;
+    affectedClicks: number;
+    affectedPages: number;
+    affectedPagesWithData: number;
+    projectPagesWithData: number;
+    sharePercent: number;
+  } | null;
   firstDetectedAt: string;
   /** The highest across the group. */
   regressionCount: number;
@@ -209,32 +223,68 @@ export class IssueGroupService {
     projectId: string,
     members: Map<string, OpenFinding[]>,
     periodDays: number,
-  ): Promise<Map<string, number>> {
+  ): Promise<Map<string, { share: number; evidence: NonNullable<IssueGroup['priorityEvidence']> }>> {
     const since = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000);
+    const [selectedProperty, website] = await Promise.all([
+      this.prisma.integration?.findFirst?.({
+      where: { projectId, provider: 'search_console' },
+      select: { selectedResourceId: true, selectedResourceName: true, verifiedDomainMatch: true },
+      }).catch(() => null),
+      this.prisma.website.findFirst({ where: { projectId }, orderBy: { createdAt: 'asc' }, select: { domain: true } }).catch(() => null),
+    ]);
+    if (!selectedProperty?.selectedResourceId || selectedProperty.verifiedDomainMatch === false) return new Map();
+    if (selectedProperty.verifiedDomainMatch !== true && doesGooglePropertyMatchDomain('search_console', selectedProperty.selectedResourceId, selectedProperty.selectedResourceName, website?.domain) !== true) return new Map();
     const rows = await this.prisma.gscDailyMetric.groupBy({
       by: ['page'],
-      where: { projectId, grain: 'PAGE', date: { gte: since }, page: { not: null } },
-      _sum: { impressions: true },
+      where: { projectId, propertyId: selectedProperty.selectedResourceId, grain: 'PAGE', date: { gte: since }, page: { not: null } },
+      _sum: { clicks: true },
+      _min: { date: true },
+      _max: { date: true },
     });
 
     const byPage = new Map<string, number>();
     let total = 0;
+    let dateStart: Date | null = null;
+    let dateEnd: Date | null = null;
     for (const row of rows) {
-      const impressions = row._sum.impressions ?? 0;
-      if (!row.page || impressions <= 0) continue;
+      const clicks = row._sum.clicks ?? 0;
+      if (!row.page) continue;
       const key = normaliseUrl(row.page);
-      byPage.set(key, (byPage.get(key) ?? 0) + impressions);
-      total += impressions;
+      byPage.set(key, (byPage.get(key) ?? 0) + clicks);
+      total += clicks;
+      if (row._min?.date && (!dateStart || row._min.date < dateStart)) dateStart = row._min.date;
+      if (row._max?.date && (!dateEnd || row._max.date > dateEnd)) dateEnd = row._max.date;
     }
 
-    const reach = new Map<string, number>();
-    if (total === 0) return reach;
+    const reach = new Map<string, { share: number; evidence: NonNullable<IssueGroup['priorityEvidence']> }>();
+    if (total === 0 || !dateStart || !dateEnd) return reach;
+    const projectPagesWithData = byPage.size;
 
     for (const [groupKey, findings] of members) {
       const pages = new Set(findings.map((f) => normaliseUrl(f.affectedUrl)));
-      let impressions = 0;
-      for (const page of pages) impressions += byPage.get(page) ?? 0;
-      reach.set(groupKey, (impressions / total) * 100);
+      let clicks = 0;
+      let affectedPagesWithData = 0;
+      for (const page of pages) {
+        if (byPage.has(page)) affectedPagesWithData++;
+        clicks += byPage.get(page) ?? 0;
+      }
+      const share = (clicks / total) * 100;
+      reach.set(groupKey, {
+        share,
+        evidence: {
+          source: 'Google Search Console',
+          propertyId: selectedProperty.selectedResourceId,
+          metric: 'clicks',
+          dateStart: dateStart.toISOString().slice(0, 10),
+          dateEnd: dateEnd.toISOString().slice(0, 10),
+          totalClicks: total,
+          affectedClicks: clicks,
+          affectedPages: pages.size,
+          affectedPagesWithData,
+          projectPagesWithData,
+          sharePercent: Math.round(share * 10) / 10,
+        },
+      });
     }
     return reach;
   }
@@ -310,7 +360,7 @@ export class IssueGroupService {
 function summarise(
   groupKey: string,
   findings: OpenFinding[],
-  reach: number | null,
+  reach: { share: number; evidence: NonNullable<IssueGroup['priorityEvidence']> } | null,
   text: { summary: string; action: string; evidence: string | null } | undefined,
 ): IssueGroup {
   const first = findings[0];
@@ -329,10 +379,10 @@ function summarise(
   }
 
   const fixClass = fixClassFor(first.issueType);
-  const { impact, reachAvailable } = impactScore({ severity, confidence, fixClass, reach });
+  const { impact, reachAvailable } = impactScore({ severity, confidence, fixClass, reach: reach?.share ?? null });
   const urls = [...new Set(findings.map((f) => f.affectedUrl))].sort();
 
-  const copy = renderCopy(first.issueType, { n: findings.length, traffic: reach });
+  const copy = renderCopy(first.issueType, { n: findings.length, traffic: reach?.share ?? null });
 
   return {
     groupKey,
@@ -347,6 +397,7 @@ function summarise(
     fixClass,
     impact,
     reachAvailable,
+    priorityEvidence: reach?.evidence ?? null,
     firstDetectedAt: firstDetectedAt.toISOString(),
     regressionCount,
     title: copy.title || readableType(first.issueType),

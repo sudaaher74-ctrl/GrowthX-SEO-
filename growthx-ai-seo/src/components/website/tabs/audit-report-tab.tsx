@@ -210,11 +210,11 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                     </div>
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap gap-1.5">
-                        <Pill tone={s.searchConsoleConnected ? "good" : "warn"}>
-                          Search Console: {s.searchConsoleConnected ? "Connected" : "Not Connected"}
+                        <Pill tone={s.searchConsoleState === "DATA_AVAILABLE" ? "good" : "warn"}>
+                          Search Console: {s.searchConsoleState === "NOT_CONNECTED" ? "Not Connected" : (s.searchConsoleState ?? (s.searchConsoleConnected ? "Connected" : "Not Connected"))} · {s.searchConsoleDataUsed ? "used for priority" : "not used"}
                         </Pill>
-                        <Pill tone={s.analyticsConnected ? "good" : "warn"}>
-                          Analytics (GA4): {s.analyticsConnected ? "Connected" : "Not Connected"}
+                        <Pill tone={s.analyticsState === "DATA_AVAILABLE" ? "good" : "warn"}>
+                          Analytics (GA4): {s.analyticsState === "NOT_CONNECTED" ? "Not Connected" : (s.analyticsState ?? (s.analyticsConnected ? "Connected" : "Not Connected"))} · {s.analyticsDataUsed ? "used" : "not used"}
                         </Pill>
                       </div>
                       <p className="text-[11.5px] leading-relaxed text-brand-600">
@@ -301,7 +301,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
 
       {data?.analysis && (
         <>
-          <Panel title="Summary" actions={<Pill tone="warn">Inferred · AI Synthesis</Pill>} padded>
+          <Panel title="Summary" actions={data.analysis.summarySource === "FACTS_AND_ACTION" ? <Pill tone="good">Observed facts · recommended next step</Pill> : <Pill tone="warn">Inferred · AI synthesis</Pill>} padded>
             <p className="text-[13px] leading-relaxed text-brand-950">{data.analysis.summary || "No summary returned."}</p>
             {data.analysis.scoreExplained && (
               <p className="mt-2 text-[12px] text-brand-600">
@@ -464,6 +464,11 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                       <p className="rounded-lg bg-surface-2 px-2.5 py-1.5 font-mono text-[11px] text-brand-800 break-words">
                         <span className="font-semibold text-brand-950">Captured evidence: </span>
                         {p.evidence}
+                      </p>
+                    )}
+                    {p.priorityEvidence && (
+                      <p className="mt-2 text-[11px] text-brand-500">
+                        Priority evidence: Search Console property {p.priorityEvidence.propertyId} · {p.priorityEvidence.metric} · {p.priorityEvidence.dateStart}–{p.priorityEvidence.dateEnd} · {p.priorityEvidence.affectedClicks.toLocaleString()} of {p.priorityEvidence.totalClicks.toLocaleString()} project clicks · data for {p.priorityEvidence.affectedPagesWithData} of {p.priorityEvidence.affectedPages} affected pages.
                       </p>
                     )}
                     {p.templateClusters && p.templateClusters.length > 0 && (

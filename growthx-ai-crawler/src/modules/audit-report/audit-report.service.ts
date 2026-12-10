@@ -34,6 +34,7 @@ import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
 import { guardExistingContentRecommendation } from '../audit-v2/milquufresh-guards.util';
 import { BusinessClassifierService } from '../audit-v2/business-classifier.service';
 import { ApplicabilityGateService } from '../audit-v2/applicability-gate.service';
+import { GoogleIntegrationStateService } from '../integrations/google/google-integration-state.service';
 
 /** Problems sent to the model and listed in the report, most harmful first. */
 const GROUPS_KEPT = 25;
@@ -60,6 +61,19 @@ export interface AuditProblem {
   issueType: string;
   /** Representative evidence captured by the crawler for this grouped finding. */
   evidence: string | null;
+  priorityEvidence?: {
+    source: 'Google Search Console';
+    propertyId: string;
+    metric: 'clicks';
+    dateStart: string;
+    dateEnd: string;
+    totalClicks: number;
+    affectedClicks: number;
+    affectedPages: number;
+    affectedPagesWithData: number;
+    projectPagesWithData: number;
+    sharePercent: number;
+  } | null;
   /** Epistemic classification distinguishing directly measured outcomes from inferred causes. */
   epistemicClass?: 'OBSERVED' | 'INFERRED';
   /** Why this severity was assigned. */
@@ -87,6 +101,10 @@ export interface AuditScopeMetadata {
   excludedUrlClasses: string[];
   searchConsoleConnected: boolean;
   analyticsConnected: boolean;
+  searchConsoleState?: string;
+  analyticsState?: string;
+  searchConsoleDataUsed?: boolean;
+  analyticsDataUsed?: boolean;
 }
 
 export interface AuditFacts {
@@ -168,6 +186,7 @@ export interface AuditFix {
 
 export interface AuditAnalysis {
   summary: string;
+  summarySource?: 'FACTS_AND_ACTION' | 'AI_SYNTHESIS';
   /** The health score explained in a sentence or two. */
   scoreExplained: string;
   fixes: AuditFix[];
@@ -325,10 +344,11 @@ export class AuditReportService {
     @Optional() private readonly reportContext?: UnifiedReportContextService,
     @Optional() private readonly businessClassifier?: BusinessClassifierService,
     @Optional() private readonly applicabilityGate?: ApplicabilityGateService,
+    @Optional() private readonly googleState?: GoogleIntegrationStateService,
   ) { }
 
   async gatherFacts(projectId: string, requestedCrawlJobId?: string): Promise<AuditFacts> {
-    const [project, counts, groupList, businessContext, gscCount, ga4Count] = await Promise.all([
+    const [project, counts, groupList, businessContext, integrationSnapshot] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: projectId },
         select: {
@@ -339,16 +359,7 @@ export class AuditReportService {
       this.counts.countsForProject(projectId),
       this.groups.groupsForProject(projectId, { limit: 200, ...(requestedCrawlJobId ? { crawlJobId: requestedCrawlJobId } : {}) }),
       this.reportContext ? this.reportContext.buildForProject(projectId) : Promise.resolve(null),
-      typeof (this.prisma as any).gscDailyMetric?.count === 'function'
-        ? (this.prisma as any).gscDailyMetric
-          .count({ where: { projectId, OR: [{ clicks: { gt: 0 } }, { impressions: { gt: 0 } }] } })
-          .catch(() => 0)
-        : Promise.resolve(0),
-      typeof (this.prisma as any).ga4DailyMetric?.count === 'function'
-        ? (this.prisma as any).ga4DailyMetric
-          .count({ where: { projectId, sessions: { gt: 0 } } })
-          .catch(() => 0)
-        : Promise.resolve(0),
+      this.googleState?.getProjectSnapshot(projectId).catch(() => null) ?? Promise.resolve(null),
     ]);
     const website = project?.websites[0];
 
@@ -596,8 +607,12 @@ export class AuditReportService {
         (javascriptDomScanned ? 'hybrid_static_and_playwright' : 'static_http'),
       renderedPages,
       excludedUrlClasses,
-      searchConsoleConnected: Number(gscCount) > 0,
-      analyticsConnected: Number(ga4Count) > 0,
+      searchConsoleConnected: Boolean(integrationSnapshot && integrationSnapshot.searchConsole.state !== 'NOT_CONNECTED'),
+      analyticsConnected: Boolean(integrationSnapshot && integrationSnapshot.analytics.state !== 'NOT_CONNECTED'),
+      searchConsoleState: integrationSnapshot?.searchConsole.state ?? 'UNAVAILABLE',
+      analyticsState: integrationSnapshot?.analytics.state ?? 'UNAVAILABLE',
+      searchConsoleDataUsed: groupList.groups.some((group) => Boolean(group.priorityEvidence)),
+      analyticsDataUsed: false,
     };
 
     // Determine authoritative health score:
@@ -650,6 +665,7 @@ export class AuditReportService {
         fullUrls: mergedFullUrls,
         issueType: g.issueType,
         evidence: g.evidence ?? null,
+        priorityEvidence: g.priorityEvidence ?? null,
         epistemicClass: epistemicClassForIssue(g.issueType),
         severityRationale: severityRationaleFor(g.severity, g.issueType),
         crawlJobId,
@@ -1042,8 +1058,8 @@ export function buildAuditPrompt(f: AuditFacts): string {
       `- Crawl Run ID: ${s.crawlJobId ?? 'unknown'} | Timestamp: ${s.crawledAt ?? 'unknown'} | Status: ${s.crawlStatus ?? 'unknown'}`,
       `- Crawler Identity: ${s.crawlerIdentity} (NOT verified Googlebot)`,
       `- Render Mode: ${s.renderMode} (${s.renderedPages} JS-rendered pages)`,
-      `- Google Search Console: ${s.searchConsoleConnected ? 'CONNECTED' : 'NOT CONNECTED (Google indexing, rankings, and Googlebot crawl stats are UNMEASURED)'}`,
-      `- Google Analytics 4: ${s.analyticsConnected ? 'CONNECTED' : 'NOT CONNECTED (traffic, bounce rates, and conversions are UNMEASURED)'}`,
+      `- Google Search Console: state=${s.searchConsoleState ?? (s.searchConsoleConnected ? 'CONNECTED' : 'NOT_CONNECTED')}; used in this report=${s.searchConsoleDataUsed ? 'yes, organic clicks for finding priority' : 'no'}`,
+      `- Google Analytics 4: state=${s.analyticsState ?? (s.analyticsConnected ? 'CONNECTED' : 'NOT_CONNECTED')}; used in this report=${s.analyticsDataUsed ? 'yes' : 'no'}`,
       ...(f.businessProfile
         ? [`- Detected Business Profile: ${f.businessProfile.businessType} (platform: ${f.businessProfile.platform}, confidence: ${f.businessProfile.confidence}) — tailor all advice strictly to this business model; never suggest retail cart/price Offer schema to quote-only B2B, SaaS, local-service, or portfolio sites.`]
         : []),
@@ -1124,6 +1140,46 @@ Rules:
 const UNSUPPORTED_GOOGLEBOT_BLOCK_RE =
   /\b(?:whitelist|allowlist)\s+googlebot\b|\bfirewall\s+(?:is\s+)?blocking\s+(?:google|googlebot|search\s+engines)\b|\bgooglebot\s+(?:is\s+)?blocked\b|\bblocking\s+google\s+from\s+(?:reading|crawling|seeing)\b/i;
 
+/** Build the page-one summary only from the immutable run facts, never model-generated totals. */
+export function buildFactualAuditSummary(facts: AuditFacts): string {
+  const p = facts.pages;
+  const r = facts.reconciliation;
+  const runId = facts.scope?.crawlJobId;
+  const date = facts.scope?.crawledAt ? facts.scope.crawledAt.slice(0, 10) : 'date unavailable';
+  const crawl = p
+    ? `The ${runId ? `crawl ${runId.slice(0, 8)} completed ${date}` : 'crawl run is unavailable'} discovered ${r?.discovered ?? p.discovered ?? 'an unknown number of'} URLs: ${r?.attempted ?? p.attempted ?? p.read} attempted, ${r?.successful ?? p.read} read, ${r?.redirected ?? p.redirected ?? 0} redirected, ${r?.blocked ?? p.blocked ?? 0} fetch-refused, ${r?.errored ?? p.broken} HTTP-error, and ${r?.unreachable ?? p.unreachable ?? 0} unreachable. ${r?.notFetched ?? p.notFetched ?? 0} discovered URLs were not fetched.`
+    : `The ${runId ? `crawl ${runId.slice(0, 8)} completed ${date}` : 'crawl run'} has no verified page-outcome totals.`;
+  const sev = facts.problemsBySeverity ?? {};
+  const severityParts = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
+    .filter((key) => Number(sev[key] ?? 0) > 0)
+    .map((key) => `${Number(sev[key]).toLocaleString()} ${key.toLowerCase()}`);
+  const groups = facts.problems.length + facts.moreProblems;
+  const findingSummary = `The report records ${severityParts.length ? severityParts.join(', ') : 'no critical-to-low'} affected finding-page occurrences across ${groups} issue groups; one page can contribute to multiple issue types.`;
+  const integrationSummary = `Search Console was ${facts.scope?.searchConsoleState ?? (facts.scope?.searchConsoleConnected ? 'connected' : 'not connected')} and ${facts.scope?.searchConsoleDataUsed ? 'its organic clicks informed priority' : 'was not used for priority'}; Analytics was ${facts.scope?.analyticsState ?? (facts.scope?.analyticsConnected ? 'connected' : 'not connected')} and ${facts.scope?.analyticsDataUsed ? 'used' : 'not used'}.`;
+  const first = facts.problems.find((problem) => problem.issueType !== 'FETCH_BLOCKED_SUSPECTED');
+  const firstAction = first
+    ? `The first listed action is “${first.title}” (${first.severity.toLowerCase()}, ${first.pages} affected ${first.pages === 1 ? 'page' : 'pages'}): ${first.action}`
+    : 'Review the affected URLs and evidence before making site changes.';
+  return [crawl, findingSummary, integrationSummary, firstAction].join(' ');
+}
+
+/** Explain the saved score from the same run's auditable calculation, and surface any mismatch. */
+export function buildFactualScoreExplanation(facts: AuditFacts): string {
+  const h = facts.health;
+  if (!h) return 'A score breakdown for this crawl run is unavailable.';
+  if (h.status === 'INSUFFICIENT_DATA') return h.insufficientDataReason ?? 'The numeric score was suppressed because the crawl sample was insufficient.';
+  const saved = facts.site?.healthScore;
+  if (saved != null && h.score != null && saved !== h.score) {
+    return `The crawl stores a score of ${saved}/100, while this run’s recomputed breakdown is ${h.score}/100. The values do not reconcile, so treat the score as unverified until the source data is reconciled.`;
+  }
+  const score = h.score ?? saved;
+  if (score == null) return 'The numeric score is unavailable for this crawl run.';
+  const weights = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
+    .map((key) => `${key.toLowerCase()} ${h.weights[key] ?? 0}`)
+    .join(', ');
+  return `The ${score}/100 score uses ${h.pagesScored} scored pages out of ${h.pagesAttempted} attempted (${h.pagesExcluded} excluded); ${h.formula}. Weights are ${weights}; the calculation sums per-URL penalties capped at ${h.maxPenaltyPerUrl} before normalization. Crawl coverage is reported separately.`;
+}
+
 /** Enforce factual & epistemic guardrails that AI narratives frequently violate. */
 export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts): AuditAnalysis {
   const pages = facts.pages;
@@ -1148,13 +1204,16 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       analysis.summary,
     );
   let summary =
-    soundsLikeSitewideInvisibility && pages && pages.read > 0 && pages.hiddenFromGoogle < pages.read / 2
+    facts.scope?.crawlJobId && !facts.scope.runUnavailable && facts.pages && facts.reconciliation
+      ? buildFactualAuditSummary(facts)
+      : soundsLikeSitewideInvisibility && pages && pages.read > 0 && pages.hiddenFromGoogle < pages.read / 2
       ? `The latest crawl successfully read ${pages.read} pages${blockedCount > 0 ? ` (${blockedCount.toLocaleString()} additional URLs could not be fetched by our crawler; cause unconfirmed)` : ''}. It recorded indexing restriction signals on ${pages.hiddenFromGoogle} pages and structured data on ${pages.withGoogleDetails}. These are separate checks: a crawler reaching or failing to reach a page does not prove Google's indexing status. Confirm Googlebot access and indexing in Google Search Console URL Inspection.`
       : analysis.summary;
   summary = sanitizeGooglebotBlockClaim(summary);
 
-  const scoreExplained =
-    facts.health?.status === 'INSUFFICIENT_DATA' && facts.health.insufficientDataReason
+  const scoreExplained = facts.scope?.crawlJobId && !facts.scope.runUnavailable && facts.pages && facts.reconciliation && facts.health
+    ? buildFactualScoreExplanation(facts)
+    : facts.health?.status === 'INSUFFICIENT_DATA' && facts.health.insufficientDataReason
       ? facts.health.insufficientDataReason
       : sanitizeGooglebotBlockClaim(analysis.scoreExplained);
 
@@ -1360,5 +1419,14 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     return value;
   };
 
-  return scrubUnsupportedPrices({ ...analysis, summary, scoreExplained, fixes, dataGaps }) as AuditAnalysis;
+  return scrubUnsupportedPrices({
+    ...analysis,
+    summary,
+    summarySource: facts.scope?.crawlJobId && !facts.scope.runUnavailable && facts.pages && facts.reconciliation
+      ? 'FACTS_AND_ACTION'
+      : 'AI_SYNTHESIS',
+    scoreExplained,
+    fixes,
+    dataGaps,
+  }) as AuditAnalysis;
 }

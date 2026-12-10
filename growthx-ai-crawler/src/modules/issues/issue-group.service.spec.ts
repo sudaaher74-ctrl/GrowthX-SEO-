@@ -5,9 +5,10 @@ const NOW = Date.now();
 const daysAgo = (n: number) => new Date(NOW - n * 24 * 60 * 60 * 1000);
 
 /** In-memory tables for grouping, including Search Console page data. */
-function fakePrisma(issues: Array<Record<string, any>>, gsc: Array<{ page: string; impressions: number }> = []) {
+function fakePrisma(issues: Array<Record<string, any>>, gsc: Array<{ page: string; clicks: number }> = []) {
   return {
-    website: { findMany: jest.fn(async () => [{ id: 'site_1' }]) },
+    integration: { findFirst: jest.fn(async () => ({ selectedResourceId: 'property_1', selectedResourceName: 'https://x.com/', verifiedDomainMatch: true })) },
+    website: { findMany: jest.fn(async () => [{ id: 'site_1' }]), findFirst: jest.fn(async () => ({ domain: 'x.com' })) },
     crawlJob: {
       findFirst: jest.fn(async () => ({
         id: 'job_1',
@@ -29,7 +30,7 @@ function fakePrisma(issues: Array<Record<string, any>>, gsc: Array<{ page: strin
       ),
     },
     gscDailyMetric: {
-      groupBy: jest.fn(async () => gsc.map((g) => ({ page: g.page, _sum: { impressions: g.impressions } }))),
+      groupBy: jest.fn(async () => gsc.map((g) => ({ page: g.page, _sum: { clicks: g.clicks }, _min: { date: daysAgo(7) }, _max: { date: daysAgo(1) } }))),
     },
   };
 }
@@ -52,7 +53,7 @@ function issue(over: Record<string, any>) {
   };
 }
 
-function service(issues: Array<Record<string, any>>, gsc: Array<{ page: string; impressions: number }> = []) {
+function service(issues: Array<Record<string, any>>, gsc: Array<{ page: string; clicks: number }> = []) {
   const prisma = fakePrisma(issues, gsc) as any;
   return new IssueGroupService(prisma, new IssueCountService(prisma));
 }
@@ -153,7 +154,7 @@ describe('IssueGroupService.groupsForProject', () => {
     expect(result.groups[0].impact).toBeGreaterThan(0);
   });
 
-  it('weights by traffic when Search Console is connected, matching URLs normalised', async () => {
+  it('weights by organic clicks from the selected Search Console property and records metric provenance', async () => {
     // Search Console reports www and no trailing slash; the crawler recorded
     // the bare host with one. Compared raw, the busy page would look unvisited.
     const svc = service(
@@ -162,8 +163,8 @@ describe('IssueGroupService.groupsForProject', () => {
         issue({ issueType: 'LONG_TITLE', severity: 'MEDIUM', affectedUrl: 'https://x.com/quiet' }),
       ],
       [
-        { page: 'https://www.x.com/busy', impressions: 900 },
-        { page: 'https://www.x.com/quiet', impressions: 100 },
+        { page: 'https://www.x.com/busy', clicks: 90 },
+        { page: 'https://www.x.com/quiet', clicks: 10 },
       ],
     );
 
@@ -173,6 +174,7 @@ describe('IssueGroupService.groupsForProject', () => {
     // Same severity, same fix class — traffic alone decides the order.
     expect(groups[0].issueType).toBe('MISSING_TITLE');
     expect(groups[0].impact).toBeGreaterThan(groups[1].impact);
+    expect(groups[0].priorityEvidence).toMatchObject({ source: 'Google Search Console', metric: 'clicks', totalClicks: 100, affectedClicks: 90, affectedPagesWithData: 1, projectPagesWithData: 2, sharePercent: 90 });
   });
 
   it('returns an honest empty list for another detector rather than relabelling the audit', async () => {
@@ -200,8 +202,8 @@ describe('IssueGroupService.groupsForProject', () => {
 
     const [group] = (await svc.groupsForProject('proj_1')).groups;
 
-    expect(group.title).toBe('1 page lets Google write their own description — usually badly');
-    expect(group.action).toContain('Write one or two sentences for each page');
+    expect(group.title).toBe('1 page with no search description in HTML');
+    expect(group.action).toContain('Write one or two accurate sentences');
   });
 });
 

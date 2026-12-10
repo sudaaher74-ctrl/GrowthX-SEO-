@@ -58,7 +58,7 @@ export interface ImpactInput {
   confidence: string;
   fixClass: FixClass;
   /**
-   * 0-100 share of the project's search impressions landing on the affected
+   * 0-100 share of the project's Search Console organic clicks landing on the affected
    * pages, or null when that cannot be measured. Never a guess.
    */
   reach: number | null;

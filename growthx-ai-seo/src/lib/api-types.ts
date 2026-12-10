@@ -858,6 +858,19 @@ export interface PageXrayResponse {
       description: string;
       recommendation: string | null;
       evidence: string | null;
+      priorityEvidence?: {
+        source: 'Google Search Console';
+        propertyId: string;
+        metric: 'clicks';
+        dateStart: string;
+        dateEnd: string;
+        totalClicks: number;
+        affectedClicks: number;
+        affectedPages: number;
+        affectedPagesWithData: number;
+        projectPagesWithData: number;
+        sharePercent: number;
+      } | null;
       status: string;
     }>;
   };
@@ -1733,6 +1746,19 @@ export interface IssueGroup {
   fixClass: FixClass;
   impact: number;
   reachAvailable: boolean;
+  priorityEvidence?: {
+    source: 'Google Search Console';
+    propertyId: string;
+    metric: 'clicks';
+    dateStart: string;
+    dateEnd: string;
+    totalClicks: number;
+    affectedClicks: number;
+    affectedPages: number;
+    affectedPagesWithData: number;
+    projectPagesWithData: number;
+    sharePercent: number;
+  } | null;
   firstDetectedAt: string;
   regressionCount: number;
   title: string;
@@ -3085,6 +3111,10 @@ export interface AuditScopeMetadata {
   excludedUrlClasses: string[];
   searchConsoleConnected: boolean;
   analyticsConnected: boolean;
+  searchConsoleState?: string;
+  analyticsState?: string;
+  searchConsoleDataUsed?: boolean;
+  analyticsDataUsed?: boolean;
 }
 
 export interface PreflightCrawlCount {
@@ -3199,6 +3229,19 @@ export interface WebsiteAuditReport {
       fullUrls?: string[];
       issueType: string;
       evidence?: string | null;
+      priorityEvidence?: {
+        source: 'Google Search Console';
+        propertyId: string;
+        metric: 'clicks';
+        dateStart: string;
+        dateEnd: string;
+        totalClicks: number;
+        affectedClicks: number;
+        affectedPages: number;
+        affectedPagesWithData: number;
+        projectPagesWithData: number;
+        sharePercent: number;
+      } | null;
       epistemicClass?: "OBSERVED" | "INFERRED";
       severityRationale?: string;
       crawlJobId?: string | null;
@@ -3210,6 +3253,7 @@ export interface WebsiteAuditReport {
   };
   analysis: {
     summary: string;
+    summarySource?: "FACTS_AND_ACTION" | "AI_SYNTHESIS";
     scoreExplained: string;
     fixes: Array<{
       title: string;

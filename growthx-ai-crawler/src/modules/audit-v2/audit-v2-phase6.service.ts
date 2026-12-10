@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { normaliseUrl } from '../issues/fingerprint.util';
 import { SolutionCardV2 } from './prompts-v1.schemas';
 
 export type AuditRoleView = 'owner' | 'marketer' | 'developer';
@@ -13,6 +14,17 @@ export interface ReauditDiffResult {
   newIssues: Array<{ issueType: string; affectedUrl: string }>;
   /** Issues whose URL was skipped/blocked/not crawled in the latest run — NEVER falsely counted as fixed. */
   unableToVerify?: Array<{ issueType: string; affectedUrl: string; reason: string }>;
+  comparison?: {
+    baseline: { crawledAt: string | null; discovered: number; attempted: number; readable: number; healthScore: number | null };
+    current: { crawledAt: string | null; discovered: number; attempted: number; readable: number; healthScore: number | null };
+    comparableUrls: number;
+    newlyDiscoveredUrls: number;
+    newlyReadableUrls: number;
+    previouslyReadableNowMissingOrUnfetched: number;
+    fetchOrRedirectStatusChanged: Array<{ previousUrl: string; currentUrl: string | null; previousFinalUrl: string | null; currentFinalUrl: string | null; previousStatus: number | null; currentStatus: number | null }>;
+    crawlSettingsChanged: boolean;
+    warnings: string[];
+  };
 }
 
 export interface ExportedTicket {
@@ -42,7 +54,7 @@ export class AuditV2Phase6Service {
       where: { websiteId: website.id, status: 'COMPLETED' },
       orderBy: { createdAt: 'desc' },
       take: 2,
-      select: { id: true },
+      select: { id: true, depthLimit: true, pageLimit: true, pagesCrawled: true, pagesDiscovered: true, healthScore: true, finishedAt: true, createdAt: true },
     });
     const current = jobs[0]?.id ?? null;
     const previous = jobs[1]?.id ?? null;
@@ -51,27 +63,37 @@ export class AuditV2Phase6Service {
       return { currentCrawlId: null, previousCrawlId: null, fixed: [], stillBroken: [], newIssues: [] };
     }
 
-    const [currIssues, prevIssues, currPages] = await Promise.all([
+    const [currIssues, prevIssues, currPages, prevPages] = await Promise.all([
       this.prisma.issue.findMany({
         where: { crawlJobId: current, status: 'OPEN' },
-        select: { issueType: true, affectedUrl: true },
+        select: { issueType: true, affectedUrl: true, evidence: true },
       }),
       previous
         ? this.prisma.issue.findMany({
             where: { crawlJobId: previous, status: 'OPEN' },
-            select: { issueType: true, affectedUrl: true },
+            select: { issueType: true, affectedUrl: true, evidence: true },
           })
         : Promise.resolve([]),
       typeof this.prisma.page?.findMany === 'function'
         ? this.prisma.page.findMany({
-            where: { crawlJobId: current, statusCode: { gte: 200, lt: 400 }, blockedSuspected: false },
-            select: { url: true },
+            where: { crawlJobId: current },
+            select: { url: true, finalUrl: true, statusCode: true, blockedSuspected: true, fetchErrorKind: true, statusChain: true },
           })
-        : Promise.resolve(null),
+        : Promise.resolve([]),
+      previous && typeof this.prisma.page?.findMany === 'function'
+        ? this.prisma.page.findMany({ where: { crawlJobId: previous }, select: { url: true, finalUrl: true, statusCode: true, blockedSuspected: true, fetchErrorKind: true, statusChain: true } })
+        : Promise.resolve([]),
     ]);
 
-    const verifiedCrawledUrls = Array.isArray(currPages) ? new Set(currPages.map((p) => p.url)) : undefined;
-    return this.diffIssueSets(current, previous, currIssues, prevIssues, verifiedCrawledUrls);
+    const readable = (p: any) => p && !p.blockedSuspected && !p.fetchErrorKind && p.statusCode >= 200 && p.statusCode < 300;
+    const baselineByUrl = new Map((prevPages as any[]).map((p) => [normaliseUrl(p.url), p]));
+    const currentByUrl = new Map((currPages as any[]).map((p) => [normaliseUrl(p.url), p]));
+    const verifiedCrawledUrls = new Set((currPages as any[]).filter(readable).map((p) => normaliseUrl(p.url)));
+    const comparison = previous ? this.buildCoverageComparison(jobs[1], jobs[0], baselineByUrl, currentByUrl) : undefined;
+    return {
+      ...this.diffIssueSets(current, previous, currIssues, prevIssues, verifiedCrawledUrls),
+      ...(comparison ? { comparison } : {}),
+    };
   }
 
   diffIssueSets(
@@ -81,7 +103,8 @@ export class AuditV2Phase6Service {
     prevIssues: Array<{ issueType: string; affectedUrl: string }>,
     verifiedCrawledUrls?: Set<string>,
   ): ReauditDiffResult {
-    const keyOf = (i: { issueType: string; affectedUrl: string }) => `${i.issueType}::${i.affectedUrl}`;
+    const readableUrls = verifiedCrawledUrls ? new Set([...verifiedCrawledUrls].map(normaliseUrl)) : undefined;
+    const keyOf = (i: { issueType: string; affectedUrl: string }) => `${i.issueType.toUpperCase()}::${i.affectedUrl === 'SITE_WIDE' ? 'SITE_WIDE' : normaliseUrl(i.affectedUrl)}`;
     const currMap = new Map(currIssues.map((i) => [keyOf(i), i]));
     const prevMap = new Map(prevIssues.map((i) => [keyOf(i), i]));
 
@@ -94,19 +117,20 @@ export class AuditV2Phase6Service {
       if (currMap.has(k)) {
         stillBroken.push(item);
       } else if (
-        verifiedCrawledUrls &&
-        verifiedCrawledUrls.size > 0 &&
+        readableUrls &&
         item.affectedUrl &&
         item.affectedUrl !== 'SITE_WIDE' &&
-        !verifiedCrawledUrls.has(item.affectedUrl)
+        !readableUrls.has(normaliseUrl(item.affectedUrl))
       ) {
         // Never mark an issue fixed simply because the URL was skipped or blocked in the latest crawl.
         unableToVerify.push({
           ...item,
           reason: 'URL was not successfully crawled in the latest run; fix could not be verified.',
         });
-      } else {
+      } else if (readableUrls && (item.affectedUrl === 'SITE_WIDE' || readableUrls.has(normaliseUrl(item.affectedUrl)))) {
         fixed.push(item);
+      } else {
+        unableToVerify.push({ ...item, reason: 'New-run URL evaluation evidence is unavailable; the previous finding cannot be called fixed.' });
       }
     }
     for (const [k, item] of currMap) {
@@ -114,6 +138,47 @@ export class AuditV2Phase6Service {
     }
 
     return { currentCrawlId, previousCrawlId, fixed, stillBroken, newIssues, unableToVerify };
+  }
+
+  private buildCoverageComparison(
+    baseline: any,
+    current: any,
+    baselineByUrl: Map<string, any>,
+    currentByUrl: Map<string, any>,
+  ): NonNullable<ReauditDiffResult['comparison']> {
+    const isReadable = (p: any) => p && !p.blockedSuspected && !p.fetchErrorKind && p.statusCode >= 200 && p.statusCode < 300;
+    const changed: NonNullable<ReauditDiffResult['comparison']>['fetchOrRedirectStatusChanged'] = [];
+    let newlyReadableUrls = 0;
+    let previouslyReadableNowMissingOrUnfetched = 0;
+    let comparableUrls = 0;
+    for (const [identity, before] of baselineByUrl) {
+      const after = currentByUrl.get(identity);
+      if (after) comparableUrls++;
+      if (after && (before.statusCode !== after.statusCode || normaliseUrl(before.finalUrl || '') !== normaliseUrl(after.finalUrl || ''))) {
+        changed.push({ previousUrl: before.url, currentUrl: after.url, previousFinalUrl: before.finalUrl || null, currentFinalUrl: after.finalUrl || null, previousStatus: before.statusCode ?? null, currentStatus: after.statusCode ?? null });
+      }
+      if (!isReadable(before)) continue;
+      if (!isReadable(after)) previouslyReadableNowMissingOrUnfetched++;
+      if (after && isReadable(after) && !isReadable(before)) newlyReadableUrls++;
+    }
+    for (const [identity, after] of currentByUrl) {
+      if (!baselineByUrl.has(identity) && isReadable(after)) newlyReadableUrls++;
+    }
+    const warnings: string[] = [];
+    if (baseline.depthLimit !== current.depthLimit) warnings.push(`Crawl depth changed (${baseline.depthLimit} → ${current.depthLimit}).`);
+    if (baseline.pageLimit !== current.pageLimit) warnings.push(`Page limit changed (${baseline.pageLimit ?? 'unlimited'} → ${current.pageLimit ?? 'unlimited'}).`);
+    if (!baselineByUrl.size || !currentByUrl.size) warnings.push('Stored page details are incomplete; URL-level comparison is limited.');
+    return {
+      baseline: { crawledAt: baseline.finishedAt?.toISOString?.() ?? baseline.createdAt?.toISOString?.() ?? null, discovered: baseline.pagesDiscovered ?? baselineByUrl.size, attempted: baseline.pagesCrawled ?? baselineByUrl.size, readable: [...baselineByUrl.values()].filter(isReadable).length, healthScore: baseline.healthScore ?? null },
+      current: { crawledAt: current.finishedAt?.toISOString?.() ?? current.createdAt?.toISOString?.() ?? null, discovered: current.pagesDiscovered ?? currentByUrl.size, attempted: current.pagesCrawled ?? currentByUrl.size, readable: [...currentByUrl.values()].filter(isReadable).length, healthScore: current.healthScore ?? null },
+      comparableUrls,
+      newlyDiscoveredUrls: [...currentByUrl.keys()].filter((identity) => !baselineByUrl.has(identity)).length,
+      newlyReadableUrls,
+      previouslyReadableNowMissingOrUnfetched,
+      fetchOrRedirectStatusChanged: changed,
+      crawlSettingsChanged: baseline.depthLimit !== current.depthLimit || baseline.pageLimit !== current.pageLimit,
+      warnings,
+    };
   }
 
   filterCardsByRole(cards: SolutionCardV2[], role?: AuditRoleView): SolutionCardV2[] {

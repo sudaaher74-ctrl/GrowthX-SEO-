@@ -387,6 +387,7 @@ describe('Audit V2 Phase 6 — 24 Golden-Site Fixtures & Full Acceptance Suite',
         { issueType: 'DEAD_FOOTER_OR_NAV_LINKS', affectedUrl: 'https://aivaenterprises.com/' },
         { issueType: 'ORPHAN_PAGE', affectedUrl: 'https://aivaenterprises.com/products/valves' },
       ],
+      new Set(['https://aivaenterprises.com/']),
     );
     expect(diff.fixed).toHaveLength(1);
     expect(diff.stillBroken).toHaveLength(1);

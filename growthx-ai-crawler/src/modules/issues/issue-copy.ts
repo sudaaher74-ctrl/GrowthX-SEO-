@@ -24,32 +24,32 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     technical: 'The rel=canonical target differs from the current page URL.',
   },
   MISSING_TITLE: {
-    title: '{n} pages have no name in Google search results',
-    cost: 'These pages get {traffic}. Google invents a title from whatever text it finds, and it is usually wrong',
+    title: '{n} pages with no title in the HTML',
+    cost: 'These pages received {traffic}. No page title was found in the HTML; search engines may choose text from the page for a result title.',
     action:
       "Give each page its own clear title that says what the page is about, in your website builder's page settings (often called \"SEO title\"). It shows in the browser tab and in Google; the page itself doesn't change. You can do this yourself",
     fixClass: FIX_CLASS.MISSING_TITLE ?? 'AUTO',
     technical: 'Missing or empty <title> tag in HTML document head.',
   },
   LONG_TITLE: {
-    title: '{n} page titles get cut off halfway in Google',
-    cost: 'Long page titles may be shortened in search results, hiding important words that explain what the page offers. These pages get {traffic}',
+    title: '{n} page titles are longer than the audit guideline',
+    cost: 'These pages received {traffic}. Length is an editorial guideline; this check does not establish that Google shortened a result',
     action:
       "Shorten each title to about 55 characters, with the most important words first. You can do this yourself in your website builder's page settings",
     fixClass: FIX_CLASS.LONG_TITLE ?? 'AUTO',
     technical: 'Title tag exceeds recommended pixel length (typically > 60 characters).',
   },
   SHORT_TITLE: {
-    title: '{n} page titles are too short to tell Google what the page is',
-    cost: "A two-word title competes badly against a competitor's descriptive one. These pages get {traffic}",
+    title: '{n} page titles are shorter than the audit guideline',
+    cost: 'These pages received {traffic}. Review whether each title clearly describes the page; length alone does not establish a search display problem',
     action:
       "Make each title describe that page's actual service, product or topic, using your business name where helpful. You can do this yourself in the page settings",
     fixClass: FIX_CLASS.SHORT_TITLE ?? 'AUTO',
     technical: 'Title tag is unusually brief (< 10 characters or under 3 words).',
   },
   DUPLICATE_TITLE: {
-    title: '{n} pages share the same name in search results',
-    cost: "Google can't tell these pages apart and often shows only one of them, so the rest never appear",
+    title: '{n} pages use identical title text',
+    cost: 'These pages use identical title text. Review whether they serve different purposes and need distinct titles; this audit does not show how Google displayed them',
     action:
       "Give every page a title that is different from the others and describes that page only. You can do this yourself in the page settings",
     fixClass: FIX_CLASS.DUPLICATE_TITLE ?? 'AUTO',
@@ -57,17 +57,17 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
   },
   MULTIPLE_TITLE_TAGS: {
     title: '{n} pages have more than one title tag in their code',
-    cost: 'When a page outputs two competing title tags, Google may show the wrong fallback headline in search results',
+    cost: 'The rendered page contains more than one title tag. This check does not show how a search engine displayed the page.',
     action:
-      'Ask your web developer (or check your SEO plugin settings) to remove the duplicate <title> tag so every page outputs only one',
+      'Compare the initial and rendered page source, then remove only the redundant title output so the page has one intended title.',
     fixClass: FIX_CLASS.MULTIPLE_TITLE_TAGS ?? 'APPROVAL',
     technical: 'Multiple <title> elements detected in the rendered HTML document head.',
   },
   MISSING_META_DESCRIPTION: {
-    title: '{n} pages let Google write their own description — usually badly',
-    cost: 'The grey text under your link in search results is your sales pitch. Right now Google picks a random sentence. These pages get {traffic}',
+    title: '{n} pages with no search description in HTML',
+    cost: 'No search description was found in the HTML. Search engines may choose text from the page; this check does not measure displayed snippets or clicks. These pages get {traffic}',
     action:
-      "Write one or two sentences for each page saying what's on it and why to click, in the page settings (often called \"SEO description\"). You can do this yourself",
+      "Write one or two accurate sentences describing each page in your website builder's page settings (often called \"SEO description\"). You can do this yourself",
     fixClass: FIX_CLASS.MISSING_META_DESCRIPTION ?? 'AUTO',
     technical: 'Missing meta description tag in document head.',
   },
@@ -97,7 +97,7 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
   },
   DUPLICATE_META_DESCRIPTION: {
     title: '{n} pages repeat the exact same search description',
-    cost: 'Repeated descriptions make different pages look identical on Google and lower click-through rates',
+    cost: 'These pages use identical description text. This audit did not measure a click-through-rate effect',
     action:
       'Write a unique 120–160 character description tailored to what each specific page offers',
     fixClass: FIX_CLASS.DUPLICATE_META_DESCRIPTION ?? 'AUTO',
@@ -113,7 +113,7 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
   },
   MISSING_CANONICAL: {
     title: "{n} pages don't tell Google which version is the real one",
-    cost: 'When the same page is reachable by several addresses, Google splits the credit between them and all versions rank worse',
+    cost: 'No preferred-page link was observed in the crawled HTML. Check whether your platform intentionally omits it before changing the page',
     action:
       "Ask your web developer to tell Google which address is the main version of each page. Most website builders and SEO plugins have a setting for this",
     fixClass: FIX_CLASS.MISSING_CANONICAL ?? 'AUTO',
@@ -413,7 +413,7 @@ export function renderCopy(
   if (ctx.traffic !== null && ctx.traffic !== undefined && !Number.isNaN(ctx.traffic)) {
     const rounded = Math.round(ctx.traffic * 10) / 10;
     const formattedPct = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-    cost = cost.replace(/\{traffic\}/g, `${formattedPct}% of your search traffic (last 28 days)`);
+    cost = cost.replace(/\{traffic\}/g, `${formattedPct}% of the project's organic Search Console clicks (last 28 days)`);
   } else {
     // When ctx.traffic is null, drop the sentence containing {traffic}; never print "null%"
     // Split sentences by period followed by space or end of string
@@ -422,12 +422,12 @@ export function renderCopy(
     if (retained.length > 0) {
       cost = retained.join(' ').trim();
     } else {
-      cost = 'Search traffic impact is not measured for these specific URLs yet (no matching clicks in the last 28 days, or Search Console is not connected).';
+      cost = 'Search Console click exposure is unknown for these specific URLs in the last 28 days, or no usable data is connected.';
     }
     // Clean any trailing punctuation oddities if a sentence ended without period
     cost = cost.replace(/\s*\{traffic\}[^.]*(\.|$)/g, '').trim();
     if (!cost) {
-      cost = 'Search traffic impact is not measured for these specific URLs yet (no matching clicks in the last 28 days, or Search Console is not connected).';
+      cost = 'Search Console click exposure is unknown for these specific URLs in the last 28 days, or no usable data is connected.';
     }
   }
 

@@ -122,6 +122,7 @@ export function auditToMarkdown(report: WebsiteAuditReport): string {
     out.push(
       `### ${p.title}\n_[${p.epistemicClass ?? "OBSERVED"}] · ${severityWord(p.severity)}_ · ${p.pages} page(s)\n\n` +
         `${p.evidence ? `**Evidence:** ${p.evidence}\n\n` : ""}` +
+        `${p.priorityEvidence ? `**Priority data:** Google Search Console property ${p.priorityEvidence.propertyId}, ${p.priorityEvidence.metric}, ${p.priorityEvidence.dateStart} to ${p.priorityEvidence.dateEnd}; ${p.priorityEvidence.affectedClicks.toLocaleString()} of ${p.priorityEvidence.totalClicks.toLocaleString()} project clicks, matched on ${p.priorityEvidence.affectedPagesWithData} of ${p.priorityEvidence.affectedPages} affected pages (${p.priorityEvidence.projectPagesWithData} project pages had data).\n\n` : ""}` +
         `**Why it matters:** ${p.why}\n\n**What to do:** ${p.action}\n\n**Affected URLs (full, untruncated):**\n${urls.map((u) => `- ${u}`).join("\n") || "- none"}`,
     );
   });
@@ -140,14 +141,14 @@ export function auditToMarkdown(report: WebsiteAuditReport): string {
 }
 
 export function auditToCsv(report: WebsiteAuditReport): string {
-  const header = ["crawl_run_id", "crawl_completed_at", "type", "title", "priority", "pages", "who_can_fix", "why_it_matters", "what_to_do", "example_urls"];
+  const header = ["crawl_run_id", "crawl_completed_at", "type", "title", "priority", "pages", "who_can_fix", "why_it_matters", "what_to_do", "example_urls", "priority_data"];
   const rows: unknown[][] = [];
   const provenance = [report.crawlRunId ?? report.facts.scope?.crawlJobId ?? "", report.facts.scope?.crawledAt ?? report.facts.site?.crawledAt ?? ""];
   report.analysis?.fixes.forEach((f) =>
     rows.push([...provenance, "fix", f.title, f.priority, f.pages || "", f.whoCanFix === "you" ? "you" : "web developer", f.whyItMatters, f.steps.join(" | "), ""]),
   );
   report.facts.problems.forEach((p) =>
-    rows.push([...provenance, "problem", p.title, severityWord(p.severity), p.pages, "", p.why, p.action, p.exampleUrls.join(" | ")]),
+    rows.push([...provenance, "problem", p.title, severityWord(p.severity), p.pages, "", p.why, p.action, p.exampleUrls.join(" | "), p.priorityEvidence ? `Google Search Console property ${p.priorityEvidence.propertyId}; clicks ${p.priorityEvidence.dateStart} to ${p.priorityEvidence.dateEnd}; ${p.priorityEvidence.affectedClicks}/${p.priorityEvidence.totalClicks}; ${p.priorityEvidence.affectedPagesWithData}/${p.priorityEvidence.affectedPages} affected pages had data` : ""]),
   );
   pageRows(report).forEach((r) => rows.push([...provenance, "page_check", r.label, r.ok == null ? "" : r.ok ? "ok" : "needs work", r.value, "", "", "", ""]));
   return [header, ...rows].map((r) => r.map(escapeCsvCell).join(",")).join("\n") + "\n";

@@ -79,12 +79,10 @@ function renderAuditScopeHtml(report: WebsiteAuditReport): string {
   const r = facts.reconciliation;
   if (!s && !r) return '';
 
-  const gscBadge = s?.searchConsoleConnected
-    ? '<span class="badge badge-emerald">Search Console: Connected</span>'
-    : '<span class="badge badge-amber">Search Console: Not Connected</span>';
-  const ga4Badge = s?.analyticsConnected
-    ? '<span class="badge badge-emerald">Analytics (GA4): Connected</span>'
-    : '<span class="badge badge-amber">Analytics (GA4): Not Connected</span>';
+  const gscLabel = s?.searchConsoleState === 'NOT_CONNECTED' ? 'Not Connected' : (s?.searchConsoleState ?? 'UNAVAILABLE');
+  const ga4Label = s?.analyticsState === 'NOT_CONNECTED' ? 'Not Connected' : (s?.analyticsState ?? 'UNAVAILABLE');
+  const gscBadge = `<span class="badge ${s?.searchConsoleState === 'DATA_AVAILABLE' ? 'badge-emerald' : 'badge-amber'}">Search Console: ${escHtml(gscLabel)} · ${s?.searchConsoleDataUsed ? 'used for priority' : 'not used'}</span>`;
+  const ga4Badge = `<span class="badge ${s?.analyticsState === 'DATA_AVAILABLE' ? 'badge-emerald' : 'badge-amber'}">Analytics (GA4): ${escHtml(ga4Label)} · ${s?.analyticsDataUsed ? 'used' : 'not used'}</span>`;
 
   const scopeRows = s
     ? `
@@ -317,6 +315,7 @@ function renderAffectedUrlsAppendixHtml(report: WebsiteAuditReport): string {
           }
           ${p.severityRationale ? `<p style="margin:2px 0 4px;font-size:9.5px;color:rgb(71,85,105);"><strong>Severity rationale:</strong> ${escHtml(p.severityRationale)}</p>` : ''}
           ${p.evidence ? `<div class="evidence-strip" style="word-break:break-word;"><strong>Captured evidence:</strong> ${escHtml(p.evidence)}</div>` : ''}
+          ${p.priorityEvidence ? `<div class="evidence-strip" style="word-break:break-word;"><strong>Priority data:</strong> Google Search Console property ${escHtml(p.priorityEvidence.propertyId)} · ${escHtml(p.priorityEvidence.metric)} · ${escHtml(p.priorityEvidence.dateStart)} to ${escHtml(p.priorityEvidence.dateEnd)} · ${fmtNum(p.priorityEvidence.affectedClicks)} of ${fmtNum(p.priorityEvidence.totalClicks)} project clicks · data for ${fmtNum(p.priorityEvidence.affectedPagesWithData)} of ${fmtNum(p.priorityEvidence.affectedPages)} affected pages (${fmtNum(p.priorityEvidence.projectPagesWithData)} project pages had data).</div>` : ''}
           <div style="font-size:9.5px;font-weight:700;color:rgb(51,65,85);margin:6px 0 3px;">Full Affected URLs (showing ${urls.length} of ${fmtNum(p.pages)} — untruncated):</div>
           <ol class="compact-list" style="margin:0;padding-left:18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;word-break:break-all;">
             ${urls.map((u) => `<li>${escHtml(u)}</li>`).join('')}
@@ -417,7 +416,7 @@ export function renderAuditExecutivePdfHtml(
   // 3. Score Methodology / Suppression Box (OBSERVED)
   sections.push(renderScoreMethodologyHtml(report));
 
-  // 4. AI Executive Verdict (clearly marked INFERRED / synthesis of observed data)
+  // 4. Summary is grounded in the selected crawl facts and its first recommended action.
   if (a?.summary || a?.scoreExplained) {
     const scrubScoreWhenSuppressed = (txt: string): string =>
       scoreSuppressed ? txt.replace(/\b\d{1,3}\s*\/\s*100\b/g, 'score withheld (incomplete crawl)') : txt;
@@ -427,7 +426,7 @@ export function renderAuditExecutivePdfHtml(
       <div class="exec-box">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
           <h3 style="margin:0;">Executive Audit Summary</h3>
-          ${epistemicBadge('INFERRED')}
+          ${a.summarySource === 'FACTS_AND_ACTION' ? `${epistemicBadge('OBSERVED')} ${epistemicBadge('RECOMMENDED')}` : epistemicBadge('INFERRED')}
         </div>
         ${safeSummary ? `<p>${escHtml(safeSummary)}</p>` : ''}
         ${safeScoreExplained ? `<p style="margin-top:6px;color:rgb(51,65,85);"><strong>Score Note:</strong> ${escHtml(safeScoreExplained)}</p>` : ''}

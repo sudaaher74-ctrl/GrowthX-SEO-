@@ -6,7 +6,7 @@ describe('issue-copy', () => {
   it('does not present business-specific examples as customer evidence', () => {
     const copy = JSON.stringify(ISSUE_COPY);
     expect(copy).not.toMatch(/tomato|cow milk|cow-milk|fresh organic|shoppers see/i);
-    expect(renderCopy('LONG_TITLE', { n: 2 }).cost).toContain('may be shortened');
+    expect(renderCopy('LONG_TITLE', { n: 2 }).cost).toContain('does not establish that Google shortened a result');
   });
   const JARGON_BLOCKLIST = [
     'schema',
@@ -61,12 +61,12 @@ describe('issue-copy', () => {
   describe('renderCopy', () => {
     it('pluralises correctly at n = 1', () => {
       const missingTitle = renderCopy('MISSING_TITLE', { n: 1 });
-      expect(missingTitle.title).toBe('1 page has no name in Google search results');
+      expect(missingTitle.title).toBe('1 page with no title in the HTML');
       expect(missingTitle.title).not.toContain('pages have');
 
       const longTitle = renderCopy('LONG_TITLE', { n: 1 });
-      expect(longTitle.title).toBe('1 page title gets cut off halfway in Google');
-      expect(longTitle.title).not.toContain('page titles get');
+      expect(longTitle.title).toBe('1 page title is longer than the audit guideline');
+      expect(longTitle.title).not.toContain('cut off');
 
       const brokenLink = renderCopy('BROKEN_LINK_4XX', { n: 1 });
       expect(brokenLink.title).toBe("1 link on your site leads to pages that don't exist");
@@ -77,7 +77,7 @@ describe('issue-copy', () => {
 
     it('formats correctly at n > 1', () => {
       const rendered = renderCopy('MISSING_TITLE', { n: 42 });
-      expect(rendered.title).toBe('42 pages have no name in Google search results');
+      expect(rendered.title).toBe('42 pages with no title in the HTML');
     });
 
     it('handles null/undefined traffic cleanly without placeholder artefacts', () => {
@@ -87,7 +87,7 @@ describe('issue-copy', () => {
       expect(renderedNull.cost).not.toContain('NaN');
       expect(renderedNull.cost).not.toContain('{traffic}');
       expect(renderedNull.cost).toBe(
-        'Google invents a title from whatever text it finds, and it is usually wrong',
+        'No page title was found in the HTML; search engines may choose text from the page for a result title.',
       );
 
       const renderedUndefined = renderCopy('MISSING_H1', { n: 3 });
@@ -97,7 +97,7 @@ describe('issue-copy', () => {
 
     it('inserts traffic percentage when present', () => {
       const rendered = renderCopy('MISSING_TITLE', { n: 5, traffic: 18.5 });
-      expect(rendered.cost).toContain('18.5% of your search traffic');
+      expect(rendered.cost).toContain("18.5% of the project's organic Search Console clicks");
     });
 
     it('gracefully handles unknown issue types', () => {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Optional, Param, Post, Query, Req, Res, UseGuards, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, Optional, Param, Post, Query, Req, Res, UseGuards, ForbiddenException } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -247,6 +247,9 @@ export class AuditV2Controller {
   ) {
     const orgId = await this.assertProjectOrg(projectId, req);
     if (!this.workflowService) return null;
+    if (body.status === 'FIXED_AND_VERIFIED') {
+      throw new BadRequestException('Use workflow/verify to mark a fix complete; the status requires a passing targeted recheck.');
+    }
     return this.workflowService.upsertWorkflowStatus({
       organizationId: orgId,
       projectId,

@@ -56,6 +56,10 @@ describe('renderAuditExecutivePdfHtml — PDF & UI consistency, scope, score sup
           excludedUrlClasses: ['1,915 linked non-HTML files excluded before crawling'],
           searchConsoleConnected: false,
           analyticsConnected: false,
+          searchConsoleState: 'NOT_CONNECTED',
+          analyticsState: 'NOT_CONNECTED',
+          searchConsoleDataUsed: false,
+          analyticsDataUsed: false,
         },
         reconciliation: summary.reconciliation,
         health: summary.health,
@@ -169,8 +173,8 @@ describe('renderAuditExecutivePdfHtml — PDF & UI consistency, scope, score sup
     expect(html).toContain('Audit Scope, Crawler Identity &amp; Limitations');
     expect(html).toContain('run-bianca-20261207');
     expect(html).toContain('NOT verified Googlebot');
-    expect(html).toContain('Search Console: Not Connected');
-    expect(html).toContain('Analytics (GA4): Not Connected');
+    expect(html).toContain('Search Console: Not Connected · not used');
+    expect(html).toContain('Analytics (GA4): Not Connected · not used');
 
     // Reconciled populations (1,219 everywhere — never 1,218 vs 1,219!)
     expect(html).toContain('1,742');

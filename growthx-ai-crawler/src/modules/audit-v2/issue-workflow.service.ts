@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { VerificationEngineService } from '../crawler/verification-engine.service';
+import { normaliseUrl } from '../issues/fingerprint.util';
 
 export type IssueWorkflowStatus =
   | 'OPEN'
@@ -75,6 +76,7 @@ export class IssueWorkflowService {
     disputeReason?: string | null;
     beforeEvidenceJson?: unknown;
     afterEvidenceJson?: unknown;
+    verifiedAt?: Date | string;
     actorUserId?: string | null;
   }) {
     if (!VALID_WORKFLOW_STATUSES.includes(input.status)) {
@@ -83,7 +85,9 @@ export class IssueWorkflowService {
 
     const isIntentional = input.status === 'INTENTIONALLY_ACCEPTED';
     const isDisputed = Boolean(input.disputeReason && input.disputeReason.trim().length > 0);
-    const verifiedAt = input.status === 'FIXED_AND_VERIFIED' ? new Date() : undefined;
+    const verifiedAt = input.status === 'FIXED_AND_VERIFIED'
+      ? input.verifiedAt ? new Date(input.verifiedAt) : new Date()
+      : undefined;
 
     const workflow = await (this.prisma as any).issueWorkflow.upsert({
       where: {
@@ -100,7 +104,8 @@ export class IssueWorkflowService {
         ...(isDisputed ? { isDisputed: true, disputeReason: input.disputeReason } : {}),
         ...(input.beforeEvidenceJson !== undefined ? { beforeEvidenceJson: input.beforeEvidenceJson } : {}),
         ...(input.afterEvidenceJson !== undefined ? { afterEvidenceJson: input.afterEvidenceJson } : {}),
-        ...(verifiedAt ? { verifiedAt } : {}),
+        ...(verifiedAt ? { lastVerifiedAt: verifiedAt } : {}),
+        ...(input.afterEvidenceJson !== undefined ? { lastVerificationJson: input.afterEvidenceJson } : {}),
       },
       create: {
         organizationId: input.organizationId,
@@ -116,7 +121,8 @@ export class IssueWorkflowService {
         disputeReason: input.disputeReason ?? null,
         beforeEvidenceJson: input.beforeEvidenceJson ?? null,
         afterEvidenceJson: input.afterEvidenceJson ?? null,
-        verifiedAt: verifiedAt ?? null,
+        lastVerificationJson: input.afterEvidenceJson ?? null,
+        lastVerifiedAt: verifiedAt ?? null,
       },
       include: { comments: { orderBy: { createdAt: 'asc' } } },
     });
@@ -219,10 +225,11 @@ export class IssueWorkflowService {
     const matching = (result?.items || []).find(
       (c) =>
         String(c.issueType || '').toUpperCase() === input.issueType.toUpperCase() &&
-        (!input.affectedUrl || String(c.url || '').includes(input.affectedUrl.replace(/^https?:\/\/(www\.)?/, ''))),
+        (!input.affectedUrl || normaliseUrl(String(c.url || '')) === normaliseUrl(input.affectedUrl)),
     );
 
-    const nextStatus: IssueWorkflowStatus = !matching
+    const failedToObserveTarget = Boolean(matching && (matching.httpStatus === 0 || matching.httpStatus >= 400));
+    const nextStatus: IssueWorkflowStatus = !matching || failedToObserveTarget
       ? 'UNABLE_TO_VERIFY'
       : matching.status === 'VERIFIED'
         ? 'FIXED_AND_VERIFIED'
@@ -238,7 +245,18 @@ export class IssueWorkflowService {
       affectedUrl: input.affectedUrl,
       status: nextStatus,
       beforeEvidenceJson: input.beforeEvidence,
-      afterEvidenceJson: matching || { note: 'Target URL was not included in targeted verification response.' },
+      afterEvidenceJson: {
+        verifiedAt: result?.verifiedAt ?? new Date().toISOString(),
+        certificateId: result?.certificateId ?? null,
+        verificationMethod: result?.auditMethod ?? 'targeted live HTTP re-fetch',
+        evidence: matching ?? null,
+        note: !matching
+          ? 'Target URL was not included in targeted verification response.'
+          : failedToObserveTarget
+            ? 'Target could not be evaluated because the live fetch did not return a usable page.'
+            : 'Targeted check result captured.',
+      },
+      ...(nextStatus === 'FIXED_AND_VERIFIED' && result?.verifiedAt ? { verifiedAt: result.verifiedAt } : {}),
     });
   }
 
@@ -287,8 +305,7 @@ export class IssueWorkflowService {
       );
     }
 
-    const norm = (u: string) => u.trim().toLowerCase().replace(/\/+$/, '');
-    const currentCrawledSet = new Set(input.currentCrawl.crawledUrls.map(norm));
+    const currentCrawledSet = new Set(input.currentCrawl.crawledUrls.map(normaliseUrl));
     const baselineByFp = new Map(input.baselineCrawl.issues.map((i) => [i.fingerprint, i]));
     const currentByFp = new Map(input.currentCrawl.issues.map((i) => [i.fingerprint, i]));
 
@@ -327,7 +344,7 @@ export class IssueWorkflowService {
     for (const [fp, prev] of baselineByFp.entries()) {
       if (currentByFp.has(fp)) continue;
       if (prev.status === 'RESOLVED' || prev.status === 'FIXED_AND_VERIFIED') continue;
-      const isUrlPresent = !prev.affectedUrl || !/^https?:\/\//i.test(prev.affectedUrl) || currentCrawledSet.has(norm(prev.affectedUrl));
+      const isUrlPresent = !prev.affectedUrl || !/^https?:\/\//i.test(prev.affectedUrl) || currentCrawledSet.has(normaliseUrl(prev.affectedUrl));
       if (isUrlPresent) {
         resolved.push({
           fingerprint: fp,

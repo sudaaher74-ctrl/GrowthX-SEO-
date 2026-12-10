@@ -221,7 +221,7 @@ describe('AuditReportService keyword and blog ideas', () => {
     const report = await service.generate('p1', 'org1');
 
     expect(contentIdeas.forReport).toHaveBeenCalledWith('p1', 'org1');
-    expect(report).toMatchObject({ analysis: expect.objectContaining({ summary: 'ok' }), ideas, ideasError: null });
+    expect(report).toMatchObject({ analysis: expect.objectContaining({ summary: expect.stringContaining('crawl job1') }), ideas, ideasError: null });
     expect(prisma.auditReportSnapshot.create.mock.calls[0][0].data.report.ideas).toEqual(ideas);
   });
 
@@ -237,7 +237,7 @@ describe('AuditReportService keyword and blog ideas', () => {
     const failing = new AuditReportService(prisma as any, counts as any, groups as any, router2 as any, {
       forReport: jest.fn().mockResolvedValue({ ideas: null, ideasError: 'Keyword and blog ideas could not be written: x' }),
     } as any);
-    expect(await failing.generate('p1')).toMatchObject({ analysis: expect.objectContaining({ summary: 'ok' }), ideas: null, ideasError: expect.stringContaining('could not be written') });
+    expect(await failing.generate('p1')).toMatchObject({ analysis: expect.objectContaining({ summary: expect.stringContaining('crawl job1') }), ideas: null, ideasError: expect.stringContaining('could not be written') });
   });
 });
 
@@ -316,6 +316,51 @@ describe('groundAuditAnalysis', () => {
     expect(JSON.stringify(result)).not.toContain('₹90');
     expect(JSON.stringify(result)).toContain('PROPOSED EXPANSION ONLY');
     expect(JSON.stringify(result)).toContain('confirm service coverage with the owner');
+  });
+
+  it('replaces contradictory model totals with the selected crawl’s severity, coverage, and score facts', () => {
+    const result = groundAuditAnalysis(
+      {
+        summary: 'The crawler identified 258 urgent or high-priority issues.',
+        scoreExplained: 'The score is 20/100 based on 12 pages.',
+        fixes: [], quickWins: [], whatIsGood: [], plan: [], dataGaps: [],
+      },
+      {
+        site: { name: 'MilQuuFresh', domain: 'milquufresh.in', crawledAt: '2026-12-10T10:00:00.000Z', crawlJobId: '0acea482-run', healthScore: 51, healthScoreStatus: 'SCORED' },
+        scope: {
+          crawlJobId: '0acea482-run', crawledAt: '2026-12-10T10:00:00.000Z', crawlStatus: 'COMPLETED',
+          crawlerIdentity: 'Reigel Crawler', userAgent: 'GrowthXBot', isVerifiedGooglebot: false,
+          renderMode: 'static_http', renderedPages: 0, excludedUrlClasses: [],
+          searchConsoleConnected: true, analyticsConnected: true,
+          searchConsoleState: 'DATA_AVAILABLE', analyticsState: 'DATA_AVAILABLE',
+          searchConsoleDataUsed: true, analyticsDataUsed: false,
+        },
+        reconciliation: {
+          discovered: 43, notFetched: 2, attempted: 41, fetchedWithResponse: 41, successful: 41,
+          redirected: 0, blocked: 0, errored: 0, unreachable: 0, excludedFiles: 0,
+          deduplicated: 0, canonicalized: 2, indexable: 36, nonIndexable: 5, indexabilityUnknown: 0,
+          indexableAssessed: 41, attemptedReconciles: true, discoveryReconciles: true,
+          indexabilityReconciles: true, reconciliationNote: null,
+        },
+        health: {
+          score: 51, status: 'SCORED', insufficientDataReason: null, pagesAttempted: 41, pagesScored: 41,
+          pagesExcluded: 0, coverageRatio: 1, formula: 'Score = 100 - ((sum of per-URL capped penalties) / (pagesScored × 20)) × 100',
+          weights: { CRITICAL: 20, HIGH: 8, MEDIUM: 3, LOW: 1 },
+          confidenceMultipliers: { CONFIRMED: 1, LIKELY: 0.8, ADVISORY: 0.5 }, maxPenaltyPerUrl: 20,
+          excludedCategories: [], penalties: [], totalPenalty: 402, normalizedPenalty: 49, note: 'scored',
+        },
+        pages: { discovered: 43, notFetched: 2, attempted: 41, read: 41, redirected: 0, blocked: 0, broken: 0, unreachable: 0, slow: 0, averageResponseMs: 200, thin: 0, medianWords: 500, missingTitle: 0, missingDescription: 0, missingHeadline: 0, hiddenFromGoogle: 0, withGoogleDetails: 0 },
+        problemsBySeverity: { CRITICAL: 0, HIGH: 79, MEDIUM: 40, LOW: 10 },
+        problems: [{ title: 'Duplicate title tags', severity: 'HIGH', pages: 36, why: 'Duplicate tags observed', action: 'Compare initial and rendered titles, then remove only the redundant output.', exampleUrls: ['https://milquufresh.in/'], issueType: 'MULTIPLE_TITLE_TAGS', evidence: 'Initial HTML: one; rendered HTML: two identical title values.' }],
+        moreProblems: 13,
+      } as any,
+    );
+
+    expect(result.summary).toContain('79 high');
+    expect(result.summary).toContain('43 URLs: 41 attempted, 41 read');
+    expect(result.summary).not.toContain('258');
+    expect(result.scoreExplained).toContain('41 scored pages out of 41 attempted');
+    expect(result.scoreExplained).not.toContain('20/100');
   });
 
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {

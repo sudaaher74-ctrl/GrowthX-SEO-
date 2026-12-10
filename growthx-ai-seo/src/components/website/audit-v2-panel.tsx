@@ -97,7 +97,7 @@ export function AuditV2Panel({ projectId }: { projectId: string }) {
   });
 
   const verifyFixMutation = useMutation({
-    mutationFn: (payload: { issueFingerprint: string; issueType: string; affectedUrl: string }) => {
+    mutationFn: (payload: { issueFingerprint: string; issueType: string; affectedUrl: string; beforeEvidence?: unknown }) => {
       setVerifyingId(payload.issueFingerprint);
       return api.auditV2.verifyFix(projectId, payload);
     },
@@ -242,6 +242,25 @@ export function AuditV2Panel({ projectId }: { projectId: string }) {
 
       {/* Re-audit Diff (explicitly separating Unable to Verify from Fixed) */}
       {diff.data && (
+        <div className="space-y-2">
+        {diff.data.comparison && (
+          <div className="rounded-lg border border-brand-200 bg-surface-2 px-3 py-2.5 text-xs text-brand-700">
+            <p className="font-semibold text-brand-950">Crawl coverage beside score change</p>
+            <p className="mt-1">
+              Score {diff.data.comparison.baseline.healthScore ?? "—"} → {diff.data.comparison.current.healthScore ?? "—"}
+              {diff.data.comparison.baseline.healthScore != null && diff.data.comparison.current.healthScore != null
+                ? ` (${diff.data.comparison.current.healthScore - diff.data.comparison.baseline.healthScore >= 0 ? "+" : ""}${diff.data.comparison.current.healthScore - diff.data.comparison.baseline.healthScore})` : ""}
+              {" · "}Readable {diff.data.comparison.baseline.readable} → {diff.data.comparison.current.readable}
+              {" · "}Attempted {diff.data.comparison.baseline.attempted} → {diff.data.comparison.current.attempted}
+              {" · "}Discovered {diff.data.comparison.baseline.discovered} → {diff.data.comparison.current.discovered}
+            </p>
+            <p className="mt-1">Comparable URLs: {diff.data.comparison.comparableUrls} · newly discovered: {diff.data.comparison.newlyDiscoveredUrls} · newly readable: {diff.data.comparison.newlyReadableUrls} · previously readable now missing/unfetched: {diff.data.comparison.previouslyReadableNowMissingOrUnfetched} · status/redirect changed: {diff.data.comparison.fetchOrRedirectStatusChanged.length}</p>
+            {diff.data.comparison.warnings.map((warning) => <p key={warning} className="mt-1 text-warning-700">{warning}</p>)}
+            {diff.data.comparison.current.healthScore != null && diff.data.comparison.baseline.healthScore != null && diff.data.comparison.current.healthScore > diff.data.comparison.baseline.healthScore && diff.data.comparison.current.readable < diff.data.comparison.baseline.readable && (
+              <p className="mt-1 font-semibold text-warning-700">The score increase coincides with fewer readable pages; don’t treat it as verified progress.</p>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
           <div className="rounded-lg border border-success-200 bg-success-50 px-3 py-2 text-success-800">
             Fixed &amp; verified: <strong className="font-mono">{diff.data.fixed.length}</strong>
@@ -255,6 +274,7 @@ export function AuditV2Panel({ projectId }: { projectId: string }) {
           <div className="rounded-lg border border-brand-200 bg-surface-2 px-3 py-2 text-brand-700">
             Unable to verify: <strong className="font-mono">{diff.data.unableToVerify?.length ?? 0}</strong>
           </div>
+        </div>
         </div>
       )}
 
@@ -304,6 +324,12 @@ export function AuditV2Panel({ projectId }: { projectId: string }) {
                             issueFingerprint: fp,
                             issueType: c.issue_id,
                             affectedUrl: sampleUrl,
+                            beforeEvidence: {
+                              observedAt: report.data?.generatedAt ?? null,
+                              crawlRunId: report.data?.crawlJobId ?? null,
+                              finding: c.what_we_found,
+                              evidence: c.evidence_refs?.filter((e: { url: string }) => e.url === sampleUrl) ?? [],
+                            },
                           })
                         }
                         className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-surface-1 px-2 py-0.5 text-[10.5px] font-semibold text-brand-700 hover:bg-brand-100 cursor-pointer"

@@ -1048,7 +1048,7 @@ export const api = {
     rules: (projectId: string) =>
       get<{ rulesVersion: string; rules: any[]; googleDocumentation: any[] }>(`/api/projects/${projectId}/audit-v2/rules`),
     reauditDiff: (projectId: string) =>
-      get<{ fixed: any[]; stillBroken: any[]; newIssues: any[]; unableToVerify?: any[] }>(`/api/projects/${projectId}/audit-v2/reaudit-diff`),
+      get<{ fixed: any[]; stillBroken: any[]; newIssues: any[]; unableToVerify?: any[]; comparison?: { baseline: any; current: any; comparableUrls: number; newlyDiscoveredUrls: number; newlyReadableUrls: number; previouslyReadableNowMissingOrUnfetched: number; fetchOrRedirectStatusChanged: any[]; crawlSettingsChanged: boolean; warnings: string[] } }>(`/api/projects/${projectId}/audit-v2/reaudit-diff`),
     tickets: (projectId: string, format: "jira" | "linear" | "github") =>
       get<{ format: string; tickets: Array<{ issue_id: string; title: string; body: string }> }>(
         `/api/projects/${projectId}/audit-v2/tickets?format=${format}`,
@@ -1078,7 +1078,7 @@ export const api = {
     ) => post(`/api/projects/${projectId}/audit-v2/workflow/comments`, body),
     verifyFix: (
       projectId: string,
-      body: { issueFingerprint: string; issueType: string; affectedUrl: string },
+      body: { issueFingerprint: string; issueType: string; affectedUrl: string; beforeEvidence?: unknown },
     ) => post(`/api/projects/${projectId}/audit-v2/workflow/verify`, body),
     downloadPdf: async (projectId: string, view: "executive" | "developer" = "executive") => {
       const headers: Record<string, string> = { "x-auth-mode": "cookie" };
