@@ -442,7 +442,11 @@ export function KeywordsView() {
                   Latest available Google Search Console data. Recent search figures can take a few days to appear.
                 </p>
                 <p className="mt-1 text-[11px] text-brand-500" aria-live="polite">
-                  {searchConsole?.lastSyncedAt
+                  {searchConsole?.dataState === "NO_DATA_AVAILABLE"
+                    ? `${searchConsole.dataStatusMessage || "Connected property has no stored Search Console metrics."}${searchConsole.verifiedDomainMatch === false ? " Verify the selected property domain." : ""}`
+                    : searchConsole?.dataState === "DATA_AVAILABLE" && searchConsole.dataPeriodStart && searchConsole.dataPeriodEnd
+                      ? `Data available ${searchConsole.dataPeriodStart} to ${searchConsole.dataPeriodEnd}${searchConsole.lastSyncedAt ? ` · synced ${new Date(searchConsole.lastSyncedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}`
+                      : searchConsole?.lastSyncedAt
                     ? `Last synced ${new Date(searchConsole.lastSyncedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`
                     : searchConsoleConnected ? "Not synced yet" : "Connect Search Console to load your search traffic."}
                   {syncMessage ? ` · ${syncMessage}` : ""}

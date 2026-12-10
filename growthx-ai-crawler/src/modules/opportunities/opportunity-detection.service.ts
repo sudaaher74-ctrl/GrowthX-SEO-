@@ -447,7 +447,7 @@ export class OpportunityDetectionService {
     const [gbpProposals, localReviews, project, website] = await Promise.all([
       this.prisma.gbpFixProposal ? this.prisma.gbpFixProposal.findMany({ where: { projectId, status: 'PENDING' } }) : Promise.resolve([]),
       this.prisma.localReview ? this.prisma.localReview.findMany({ where: { projectId } }) : Promise.resolve([]),
-      this.prisma.project.findFirst({ where: { id: projectId }, select: { name: true } }),
+      this.prisma.project.findFirst({ where: { id: projectId }, select: { name: true, businessProfile: { select: { industry: true, businessName: true } } } }),
       this.prisma.website ? this.prisma.website.findFirst({ where: { projectId }, select: { domain: true } }) : Promise.resolve(null),
     ]);
 
@@ -518,13 +518,15 @@ export class OpportunityDetectionService {
   /** Detects brand AI engine visibility, CRO lead funnels, and competitor white space. */
   private async businessAndMarketGrowth(projectId: string): Promise<Detected[]> {
     const [project, website, competitors] = await Promise.all([
-      this.prisma.project.findFirst({ where: { id: projectId }, select: { name: true } }),
+      this.prisma.project.findFirst({ where: { id: projectId }, select: { name: true, businessProfile: { select: { industry: true, businessName: true } } } }),
       this.prisma.website ? this.prisma.website.findFirst({ where: { projectId }, select: { domain: true } }) : Promise.resolve(null),
       this.prisma.competitorDomain.findMany({ where: { projectId }, select: { domain: true } }),
     ]);
 
     const businessName = project?.name || website?.domain || 'Your business';
     const domain = website?.domain || '';
+    const businessContext = `${project?.name ?? ''} ${project?.businessProfile?.industry ?? ''} ${project?.businessProfile?.businessName ?? ''} ${domain}`.toLowerCase();
+    const quoteLedB2B = /\b(export|manufacturer|manufacturing|wholesale|wholesaler|b2b|bulk supply|food processing)\b/.test(businessContext);
     const found: Detected[] = [];
 
     found.push({
@@ -538,9 +540,9 @@ export class OpportunityDetectionService {
         { label: 'Measurement status', value: 'Project-specific AI search demand and referral lift have not been measured for this recommendation.', source: 'Data availability' },
       ],
       recommendedAction: 'Publish clear brand positioning statements, claim Wikidata/Crunchbase profiles, and secure industry directory citations mentioning your primary services.',
-      potential: 'HIGH',
+      potential: 'MEDIUM',
       effort: 'MEDIUM',
-      confidence: 88,
+      confidence: 60,
       affectedPages: [],
     });
 
@@ -549,14 +551,18 @@ export class OpportunityDetectionService {
       source: 'WEBSITE',
       category: 'BUSINESS',
       title: 'Deploy high-converting lead capture widgets (Instant Quote / WhatsApp Direct)',
-      summary: 'Turning organic and search visitors into booked consultations requires frictionless, immediate call-to-action touchpoints.',
+      summary: quoteLedB2B
+        ? 'A clear RFQ or buyer inquiry path may support qualified leads. No project-specific conversion lift has been measured.'
+        : 'A clear contact path may support qualified leads. No project-specific conversion lift has been measured.',
       evidence: [
         { label: 'Measurement status', value: 'Project-specific lead conversion lift has not been measured.', source: 'Data availability' },
       ],
-      recommendedAction: 'Add a sticky "Get Free Consultation" floating action button and an interactive cost estimator on primary service landing pages.',
-      potential: 'HIGH',
+      recommendedAction: quoteLedB2B
+        ? 'Review existing Request a Quote, bulk inquiry, and buyer contact paths; improve only where the crawl identifies friction. Do not add public pricing unless the business chooses to publish it.'
+        : 'Review existing contact and conversion paths; add or revise a clear call to action only where a measured gap exists.',
+      potential: 'MEDIUM',
       effort: 'LOW',
-      confidence: 86,
+      confidence: 60,
       affectedPages: [],
     });
 
@@ -567,15 +573,17 @@ export class OpportunityDetectionService {
         source: 'COMPETITOR',
         category: 'BUSINESS',
         title: `Target underserved customer segments against ${compList}`,
-        summary: `Competitor analysis reveals opportunities to capture high-margin customers by highlighting specialized guarantees, faster turnaround times, or transparent pricing.`,
+        summary: `Tracked competitors provide context for possible differentiation. No project-specific demand, margin, or conversion evidence is attached to this proposal.`,
         evidence: [
           { label: 'Tracked Competitors', value: compList, source: 'Competitor Tracking' },
-          { label: 'Strategy', value: 'Differentiation on service depth and customer satisfaction guarantees', source: 'Market Intelligence' },
+          { label: 'Measurement status', value: 'Differentiation and conversion impact require business review.', source: 'Data availability' },
         ],
-        recommendedAction: 'Create comparison and "Why Choose Us" landing pages emphasizing unique value propositions and client warranties.',
-        potential: 'HIGH',
+        recommendedAction: quoteLedB2B
+          ? 'Have the business owner review buyer-relevant differentiators (products, certifications, capacity, export markets, and inquiry process) before creating comparison content.'
+          : 'Have the business owner review verified differentiators before creating comparison content.',
+        potential: 'MEDIUM',
         effort: 'MEDIUM',
-        confidence: 84,
+        confidence: 50,
         affectedPages: [],
       });
     }

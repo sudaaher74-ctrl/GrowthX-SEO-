@@ -8,7 +8,7 @@ describe('CompetitorAdapter', () => {
   beforeEach(() => {
     mockPrisma = {
       project: {
-        findUnique: jest.fn().mockResolvedValue({ organizationId: 'org-1', name: 'Client', websites: [{ domain: 'client.example' }] }),
+        findUnique: jest.fn().mockResolvedValue({ organizationId: 'org-1', name: 'Client', businessProfile: { industry: 'B2B export supplier', businessName: 'Client' }, websites: [{ domain: 'client.example' }] }),
       },
       competitorDomain: { findMany: jest.fn().mockResolvedValue([]) },
       competitorFinding: {
@@ -66,5 +66,23 @@ describe('CompetitorAdapter', () => {
     expect(run1[1].fingerprint).toBe('proj-1::COMPETITOR::CONTENT_GAP::best-dental-implants-guide');
     expect(run1[1].detailType).toBe('CONTENT_GAP');
     expect(run1[1].impact).toBe(82);
+  });
+
+  it('does not present generated competitor proposals as measured high-impact findings', async () => {
+    mockPrisma.competitorDomain.findMany.mockResolvedValue([
+      { id: 'rival-1', domain: 'rival.example', name: 'Rival Foods' },
+    ]);
+
+    const findings = await adapter.collect('proj-1');
+    const proposals = findings.filter((finding) =>
+      ['TOPIC_GAP', 'COMPARISON_GUIDE', 'SCHEMA_GAP'].includes(finding.detailType),
+    );
+
+    expect(proposals).toHaveLength(3);
+    expect(proposals.every((finding) => finding.potential === 'MEDIUM')).toBe(true);
+    expect(proposals.every((finding) => finding.confidence < 60 && finding.impact < 50)).toBe(true);
+    expect(proposals.flatMap((finding) => finding.evidence).some((item) => /not verified|unverified|not attached/i.test(item.value))).toBe(true);
+    expect(proposals.map((finding) => finding.summary).join(' ')).not.toMatch(/actively search|high commercial search demand/);
+    expect(proposals.find((finding) => finding.detailType === 'SCHEMA_GAP')?.recommendedAction).not.toMatch(/AggregateRating|price badges/i);
   });
 });

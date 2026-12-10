@@ -52,7 +52,7 @@ describe('OpportunityDetectionService', () => {
         findMany: jest.fn().mockResolvedValue(options.localReviews ?? []),
       },
       project: {
-        findFirst: jest.fn().mockResolvedValue({ name: 'AIVA Enterprises', domain: 'aiva.com' }),
+        findFirst: jest.fn().mockResolvedValue({ name: 'AIVA Enterprises', domain: 'aiva.com', businessProfile: { industry: 'B2B food exporter', businessName: 'AIVA Enterprises' } }),
       },
       growthOpportunity: {
         upsert: jest.fn(async (args: any) => {
@@ -168,6 +168,21 @@ describe('OpportunityDetectionService', () => {
       expect(text).not.toMatch(/₹|\$\d|USD|INR/);
       expect(created(written).every((o: any) => ['HIGH', 'MEDIUM', 'LOW'].includes(o.potential))).toBe(true);
     });
+  });
+
+  it('keeps the business proposal compatible with AIVA as a quote-led B2B exporter', async () => {
+    const { service, written } = build();
+    await service.detect('o1', 'p1');
+    const actions = created(written);
+    const leadCapture = actions.find((action: any) => /lead capture widgets/i.test(action.title));
+    const marketProposal = actions.find((action: any) => /underserved customer segments/i.test(action.title));
+
+    expect(leadCapture.recommendedAction).toMatch(/RFQ|Request a Quote|bulk inquiry/i);
+    expect(leadCapture.recommendedAction).toMatch(/Do not add public pricing/i);
+    expect(leadCapture.recommendedAction).not.toMatch(/cost estimator|Free Consultation/i);
+    expect(leadCapture.potential).toBe('MEDIUM');
+    expect(marketProposal.summary).not.toMatch(/transparent pricing|high-margin customers/i);
+    expect(marketProposal.potential).toBe('MEDIUM');
   });
 
   describe('technical and on-page detectors', () => {
