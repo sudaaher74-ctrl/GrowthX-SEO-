@@ -315,14 +315,23 @@ export function pathOf(url: string): string {
  * searches. The model is told not to write numbers; these come from the data,
  * matched by the same words, and nothing else gets any.
  */
+export function isValidContentIdeaTarget(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  if (/\?/.test(rawUrl)) return false;
+  if (/\/(?:contact|about|about-us|cart|checkout|login|register|account|privacy|terms)(?:\/|$)/i.test(rawUrl)) {
+    return false;
+  }
+  return true;
+}
+
 export function attachMeasured(keywords: KeywordIdea[], demand: SearchDemand): KeywordIdea[] {
   if (demand.status !== 'OK') return keywords;
   const index = indexSearches([...demand.topSearches, ...demand.almostWinning]);
   return keywords.map((k) => {
     const measured = measure(k.phrase, index, demand.days);
-    // The page Google already shows for this search is the page to improve,
-    // even when it was not among the pages the model was shown.
-    return { ...k, usePage: k.usePage ?? (measured?.page ? pathOf(measured.page) : null), measured };
+    const candidatePage = k.usePage ?? (measured?.page ? pathOf(measured.page) : null);
+    const safePage = isValidContentIdeaTarget(candidatePage) ? candidatePage : null;
+    return { ...k, usePage: safePage, measured };
   });
 }
 

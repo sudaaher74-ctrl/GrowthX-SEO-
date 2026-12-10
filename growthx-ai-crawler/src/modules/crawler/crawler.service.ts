@@ -10,6 +10,7 @@ import { FetcherService } from './fetcher.service';
 import { classifyPageIntent, classifyPageType } from './page-type';
 import { detectProductSignals } from './product-detector';
 import { isCrawlablePage, isHtmlResponse, crawlExclusionReason } from './crawlable';
+import { isDiscoveryParameterVariant } from '../../config/issueRules';
 import { blockedHostname } from '../security/ssrf';
 import { MetricsService } from '../observability/metrics.service';
 import { HtmlExtractorService } from '../extractor/html-extractor.service';
@@ -1898,6 +1899,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // The link is still recorded above — it exists on the page and the graph
       // should know about it — but a file is not fetched.
       if (!isCrawlablePage(targetClean)) continue;
+
+      if (isDiscoveryParameterVariant(targetClean)) {
+        await this.inventory.markExcluded(payload.jobId, targetClean, 'parameter_variant').catch(() => {});
+        continue;
+      }
 
       const trap = detectCrawlTrap(targetClean);
       if (trap.isTrap) {

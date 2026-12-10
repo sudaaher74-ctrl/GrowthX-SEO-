@@ -25,6 +25,7 @@ export type ExclusionReason =
   | 'fetch_failed'
   | 'queue_failed'
   | 'crawl_trap'
+  | 'parameter_variant'
   | 'skipped_by_configuration';
 
 export interface InventoryAddition {

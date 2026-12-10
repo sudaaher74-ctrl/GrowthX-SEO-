@@ -203,8 +203,12 @@ export function renderPlaybookHtml(playbook?: ReportGrowthPlaybook | null): stri
   }
 
   if (playbook.readyToUseAssets.length > 0) {
+    const hasPlaceholders = playbook.readyToUseAssets.some((a) =>
+      /\[[^\]]+\]/.test(`${a.title} ${a.copyText} ${a.usageNote ?? ''}`),
+    );
+    const kitTag = hasPlaceholders ? 'Template' : 'Ready to Publish Today';
     parts.push(`
-      <h2 class="sec-title">Copy-Paste Growth Kit <span class="sec-tag">Ready to Publish Today</span></h2>
+      <h2 class="sec-title">Copy-Paste Growth Kit <span class="sec-tag">${kitTag}</span></h2>
       ${playbook.readyToUseAssets
         .map(
           (asset) => `<div class="card">

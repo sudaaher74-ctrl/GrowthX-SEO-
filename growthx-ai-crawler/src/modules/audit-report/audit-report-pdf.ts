@@ -355,15 +355,20 @@ export function renderAuditExecutivePdfHtml(
   const urgentCount =
     Number(facts.problemsBySeverity['CRITICAL'] ?? 0) + Number(facts.problemsBySeverity['HIGH'] ?? 0);
 
+  const scoreSuppressed =
+    scoreStatus === 'INSUFFICIENT_DATA' ||
+    score == null ||
+    grade.letter === 'Incomplete';
+
   const kpis = renderKpiCards([
     {
       label: 'Site Health Score',
-      value: scoreStatus === 'INSUFFICIENT_DATA' || score == null ? 'Insufficient data' : `${score}/100`,
+      value: scoreSuppressed ? 'Incomplete' : `${score}/100`,
       sub:
-        scoreStatus === 'INSUFFICIENT_DATA'
-          ? `Only ${fmtNum(p?.read ?? 0)} of ${fmtNum(p?.attempted ?? 0)} attempted URLs readable`
+        scoreSuppressed
+          ? (grade.letter === 'Incomplete' ? grade.label : `Only ${fmtNum(p?.read ?? 0)} of ${fmtNum(p?.attempted ?? 0)} attempted URLs readable`)
           : grade.label,
-      alert: scoreStatus === 'INSUFFICIENT_DATA',
+      alert: scoreSuppressed,
     },
     {
       label: 'Readable Pages (2xx)',
@@ -414,14 +419,18 @@ export function renderAuditExecutivePdfHtml(
 
   // 4. AI Executive Verdict (clearly marked INFERRED / synthesis of observed data)
   if (a?.summary || a?.scoreExplained) {
+    const scrubScoreWhenSuppressed = (txt: string): string =>
+      scoreSuppressed ? txt.replace(/\b\d{1,3}\s*\/\s*100\b/g, 'score withheld (incomplete crawl)') : txt;
+    const safeSummary = a.summary ? scrubScoreWhenSuppressed(a.summary) : '';
+    const safeScoreExplained = a.scoreExplained ? scrubScoreWhenSuppressed(a.scoreExplained) : '';
     sections.push(`
       <div class="exec-box">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
           <h3 style="margin:0;">Executive Audit Summary</h3>
           ${epistemicBadge('INFERRED')}
         </div>
-        ${a.summary ? `<p>${escHtml(a.summary)}</p>` : ''}
-        ${a.scoreExplained ? `<p style="margin-top:6px;color:rgb(51,65,85);"><strong>Score Note:</strong> ${escHtml(a.scoreExplained)}</p>` : ''}
+        ${safeSummary ? `<p>${escHtml(safeSummary)}</p>` : ''}
+        ${safeScoreExplained ? `<p style="margin-top:6px;color:rgb(51,65,85);"><strong>Score Note:</strong> ${escHtml(safeScoreExplained)}</p>` : ''}
       </div>`);
   }
 

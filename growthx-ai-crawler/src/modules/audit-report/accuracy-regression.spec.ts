@@ -4,7 +4,9 @@ import { computeIndexability } from '../crawler/indexability';
 import { evaluatePage } from '../crawler/issue-rules';
 import { FetchError, classifyTransportError } from '../crawler/fetch/fetch-error';
 import { validateReport } from './report-linter';
-import { ISSUE_RULES_CONFIG, estimatePixelWidth, isUtilityOrParameterizedUrl } from '../../config/issueRules';
+import { ISSUE_RULES_CONFIG, estimatePixelWidth, isUtilityOrParameterizedUrl, isDiscoveryParameterVariant, sameNormalizedCanonicalTarget } from '../../config/issueRules';
+import { isValidContentIdeaTarget } from '../content-ideas/content-ideas.service';
+import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
 
 const fixtures = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../tests/fixtures/sites.json'), 'utf8'),
@@ -238,5 +240,164 @@ describe('Reigel Accuracy & Regression Suite (5 Test Sites + 5 Controls)', () =>
     expect(run1).toEqual(run2);
     expect(run1.some((f) => f.id === 'PLACEHOLDER_OR_DUPLICATE_LINKS')).toBe(true);
     expect(run1.some((f) => f.id === 'PLACEHOLDER_SOCIAL_LINKS')).toBe(true);
+  });
+
+  it('(l) discovery parameter filter skips ?brand=, ?minDiscount=, ?project=, ?location= (Beupros & OS Interior)', () => {
+    expect(isDiscoveryParameterVariant('https://www.beupros.com/shop?brand=beupros&minDiscount=20')).toBe(true);
+    expect(isDiscoveryParameterVariant('https://osinterior.in/contact?location=Andheri&project=Havana')).toBe(true);
+    expect(isDiscoveryParameterVariant('https://aivaenterprises.com/products/valves')).toBe(false);
+  });
+
+  it('(m) www vs apex or trailing-slash canonical uses CANONICAL_HOST_MISMATCH (LOW), never CANONICAL_POINTS_ELSEWHERE', () => {
+    expect(sameNormalizedCanonicalTarget('https://osinterior.in/', 'https://www.osinterior.in')).toBe(true);
+    const findings = evaluatePage({
+      url: 'https://www.osinterior.in/',
+      fetch: {
+        url: 'https://www.osinterior.in/',
+        finalUrl: 'https://www.osinterior.in/',
+        statusCode: 200,
+        statusChain: [],
+        headers: {},
+        rawHtml: '<html><head><title>OS Interior</title><meta name="description" content="Interior design studio in Mumbai."></head><body><h1>OS Interior</h1></body></html>',
+        html: '<html><head><title>OS Interior</title><meta name="description" content="Interior design studio in Mumbai."></head><body><h1>OS Interior</h1></body></html>',
+        jsRequired: false,
+        escalationReasons: [],
+        blockedSuspected: false,
+        totalMs: 120,
+        tier: 'static',
+      },
+      extracted: {
+        title: 'OS Interior',
+        titleLength: 11,
+        metaDescription: 'Interior design studio in Mumbai.',
+        metaDescriptionLength: 33,
+        canonicalUrl: 'https://osinterior.in/',
+        canonicalIsSelfReferential: false,
+        headings: [{ level: 1, text: 'OS Interior' }],
+        h1: ['OS Interior'],
+        h2: [],
+        h3: [],
+        wordCount: 300,
+        bodyWordCount: 360,
+        internalLinks: [],
+        externalLinks: [],
+        paginationUrls: [],
+        structuredDataUrls: [],
+        images: [],
+        jsonLd: [],
+        microdataTypes: [],
+        hreflang: [],
+        openGraph: {},
+        twitterCard: {},
+        mainText: 'OS Interior',
+      },
+      indexability: { indexability: 'INDEXABLE', reasons: [] },
+      isHomepage: true,
+      inSitemap: true,
+    });
+    expect(findings.some((f) => f.id === 'CANONICAL_POINTS_ELSEWHERE')).toBe(false);
+    expect(findings.find((f) => f.id === 'CANONICAL_HOST_MISMATCH')?.severity).toBe('LOW');
+  });
+
+  it('(n) MULTIPLE_TITLE_TAGS is MEDIUM when raw HTML has 1 and rendered DOM has 2; noindex on product is HIGH', () => {
+    const findings = evaluatePage({
+      url: 'https://milquufresh.in/product/buffalo-milk-pouch',
+      fetch: {
+        url: 'https://milquufresh.in/product/buffalo-milk-pouch',
+        finalUrl: 'https://milquufresh.in/product/buffalo-milk-pouch',
+        statusCode: 200,
+        statusChain: [],
+        headers: {},
+        rawHtml: '<html></html>',
+        html: '<html></html>',
+        jsRequired: true,
+        renderDiff: {
+          rawWordCount: 50,
+          renderedWordCount: 300,
+          rawLinkCount: 5,
+          renderedLinkCount: 20,
+          rawTitleCount: 1,
+          renderedTitleCount: 2,
+          fingerprints: [],
+        },
+        escalationReasons: [],
+        blockedSuspected: false,
+        totalMs: 200,
+        tier: 'rendered',
+      },
+      extracted: {
+        title: 'Buffalo Milk Pouch',
+        titleLength: 18,
+        metaDescription: 'Fresh buffalo milk pouch.',
+        metaDescriptionLength: 25,
+        metaRobots: 'noindex, nofollow',
+        canonicalUrl: 'https://milquufresh.in/product/buffalo-milk-pouch',
+        canonicalIsSelfReferential: true,
+        headings: [{ level: 1, text: 'Buffalo Milk' }],
+        h1: ['Buffalo Milk'],
+        h2: [],
+        h3: [],
+        wordCount: 300,
+        bodyWordCount: 350,
+        internalLinks: [],
+        externalLinks: [],
+        paginationUrls: [],
+        structuredDataUrls: [],
+        images: [],
+        jsonLd: [],
+        microdataTypes: [],
+        hreflang: [],
+        openGraph: {},
+        twitterCard: {},
+        mainText: 'Buffalo Milk',
+      },
+      indexability: { indexability: 'NOT_INDEXABLE', reasons: [{ code: 'META_ROBOTS_NOINDEX', evidence: 'noindex' }] },
+      isHomepage: false,
+      inSitemap: true,
+    });
+    expect(findings.find((f) => f.id === 'MULTIPLE_TITLE_TAGS')?.severity).toBe('MEDIUM');
+    expect(findings.find((f) => f.id === 'NOINDEX_ON_COMMERCIAL_PAGE')?.severity).toBe('HIGH');
+  });
+
+  it('(o) content ideas reject /contact, /about, and ?param URLs', () => {
+    expect(isValidContentIdeaTarget('/contact')).toBe(false);
+    expect(isValidContentIdeaTarget('/about')).toBe(false);
+    expect(isValidContentIdeaTarget('/contact?location=Andheri')).toBe(false);
+    expect(isValidContentIdeaTarget('/services/commercial-interiors')).toBe(true);
+  });
+
+  it('(p) PDF suppresses any /100 numeric score when coverage < 90%', () => {
+    const html = renderAuditExecutivePdfHtml({
+      facts: {
+        site: { name: 'Brand Kettle', domain: 'brandkettle.co.in', crawledAt: '2026-12-10T00:00:00Z', healthScore: 79, healthScoreStatus: 'SCORED' },
+        scope: { crawlJobId: 'j1', crawledAt: '2026-12-10T00:00:00Z', crawlStatus: 'COMPLETED', crawlerIdentity: 'Reigel', userAgent: 'Reigel', isVerifiedGooglebot: false, renderMode: 'hybrid', renderedPages: 0, excludedUrlClasses: [], searchConsoleConnected: false, analyticsConnected: false },
+        reconciliation: {
+          discovered: 30, notFetched: 0, attempted: 30, successful: 24, redirected: 0, blocked: 0, errored: 0, unreachable: 6,
+          indexable: 24, nonIndexable: 0, indexabilityUnknown: 6, indexableAssessed: 24, deduplicated: 0, canonicalized: 0, excludedFiles: 0,
+          attemptedReconciles: true, discoveryReconciles: true, indexabilityReconciles: true,
+          fetchedWithResponse: 24, reconciliationNote: null,
+        },
+        pages: { discovered: 30, notFetched: 0, attempted: 30, read: 24, redirected: 0, blocked: 0, broken: 0, unreachable: 6, slow: 0, averageResponseMs: 300, thin: 0, medianWords: 400, missingTitle: 0, missingDescription: 0, missingHeadline: 0, hiddenFromGoogle: 0, indexable: 24, indexabilityUnknown: 6, withGoogleDetails: 0 },
+        problemsBySeverity: {},
+        problems: [],
+        moreProblems: 0,
+      },
+      analysis: {
+        summary: 'Site scored 79/100 overall.',
+        scoreExplained: 'Health score is 93/100 before penalties.',
+        fixes: [],
+        quickWins: [],
+        whatIsGood: [],
+        plan: [],
+        dataGaps: [],
+      },
+      ideas: null,
+      generatedAt: '2026-12-10T00:00:00Z',
+      model: null,
+      analysisError: null,
+    });
+    expect(html).not.toContain('79/100');
+    expect(html).not.toContain('93/100');
+    expect(html).toContain('Incomplete');
   });
 });

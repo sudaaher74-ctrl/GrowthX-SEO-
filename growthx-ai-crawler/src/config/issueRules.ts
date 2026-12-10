@@ -45,6 +45,35 @@ export const META_DESC_MAX_PX = 920;
 export const UTILITY_PATH_RE =
   /\/(?:cart|checkout|account|login|register|sign-in|signup|app|admin|dashboard|search|wallet|wishlist|thank-you)(?:\/|$)/i;
 
+export const SKIPPED_DISCOVERY_PARAM_RE =
+  /^(?:brand|category|sort|sort_by|service|location|project|minDiscount|variant|filter.*|utm_.*|gclid|fbclid|msclkid)$/i;
+
+export function isDiscoveryParameterVariant(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const key of parsed.searchParams.keys()) {
+      if (SKIPPED_DISCOVERY_PARAM_RE.test(key)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function sameNormalizedCanonicalTarget(a: string, b: string): boolean {
+  try {
+    const ua = new URL(a);
+    const ub = new URL(b);
+    const hostA = ua.hostname.toLowerCase().replace(/^www\./, '');
+    const hostB = ub.hostname.toLowerCase().replace(/^www\./, '');
+    const pathA = (ua.pathname.replace(/\/+$/, '') || '/');
+    const pathB = (ub.pathname.replace(/\/+$/, '') || '/');
+    return hostA === hostB && pathA === pathB && ua.search === ub.search;
+  } catch {
+    return false;
+  }
+}
+
 export function isUtilityOrParameterizedUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
