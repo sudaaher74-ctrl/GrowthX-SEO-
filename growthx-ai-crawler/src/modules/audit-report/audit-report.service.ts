@@ -1351,6 +1351,9 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
   if (facts.scope && gscConnected) {
     dataGaps = dataGaps.filter((d) => !/search console is not (connected|integrated)/i.test(d));
   }
+  if (facts.scope && ga4Connected) {
+    dataGaps = dataGaps.filter((d) => !/google analytics(?:\s*4|\s*\(ga4\))?.{0,80}not (?:connected|integrated)|analytics.{0,80}not connected/i.test(d));
+  }
   if (facts.scope && !gscConnected && !dataGaps.some((d) => /search console/i.test(d))) {
     dataGaps.unshift(
       'Google Search Console is not connected — verified Googlebot crawl stats, actual Google indexing status, search impressions, and rankings were not measured.',
@@ -1359,6 +1362,11 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
   if (facts.scope && !ga4Connected && !dataGaps.some((d) => /analytics/i.test(d))) {
     dataGaps.push(
       'Google Analytics 4 is not connected — organic traffic, bounce rates, and conversions were not measured.',
+    );
+  }
+  if (facts.scope && ga4Connected && !facts.scope.analyticsDataUsed && !dataGaps.some((d) => /analytics/i.test(d))) {
+    dataGaps.push(
+      'Google Analytics 4 is connected, but its data was not used in this audit report; traffic and conversions were not measured here.',
     );
   }
 

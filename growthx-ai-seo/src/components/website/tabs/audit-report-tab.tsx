@@ -218,7 +218,16 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                         </Pill>
                       </div>
                       <p className="text-[11.5px] leading-relaxed text-brand-600">
-                        Rankings, traffic, conversions, and Googlebot crawl/indexing status are not measured unless Search Console and Analytics are connected.
+                        {s.searchConsoleState === "NOT_CONNECTED" || !s.searchConsoleConnected
+                          ? "Search Console is not connected; search clicks, impressions, and Google indexing data are not included. "
+                          : s.searchConsoleDataUsed
+                            ? "Search Console clicks informed finding priority; this crawl does not verify Google-selected indexing or Googlebot access. "
+                            : "Search Console is connected, but its data was not used in this report. "}
+                        {s.analyticsState === "NOT_CONNECTED" || !s.analyticsConnected
+                          ? "GA4 is not connected; traffic and conversions are not included."
+                          : s.analyticsDataUsed
+                            ? "GA4 data was used in this report."
+                            : "GA4 is connected, but its traffic and conversion data was not used in this report."}
                       </p>
                     </div>
                   </div>

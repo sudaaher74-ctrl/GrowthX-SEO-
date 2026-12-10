@@ -361,6 +361,8 @@ describe('groundAuditAnalysis', () => {
     expect(result.summary).not.toContain('258');
     expect(result.scoreExplained).toContain('41 scored pages out of 41 attempted');
     expect(result.scoreExplained).not.toContain('20/100');
+    expect(result.dataGaps.join(' ')).not.toMatch(/Google Analytics 4 is not connected/i);
+    expect(result.dataGaps.join(' ')).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
   });
 
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {
