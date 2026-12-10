@@ -1061,7 +1061,7 @@ export function buildAuditPrompt(f: AuditFacts): string {
       `- Google Search Console: state=${s.searchConsoleState ?? (s.searchConsoleConnected ? 'CONNECTED' : 'NOT_CONNECTED')}; used in this report=${s.searchConsoleDataUsed ? 'yes, organic clicks for finding priority' : 'no'}`,
       `- Google Analytics 4: state=${s.analyticsState ?? (s.analyticsConnected ? 'CONNECTED' : 'NOT_CONNECTED')}; used in this report=${s.analyticsDataUsed ? 'yes' : 'no'}`,
       ...(f.businessProfile
-        ? [`- Detected Business Profile: ${f.businessProfile.businessType} (platform: ${f.businessProfile.platform}, confidence: ${f.businessProfile.confidence}) — tailor all advice strictly to this business model; never suggest retail cart/price Offer schema to quote-only B2B, SaaS, local-service, or portfolio sites.`]
+        ? [`- Detected Business Profile: ${f.businessProfile.businessType} (platform: ${f.businessProfile.platform}, confidence: ${f.businessProfile.confidence}) — tailor all advice strictly to this business model; never suggest retail cart/price Offer schema to quote-only B2B, SaaS, local-service, or portfolio sites. Do not assert services, certifications, capacities, timelines, or guarantees unless supplied profile or crawled page evidence supports them.`]
         : []),
       ...(f.notApplicableChecks?.length
         ? [`- Excluded as non-applicable for this business type: ${f.notApplicableChecks.map((n) => `${n.checkId} (${n.reason})`).join('; ')}`]
@@ -1093,7 +1093,11 @@ BUSINESS FACT SAFETY & EPISTEMIC RULES
   - NEVER say "your security firewall is blocking Google" or recommend "whitelisting Googlebot" unless Search Console explicitly confirms a Googlebot access error. Instead write: "Our crawler could not fetch N URLs (cause unconfirmed). Check these URLs in Search Console before changing firewall settings."
   - If health score is suppressed (Insufficient data), state clearly that the numeric score was suppressed because too few URLs were readable. Do NOT invent a numeric score.
   - Catalog prices and stock statuses belong only to their named product and URL. Never invent prices or assert a product is in stock without exact data.
+  - For quote-led B2B, local-service, SaaS, and portfolio businesses, do not recommend fixed-price or stock Offer markup. If an Offer finding applies, explain it is appropriate only when exact price and availability are visibly published for that product.
   - Service areas are only the explicitly configured profile areas and areas explicitly declared as areaServed. Label proposed expansion areas explicitly.
+  - A zero-incoming-internal-links finding describes links observed in crawled HTML only. Do not say a URL is undiscoverable, invisible, inaccessible, unranked, or impossible for visitors to find when it was discovered from a sitemap or other source.
+  - Metadata length thresholds are editorial guidance. Do not claim a title or description was truncated, rewritten, caused lower rankings, or changed clicks unless that outcome was measured. Refer to tags as longer or shorter than the configured guideline.
+  - Copy-paste FAQs and page copy must not invent business services, delivery times, certifications, product properties, or performance guarantees. If source facts are missing, leave a clearly marked placeholder or phrase the text as a question for the business owner.
   - Never imply Google rankings, traffic drops, visitor bounce rates, or Google indexing status unless Search Console / Analytics are connected above.
   - Every fix MUST echo the exact "issueType" (rule_id) from PROBLEMS FOUND above. Never mix solutions across different rule IDs (e.g., never provide Product Offer schema steps for an internal linking / orphan page issue).
 
@@ -1305,6 +1309,12 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     : analysis.whatIsGood;
 
   const productOfferProblems = facts.problems.filter((p) => p.issueType === 'SCHEMA_PRODUCT_OFFERS');
+  const quoteLedBusiness = Boolean(
+    facts.businessProfile &&
+      !/ecommerce|d2c|retail|online store/i.test(
+        `${facts.businessProfile.businessType} ${facts.businessProfile.platform}`,
+      ),
+  );
   const blockedProblem = facts.problems.find((p) => p.issueType === 'FETCH_BLOCKED_SUSPECTED');
 
   const fixes = analysis.fixes.map((fix): AuditFix => {
@@ -1448,6 +1458,24 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
         ));
     const problem = isExplicitOfferFix ? productOfferProblems[0] : undefined;
     if (problem) {
+      if (quoteLedBusiness) {
+        return {
+          ...fix,
+          title: 'Confirm whether fixed-price product markup applies to this quote-led business',
+          priority: 'low',
+          issueType: 'SCHEMA_PRODUCT_OFFERS',
+          epistemicClass: 'RECOMMENDED',
+          whatIsWrong: `Observed: the audit did not find complete price and availability Offer data on ${problem.pages.toLocaleString()} product pages. The business profile is ${facts.businessProfile!.businessType}; this check does not establish that the products are sold at fixed online prices.`,
+          whyItMatters: 'Do not add prices or stock status that are not published for the exact product. Whether Offer markup is suitable or changes search presentation was not measured.',
+          prerequisites: ['Confirm whether each affected product has a fixed price and availability shown on its own page.'],
+          steps: [
+            'If products are quote-only, keep fixed-price Offer markup out and publish accurate specifications, MOQ, lead time, and certifications only when confirmed.',
+            'If a product has a fixed visible price and known availability, confirm those exact values with the business owner before considering Offer markup.',
+            'Validate any published structured data against the visible content on that same product URL.',
+          ],
+          affectedUrls: problem.fullUrls ?? problem.exampleUrls,
+        };
+      }
       return {
         ...fix,
         issueType: 'SCHEMA_PRODUCT_OFFERS',

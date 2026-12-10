@@ -72,24 +72,24 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     technical: 'Missing meta description tag in document head.',
   },
   SHORT_META_DESCRIPTION: {
-    title: '{n} search descriptions are too short to sell the click',
-    cost: 'A very short description leaves half your Google listing blank and gives Google an excuse to rewrite it',
+    title: '{n} search descriptions are shorter than the audit guideline',
+    cost: 'This description is shorter than the audit guideline. Search engines may use page text instead, and this crawl did not measure the displayed result or click impact.',
     action:
       'Expand each description to 120–160 characters stating what the page offers and why visitors should click',
     fixClass: FIX_CLASS.SHORT_META_DESCRIPTION ?? 'AUTO',
     technical: 'Meta description is shorter than 70 characters.',
   },
   LONG_META_DESCRIPTION: {
-    title: '{n} search descriptions get cut off mid-sentence',
-    cost: 'Your pitch ends in "..." before it reaches the point',
+    title: '{n} search descriptions are longer than the audit guideline',
+    cost: 'This description is longer than the audit guideline. Search engines may choose a different snippet; this crawl did not measure how the result appeared.',
     action:
-      "Cut each description to about 150 characters and keep the strongest point first. You can do this yourself in the page settings",
+      "Review each description for clarity and concision; prioritize the page's accurate value and strongest verifiable detail. You can edit this in your page settings",
     fixClass: FIX_CLASS.LONG_META_DESCRIPTION ?? 'AUTO',
     technical: 'Meta description exceeds standard search snippet length (> 160 characters).',
   },
   MULTIPLE_META_DESCRIPTIONS: {
     title: '{n} pages output more than one search description',
-    cost: 'Two competing descriptions confuse Google and often cause outdated template text to appear in search results',
+    cost: 'More than one description tag was observed in the rendered page. The crawl does not establish which value a search engine used or whether it affected clicks.',
     action:
       'Remove the duplicate search description from your base template or conflicting SEO plugin so each page outputs only one',
     fixClass: FIX_CLASS.MULTIPLE_META_DESCRIPTIONS ?? 'APPROVAL',
@@ -318,17 +318,17 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
   },
   ORPHAN_PAGE: {
     title: '{n} pages have no links pointing to them from your site',
-    cost: 'Visitors and search engines cannot find these pages through your navigation, leaving them stranded and unranked',
+    cost: 'No incoming internal HTML link was found in the pages checked. A URL can still be discovered through a sitemap or external link; this finding alone does not show that visitors or search engines cannot access it.',
     action:
-      "Link to these pages from your menu or from related pages, so visitors and Google can find them. You can do this yourself in your page editor",
+      'Review whether these pages should be linked from relevant navigation or content. Keep useful links in place; this crawl finding alone does not establish an indexing or ranking problem.',
     fixClass: FIX_CLASS.ORPHAN_PAGE ?? 'APPROVAL',
     technical: 'Page has zero internal incoming links.',
   },
   SCHEMA_PRODUCT_OFFERS: {
-    title: '{n} product pages are missing price and stock details in search',
-    cost: 'Google cannot show price tags, in-stock badges, or buying options directly in search results',
+    title: '{n} product pages have incomplete Offer data',
+    cost: 'This check did not find complete Offer price and availability data. Fixed-price markup is relevant only when those facts are published for the exact product; search display impact was not measured.',
     action:
-      "Ask your web developer to add price and stock details to your product pages for Google. Shop platforms and SEO plugins often have a setting for this",
+      'Confirm whether each product is sold at a fixed visible price. For quote-only products, do not invent price or stock values; describe verified product specifications instead.',
     fixClass: FIX_CLASS.SCHEMA_PRODUCT_OFFERS ?? 'AUTO',
     technical: 'Missing Product Offer structured data (price, availability, priceCurrency).',
   },

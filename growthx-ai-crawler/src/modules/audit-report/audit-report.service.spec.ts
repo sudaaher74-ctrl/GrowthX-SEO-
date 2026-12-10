@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AiProvider } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { AuditReportController } from './audit-report.controller';
 import { AuditReportService, buildAuditPrompt, groundAuditAnalysis, normaliseAuditAnalysis } from './audit-report.service';
+import { ISSUE_COPY } from '../issues/issue-copy';
 
 const page = (over: Record<string, unknown> = {}) => ({
   statusCode: 200,
@@ -529,6 +530,38 @@ describe('groundAuditAnalysis', () => {
     expect(result.fixes[0].whatIsWrong).toMatch(/one distinct value.*repeated tags are identical/i);
     expect(result.fixes[0].whyItMatters).toMatch(/effect on search display or rankings was not measured/i);
     expect(result.fixes[0].whatIsWrong).not.toMatch(/different titles|confuse search engines/i);
+  });
+
+  it('keeps quote-led businesses from receiving fixed-price Offer instructions and unsupported orphan claims', () => {
+    const result = groundAuditAnalysis(
+      {
+        summary: 'A summary.', scoreExplained: '',
+        fixes: [{
+          title: 'Add B2B details', priority: 'low', whatIsWrong: 'Offer details are missing.',
+          whyItMatters: 'Add pricing for rich results.', steps: ['Add Offer price and stock.'],
+          whoCanFix: 'developer', effort: 'low', pages: 1, issueType: 'SCHEMA_PRODUCT_OFFERS',
+        }],
+        quickWins: [], whatIsGood: [], plan: [], dataGaps: [],
+      },
+      {
+        site: null, businessProfile: { businessType: 'B2B Food Processing and Export', platform: 'web', confidence: 'high' },
+        pages: null, problemsBySeverity: { LOW: 1 },
+        problems: [{ title: 'B2B quote specifications', severity: 'LOW', pages: 1, why: '', action: '',
+          exampleUrls: ['https://example.com/product'], fullUrls: ['https://example.com/product'],
+          issueType: 'SCHEMA_PRODUCT_OFFERS', evidence: 'Offer price and availability not found' }],
+        moreProblems: 0,
+      } as any,
+    );
+
+    expect(result.fixes[0].title).toMatch(/confirm whether fixed-price/i);
+    expect(result.fixes[0].steps.join(' ')).toMatch(/quote-only.*keep fixed-price Offer markup out/i);
+    expect(result.fixes[0].steps.join(' ')).not.toMatch(/add Offer structured data/i);
+    expect(ISSUE_COPY.ORPHAN_PAGE.cost).toMatch(/sitemap|discovered/i);
+    expect(ISSUE_COPY.ORPHAN_PAGE.cost).not.toMatch(/cannot find|unranked/i);
+    expect(ISSUE_COPY.MULTIPLE_META_DESCRIPTIONS.cost).not.toMatch(/confuse Google|outdated template/i);
+    expect(ISSUE_COPY.LONG_META_DESCRIPTION.cost).not.toMatch(/ends in|cut off/i);
+    expect(ISSUE_COPY.LONG_META_DESCRIPTION.title).not.toMatch(/cut off/i);
+    expect(ISSUE_COPY.SHORT_META_DESCRIPTION.title).not.toMatch(/sell the click/i);
   });
 
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {
