@@ -815,6 +815,14 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           htmlSnapshotUrl: true,
           httpEtag: true,
           httpLastModified: true,
+          schemas: {
+            select: {
+              schemaType: true,
+              isValid: true,
+              validationErrors: true,
+              rawJson: true,
+            },
+          },
           links: {
             where: { linkType: 'INTERNAL' },
             select: { targetUrl: true, anchorText: true, isNofollow: true },
@@ -840,6 +848,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // even when its JS bundle or backend API changes products, routes, or DOM.
       // Never short-circuit JS-required pages via 304 so re-crawls always inspect live DOM.
       if (prevPage.jsRequired) return null;
+      if (!Array.isArray(prevPage.schemas) || prevPage.schemas.length === 0) return null;
       if (!prevPage.httpEtag && !prevPage.httpLastModified) return null;
       return prevPage;
     } catch {
@@ -853,11 +862,23 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     priorPage: any,
     outcome: FetchOutcome,
     sitemapSetForJob: Set<string>,
-    robotsDecision: { allowed?: boolean } | undefined,
+    robotsDecision: { allowed?: boolean; evidence?: string } | undefined,
   ): Promise<void> {
+    const finalUrl = priorPage.finalUrl || normUrl;
+    const recomputedIndexability = computeIndexability({
+      statusCode: priorPage.statusCode || 200,
+      robotsTxtAllows: robotsDecision?.allowed,
+      robotsTxtEvidence: robotsDecision?.evidence,
+      metaRobots: priorPage.robotsMeta ?? undefined,
+      canonicalUrl: priorPage.canonicalUrl ?? undefined,
+      pageUrl: finalUrl,
+      fetchFailed: false,
+      blockedSuspected: false,
+    });
+
     const pageData = {
       pageType: priorPage.pageType || 'OTHER',
-      finalUrl: priorPage.finalUrl || normUrl,
+      finalUrl,
       statusCode: priorPage.statusCode || 200,
       responseTimeMs: outcome.totalMs,
       contentType: priorPage.contentType || 'text/html',
@@ -868,8 +889,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       discoverySource: sitemapSetForJob.has(normUrl) ? 'sitemap' : payload.sourceUrl ? 'link' : 'seed',
       statusChain: outcome.statusChain as unknown as object,
       blockedSuspected: false,
-      indexability: priorPage.indexability || 'INDEXABLE',
-      indexabilityReason: (priorPage.indexabilityReason ?? []) as unknown as object,
+      indexability: recomputedIndexability.indexability,
+      indexabilityReason: recomputedIndexability.reasons as unknown as object,
       fetchErrorKind: null,
       title: priorPage.title ?? null,
       metaDescription: priorPage.metaDescription ?? null,
@@ -908,6 +929,22 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       currentUrl: normUrl,
     });
     this.metrics.pagesCrawledTotal.inc({ jobId: payload.jobId, status: '304' });
+
+    if (Array.isArray(priorPage.schemas) && priorPage.schemas.length > 0 && this.prisma.schema?.create) {
+      for (const s of priorPage.schemas) {
+        await this.prisma.schema
+          .create({
+            data: {
+              pageId: page.id,
+              schemaType: s.schemaType,
+              isValid: Boolean(s.isValid),
+              validationErrors: Array.isArray(s.validationErrors) ? s.validationErrors : [],
+              rawJson: s.rawJson ?? null,
+            },
+          })
+          .catch(() => {});
+      }
+    }
 
     if (payload.sourceUrl) {
       await this.prisma.internalGraph
@@ -1318,7 +1355,23 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         this.crawlerGateway.broadcastProgress(payload.jobId, { pagesCrawled: updatedJob.pagesCrawled, currentUrl: normUrl });
         this.metrics.pagesCrawledTotal.inc({ jobId: payload.jobId, status: String(fetchRes.statusCode) });
 
-        if (payload.sourceUrl) {
+        if (Array.isArray(priorPage.schemas) && priorPage.schemas.length > 0 && this.prisma.schema?.create) {
+      for (const s of priorPage.schemas) {
+        await this.prisma.schema
+          .create({
+            data: {
+              pageId: page.id,
+              schemaType: s.schemaType,
+              isValid: Boolean(s.isValid),
+              validationErrors: Array.isArray(s.validationErrors) ? s.validationErrors : [],
+              rawJson: s.rawJson ?? null,
+            },
+          })
+          .catch(() => {});
+      }
+    }
+
+    if (payload.sourceUrl) {
           await this.prisma.internalGraph.create({
             data: {
               crawlJobId: payload.jobId,
@@ -1433,12 +1486,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             .upsert({
               where: { crawlJobId_normalizedUrl: { crawlJobId: payload.jobId, normalizedUrl: normUrl } },
               update: {
-                finalUrl: fetchRes.finalUrl,
-                statusCode: fetchRes.statusCode,
+                pageId: page.id,
                 transferBytes: v2Columns.transferBytes,
                 decodedHtmlBytes: v2Columns.decodedHtmlBytes,
-                pageIntent: pageIntentResult.intent,
-                rawSummaryJson: outcome.renderDiff ? { title: outcome.renderDiff.rawTitle, titleCount: outcome.renderDiff.rawTitleCount, descCount: outcome.renderDiff.rawDescCount, wordCount: outcome.renderDiff.rawWordCount, linkCount: outcome.renderDiff.rawLinkCount, jsonLdCount: outcome.renderDiff.rawJsonLdCount } : null,
                 earlyDomJson: outcome.earlyDom ?? null,
                 settledDomJson: outcome.settledDom ?? null,
                 visibleContentJson: outcome.visibleContent ?? null,
@@ -1450,14 +1500,10 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
               create: {
                 crawlJobId: payload.jobId,
                 projectId: projectIdForEvidence ?? payload.websiteId,
-                url: payload.targetUrl,
+                pageId: page.id,
                 normalizedUrl: normUrl,
-                finalUrl: fetchRes.finalUrl,
-                statusCode: fetchRes.statusCode,
                 transferBytes: v2Columns.transferBytes,
                 decodedHtmlBytes: v2Columns.decodedHtmlBytes,
-                pageIntent: pageIntentResult.intent,
-                rawSummaryJson: outcome.renderDiff ? { title: outcome.renderDiff.rawTitle, titleCount: outcome.renderDiff.rawTitleCount, descCount: outcome.renderDiff.rawDescCount, wordCount: outcome.renderDiff.rawWordCount, linkCount: outcome.renderDiff.rawLinkCount, jsonLdCount: outcome.renderDiff.rawJsonLdCount } : null,
                 earlyDomJson: outcome.earlyDom ?? null,
                 settledDomJson: outcome.settledDom ?? null,
                 visibleContentJson: outcome.visibleContent ?? null,

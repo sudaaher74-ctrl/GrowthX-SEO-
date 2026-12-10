@@ -330,7 +330,7 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
   }
 
   const searchContent = !utilityPage && !utilityOrParam && !hasNoindexMeta;
-  if (conflictingCanonicals) {
+  if (conflictingCanonicals && !utilityPage && !utilityOrParam) {
     findings.push(content('CONFLICTING_CANONICALS', 'HIGH', 'CONFIRMED', url, {
       description: 'Page declares conflicting canonical URLs.',
       explanation: 'The page declares more than one preferred URL.',
@@ -357,17 +357,7 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
       evidence: 'No <link rel="canonical"> in the document head.',
       sourceField: 'extracted.canonicalUrl',
     }));
-  } else if (extracted.canonicalIsSelfReferential === false) {
-    if (sameNormalizedCanonicalTarget(extracted.canonicalUrl, url)) {
-      findings.push(content('CANONICAL_HOST_MISMATCH', 'LOW', 'CONFIRMED', url, {
-        description: 'Canonical host/scheme/trailing-slash form differs slightly from crawled URL (same site/path).',
-        explanation: 'Treating www and apex as the same site, this canonical points to the same normalized page.',
-        impact: 'Minor consistency cleanup; does not mark the page non-indexable.',
-        recommendation: 'Keep internal links, sitemaps, and canonicals aligned on one preferred host/trailing-slash format.',
-        evidence: `<link rel="canonical" href="${extracted.canonicalUrl}"> on ${url}`,
-        sourceField: 'extracted.canonicalUrl',
-      }));
-    } else {
+  } else if (extracted.canonicalIsSelfReferential === false && !sameNormalizedCanonicalTarget(extracted.canonicalUrl, url)) {
       const crossDomain = registrableDomain(extracted.canonicalUrl) !== registrableDomain(url);
       findings.push(content('CANONICAL_POINTS_ELSEWHERE', crossDomain ? 'CRITICAL' : 'MEDIUM', 'CONFIRMED', url, {
         description: crossDomain ? 'Canonical points to a different domain.' : 'Canonical points to a different URL.',
@@ -379,10 +369,9 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
         evidence: `<link rel="canonical" href="${extracted.canonicalUrl}"> on ${url}`,
         sourceField: 'extracted.canonicalUrl',
       }));
-    }
   }
 
-  if (extracted.h1.length === 0) {
+  if (!utilityPage && !utilityOrParam && extracted.h1.length === 0) {
     findings.push(content('MISSING_H1', 'HIGH', 'CONFIRMED', url, {
       description: 'Page has no H1 heading.',
       explanation: 'The H1 states what the page is about, for readers and for search engines.',

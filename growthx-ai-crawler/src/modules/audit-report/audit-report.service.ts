@@ -320,7 +320,7 @@ export class AuditReportService {
     @Optional() private readonly reportContext?: UnifiedReportContextService,
     @Optional() private readonly businessClassifier?: BusinessClassifierService,
     @Optional() private readonly applicabilityGate?: ApplicabilityGateService,
-  ) {}
+  ) { }
 
   async gatherFacts(projectId: string): Promise<AuditFacts> {
     const [project, counts, groupList, businessContext, gscCount, ga4Count] = await Promise.all([
@@ -336,13 +336,13 @@ export class AuditReportService {
       this.reportContext ? this.reportContext.buildForProject(projectId) : Promise.resolve(null),
       typeof (this.prisma as any).gscDailyMetric?.count === 'function'
         ? (this.prisma as any).gscDailyMetric
-            .count({ where: { projectId, OR: [{ clicks: { gt: 0 } }, { impressions: { gt: 0 } }] } })
-            .catch(() => 0)
+          .count({ where: { projectId, OR: [{ clicks: { gt: 0 } }, { impressions: { gt: 0 } }] } })
+          .catch(() => 0)
         : Promise.resolve(0),
       typeof (this.prisma as any).ga4DailyMetric?.count === 'function'
         ? (this.prisma as any).ga4DailyMetric
-            .count({ where: { projectId, sessions: { gt: 0 } } })
-            .catch(() => 0)
+          .count({ where: { projectId, sessions: { gt: 0 } } })
+          .catch(() => 0)
         : Promise.resolve(0),
     ]);
     const website = project?.websites[0];
@@ -406,16 +406,16 @@ export class AuditReportService {
           }),
           typeof (this.prisma as any).issue?.findMany === 'function'
             ? (this.prisma as any).issue
-                .findMany({
-                  where: { crawlJobId: job.id, status: 'OPEN' },
-                  select: {
-                    issueType: true,
-                    severity: true,
-                    confidence: true,
-                    affectedUrl: true,
-                  },
-                })
-                .catch(() => null)
+              .findMany({
+                where: { crawlJobId: job.id, status: 'OPEN' },
+                select: {
+                  issueType: true,
+                  severity: true,
+                  confidence: true,
+                  affectedUrl: true,
+                },
+              })
+              .catch(() => null)
             : Promise.resolve(null),
         ]);
 
@@ -696,7 +696,7 @@ export class AuditReportService {
     };
     for (const p of problems) {
       const upperType = (p.issueType || '').toUpperCase();
-      if (upperType === 'FETCH_BLOCKED_SUSPECTED' || upperType === 'FETCH_FAILED') continue;
+      if (NON_SEO_CRAWL_OUTCOME_ISSUES.has(upperType)) continue;
       const sev = (p.severity || 'LOW').toUpperCase();
       reconciledProblemsBySeverity[sev] = (reconciledProblemsBySeverity[sev] ?? 0) + (p.pages ?? 1);
     }
@@ -704,23 +704,23 @@ export class AuditReportService {
     return {
       site: website
         ? {
-            name: project?.name ?? website.domain,
-            domain: website.domain,
-            crawledAt,
-            crawlJobId,
-            healthScore: effectiveHealthScore,
-            healthScoreStatus: effectiveHealthStatus,
-          }
+          name: project?.name ?? website.domain,
+          domain: website.domain,
+          crawledAt,
+          crawlJobId,
+          healthScore: effectiveHealthScore,
+          healthScoreStatus: effectiveHealthStatus,
+        }
         : null,
       scope,
       ...(classification
         ? {
-            businessProfile: {
-              businessType: classification.businessType,
-              platform: classification.platform,
-              confidence: classification.confidence,
-            },
-          }
+          businessProfile: {
+            businessType: classification.businessType,
+            platform: classification.platform,
+            confidence: classification.confidence,
+          },
+        }
         : {}),
       ...(notApplicableChecks.length > 0 ? { notApplicableChecks } : {}),
       reconciliation,
@@ -942,23 +942,23 @@ export function buildAuditPrompt(f: AuditFacts): string {
   const s = f.scope;
   const pages = p
     ? [
-        `pages read: ${p.read}`,
-        `total URLs discovered: ${p.discovered ?? p.attempted ?? p.read}; not fetched: ${p.notFetched ?? 0}; attempted: ${p.attempted ?? p.read}`,
-        `healthy 2xx pages read: ${p.read}; redirected 3xx: ${p.redirected ?? 0}; fetch-refused / blocked outcome (401/403/429, cause unconfirmed): ${p.blocked ?? 0}; confirmed HTTP error pages (404/410/5xx): ${p.broken}; unreachable (network/timeout): ${p.unreachable ?? 0}`,
-        `slow pages (over ${SLOW_MS / 1000} second to respond): ${p.slow}; average response ${p.averageResponseMs ?? 'unknown'} ms`,
-        `primary indexable pages evaluated for metadata: ${p.evaluatedForMetadata ?? p.read}; parse/render incomplete: ${p.parseOrRenderIncomplete ?? 0}`,
-        `thin pages (under ${THIN_WORDS} words): ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
-        `pages with no title: ${p.missingTitle}; no search description: ${p.missingDescription}; no main headline: ${p.missingHeadline}`,
-        `crawl-level non-indexable signals on readable pages: ${p.hiddenFromGoogle}; pages with structured data: ${p.withGoogleDetails}`,
-      ].join('\n')
+      `pages read: ${p.read}`,
+      `total URLs discovered: ${p.discovered ?? p.attempted ?? p.read}; not fetched: ${p.notFetched ?? 0}; attempted: ${p.attempted ?? p.read}`,
+      `healthy 2xx pages read: ${p.read}; redirected 3xx: ${p.redirected ?? 0}; fetch-refused / blocked outcome (401/403/429, cause unconfirmed): ${p.blocked ?? 0}; confirmed HTTP error pages (404/410/5xx): ${p.broken}; unreachable (network/timeout): ${p.unreachable ?? 0}`,
+      `slow pages (over ${SLOW_MS / 1000} second to respond): ${p.slow}; average response ${p.averageResponseMs ?? 'unknown'} ms`,
+      `primary indexable pages evaluated for metadata: ${p.evaluatedForMetadata ?? p.read}; parse/render incomplete: ${p.parseOrRenderIncomplete ?? 0}`,
+      `thin pages (under ${THIN_WORDS} words): ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
+      `pages with no title: ${p.missingTitle}; no search description: ${p.missingDescription}; no main headline: ${p.missingHeadline}`,
+      `crawl-level non-indexable signals on readable pages: ${p.hiddenFromGoogle}; pages with structured data: ${p.withGoogleDetails}`,
+    ].join('\n')
     : 'Page details not available.';
   const problems = f.problems.length
     ? f.problems
-        .map(
-          (x, i) =>
-            `${i + 1}. [rule_id=${x.issueType} · ${x.epistemicClass ?? 'OBSERVED'} · ${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. Evidence: ${x.evidence || 'not captured'}. e.g. ${x.exampleUrls.join(', ') || 'none'}`,
-        )
-        .join('\n')
+      .map(
+        (x, i) =>
+          `${i + 1}. [rule_id=${x.issueType} · ${x.epistemicClass ?? 'OBSERVED'} · ${x.severity}] ${x.title} (${x.pages} pages). Why: ${x.why}. What to do: ${x.action}. Evidence: ${x.evidence || 'not captured'}. e.g. ${x.exampleUrls.join(', ') || 'none'}`,
+      )
+      .join('\n')
     : 'No open problems.';
   const sev = Object.entries(f.problemsBySeverity)
     .map(([k, v]) => `${k.toLowerCase()} ${v}`)
@@ -971,19 +971,19 @@ export function buildAuditPrompt(f: AuditFacts): string {
 
   const scopeBlock = s
     ? [
-        `AUDIT SCOPE & LIMITATIONS`,
-        `- Crawl Run ID: ${s.crawlJobId ?? 'unknown'} | Timestamp: ${s.crawledAt ?? 'unknown'} | Status: ${s.crawlStatus ?? 'unknown'}`,
-        `- Crawler Identity: ${s.crawlerIdentity} (NOT verified Googlebot)`,
-        `- Render Mode: ${s.renderMode} (${s.renderedPages} JS-rendered pages)`,
-        `- Google Search Console: ${s.searchConsoleConnected ? 'CONNECTED' : 'NOT CONNECTED (Google indexing, rankings, and Googlebot crawl stats are UNMEASURED)'}`,
-        `- Google Analytics 4: ${s.analyticsConnected ? 'CONNECTED' : 'NOT CONNECTED (traffic, bounce rates, and conversions are UNMEASURED)'}`,
-        ...(f.businessProfile
-          ? [`- Detected Business Profile: ${f.businessProfile.businessType} (platform: ${f.businessProfile.platform}, confidence: ${f.businessProfile.confidence}) — tailor all advice strictly to this business model; never suggest retail cart/price Offer schema to quote-only B2B, SaaS, local-service, or portfolio sites.`]
-          : []),
-        ...(f.notApplicableChecks?.length
-          ? [`- Excluded as non-applicable for this business type: ${f.notApplicableChecks.map((n) => `${n.checkId} (${n.reason})`).join('; ')}`]
-          : []),
-      ].join('\n')
+      `AUDIT SCOPE & LIMITATIONS`,
+      `- Crawl Run ID: ${s.crawlJobId ?? 'unknown'} | Timestamp: ${s.crawledAt ?? 'unknown'} | Status: ${s.crawlStatus ?? 'unknown'}`,
+      `- Crawler Identity: ${s.crawlerIdentity} (NOT verified Googlebot)`,
+      `- Render Mode: ${s.renderMode} (${s.renderedPages} JS-rendered pages)`,
+      `- Google Search Console: ${s.searchConsoleConnected ? 'CONNECTED' : 'NOT CONNECTED (Google indexing, rankings, and Googlebot crawl stats are UNMEASURED)'}`,
+      `- Google Analytics 4: ${s.analyticsConnected ? 'CONNECTED' : 'NOT CONNECTED (traffic, bounce rates, and conversions are UNMEASURED)'}`,
+      ...(f.businessProfile
+        ? [`- Detected Business Profile: ${f.businessProfile.businessType} (platform: ${f.businessProfile.platform}, confidence: ${f.businessProfile.confidence}) — tailor all advice strictly to this business model; never suggest retail cart/price Offer schema to quote-only B2B, SaaS, local-service, or portfolio sites.`]
+        : []),
+      ...(f.notApplicableChecks?.length
+        ? [`- Excluded as non-applicable for this business type: ${f.notApplicableChecks.map((n) => `${n.checkId} (${n.reason})`).join('; ')}`]
+        : []),
+    ].join('\n')
     : '';
 
   const bizBlock = formatBusinessContextForPrompt(f.businessContext);
@@ -1270,6 +1270,10 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       const withGroundedClaims = withGroundedStock
         .replace(
           /\b(?:cut|reduce|save|increase|boost|improve)\s+(?:[a-z]+\s+){0,3}by\s+(?:up\s+to\s+)?\d+%/gi,
+          (claim) => `[CONFIRM: ${claim}]`,
+        )
+        .replace(
+          /\b\d+[- ]day\s+(?:handover|delivery|turnaround|launch|setup|guarantee)\b/gi,
           (claim) => `[CONFIRM: ${claim}]`,
         )
         .replace(/\b(award[- ]winning|farm[- ]fresh\b[^.]{0,50}?\bdirectly to your doorstep)\b/gi, (claim) => `[CONFIRM: ${claim}]`);

@@ -7,6 +7,7 @@ import { validateReport } from './report-linter';
 import { ISSUE_RULES_CONFIG, estimatePixelWidth, isUtilityOrParameterizedUrl, isDiscoveryParameterVariant, sameNormalizedCanonicalTarget } from '../../config/issueRules';
 import { isValidContentIdeaTarget } from '../content-ideas/content-ideas.service';
 import { renderAuditExecutivePdfHtml } from './audit-report-pdf';
+import { groundAuditAnalysis } from './audit-report.service';
 
 const fixtures = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../tests/fixtures/sites.json'), 'utf8'),
@@ -296,7 +297,7 @@ describe('Reigel Accuracy & Regression Suite (5 Test Sites + 5 Controls)', () =>
       inSitemap: true,
     });
     expect(findings.some((f) => f.id === 'CANONICAL_POINTS_ELSEWHERE')).toBe(false);
-    expect(findings.find((f) => f.id === 'CANONICAL_HOST_MISMATCH')?.severity).toBe('LOW');
+    expect(findings.some((f) => f.id === 'CANONICAL_HOST_MISMATCH')).toBe(false);
   });
 
   it('(n) MULTIPLE_TITLE_TAGS is MEDIUM when raw HTML has 1 and rendered DOM has 2; noindex on product is HIGH', () => {
@@ -399,5 +400,119 @@ describe('Reigel Accuracy & Regression Suite (5 Test Sites + 5 Controls)', () =>
     expect(html).not.toContain('79/100');
     expect(html).not.toContain('93/100');
     expect(html).toContain('Incomplete');
+  });
+
+  it('(q) schema coverage regression > 30pp fails validateReport unless siteChangedFlagged', () => {
+    const failRes = validateReport({
+      status: 'COMPLETE',
+      grade: 'B',
+      previousSchemaCoveragePct: 100,
+      currentSchemaCoveragePct: 0,
+    });
+    expect(failRes.passed).toBe(false);
+    expect(failRes.violations.some((v) => v.checkId === 'SCHEMA_COVERAGE_REGRESSION')).toBe(true);
+
+    const okRes = validateReport({
+      status: 'COMPLETE',
+      grade: 'B',
+      previousSchemaCoveragePct: 100,
+      currentSchemaCoveragePct: 0,
+      siteChangedFlagged: true,
+    });
+    expect(okRes.passed).toBe(true);
+  });
+
+  it('(r) non-indexable pages without stored reasons fail validateReport', () => {
+    const lint = validateReport({
+      status: 'COMPLETE',
+      grade: 'C',
+      reconciliation: {
+        attempted: 36,
+        successful: 36,
+        redirected: 0,
+        blocked: 0,
+        errored: 0,
+        unreachable: 0,
+        indexable: 2,
+        nonIndexable: 34,
+        indexabilityUnknown: 0,
+      },
+      nonIndexableReasonsRecorded: 0,
+    });
+    expect(lint.passed).toBe(false);
+    expect(lint.violations.some((v) => v.checkId === 'NON_INDEXABLE_WITHOUT_REASON')).toBe(true);
+  });
+
+  it('(s) utility pages (/cart, /app/account) never emit HIGH findings for conflicting canonicals or noindex', () => {
+    const findings = evaluatePage({
+      url: 'https://milquufresh.in/cart',
+      fetch: {
+        url: 'https://milquufresh.in/cart',
+        finalUrl: 'https://milquufresh.in/cart',
+        statusCode: 200,
+        statusChain: [],
+        headers: {},
+        rawHtml: '<html></html>',
+        html: '<html></html>',
+        jsRequired: false,
+        escalationReasons: [],
+        blockedSuspected: false,
+        totalMs: 100,
+        tier: 'static',
+      },
+      extracted: {
+        title: 'Cart',
+        titleLength: 4,
+        metaDescription: 'Cart',
+        metaDescriptionLength: 4,
+        metaRobots: 'noindex, nofollow',
+        canonicalUrl: 'https://milquufresh.in/cart',
+        canonicalUrls: ['https://milquufresh.in/cart', 'https://milquufresh.in/checkout'],
+        headings: [],
+        h1: [],
+        h2: [],
+        h3: [],
+        wordCount: 10,
+        bodyWordCount: 20,
+        internalLinks: [],
+        externalLinks: [],
+        paginationUrls: [],
+        structuredDataUrls: [],
+        images: [],
+        jsonLd: [],
+        microdataTypes: [],
+        hreflang: [],
+        openGraph: {},
+        twitterCard: {},
+        mainText: 'Cart',
+      },
+      indexability: { indexability: 'NOT_INDEXABLE', reasons: [{ code: 'META_ROBOTS_NOINDEX', evidence: 'noindex' }] },
+      isHomepage: false,
+      inSitemap: false,
+    });
+    expect(findings.some((f) => ['HIGH', 'CRITICAL'].includes(f.severity))).toBe(false);
+  });
+
+  it('(t) unverified process claim like "27-day handover" is tagged [CONFIRM: ...] by groundAuditAnalysis', () => {
+    const grounded = groundAuditAnalysis(
+      {
+        summary: 'We guarantee a 27-day handover for every project.',
+        scoreExplained: '',
+        fixes: [],
+        quickWins: [],
+        whatIsGood: [],
+        plan: [],
+        dataGaps: [],
+      },
+      {
+        site: { name: 'Brand Kettle', domain: 'brandkettle.co.in', crawledAt: '2026-12-10T00:00:00Z', healthScore: 80 },
+        scope: { crawlJobId: 'j1', crawledAt: '2026-12-10T00:00:00Z', crawlStatus: 'COMPLETED', crawlerIdentity: 'Reigel', userAgent: 'Reigel', isVerifiedGooglebot: false, renderMode: 'hybrid', renderedPages: 0, excludedUrlClasses: [], searchConsoleConnected: false, analyticsConnected: false },
+        pages: null,
+        problemsBySeverity: {},
+        problems: [],
+        moreProblems: 0,
+      },
+    );
+    expect(grounded.summary).toContain('[CONFIRM: 27-day handover]');
   });
 });
