@@ -1415,6 +1415,34 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
         affectedUrls: relatedProblem.fullUrls ?? relatedProblem.exampleUrls,
       };
     }
+    if (relatedProblem?.issueType === 'ORPHAN_PAGE') {
+      return {
+        ...fix,
+        issueType: relatedProblem.issueType,
+        epistemicClass: 'RECOMMENDED',
+        whatIsWrong: `Observed: ${relatedProblem.pages.toLocaleString()} URLs had no incoming internal HTML link in the pages checked. This run discovered URLs through its crawl sources; this finding alone does not establish that people or search engines cannot access them.`,
+        whyItMatters: 'Review whether each page should be linked from relevant navigation or content. Search visibility and visitor impact were not measured by this link check.',
+        steps: [
+          'Review the listed pages and confirm which ones are useful to visitors.',
+          'Add relevant internal links to useful public pages where they fit the site structure.',
+          'Keep utility or private pages out of navigation when that is intentional; re-crawl after changes.',
+        ],
+        affectedUrls: relatedProblem.fullUrls ?? relatedProblem.exampleUrls,
+      };
+    }
+    if (relatedProblem && ['LONG_TITLE', 'SHORT_TITLE', 'LONG_META_DESCRIPTION', 'SHORT_META_DESCRIPTION'].includes(relatedProblem.issueType)) {
+      const field = relatedProblem.issueType.includes('TITLE') ? 'title' : 'search description';
+      const length = relatedProblem.issueType.startsWith('LONG') ? 'longer' : 'shorter';
+      return {
+        ...fix,
+        issueType: relatedProblem.issueType,
+        epistemicClass: 'RECOMMENDED',
+        whatIsWrong: `Observed: ${relatedProblem.pages.toLocaleString()} ${field === 'title' ? 'pages have titles' : 'pages have search descriptions'} ${length} than the audit guideline. This crawl did not measure how a search engine displayed them or any click impact.`,
+        whyItMatters: 'Review each page for clarity and accuracy. Length by itself does not establish a search display or ranking problem.',
+        steps: [`Review the ${field} on each listed page for clear, accurate wording.`, 'Change it only when a more useful version can be written from verified page facts.', 'Check the rendered page after publishing; use Search Console to assess search display and clicks.'],
+        affectedUrls: relatedProblem.fullUrls ?? relatedProblem.exampleUrls,
+      };
+    }
     if (relatedProblem?.issueType === 'ROBOTS_TXT_BLOCKED' && !relatedProblem.evidence && !utilityUrl) {
       return {
         ...fix,
@@ -1612,6 +1640,17 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     return value;
   };
 
+  const providerEmailUrl = facts.problems.find((p) => p.issueType === 'BROKEN_LINK_4XX')
+    ? (facts.problems.find((p) => p.issueType === 'BROKEN_LINK_4XX')!.fullUrls ?? []).find((url) =>
+        /\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(url.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]),
+      )
+    : undefined;
+  const quickWins = analysis.quickWins.map((win) =>
+    providerEmailUrl && /(?:remove|update|fix).{0,60}(?:broken|email|link)|(?:broken|email) link.{0,60}(?:remove|update|fix)/i.test(win)
+      ? `Test the provider-generated email link ${providerEmailUrl} in a normal browser before changing it; the crawler's 404 does not confirm what visitors see.`
+      : win,
+  );
+
   return scrubUnsupportedPrices({
     ...analysis,
     summary,
@@ -1620,6 +1659,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
       : 'AI_SYNTHESIS',
     scoreExplained,
     fixes,
+    quickWins,
     whatIsGood,
     dataGaps,
   }) as AuditAnalysis;

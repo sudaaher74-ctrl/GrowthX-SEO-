@@ -564,6 +564,14 @@ describe('groundAuditAnalysis', () => {
     expect(ISSUE_COPY.SHORT_META_DESCRIPTION.title).not.toMatch(/sell the click/i);
   });
 
+  it('uses observational copy for URL hygiene, noindex, and crawler 4xx findings', () => {
+    expect(ISSUE_COPY.URL_STRUCTURE_ISSUE.cost).toMatch(/did not measure.*click impact/i);
+    expect(ISSUE_COPY.NOINDEX_DETECTED.cost).toMatch(/depends on whether each URL is intended/i);
+    expect(ISSUE_COPY.BROKEN_LINK_4XX.cost).toMatch(/visitor impact depends on the exact link/i);
+    expect(ISSUE_COPY.URL_STRUCTURE_ISSUE.cost).not.toMatch(/get fewer clicks/i);
+    expect(ISSUE_COPY.BROKEN_LINK_4XX.cost).not.toMatch(/Google reads broken links/i);
+  });
+
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {
     const result = groundAuditAnalysis(
       {

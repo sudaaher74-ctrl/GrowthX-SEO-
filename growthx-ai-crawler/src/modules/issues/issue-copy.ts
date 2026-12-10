@@ -145,15 +145,15 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
   },
   NOINDEX_DETECTED: {
     title: '{n} pages are telling Google not to show them at all',
-    cost: 'These pages cannot appear in search results, no matter how good they are. Often left over from a site build',
+    cost: 'The crawl observed a page-level noindex signal. Whether that is a problem depends on whether each URL is intended to appear in search.',
     action:
-      "These pages tell Google to hide them. If they should appear in Google, switch off the \"hide from search engines\" setting on each page, or ask your web developer. Some pages are hidden on purpose, so check first",
+      'Check the purpose of each listed URL and confirm the rendered noindex signal. Keep private or utility pages excluded; change a public page only if it is intended to appear in search.',
     fixClass: FIX_CLASS.NOINDEX_DETECTED ?? 'APPROVAL',
     technical: 'Robots meta tag or X-Robots-Tag header contains noindex directive.',
   },
   NOFOLLOW_META_DETECTED: {
     title: '{n} pages tell Google not to follow any of their links',
-    cost: 'Links on these pages cannot pass ranking strength or help Google discover other pages on your site',
+    cost: 'The crawl observed a page-level nofollow signal. Its effect on search discovery or rankings was not measured.',
     action:
       'Check whether this page should hide its links from search engines. On public pages, turn off the "do not follow links" setting in your page builder or ask your web developer to allow following links',
     fixClass: FIX_CLASS.NOFOLLOW_META_DETECTED ?? 'APPROVAL',
@@ -214,7 +214,7 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
   },
   BROKEN_LINK_4XX: {
     title: "{n} links on your site lead to pages that don't exist",
-    cost: 'Visitors hit a dead end and leave. Google reads broken links as a sign the site is unmaintained',
+    cost: 'The crawler received an HTTP error while checking a linked address. Visitor impact depends on the exact link and whether it works in a normal browser.',
     action:
       "Open each page listed, find the link that leads nowhere, and point it at the right page or remove it. You can do this yourself in your page editor",
     fixClass: FIX_CLASS.BROKEN_LINK_4XX ?? 'APPROVAL',
@@ -301,10 +301,10 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     technical: 'Main body copy is below the template-relative word baseline (advisory).',
   },
   URL_STRUCTURE_ISSUE: {
-    title: '{n} page addresses are hard for people and Google to read',
-    cost: 'Addresses full of codes and numbers get fewer clicks than readable ones and say nothing about the page',
+    title: '{n} page addresses differ from the audit guideline',
+    cost: 'This address uses a format that differs from the audit guideline. The crawl did not measure search display or click impact.',
     action:
-      "Ask your web developer to use short, readable page addresses that describe each page's actual topic and set up redirects from the old ones so nothing breaks",
+      'Review whether each address is clear and consistent with the site. Change it only when there is a concrete reason, and preserve the old address with a redirect if you do.',
     fixClass: FIX_CLASS.URL_STRUCTURE_ISSUE ?? 'APPROVAL',
     technical: 'URL contains excessive query parameters, uppercase characters, or non-descriptive numeric tokens.',
   },
