@@ -1202,7 +1202,9 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
   const sanitizeConnectedIntegrationClaims = (text: string): string => {
     const scope = facts.scope;
     if (!scope) return text;
-    const sentences = text.split(/(?<=[.!?])\s+/);
+    // Split at semicolons too: factual summaries can put GSC and GA4 states in
+    // adjacent clauses, and one integration's "not used" must not rewrite the other.
+    const sentences = text.split(/;\s+|(?<=[.!?])\s+/);
     return sentences.map((sentence) => {
       if (
         scope.analyticsConnected &&

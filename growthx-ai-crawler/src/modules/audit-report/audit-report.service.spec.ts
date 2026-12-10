@@ -363,6 +363,7 @@ describe('groundAuditAnalysis', () => {
 
     expect(result.summary).toContain('79 high');
     expect(result.summary).toContain('43 URLs: 41 attempted, 41 read');
+    expect(result.summary).toContain('Search Console was DATA_AVAILABLE and its organic clicks informed priority');
     expect(result.summary).not.toContain('258');
     expect(result.scoreExplained).toContain('41 scored pages out of 41 attempted');
     expect(result.scoreExplained).not.toContain('20/100');
