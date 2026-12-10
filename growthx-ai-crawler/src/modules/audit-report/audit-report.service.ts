@@ -1202,22 +1202,33 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
   const sanitizeConnectedIntegrationClaims = (text: string): string => {
     const scope = facts.scope;
     if (!scope) return text;
-    // Split at semicolons too: factual summaries can put GSC and GA4 states in
-    // adjacent clauses, and one integration's "not used" must not rewrite the other.
-    const sentences = text.split(/;\s+|(?<=[.!?])\s+/);
+    const gscDisclosure = scope.searchConsoleDataUsed
+      ? `Search Console was ${scope.searchConsoleState ?? 'connected'} and its organic clicks informed priority`
+      : `Search Console was ${scope.searchConsoleState ?? 'connected'} but its data was not used in this audit report`;
+    const analyticsDisclosure = scope.analyticsDataUsed
+      ? `Google Analytics 4 was ${scope.analyticsState ?? 'connected'} and its data was used in this audit report`
+      : 'Google Analytics 4 is connected, but its data was not used in this audit report; traffic and conversions were not measured here';
+    const combinedDisclosure = `${gscDisclosure}; ${analyticsDisclosure}.`;
+    const contradiction = /not connected|not integrated|no access|did not have access|unavailable|not measured|not analyzed|not used|no visitor behavior|no clicks|no impressions/i;
+    const sentences = text.split(/(?<=[.!?])\s+/);
     return sentences.map((sentence) => {
+      const mentionsSearchConsole = /search console/i.test(sentence);
+      const mentionsAnalytics = /(?:google\s+analytics|\bga4\b|\banalytics\b)/i.test(sentence);
+      if (scope.searchConsoleConnected && scope.analyticsConnected && mentionsSearchConsole && mentionsAnalytics && contradiction.test(sentence)) {
+        return combinedDisclosure;
+      }
       if (
         scope.analyticsConnected &&
         !scope.analyticsDataUsed &&
-        /(?:google\s+analytics|\bga4\b|\banalytics\b)/i.test(sentence) &&
-        /not connected|not integrated|no access|did not have access|unavailable|not measured|not used|no visitor behavior/i.test(sentence)
+        mentionsAnalytics &&
+        contradiction.test(sentence)
       ) {
         return 'Google Analytics 4 is connected, but its data was not used in this audit report; traffic and conversions were not measured here.';
       }
       if (
         scope.searchConsoleConnected &&
-        /search console/i.test(sentence) &&
-        /not connected|not integrated|no access|did not have access|unavailable|not measured|no clicks|no impressions/i.test(sentence)
+        mentionsSearchConsole &&
+        contradiction.test(sentence)
       ) {
         return scope.searchConsoleDataUsed
           ? 'Search Console clicks informed finding priority; this report does not verify Google-selected indexing or Googlebot access.'
