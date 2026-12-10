@@ -26,7 +26,6 @@ export default function robots(): MetadataRoute.Robots {
         "/integrations",
         "/tokens",
         "/admin",
-        "/clients",
         "/analyze",
         "/help",
         "/auth",
