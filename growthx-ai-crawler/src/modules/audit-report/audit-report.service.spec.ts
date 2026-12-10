@@ -323,7 +323,12 @@ describe('groundAuditAnalysis', () => {
       {
         summary: 'The crawler identified 258 urgent or high-priority issues.',
         scoreExplained: 'The score is 20/100 based on 12 pages.',
-        fixes: [], quickWins: [], whatIsGood: [], plan: [], dataGaps: [],
+        fixes: [], quickWins: [],
+        whatIsGood: [
+          'We did not have access to Google Analytics data to measure visitor behavior.',
+          'Google Search Console data (no clicks/impressions measured).',
+        ],
+        plan: [], dataGaps: [],
       },
       {
         site: { name: 'MilQuuFresh', domain: 'milquufresh.in', crawledAt: '2026-12-10T10:00:00.000Z', crawlJobId: '0acea482-run', healthScore: 51, healthScoreStatus: 'SCORED' },
@@ -363,6 +368,10 @@ describe('groundAuditAnalysis', () => {
     expect(result.scoreExplained).not.toContain('20/100');
     expect(result.dataGaps.join(' ')).not.toMatch(/Google Analytics 4 is not connected/i);
     expect(result.dataGaps.join(' ')).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
+    expect(result.whatIsGood?.join(' ')).not.toMatch(/did not have access to Google Analytics/i);
+    expect(result.whatIsGood?.join(' ')).toMatch(/Google Analytics 4 is connected, but its data was not used/i);
+    expect(result.whatIsGood?.join(' ')).not.toMatch(/Google Search Console data \(no clicks\/impressions measured\)/i);
+    expect(result.whatIsGood?.join(' ')).toMatch(/Search Console clicks informed finding priority/i);
   });
 
   it('strips Googlebot-whitelist and confirmed-firewall claims when Search Console is not connected, and overrides scoreExplained when score is suppressed', () => {

@@ -1199,6 +1199,32 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     return text;
   };
 
+  const sanitizeConnectedIntegrationClaims = (text: string): string => {
+    const scope = facts.scope;
+    if (!scope) return text;
+    const sentences = text.split(/(?<=[.!?])\s+/);
+    return sentences.map((sentence) => {
+      if (
+        scope.analyticsConnected &&
+        !scope.analyticsDataUsed &&
+        /(?:google\s+analytics|\bga4\b|\banalytics\b)/i.test(sentence) &&
+        /not connected|not integrated|no access|did not have access|unavailable|not measured|not used|no visitor behavior/i.test(sentence)
+      ) {
+        return 'Google Analytics 4 is connected, but its data was not used in this audit report; traffic and conversions were not measured here.';
+      }
+      if (
+        scope.searchConsoleConnected &&
+        /search console/i.test(sentence) &&
+        /not connected|not integrated|no access|did not have access|unavailable|not measured|no clicks|no impressions/i.test(sentence)
+      ) {
+        return scope.searchConsoleDataUsed
+          ? 'Search Console clicks informed finding priority; this report does not verify Google-selected indexing or Googlebot access.'
+          : 'Search Console is connected, but its data was not used in this audit report.';
+      }
+      return sentence;
+    }).join(' ');
+  };
+
   const soundsLikeSitewideInvisibility =
     /\bmost of (?:your )?(?:website|site)\b.{0,100}\b(invisible|blocked|hidden|confusing)\b|\b(?:website|site)\b.{0,80}\bmostly invisible\b/i.test(
       analysis.summary,
@@ -1374,7 +1400,7 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
   const expansionAreas = facts.businessContext?.missingAreas ?? [];
   const scrubUnsupportedPrices = (value: unknown): unknown => {
     if (typeof value === 'string') {
-      const safeGooglebot = sanitizeGooglebotBlockClaim(value);
+      const safeGooglebot = sanitizeConnectedIntegrationClaims(sanitizeGooglebotBlockClaim(value));
       const groundedText = safeGooglebot
         .replace(/(?:₹|\$|€|£|\b(?:INR|USD|EUR|GBP)\s*)\s*[\d,]+(?:\.\d{1,2})?/gi, (price) => {
           const normalizedPrice = price.replace(/\s+/g, '').toLocaleLowerCase();
