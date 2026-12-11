@@ -213,6 +213,7 @@ export default function MonthlyReport() {
     .sort()
     .at(-1);
 
+  const [selectedFixCategory, setSelectedFixCategory] = useState<string>("ALL");
   const reportMonth = selectedMonth ?? latestAnalyticsMonth ?? new Date().toISOString().slice(0, 7);
   const monthlySnapshot = useQuery({
     queryKey: ["monthly-report-snapshot", projectId, reportMonth],
@@ -1993,8 +1994,48 @@ export default function MonthlyReport() {
                             </div>
                           )}
                         </div>
-                        <div className="grid gap-2 max-h-[520px] overflow-y-auto pr-1">
-                          {beforeAfterAudit.verifiedExternalFixes.map((fix, idx) => {
+                        {(() => {
+                          const counts = new Map<string, number>();
+                          for (const f of beforeAfterAudit.verifiedExternalFixes) {
+                            const key = f.issueType || "OTHER";
+                            counts.set(key, (counts.get(key) ?? 0) + 1);
+                          }
+                          const categories = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+                          const filtered =
+                            selectedFixCategory === "ALL"
+                              ? beforeAfterAudit.verifiedExternalFixes
+                              : beforeAfterAudit.verifiedExternalFixes.filter((f) => (f.issueType || "OTHER") === selectedFixCategory);
+                          return (
+                            <>
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedFixCategory("ALL")}
+                                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
+                                    selectedFixCategory === "ALL"
+                                      ? "bg-brand-950 text-white border-brand-950"
+                                      : "bg-surface-1 text-brand-700 border-brand-200 hover:bg-surface-2"
+                                  }`}
+                                >
+                                  All ({beforeAfterAudit.verifiedExternalFixes.length})
+                                </button>
+                                {categories.map(([cat, count]) => (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    onClick={() => setSelectedFixCategory(cat)}
+                                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
+                                      selectedFixCategory === cat
+                                        ? "bg-brand-950 text-white border-brand-950"
+                                        : "bg-surface-1 text-brand-700 border-brand-200 hover:bg-surface-2"
+                                    }`}
+                                  >
+                                    {cat.replace(/_/g, " ")} ({count})
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="grid gap-2 max-h-[520px] overflow-y-auto pr-1">
+                                {filtered.map((fix, idx) => {
                             const sameText = Boolean(fix.beforeValue && fix.afterValue && fix.beforeValue === fix.afterValue);
                             const beforeLabel = sameText
                               ? `${fix.issueType.replace(/_/g, " ")} on "${fix.beforeValue}"`
@@ -2030,7 +2071,10 @@ export default function MonthlyReport() {
                             </div>
                             );
                           })}
-                        </div>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     )}
 
