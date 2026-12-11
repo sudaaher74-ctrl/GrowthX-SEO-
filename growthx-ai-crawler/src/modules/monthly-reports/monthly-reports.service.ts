@@ -470,7 +470,7 @@ export class MonthlyReportsService {
             .findFirst({
               where: { websiteId, status: 'COMPLETED', pagesCrawled: { gt: 0 }, finishedAt: { lt: monthEnd } },
               orderBy: [{ finishedAt: 'desc' }, { createdAt: 'desc' }],
-              select: { healthScore: true, pagesCrawled: true, finishedAt: true },
+              select: { id: true, healthScore: true, pagesCrawled: true, finishedAt: true },
             })
             .catch(() => null)
         : Promise.resolve(null),
@@ -597,6 +597,38 @@ export class MonthlyReportsService {
       workCompleted.push(`${rollbacks.length} change${rollbacks.length === 1 ? '' : 's'} safely rolled back via 1-click rollback.`);
     }
 
+    const resolvedUrls = [...new Set(resolvedExternalFixes.map((f) => f.affectedUrl).filter((u): u is string => Boolean(u)))];
+    const [beforePages, afterPages] =
+      resolvedUrls.length > 0 && firstCrawlInMonth?.id && latestCrawl?.id && this.prisma.page?.findMany
+        ? await Promise.all([
+            this.prisma.page
+              .findMany({
+                where: { crawlJobId: firstCrawlInMonth.id, url: { in: resolvedUrls } },
+                select: { url: true, title: true, metaDescription: true, h1: true, wordCount: true, robotsMeta: true, canonicalUrl: true },
+              })
+              .catch(() => [] as any[]),
+            this.prisma.page
+              .findMany({
+                where: { crawlJobId: latestCrawl.id, url: { in: resolvedUrls } },
+                select: { url: true, title: true, metaDescription: true, h1: true, wordCount: true, robotsMeta: true, canonicalUrl: true },
+              })
+              .catch(() => [] as any[]),
+          ])
+        : [[], []];
+    const beforeByUrl = new Map((beforePages as any[]).map((p) => [p.url, p]));
+    const afterByUrl = new Map((afterPages as any[]).map((p) => [p.url, p]));
+    const extractFieldValue = (issueType: string, page: any): string | null => {
+      if (!page) return null;
+      const t = issueType.toUpperCase();
+      if (/TITLE/.test(t)) return page.title ? String(page.title) : null;
+      if (/META_DESCRIPTION|DESCRIPTION/.test(t)) return page.metaDescription ? String(page.metaDescription) : null;
+      if (/H1/.test(t)) return Array.isArray(page.h1) && page.h1.length > 0 ? String(page.h1[0]) : null;
+      if (/THIN_CONTENT|WORD_COUNT/.test(t)) return typeof page.wordCount === 'number' ? `${page.wordCount} words` : null;
+      if (/NOINDEX|NOFOLLOW|ROBOTS/.test(t)) return page.robotsMeta ? String(page.robotsMeta) : 'index, follow';
+      if (/CANONICAL/.test(t)) return page.canonicalUrl ? String(page.canonicalUrl) : null;
+      return null;
+    };
+
     const compData = (compReport?.report ?? null) as Record<string, any> | null;
 
     const serviceAreas: string[] = [];
@@ -627,6 +659,8 @@ export class MonthlyReportsService {
           affectedUrl: f.affectedUrl,
           verifiedAt: f.updatedAt.toISOString(),
           source: 'Website change observed & verified on re-crawl (external fix)',
+          beforeValue: f.affectedUrl ? extractFieldValue(f.issueType, beforeByUrl.get(f.affectedUrl)) : null,
+          afterValue: f.affectedUrl ? extractFieldValue(f.issueType, afterByUrl.get(f.affectedUrl)) : null,
         })),
       },
       whiteLabel: this.buildWhiteLabel(project.organization),

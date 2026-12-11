@@ -30,6 +30,8 @@ export interface MonthlyReportPayload {
       affectedUrl: string | null;
       verifiedAt: string;
       source: string;
+      beforeValue?: string | null;
+      afterValue?: string | null;
     }>;
   };
   whiteLabel: WhiteLabelMeta;

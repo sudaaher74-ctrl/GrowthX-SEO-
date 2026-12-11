@@ -225,7 +225,15 @@ export default function MonthlyReport() {
         startHealthScore: number | null;
         endHealthScore: number | null;
         verifiedExternalFixesCount: number;
-        verifiedExternalFixes: Array<{ issueType: string; title: string; affectedUrl: string; resolvedAt: string }>;
+        verifiedExternalFixes: Array<{
+          issueType: string;
+          title?: string;
+          affectedUrl: string;
+          resolvedAt?: string;
+          verifiedAt?: string;
+          beforeValue?: string | null;
+          afterValue?: string | null;
+        }>;
       }
     | undefined;
 
@@ -1993,10 +2001,10 @@ export default function MonthlyReport() {
                             >
                               <div className="min-w-0">
                                 <span className="inline-block rounded bg-error-50 px-1.5 py-0.5 text-[10px] font-semibold text-error-700">
-                                  Before
+                                  Before · {fix.title || fix.issueType.replace(/_/g, " ")}
                                 </span>
-                                <p className="mt-1 font-semibold text-brand-900 truncate">
-                                  {fix.title || fix.issueType.replace(/_/g, " ")}
+                                <p className="mt-1 font-semibold text-brand-900 truncate" title={fix.beforeValue || undefined}>
+                                  {fix.beforeValue || fix.issueType.replace(/_/g, " ")}
                                 </p>
                                 <p className="text-[11px] text-brand-500 truncate">{fix.affectedUrl}</p>
                               </div>
@@ -2004,11 +2012,11 @@ export default function MonthlyReport() {
                                 <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">
                                   After · Verified Fixed
                                 </span>
-                                <p className="mt-1 font-semibold text-success-800">
-                                  Resolved on re-crawl
+                                <p className="mt-1 font-semibold text-success-800 truncate" title={fix.afterValue || undefined}>
+                                  {fix.afterValue || "Resolved on re-crawl"}
                                 </p>
                                 <p className="text-[11px] text-brand-500 truncate">
-                                  {fix.resolvedAt ? new Date(fix.resolvedAt).toLocaleDateString() : "Latest audit"}
+                                  {(fix.verifiedAt || fix.resolvedAt) ? new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString() : "Latest audit"}
                                 </p>
                               </div>
                             </div>
