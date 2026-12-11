@@ -2081,6 +2081,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     // (sitemap errors, domain blocks, etc.) are omitted from totalFindings,
     // uniqueIssuesCount, and the persisted healthScore.
     await this.recorder.persistSiteFindings(jobId, job.websiteId);
+    await this.issueEngine.reconcileTemplateContent(jobId, job.websiteId);
 
     // 1. Retrieve crawled pages, issues, and performance records to calculate
     // the single authoritative health score and diagnostics.

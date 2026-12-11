@@ -681,7 +681,7 @@ export class AuditReportService {
           parseOrRenderIncomplete: parseIncomplete,
           slow: ok.filter((p) => p.responseTimeMs > SLOW_MS).length,
           averageResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
-          thin: metadataEligible.filter((p) => p.wordCount > 0 && p.wordCount < THIN_WORDS).length,
+          thin: issuesForSummary.filter(issue => issue.issueType === 'THIN_CONTENT').length,
           medianWords: median(ok.map((p) => p.wordCount)),
           missingTitle: metadataEligible.filter((p) => !(p.title ?? '').trim()).length,
           missingDescription: metadataEligible.filter((p) => !(p.metaDescription ?? '').trim()).length,
@@ -1211,7 +1211,7 @@ export function buildAuditPrompt(f: AuditFacts): string {
       `healthy 2xx pages read: ${p.read}; redirected 3xx: ${p.redirected ?? 0}; fetch-refused / blocked outcome (401/403/429, cause unconfirmed): ${p.blocked ?? 0}; confirmed HTTP error pages (404/410/5xx): ${p.broken}; unreachable (network/timeout): ${p.unreachable ?? 0}`,
       `slow pages (over ${SLOW_MS / 1000} second to respond): ${p.slow}; average response ${p.averageResponseMs ?? 'unknown'} ms`,
       `primary indexable pages evaluated for metadata: ${p.evaluatedForMetadata ?? p.read}; parse/render incomplete: ${p.parseOrRenderIncomplete ?? 0}`,
-      `thin pages (under ${THIN_WORDS} words): ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
+      `pages lighter than similar templates on this site: ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
       `pages with no title: ${p.missingTitle}; no search description: ${p.missingDescription}; no main headline: ${p.missingHeadline}`,
       `crawl-level non-indexable signals on readable pages: ${p.hiddenFromGoogle}; pages with structured data: ${p.withGoogleDetails}`,
     ].join('\n')

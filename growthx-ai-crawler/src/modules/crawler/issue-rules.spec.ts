@@ -213,6 +213,7 @@ describe('page rules', () => {
       indexability: computeIndexability({ pageUrl: url, statusCode: 200, robotsTxtAllows: true }),
       isHomepage: true,
       inSitemap: true,
+      templateComparison: { medianWords: 400, cohortSize: 3 },
       duplicateCluster: { contentHash: 'abc', urls: [url, 'https://www.example.com/copy'] },
     });
     const without = evaluatePage({
@@ -222,6 +223,7 @@ describe('page rules', () => {
       indexability: computeIndexability({ pageUrl: url, statusCode: 200, robotsTxtAllows: true }),
       isHomepage: true,
       inSitemap: true,
+      templateComparison: { medianWords: 400, cohortSize: 3 },
     });
 
     expect(withCluster.map((f) => f.id)).not.toContain('THIN_CONTENT');

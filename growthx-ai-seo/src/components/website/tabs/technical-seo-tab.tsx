@@ -317,12 +317,11 @@ export function TechnicalSeoTab({
       });
     }
 
-    const healthyPages = pages.filter((p) => !isBlockedOutcome(p.statusCode, p.blockedSuspected) && p.statusCode >= 200 && p.statusCode < 300);
-    const thinCount = healthyPages.filter((p) => p.wordCount > 0 && p.wordCount < 250).length;
+    const thinCount = new Set(seoIssues.filter(issue => issue.issueType === "THIN_CONTENT").map(issue => issue.affectedUrl)).size;
     if (thinCount > 0) {
       opps.push({
         id: "thin",
-        title: `Expand thin content (${thinCount.toLocaleString()} readable pages under 250 words)`,
+        title: `Review light copy (${thinCount.toLocaleString()} pages compared with similar pages on this site)`,
         count: thinCount,
       });
     }

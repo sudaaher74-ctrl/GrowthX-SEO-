@@ -42,9 +42,10 @@ export interface PageRuleInput {
   inSitemap: boolean;
   /** URLs sharing this page's content fingerprint, if any. */
   duplicateCluster?: DuplicateCluster;
+  templateComparison?: { medianWords: number; cohortSize: number };
 }
 
-const THIN_CONTENT_WORDS = 250;
+
 
 /**
  * Rules for one page.
@@ -393,9 +394,9 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
 
   // Suppressed for a page in a duplicate cluster: the defect there is
   // duplication, reported once for the cluster, not thinness on each copy.
-  if (searchContent && extracted.wordCount < THIN_CONTENT_WORDS && !input.duplicateCluster) {
+  if (searchContent && input.templateComparison && input.templateComparison.cohortSize >= 3 && extracted.wordCount < input.templateComparison.medianWords / 2 && !input.duplicateCluster) {
     findings.push(content('THIN_CONTENT', 'LOW', 'LIKELY', url, {
-      description: `Page has ${extracted.wordCount} words of main content (below the ${THIN_CONTENT_WORDS}-word advisory baseline).`,
+      description: `Page has ${extracted.wordCount} words of main content (compared with a median of ${input.templateComparison!.medianWords} across ${input.templateComparison!.cohortSize} similar pages on this site).`,
       explanation: 'Google has no minimum word-count requirement, but pages with very light body copy relative to comparable templates may miss key buyer details.',
       impact: 'Visitors may leave if product specs, scope, pricing context, or answers are missing.',
       recommendation: 'Review against top-performing pages of the same template and add missing buyer-relevant details where needed.',

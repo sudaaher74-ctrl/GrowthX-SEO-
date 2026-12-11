@@ -72,7 +72,7 @@ describe('AuditReportService', () => {
     const { service } = setup({ generate: jest.fn() });
     const facts = await service.gatherFacts('p1');
     expect(facts.site).toMatchObject({ domain: 'milquufresh.in', healthScore: null, healthScoreStatus: 'INSUFFICIENT_DATA' });
-    expect(facts.pages).toMatchObject({ read: 3, broken: 1, slow: 1, thin: 1, missingTitle: 1, missingHeadline: 1, missingDescription: 1, hiddenFromGoogle: 1, withGoogleDetails: 1 });
+    expect(facts.pages).toMatchObject({ read: 3, broken: 1, slow: 1, thin: 0, missingTitle: 1, missingHeadline: 1, missingDescription: 1, hiddenFromGoogle: 1, withGoogleDetails: 1 });
     expect(facts.scope?.isVerifiedGooglebot).toBe(false);
     expect(facts.scope?.crawlerIdentity).toMatch(/Reigel Crawler.*NOT verified Googlebot/i);
     expect(facts.problems[0]).toMatchObject({ pages: 12, action: 'Write one or two sentences for each page' });

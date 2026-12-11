@@ -93,8 +93,8 @@ describe('IssueEngineService', () => {
     expect(missingTitle?.confidence).toBe('CONFIRMED');
 
     const thinContent = issues.find((i) => i.issueType === 'THIN_CONTENT');
-    expect(thinContent).toBeDefined();
-    expect(thinContent?.severity).toBe('MEDIUM');
+    // A single short page has no same-site cohort evidence yet.
+    expect(thinContent).toBeUndefined();
   });
 
   it('marks multiple H1s as LOW advisory rather than high or critical', async () => {
@@ -446,5 +446,23 @@ describe('IssueEngineService', () => {
     expect(canonTypes).not.toContain('MISSING_H1');
     expect(canonTypes).not.toContain('THIN_CONTENT');
     expect(canonTypes).toContain('CANONICAL_POINTS_ELSEWHERE');
+  });
+});
+
+describe('template content reconciliation', () => {
+  it('replaces only the selected crawl findings and stores cohort evidence', async () => {
+    const tx = { issue:{deleteMany:jest.fn().mockResolvedValue({count:2}),createMany:jest.fn().mockResolvedValue({count:1})} };
+    const prisma = {
+      page:{findMany:jest.fn().mockResolvedValue([40,400,500].map((wordCount,i)=>({id:`page-${i}`,url:`https://example.test/${i}`,pageType:'SERVICE',wordCount,statusCode:200,indexability:'INDEXABLE',blockedSuspected:false,fetchErrorKind:null})))},
+      website:{findUnique:jest.fn().mockResolvedValue({projectId:'project-a'})},
+      $transaction:jest.fn(async callback=>callback(tx)),
+    };
+    await new IssueEngineService(prisma as any).reconcileTemplateContent('crawl-a','website-a');
+    expect(prisma.page.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{crawlJobId:'crawl-a'}}));
+    expect(tx.issue.deleteMany).toHaveBeenCalledWith({where:{crawlJobId:'crawl-a',issueType:'THIN_CONTENT'}});
+    const data=tx.issue.createMany.mock.calls[0][0].data;
+    expect(data).toHaveLength(1);
+    expect(data[0]).toMatchObject({crawlJobId:'crawl-a',projectId:'project-a',pageId:'page-0',severity:'LOW',confidence:'LIKELY'});
+    expect(JSON.parse(data[0].evidence)).toMatchObject({medianWords:400,wordCount:40,cohortSize:3});
   });
 });
