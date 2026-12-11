@@ -74,3 +74,7 @@ Live verification confirmed running-score suppression. Hide the historical compa
 Propagate current-report score suppression into its crawl comparison and display the actual suppression reason, rather than claiming too few readable pages. Source review found the severity mismatch comes from assigning a group maximum severity to every occurrence while the Technical Health chart counts each stored finding severity. A shared severity definition remains required.
 
 Mixed-severity groups retain per-finding severity counts for headline totals and expose their split in the expanded report. Group badges identify the most severe member and are explicitly labelled as such. Regression: one Medium plus one Low remains one of each.
+
+Pending: preserve prior raw/rendered HTML on HTTP 304 reuse so navigation and rendering evidence survive unchanged-page crawls. Test the saved navigation evidence, rather than treating reused metadata as a newly analysed empty page.
+
+HTML reuse verification: clean backend build, 4 relevant Jest suites / 78 passing tests, and frontend data/design/typecheck/build all passed.
