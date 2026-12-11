@@ -68,3 +68,9 @@ Release verification: clean backend build passed; 3 Jest suites / 47 tests passe
 ### Pending comparison correction
 
 Live verification confirmed running-score suppression. Hide the historical comparison ribbon unless the current crawl is completed. Public website HTTP 200 confirmed after deployment.
+
+### Pending report consistency correction
+
+Propagate current-report score suppression into its crawl comparison and display the actual suppression reason, rather than claiming too few readable pages. Source review found the severity mismatch comes from assigning a group maximum severity to every occurrence while the Technical Health chart counts each stored finding severity. A shared severity definition remains required.
+
+Mixed-severity groups retain per-finding severity counts for headline totals and expose their split in the expanded report. Group badges identify the most severe member and are explicitly labelled as such. Regression: one Medium plus one Low remains one of each.

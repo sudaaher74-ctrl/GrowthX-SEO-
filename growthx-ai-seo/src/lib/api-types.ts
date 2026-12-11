@@ -3276,6 +3276,7 @@ export interface WebsiteAuditReport {
     scoredFindingOccurrences?: number;
     crawlAccessIssuesCount?: number;
     problems: Array<{
+      severityCounts?: Record<string, number>;
       title: string;
       severity: string;
       pages: number;

@@ -51,6 +51,7 @@ export const SLOW_MS = 1000;
 export type EpistemicClass = 'OBSERVED' | 'INFERRED' | 'RECOMMENDED' | 'ILLUSTRATIVE';
 
 export interface AuditProblem {
+  severityCounts?: Record<string, number>;
   /** Plain title with the page count in it, as the audit shows it. */
   title: string;
   severity: string;
@@ -440,6 +441,7 @@ export class AuditReportService {
       ? { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 }
       : { ...(counts.bySeverity as unknown as Record<string, number>) };
     let urlsByIssueType = new Map<string, string[]>();
+    const severityCountsByType = new Map<string, Record<string, number>>();
     let qd: Record<string, any> | null = null;
     let renderedPages = 0;
     let javascriptDomScanned = false;
@@ -556,6 +558,9 @@ export class AuditReportService {
               crawlAccessIssuesCount++;
             } else {
               const sev = (iss.severity || 'LOW').toUpperCase();
+              const split = severityCountsByType.get(type) ?? {};
+              split[sev] = (split[sev] ?? 0) + 1;
+              severityCountsByType.set(type, split);
               sevCounts[sev] = (sevCounts[sev] ?? 0) + 1;
             }
           }
@@ -797,6 +802,7 @@ export class AuditReportService {
             ? `${reconciliation.blocked.toLocaleString()} ${reconciliation.blocked === 1 ? 'page' : 'pages'} could not be fetched by our audit tool (cause unconfirmed)`
             : g.title,
         severity: g.severity,
+        severityCounts: severityCountsByType.get(upperType),
         pages: reconciledPages,
         findingOccurrences: g.findingOccurrences ?? g.affectedCount,
         uniqueAffectedUrls: upperType === 'FETCH_BLOCKED_SUSPECTED' && reconciliation && reconciliation.blocked > 0 ? reconciliation.blocked : mergedFullUrls.length || reconciledPages,
@@ -840,6 +846,7 @@ export class AuditReportService {
           ...p,
           title: gate.titleOverride ?? p.title,
           severity: gate.severity,
+          severityCounts: gate.severity === p.severity ? p.severityCounts : { [gate.severity]: p.findingOccurrences ?? p.pages },
           severityRationale: severityRationaleFor(gate.severity, p.issueType),
           why: gate.whyOverride ?? p.why,
           action: gate.actionOverride ?? p.action,
@@ -885,8 +892,10 @@ export class AuditReportService {
     for (const p of problems) {
       const upperType = (p.issueType || '').toUpperCase();
       if (NON_SEO_CRAWL_OUTCOME_ISSUES.has(upperType)) continue;
-      const sev = (p.severity || 'LOW').toUpperCase();
-      reconciledProblemsBySeverity[sev] = (reconciledProblemsBySeverity[sev] ?? 0) + (p.findingOccurrences ?? p.pages ?? 1);
+      const split = p.severityCounts ?? { [(p.severity || 'LOW').toUpperCase()]: p.findingOccurrences ?? p.pages ?? 1 };
+      for (const [severity, count] of Object.entries(split)) {
+        reconciledProblemsBySeverity[severity] = (reconciledProblemsBySeverity[severity] ?? 0) + count;
+      }
     }
 
     const listedProblems = problems.slice(0, GROUPS_KEPT);
@@ -953,6 +962,9 @@ export class AuditReportService {
         return null;
       });
       facts.crawlComparison = comparison?.currentCrawlId === selectedCrawlJobId ? comparison : null;
+      if (facts.crawlComparison?.comparison && facts.health?.status === 'INSUFFICIENT_DATA') {
+        facts.crawlComparison.comparison.current.healthScore = null;
+      }
     }
     const base = { generatedAt: new Date().toISOString(), facts };
     let report: WebsiteAuditReport;

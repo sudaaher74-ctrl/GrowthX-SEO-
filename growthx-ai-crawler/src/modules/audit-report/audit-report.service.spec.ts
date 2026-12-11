@@ -47,10 +47,27 @@ function setup(router: { generate: jest.Mock }, crawledAt: string | null = '2026
       ],
     }),
   };
-  return { service: new AuditReportService(prisma as any, counts as any, groups as any, router as any), prisma };
+  return { service: new AuditReportService(prisma as any, counts as any, groups as any, router as any), prisma, groups };
 }
 
 describe('AuditReportService', () => {
+  it('preserves mixed member severities rather than escalating all group occurrences', async () => {
+    const { service, prisma, groups } = setup({ generate: jest.fn() });
+    (prisma as any).issue = { findMany: jest.fn().mockResolvedValue([
+      { issueType: 'LONG_TITLE', severity: 'MEDIUM', affectedUrl: 'https://example.test/a' },
+      { issueType: 'LONG_TITLE', severity: 'LOW', affectedUrl: 'https://example.test/b' },
+    ]) };
+    groups.groupsForProject.mockResolvedValue({ groups: [{
+      title: 'Long titles', severity: 'MEDIUM', affectedCount: 2,
+      summary: 'Measured title lengths', action: 'Review wording',
+      sampleUrls: ['https://example.test/a', 'https://example.test/b'], issueType: 'LONG_TITLE',
+    }] });
+    const facts = await service.gatherFacts('p1');
+    expect(facts.problemsBySeverity).toMatchObject({ MEDIUM: 1, LOW: 1 });
+    expect(facts.findingOccurrences).toBe(2);
+    expect(facts.problems[0].severityCounts).toEqual({ MEDIUM: 1, LOW: 1 });
+  });
+
   it('counts the page facts from the latest crawl', async () => {
     const { service } = setup({ generate: jest.fn() });
     const facts = await service.gatherFacts('p1');
