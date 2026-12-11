@@ -213,6 +213,22 @@ export default function MonthlyReport() {
     .sort()
     .at(-1);
 
+  const reportMonth = selectedMonth ?? latestAnalyticsMonth ?? new Date().toISOString().slice(0, 7);
+  const monthlySnapshot = useQuery({
+    queryKey: ["monthly-report-snapshot", projectId, reportMonth],
+    queryFn: () => api.monthlyReports.get(projectId!, reportMonth),
+    enabled: !!projectId && !!reportMonth,
+    retry: false,
+  });
+  const beforeAfterAudit = (monthlySnapshot.data as any)?.payload?.beforeAfterAudit as
+    | {
+        startHealthScore: number | null;
+        endHealthScore: number | null;
+        verifiedExternalFixesCount: number;
+        verifiedExternalFixes: Array<{ issueType: string; title: string; affectedUrl: string; resolvedAt: string }>;
+      }
+    | undefined;
+
   const month =
     selectedMonth ??
     (latestAnalyticsMonth && latestAnalyticsMonth < nowMonth()
@@ -1951,11 +1967,33 @@ export default function MonthlyReport() {
                       </div>
                     </div>
 
-                    {merged.length === 0 && live.length === 0 ? (
+                    {beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0 && (
+                      <div className="mt-4 rounded-xl border border-success-200 bg-success-50/40 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-brand-950">
+                            {beforeAfterAudit.verifiedExternalFixesCount} verified external fix(es) detected on re-crawl
+                          </p>
+                          {beforeAfterAudit.startHealthScore != null && beforeAfterAudit.endHealthScore != null && (
+                            <span className="rounded-full bg-surface-1 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700 border border-brand-200">
+                              Health Score: {beforeAfterAudit.startHealthScore} → {beforeAfterAudit.endHealthScore}
+                            </span>
+                          )}
+                        </div>
+                        <ul className="mt-2 space-y-1 text-xs text-brand-700">
+                          {beforeAfterAudit.verifiedExternalFixes.slice(0, 10).map((fix, idx) => (
+                            <li key={`${fix.issueType}-${fix.affectedUrl}-${idx}`} className="truncate">
+                              <span className="font-semibold text-brand-900">{fix.title}</span> — {fix.affectedUrl}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {merged.length === 0 && live.length === 0 && !(beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0) ? (
                       <div className="py-8 text-center text-xs text-brand-500">
                         No work found in the available history for this month.
                       </div>
-                    ) : (
+                    ) : merged.length === 0 && live.length === 0 ? null : (
                       <div className="mt-4 space-y-4">
                         {merged.map((run) => (
                           <div

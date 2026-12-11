@@ -50,13 +50,16 @@ function hasEvidenceForCheck(
 ): boolean {
   const type = issueType.toUpperCase();
   if (isMetadataCheck(type) && !metadataEligible) return false;
-  if (/MISSING_TITLE|DUPLICATE_TITLE/.test(type)) {
+  if (/MISSING_TITLE|DUPLICATE_TITLE|LONG_TITLE|SHORT_TITLE|REPEATED_BRAND_TITLE/.test(type)) {
     if (/DUPLICATE_TITLE/.test(type)) return duplicatePopulationComplete && !duplicateTitleUrls.has(normaliseUrl(page.url));
     return typeof page.title === 'string' && page.title.trim().length > 0;
   }
-  if (/MISSING_META_DESCRIPTION|DUPLICATE_META_DESCRIPTION|META_DESCRIPTION/.test(type)) {
+  if (/MISSING_META_DESCRIPTION|DUPLICATE_META_DESCRIPTION|META_DESCRIPTION|LONG_META_DESCRIPTION|SHORT_META_DESCRIPTION/.test(type)) {
     if (/DUPLICATE_META_DESCRIPTION/.test(type)) return duplicatePopulationComplete && !duplicateDescriptionUrls.has(normaliseUrl(page.url));
     return typeof page.metaDescription === 'string' && page.metaDescription.trim().length > 0;
+  }
+  if (/SCHEMA_PRODUCT_OFFERS|MISSING_SCHEMA/.test(type)) {
+    return Array.isArray(page.jsonLdTypes) ? page.jsonLdTypes.length > 0 : Boolean(page.structuredData);
   }
   if (/DUPLICATE_H1/.test(type)) {
     return Array.isArray(page.h1) && page.h1.length === 1;
