@@ -140,7 +140,21 @@ export class MonthlyReportsService {
     const row = await this.prisma.monthlyReportSnapshot.findUnique({
       where: { projectId_month: { projectId, month } },
     });
-    if (!row) return null;
+    if (!row) {
+      const payload = await this.captureServerPayload(organizationId, projectId, month);
+      return {
+        id: null,
+        projectId,
+        month,
+        isLocked: false,
+        lockedAt: null,
+        agencyNotes: '',
+        shareToken: null,
+        shareExpiresAt: null,
+        payload,
+        updatedAt: new Date().toISOString(),
+      };
+    }
 
     return {
       id: row.id,
