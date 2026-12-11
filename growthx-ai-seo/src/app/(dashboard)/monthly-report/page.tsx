@@ -1993,8 +1993,16 @@ export default function MonthlyReport() {
                             </div>
                           )}
                         </div>
-                        <div className="grid gap-2">
-                          {beforeAfterAudit.verifiedExternalFixes.slice(0, 10).map((fix, idx) => (
+                        <div className="grid gap-2 max-h-[520px] overflow-y-auto pr-1">
+                          {beforeAfterAudit.verifiedExternalFixes.map((fix, idx) => {
+                            const sameText = Boolean(fix.beforeValue && fix.afterValue && fix.beforeValue === fix.afterValue);
+                            const beforeLabel = sameText
+                              ? `${fix.issueType.replace(/_/g, " ")} on "${fix.beforeValue}"`
+                              : fix.beforeValue || fix.issueType.replace(/_/g, " ");
+                            const afterLabel = sameText
+                              ? `Verified fixed — "${fix.afterValue}"`
+                              : fix.afterValue || "Resolved on re-crawl";
+                            return (
                             <div
                               key={`${fix.issueType}-${fix.affectedUrl}-${idx}`}
                               className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-brand-200 bg-surface-1 p-2.5 text-xs"
@@ -2003,8 +2011,8 @@ export default function MonthlyReport() {
                                 <span className="inline-block rounded bg-error-50 px-1.5 py-0.5 text-[10px] font-semibold text-error-700">
                                   Before · {fix.title || fix.issueType.replace(/_/g, " ")}
                                 </span>
-                                <p className="mt-1 font-semibold text-brand-900 truncate" title={fix.beforeValue || undefined}>
-                                  {fix.beforeValue || fix.issueType.replace(/_/g, " ")}
+                                <p className="mt-1 font-semibold text-brand-900 truncate" title={beforeLabel}>
+                                  {beforeLabel}
                                 </p>
                                 <p className="text-[11px] text-brand-500 truncate">{fix.affectedUrl}</p>
                               </div>
@@ -2012,15 +2020,16 @@ export default function MonthlyReport() {
                                 <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">
                                   After · Verified Fixed
                                 </span>
-                                <p className="mt-1 font-semibold text-success-800 truncate" title={fix.afterValue || undefined}>
-                                  {fix.afterValue || "Resolved on re-crawl"}
+                                <p className="mt-1 font-semibold text-success-800 truncate" title={afterLabel}>
+                                  {afterLabel}
                                 </p>
                                 <p className="text-[11px] text-brand-500 truncate">
                                   {(fix.verifiedAt || fix.resolvedAt) ? new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString() : "Latest audit"}
                                 </p>
                               </div>
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}

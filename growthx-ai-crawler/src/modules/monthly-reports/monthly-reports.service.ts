@@ -488,7 +488,7 @@ export class MonthlyReportsService {
             .findMany({
               where: { projectId, status: 'RESOLVED', updatedAt: { gte: monthStart, lt: monthEnd } },
               orderBy: { updatedAt: 'desc' },
-              take: 50,
+              take: 500,
               select: { issueType: true, severity: true, affectedUrl: true, updatedAt: true },
             })
             .catch(() => [] as Array<{ issueType: string; severity: string; affectedUrl: string | null; updatedAt: Date }>)
@@ -498,7 +498,7 @@ export class MonthlyReportsService {
             .findMany({
               where: { projectId, createdAt: { gte: monthStart, lt: monthEnd } },
               orderBy: { createdAt: 'desc' },
-              take: 50,
+              take: 500,
             })
             .catch(() => [] as any[])
         : Promise.resolve([] as any[]),
@@ -653,7 +653,7 @@ export class MonthlyReportsService {
         startHealthScore: firstCrawlInMonth?.healthScore ?? null,
         endHealthScore: latestCrawl?.healthScore ?? null,
         verifiedExternalFixesCount: resolvedExternalFixes.length,
-        verifiedExternalFixes: resolvedExternalFixes.slice(0, 20).map((f) => ({
+        verifiedExternalFixes: resolvedExternalFixes.map((f) => ({
           issueType: f.issueType,
           severity: f.severity,
           affectedUrl: f.affectedUrl,
