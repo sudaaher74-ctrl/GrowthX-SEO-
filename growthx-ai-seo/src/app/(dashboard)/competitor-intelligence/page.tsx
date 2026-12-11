@@ -324,6 +324,21 @@ function CompetitorIntelligenceClient() {
   const { subscription, plan, canUseFixEngine } = useSubscription(orgId);
   const competitorsCap = subscription ? subscription.limits.competitors : DEFAULT_SUBSCRIPTION_LIMITS.competitors;
   const isAtCompetitorsLimit = competitorsList.length >= competitorsCap;
+  const queryClient = useQueryClient();
+  const [recheckingCached, setRecheckingCached] = useState(false);
+  const handleRecheckVsCachedRivals = async () => {
+    if (!projectId || recheckingCached) return;
+    setRecheckingCached(true);
+    try {
+      await fetch(`/api/projects/${projectId}/competitor-report`, { method: "POST", credentials: "include" }).catch(() => null);
+      await queryClient.invalidateQueries({ queryKey: ["competitor"] });
+      await queryClient.invalidateQueries({ queryKey: ["competitors"] });
+      await queryClient.invalidateQueries({ queryKey: ["website-comparison"] });
+      await queryClient.invalidateQueries({ queryKey: ["rival-advantages"] });
+    } finally {
+      setRecheckingCached(false);
+    }
+  };
   const crawlRevision = competitorsList.map((c) => `${c.id}:${c.crawlStatus}:${c.lastAnalyzedAt}`).join("|");
   useEffect(() => {
     if (!projectId) return;
@@ -449,6 +464,17 @@ function CompetitorIntelligenceClient() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {competitorsList.length > 0 && (
+              <button
+                type="button"
+                onClick={handleRecheckVsCachedRivals}
+                disabled={recheckingCached}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-2 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
+                title="Re-compare your latest site audit against cached competitor data without re-crawling rivals"
+              >
+                <span>{recheckingCached ? "Refreshing..." : "Re-check vs Cached Rivals"}</span>
+              </button>
+            )}
             {isAtCompetitorsLimit ? (
               <Link
                 href="/settings?tab=subscription"
@@ -636,6 +662,17 @@ function CompetitorIntelligenceClient() {
               </button>
             </div>
 
+            {competitorsList.length > 0 && (
+              <button
+                type="button"
+                onClick={handleRecheckVsCachedRivals}
+                disabled={recheckingCached}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-2 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
+                title="Re-compare your latest site audit against cached competitor data without re-crawling rivals"
+              >
+                <span>{recheckingCached ? "Refreshing..." : "Re-check vs Cached Rivals"}</span>
+              </button>
+            )}
             {isAtCompetitorsLimit ? (
               <div className="space-y-4 py-2">
                 <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-4 text-center space-y-2">
