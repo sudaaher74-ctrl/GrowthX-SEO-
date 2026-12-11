@@ -5,6 +5,7 @@ import { ReportQualityGateService, QualityGateResult } from './report-quality-ga
 import { CrawlerService } from '../crawler/crawler.service';
 import { REIGEL_CRAWLER_UA } from '../crawler/fetch/fetch.service';
 import { UnifiedHealthScorerService } from './unified-health-scorer.service';
+import { ApplicabilityGateService } from './applicability-gate.service';
 import { BusinessClassifierService } from './business-classifier.service';
 import { GoogleIntegrationStateService } from '../integrations/google/google-integration-state.service';
 import { inferUrlTemplate } from './root-cause-grouper.service';
@@ -227,6 +228,7 @@ export class AuditSnapshotService implements OnModuleInit {
     @Optional() private readonly unifiedScorer?: UnifiedHealthScorerService,
     @Optional() private readonly classifier?: BusinessClassifierService,
     @Optional() private readonly googleState?: GoogleIntegrationStateService,
+    @Optional() private readonly applicabilityGate?: ApplicabilityGateService,
   ) {}
 
   onModuleInit(): void {
@@ -297,6 +299,27 @@ export class AuditSnapshotService implements OnModuleInit {
       ]);
 
       const scorer = this.unifiedScorer ?? new UnifiedHealthScorerService();
+      const gatedFindings = issues
+        .map((i: any) => {
+          let sev = i.severity || 'MEDIUM';
+          if (this.applicabilityGate && businessProfile) {
+            const gate = this.applicabilityGate.evaluate(i.issueType, {
+              businessType: businessProfile.businessType,
+              originalSeverity: sev,
+            });
+            if (gate.status === 'NOT_APPLICABLE') return null;
+            sev = gate.severity;
+          }
+          return {
+            issueType: i.issueType,
+            severity: sev as any,
+            confidence: (i.confidence || 'CONFIRMED') as any,
+            category: i.category,
+            affectedUrl: i.affectedUrl,
+            evidence: i.evidence,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
       const scoreResult = scorer.calculate({
         pages: pages.map((p: any) => ({
           url: p.url,
@@ -308,14 +331,7 @@ export class AuditSnapshotService implements OnModuleInit {
           renderUnavailable: p.jsDependencyClass === 'RENDER_FAILED',
           responseTimeMs: p.responseTimeMs,
         })),
-        findings: issues.map((i: any) => ({
-          issueType: i.issueType,
-          severity: (i.severity || 'MEDIUM') as any,
-          confidence: (i.confidence || 'CONFIRMED') as any,
-          category: i.category,
-          affectedUrl: i.affectedUrl,
-          evidence: i.evidence,
-        })),
+        findings: gatedFindings,
         discoveredUrlsCount: job.pagesDiscovered || pages.length,
         performance: performanceRows.map((p: any) => ({
           lcpMs: p.lcpMs,
