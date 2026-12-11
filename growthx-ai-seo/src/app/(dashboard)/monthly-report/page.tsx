@@ -2132,38 +2132,85 @@ export default function MonthlyReport() {
                         <p className="text-xs text-brand-500 py-2">No verified external website audit fixes recorded this month yet.</p>
                       )}
 
-                      {beforeAfterTab === "TRAFFIC" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {[
-                            { label: "Organic Clicks (GSC)", before: priorClicks, after: totalClicks },
-                            { label: "Search Impressions (GSC)", before: priorImpressions, after: totalImpressions },
-                            { label: "Website Sessions (GA4)", before: priorSessions, after: totalSessions },
-                          ].map((m) => {
-                            const pct = m.before > 0 ? Math.round(((m.after - m.before) / m.before) * 100) : null;
-                            return (
-                              <div key={m.label} className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
-                                <div className="flex items-center justify-between gap-2">
-                                  <p className="font-semibold text-brand-900">{m.label}</p>
-                                  {pct !== null && (
-                                    <span
-                                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                        pct >= 0 ? "bg-success-50 text-success-700" : "bg-error-50 text-error-700"
-                                      }`}
+                      {beforeAfterTab === "TRAFFIC" && (() => {
+                        const trafficFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
+                          /TITLE|META_DESCRIPTION|NOINDEX|CANONICAL|H1|THIN_CONTENT/i.test(f.issueType || ""),
+                        );
+                        return (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              {[
+                                { label: "Organic Clicks (GSC)", before: priorClicks, after: totalClicks },
+                                { label: "Search Impressions (GSC)", before: priorImpressions, after: totalImpressions },
+                                { label: "Website Sessions (GA4)", before: priorSessions, after: totalSessions },
+                              ].map((m) => {
+                                const pct = m.before > 0 ? Math.round(((m.after - m.before) / m.before) * 100) : null;
+                                return (
+                                  <div key={m.label} className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <p className="font-semibold text-brand-900">{m.label}</p>
+                                      {pct !== null && (
+                                        <span
+                                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                            pct >= 0 ? "bg-success-50 text-success-700" : "bg-error-50 text-error-700"
+                                          }`}
+                                        >
+                                          {pct >= 0 ? `+${pct}%` : `${pct}%`}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="mt-2 flex items-center justify-between">
+                                      <span className="text-brand-500">Before: <strong className="text-brand-800">{m.before.toLocaleString()}</strong></span>
+                                      <span className="text-brand-400">→</span>
+                                      <span className="text-success-700">After: <strong>{m.after.toLocaleString()}</strong></span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            {trafficFixes.length > 0 && (
+                              <div className="grid gap-2 max-h-[380px] overflow-y-auto pr-1">
+                                {trafficFixes.map((fix, idx) => {
+                                  const sameText = Boolean(fix.beforeValue && fix.afterValue && fix.beforeValue === fix.afterValue);
+                                  const beforeLabel = sameText
+                                    ? `${fix.issueType.replace(/_/g, " ")} on "${fix.beforeValue}"`
+                                    : fix.beforeValue || fix.issueType.replace(/_/g, " ");
+                                  const afterLabel = sameText
+                                    ? `Verified fixed — "${fix.afterValue}"`
+                                    : fix.afterValue || "Resolved on re-crawl";
+                                  return (
+                                    <div
+                                      key={`${fix.issueType}-${fix.affectedUrl}-${idx}`}
+                                      className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-brand-200 bg-surface-1 p-2.5 text-xs"
                                     >
-                                      {pct >= 0 ? `+${pct}%` : `${pct}%`}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="mt-2 flex items-center justify-between">
-                                  <span className="text-brand-500">Before: <strong className="text-brand-800">{m.before.toLocaleString()}</strong></span>
-                                  <span className="text-brand-400">→</span>
-                                  <span className="text-success-700">After: <strong>{m.after.toLocaleString()}</strong></span>
-                                </div>
+                                      <div className="min-w-0">
+                                        <span className="inline-block rounded bg-error-50 px-1.5 py-0.5 text-[10px] font-semibold text-error-700">
+                                          Before · {fix.title || fix.issueType.replace(/_/g, " ")}
+                                        </span>
+                                        <p className="mt-1 font-semibold text-brand-900 truncate" title={beforeLabel}>
+                                          {beforeLabel}
+                                        </p>
+                                        <p className="text-[11px] text-brand-500 truncate">{fix.affectedUrl}</p>
+                                      </div>
+                                      <div className="min-w-0 sm:border-l sm:border-brand-100 sm:pl-3">
+                                        <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">
+                                          After · Verified Fixed
+                                        </span>
+                                        <p className="mt-1 font-semibold text-success-800 truncate" title={afterLabel}>
+                                          {afterLabel}
+                                        </p>
+                                        <p className="text-[11px] text-brand-500 truncate">
+                                          {(fix.verifiedAt || fix.resolvedAt) ? new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString() : "Latest audit"}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {beforeAfterTab === "COMPETITORS" && (() => {
                         const rivalList = Array.isArray(competitors.data)
