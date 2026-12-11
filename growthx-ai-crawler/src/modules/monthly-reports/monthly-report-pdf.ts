@@ -20,6 +20,18 @@ export interface MonthlyReportPayload {
   month: string;
   monthLabel: string;
   generatedAt: string;
+  beforeAfterAudit?: {
+    startHealthScore: number | null;
+    endHealthScore: number | null;
+    verifiedExternalFixesCount: number;
+    verifiedExternalFixes: Array<{
+      issueType: string;
+      severity: string;
+      affectedUrl: string | null;
+      verifiedAt: string;
+      source: string;
+    }>;
+  };
   whiteLabel: WhiteLabelMeta;
   businessProfile?: MonthlyBusinessProfileSummary | null;
   executiveSummary?: {

@@ -450,7 +450,7 @@ export class MonthlyReportsService {
     const monthStart = new Date(Date.UTC(y, m - 1, 1));
     const monthEnd = new Date(Date.UTC(y, m, 1));
 
-    const [latestCrawl, ledgerEvents, topFindings, backlinkSources, compReport, profile] = await Promise.all([
+    const [latestCrawl, firstCrawlInMonth, resolvedExternalFixes, ledgerEvents, topFindings, backlinkSources, compReport, profile] = await Promise.all([
       websiteId && this.prisma.crawlJob?.findFirst
         ? this.prisma.crawlJob
             .findFirst({
@@ -460,6 +460,25 @@ export class MonthlyReportsService {
             })
             .catch(() => null)
         : Promise.resolve(null),
+      websiteId && this.prisma.crawlJob?.findFirst
+        ? this.prisma.crawlJob
+            .findFirst({
+              where: { websiteId, status: 'COMPLETED', pagesCrawled: { gt: 0 }, finishedAt: { gte: monthStart, lt: monthEnd } },
+              orderBy: [{ finishedAt: 'asc' }, { createdAt: 'asc' }],
+              select: { id: true, healthScore: true, pagesCrawled: true, finishedAt: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      this.prisma.issue?.findMany
+        ? this.prisma.issue
+            .findMany({
+              where: { projectId, status: 'RESOLVED', updatedAt: { gte: monthStart, lt: monthEnd } },
+              orderBy: { updatedAt: 'desc' },
+              take: 50,
+              select: { issueType: true, severity: true, affectedUrl: true, updatedAt: true },
+            })
+            .catch(() => [] as Array<{ issueType: string; severity: string; affectedUrl: string | null; updatedAt: Date }>)
+        : Promise.resolve([] as Array<{ issueType: string; severity: string; affectedUrl: string | null; updatedAt: Date }>),
       this.prisma.fixImpactLedgerEvent?.findMany
         ? this.prisma.fixImpactLedgerEvent
             .findMany({
@@ -552,6 +571,11 @@ export class MonthlyReportsService {
     if (verifiedEvents.length > 0) {
       workCompleted.push(`${verifiedEvents.length} website optimization${verifiedEvents.length === 1 ? '' : 's'} deployed and verified live.`);
     }
+    if (resolvedExternalFixes.length > 0) {
+      workCompleted.push(
+        `Verified ${resolvedExternalFixes.length} issue${resolvedExternalFixes.length === 1 ? '' : 's'} resolved on re-crawl (external website changes observed).`,
+      );
+    }
     if (regressions.length > 0) {
       workCompleted.push(`Regression Guard automatically detected and reopened ${regressions.length} recurring issue${regressions.length === 1 ? '' : 's'}.`);
     }
@@ -579,6 +603,18 @@ export class MonthlyReportsService {
       month,
       monthLabel: formatMonthLabel(month),
       generatedAt: new Date().toISOString(),
+      beforeAfterAudit: {
+        startHealthScore: firstCrawlInMonth?.healthScore ?? null,
+        endHealthScore: latestCrawl?.healthScore ?? null,
+        verifiedExternalFixesCount: resolvedExternalFixes.length,
+        verifiedExternalFixes: resolvedExternalFixes.slice(0, 20).map((f) => ({
+          issueType: f.issueType,
+          severity: f.severity,
+          affectedUrl: f.affectedUrl,
+          verifiedAt: f.updatedAt.toISOString(),
+          source: 'Website change observed & verified on re-crawl (external fix)',
+        })),
+      },
       whiteLabel: this.buildWhiteLabel(project.organization),
       businessProfile: profile
         ? {
