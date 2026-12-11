@@ -214,6 +214,7 @@ export default function MonthlyReport() {
     .at(-1);
 
   const [selectedFixCategory, setSelectedFixCategory] = useState<string>("ALL");
+  const [beforeAfterTab, setBeforeAfterTab] = useState<"AUDIT" | "TRAFFIC" | "COMPETITORS" | "AI_VISIBILITY" | "BACKLINKS" | "LOCAL">("AUDIT");
   const reportMonth = selectedMonth ?? latestAnalyticsMonth ?? new Date().toISOString().slice(0, 7);
   const monthlySnapshot = useQuery({
     queryKey: ["monthly-report-snapshot", projectId, reportMonth],
@@ -1976,24 +1977,56 @@ export default function MonthlyReport() {
                       </div>
                     </div>
 
-                    {beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0 && (
-                      <div className="mt-4 rounded-xl border border-success-200 bg-success-50/40 p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs font-bold text-brand-950">
-                            Before &amp; After · {beforeAfterAudit.verifiedExternalFixesCount} verified external fix(es) on re-crawl
-                          </p>
-                          {beforeAfterAudit.startHealthScore != null && beforeAfterAudit.endHealthScore != null && (
-                            <div className="flex items-center gap-2 text-[11px] font-semibold">
-                              <span className="rounded-full bg-surface-1 px-2.5 py-0.5 text-brand-600 border border-brand-200">
-                                Before: {beforeAfterAudit.startHealthScore}/100
-                              </span>
-                              <span className="text-brand-400">→</span>
-                              <span className="rounded-full bg-success-50 px-2.5 py-0.5 text-success-700 border border-success-200">
-                                After: {beforeAfterAudit.endHealthScore}/100
-                              </span>
-                            </div>
-                          )}
+                    <div className="mt-4 rounded-xl border border-brand-200 bg-surface-2/60 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-brand-950">
+                          Before &amp; After · Monthly Progress Across All Modules
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              ["AUDIT", `Website Audit (${beforeAfterAudit?.verifiedExternalFixesCount ?? 0})`],
+                              ["TRAFFIC", "Traffic & Organic"],
+                              ["COMPETITORS", "Competitors"],
+                              ["AI_VISIBILITY", "AI Visibility"],
+                              ["BACKLINKS", "Backlinks"],
+                              ["LOCAL", "Local SEO"],
+                            ] as const
+                          ).map(([tabKey, tabLabel]) => (
+                            <button
+                              key={tabKey}
+                              type="button"
+                              onClick={() => setBeforeAfterTab(tabKey)}
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
+                                beforeAfterTab === tabKey
+                                  ? "bg-brand-950 text-white border-brand-950"
+                                  : "bg-surface-1 text-brand-700 border-brand-200 hover:bg-surface-2"
+                              }`}
+                            >
+                              {tabLabel}
+                            </button>
+                          ))}
                         </div>
+                      </div>
+
+                      {beforeAfterTab === "AUDIT" && beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0 && (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-brand-800">
+                              {beforeAfterAudit.verifiedExternalFixesCount} verified external fix(es) on re-crawl
+                            </p>
+                            {beforeAfterAudit.startHealthScore != null && beforeAfterAudit.endHealthScore != null && (
+                              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                                <span className="rounded-full bg-surface-1 px-2.5 py-0.5 text-brand-600 border border-brand-200">
+                                  Before: {beforeAfterAudit.startHealthScore}/100
+                                </span>
+                                <span className="text-brand-400">→</span>
+                                <span className="rounded-full bg-success-50 px-2.5 py-0.5 text-success-700 border border-success-200">
+                                  After: {beforeAfterAudit.endHealthScore}/100
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         {(() => {
                           const counts = new Map<string, number>();
                           for (const f of beforeAfterAudit.verifiedExternalFixes) {
@@ -2075,8 +2108,72 @@ export default function MonthlyReport() {
                             </>
                           );
                         })()}
-                      </div>
-                    )}
+                        </div>
+                      )}
+
+                      {beforeAfterTab === "AUDIT" && !(beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0) && (
+                        <p className="text-xs text-brand-500 py-2">No verified external website audit fixes recorded this month yet.</p>
+                      )}
+
+                      {beforeAfterTab === "TRAFFIC" && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {[
+                            { label: "Organic Clicks (GSC)", before: priorClicks, after: totalClicks },
+                            { label: "Search Impressions (GSC)", before: priorImpressions, after: totalImpressions },
+                            { label: "Website Sessions (GA4)", before: priorSessions, after: totalSessions },
+                          ].map((m) => (
+                            <div key={m.label} className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                              <p className="font-semibold text-brand-900">{m.label}</p>
+                              <div className="mt-2 flex items-center justify-between">
+                                <span className="text-brand-500">Before: <strong className="text-brand-800">{m.before.toLocaleString()}</strong></span>
+                                <span className="text-brand-400">→</span>
+                                <span className="text-success-700">After: <strong>{m.after.toLocaleString()}</strong></span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {beforeAfterTab === "COMPETITORS" && (
+                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                          <p className="font-semibold text-brand-900">Competitor Intelligence &amp; Content Gaps</p>
+                          <p className="mt-1 text-brand-600">
+                            Tracked competitors: <strong>{Array.isArray((competitors.data as any)?.competitors) ? (competitors.data as any).competitors.length : 0}</strong> ·{" "}
+                            Keyword &amp; content gap analyses are compared each month as new pages are published and re-crawled.
+                          </p>
+                        </div>
+                      )}
+
+                      {beforeAfterTab === "AI_VISIBILITY" && (
+                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                          <p className="font-semibold text-brand-900">AI Visibility (ChatGPT / Gemini / Perplexity)</p>
+                          <p className="mt-1 text-brand-600">
+                            Tracked prompts: <strong>{Array.isArray((visibility.data as any)?.prompts) ? (visibility.data as any).prompts.length : 0}</strong> ·{" "}
+                            Citation &amp; brand mention changes are tracked across monthly AI visibility runs.
+                          </p>
+                        </div>
+                      )}
+
+                      {beforeAfterTab === "BACKLINKS" && (
+                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                          <p className="font-semibold text-brand-900">Backlink Intelligence</p>
+                          <p className="mt-1 text-brand-600">
+                            Verified live backlinks: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.verifiedLive ?? 0}</strong> ·{" "}
+                            New this month: <strong className="text-success-700">+{(monthlySnapshot.data as any)?.payload?.backlinks?.newThisMonth ?? 0}</strong> ·{" "}
+                            Lost: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.lostThisMonth ?? 0}</strong>
+                          </p>
+                        </div>
+                      )}
+
+                      {beforeAfterTab === "LOCAL" && (
+                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                          <p className="font-semibold text-brand-900">Local &amp; Maps SEO</p>
+                          <p className="mt-1 text-brand-600">
+                            Covered service areas: <strong>{((monthlySnapshot.data as any)?.payload?.businessProfile?.serviceAreas ?? []).join(", ") || "Not configured"}</strong>
+                          </p>
+                        </div>
+                      )}
+                    </div>
 
                     {merged.length === 0 && live.length === 0 && !(beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0) ? (
                       <div className="py-8 text-center text-xs text-brand-500">
