@@ -684,7 +684,7 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
 
     const { service, prisma } = setup({ generate: jest.fn() });
     (prisma.project as any).findFirst = jest.fn().mockResolvedValue(null);
-    prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_secret', report: { generatedAt: '2026-01-01' } });
+    prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_secret', report: { generatedAt: '2026-01-01', facts: await service.gatherFacts('p1'), analysis: null } });
     const controller = new AuditReportController(service);
 
     const denied = await controller.latest('proj_other', { organizationId: 'org_caller' });
@@ -700,7 +700,7 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
     expect(allowed).toMatchObject({ snapshotId: 'snap_secret' });
   });
 
-  it('preserves legacy report facts and marks unknown crawl provenance for regeneration', async () => {
+  it('blocks inconsistent legacy report facts rather than displaying them', async () => {
     const legacySnapshot: any = {
       generatedAt: '2026-12-07T08:00:00.000Z',
       model: 'gemini-3.1-flash-lite',
@@ -738,11 +738,7 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
     const { service, prisma } = setup(router);
     prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_legacy', report: legacySnapshot });
 
-    const upgraded = await service.latest('p1');
+    await expect(service.latest('p1')).rejects.toMatchObject({ response: expect.objectContaining({ status: 'FAILED_VALIDATION' }) });
     expect(router.generate).not.toHaveBeenCalled();
-    expect(upgraded?.facts.site?.healthScore).toBe(57);
-    expect(upgraded?.facts.scope?.runUnavailable).toBe(true);
-    expect(upgraded?.crawlRunId).toBeNull();
-    expect(upgraded?.analysis?.summary).toMatch(/firewall is blocking Google/i);
   });
 });

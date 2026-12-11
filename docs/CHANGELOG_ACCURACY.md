@@ -78,3 +78,7 @@ Mixed-severity groups retain per-finding severity counts for headline totals and
 Pending: preserve prior raw/rendered HTML on HTTP 304 reuse so navigation and rendering evidence survive unchanged-page crawls. Test the saved navigation evidence, rather than treating reused metadata as a newly analysed empty page.
 
 HTML reuse verification: clean backend build, 4 relevant Jest suites / 78 passing tests, and frontend data/design/typecheck/build all passed.
+
+Pending production validation integration: added a deterministic report adapter preserving mixed-severity counts and an explicit linter rejection of numeric scores on incomplete audits. Save/read enforcement and the remaining requested checks are still being implemented.
+
+Validation enforcement now runs on generation, latest saved report reads, and explicit snapshot exports. Generated reports persist validation diagnostics; failed validation returns FAILED_VALIDATION without report contents. Missing legacy facts and contradictory legacy totals are rejected. Verified: clean backend build, 4 Jest suites / 52 passing tests, frontend data/design/typecheck/build passed. This implements the existing linter boundary; remaining thirteen-check coverage and admin alert delivery are still open.

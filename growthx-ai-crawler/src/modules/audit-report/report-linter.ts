@@ -152,6 +152,10 @@ export function validateReport(report: LintableReport): ReportLintResult {
     }
   }
 
+  if (report.status === 'INCOMPLETE' && report.score != null) {
+    violations.push({ checkId: 'SCORE_ON_INCOMPLETE_AUDIT', severity: 'ERROR', message: 'Incomplete audits must not publish a numeric score.' });
+  }
+
   // 6. No grade when status is INCOMPLETE
   if (report.status === 'INCOMPLETE' && report.grade && !/^incomplete|n\/a$/i.test(report.grade)) {
     violations.push({

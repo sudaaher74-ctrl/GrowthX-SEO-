@@ -1,6 +1,8 @@
+import { validateWebsiteAuditReport } from './report-validation';
+import type { ReportLintResult } from './report-linter';
 import { auditPublicationGate } from '../crawler/audit-publication-gate';
 import { extractPage } from '../crawler/page-extract';
-import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ServiceUnavailableException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
@@ -235,6 +237,7 @@ export interface AuditAnalysis {
 }
 
 export interface WebsiteAuditReport {
+  validation?: ReportLintResult;
   generatedAt: string;
   /** Immutable crawl identity selected before report generation begins. */
   crawlRunId?: string | null;
@@ -979,7 +982,10 @@ export class AuditReportService {
       const ideas = await this.guardIdeasAgainstExistingPages(selectedCrawlJobId, rawIdeas);
       report = { ...base, crawlRunId: facts.scope?.crawlJobId ?? null, ...analysis, ...ideas };
     }
-    return { ...report, snapshotId: await this.store(projectId, report) };
+    report.validation = validateWebsiteAuditReport(report);
+    const snapshotId = await this.store(projectId, report);
+    this.assertReportValid(report, projectId);
+    return { ...report, snapshotId };
   }
 
   private async latestCompletedCrawl(projectId: string): Promise<{ id: string; completedAt: string | null } | null> {
@@ -1052,6 +1058,7 @@ export class AuditReportService {
     if (!row) return null;
 
     const stored = row.report as unknown as WebsiteAuditReport;
+    this.assertReportValid(stored, projectId);
     // Historical reports are frozen. Never hydrate old prose against today's
     // crawl; if no run identity was saved, say so and let the user regenerate.
     const savedRunId = stored?.crawlRunId ?? stored?.facts?.scope?.crawlJobId ?? null;
@@ -1141,7 +1148,9 @@ export class AuditReportService {
       select: { id: true, report: true },
     });
     if (!row) throw new NotFoundException('The requested audit report is not available for this project.');
-    return { ...(row.report as unknown as WebsiteAuditReport), snapshotId: row.id };
+    const stored = row.report as unknown as WebsiteAuditReport;
+    this.assertReportValid(stored, projectId);
+    return { ...stored, snapshotId: row.id };
   }
 
   private async guardIdeasAgainstExistingPages(
@@ -1170,6 +1179,14 @@ export class AuditReportService {
       return { ...ideasResult, ideas: { ...ideasResult.ideas, blogIdeas } };
     } catch {
       return ideasResult;
+    }
+  }
+
+  private assertReportValid(report: WebsiteAuditReport, projectId: string): void {
+    const validation = validateWebsiteAuditReport(report);
+    if (report.validation?.status === 'FAILED_VALIDATION' || !validation.passed) {
+      this.logger.error(`[${projectId}] FAILED_VALIDATION ${JSON.stringify(validation.violations)}`);
+      throw new ServiceUnavailableException({ status: 'FAILED_VALIDATION', message: 'This report failed accuracy validation. Generate a new report after the audit completes.' });
     }
   }
 

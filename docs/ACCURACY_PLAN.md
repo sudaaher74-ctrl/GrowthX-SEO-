@@ -58,3 +58,11 @@ All ten phases require source-level gap review and requirement-by-requirement pr
 - Frontend lib/crawl-summary.ts has a separate 25% eligible-response gate; technical-seo-tab.tsx recomputes scores and can fall back to stored crawl.healthScore. These paths must use the same publication verdict.
 - components/website/pages/page-score.ts independently penalises fixed word counts and character lengths and double-counts issue totals. It conflicts with the requested single rules source and template-relative content policy.
 - The live partial score therefore has multiple source paths; a UI-only hiding change would leave exports and backend scores unsupported. Implement and verify the shared verdict across consumers before deploying the next release.
+
+## Production acceptance gap review — 2026-12-11
+
+- Repository search shows validateReport is invoked only from accuracy-regression tests; WebsiteAuditReport generation currently proceeds directly to store(). Required next work: invoke the validator at production save/show boundaries, persist FAILED_VALIDATION diagnostics, and prevent invalid saved reports from being displayed. Existing linter checks also do not implement all thirteen requested invariants.
+- benchmark-60-sites.spec.ts builds synthetic fixtures with build60Fixtures(); this cannot establish measured precision/recall on >=15 independently reviewed sites. No /eval directory exists in this checkout. Do not report its asserted precision as achieved real-site accuracy.
+- Prior live verification already found score leakage, differing severity totals, ungrounded peer-site comparisons, client venue keywords and fixed-word-count roadmaps. The overall acceptance criteria remain unproven.
+
+Validation boundary implementation map: AuditReportService.generate must validate the complete facts/analysis/ideas before store; latest and bySnapshotId must validate frozen snapshots before returning them. Persist validation diagnostics with report version and FAILED_VALIDATION status. PDF/Markdown/CSV access must use the same checked read path. Extend the linter input to preserve per-finding severity splits instead of recomputing headline urgency from a group maximum. Existing synthetic fixture metrics must remain distinct from real-site evaluation metrics.
