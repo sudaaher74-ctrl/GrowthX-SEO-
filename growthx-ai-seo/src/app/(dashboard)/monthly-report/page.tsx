@@ -2278,77 +2278,83 @@ export default function MonthlyReport() {
                               (Array.isArray(compSummary?.rivals) ? compSummary.rivals.length : 0) ||
                               0,
                           );
-                          const compFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
-                            /SCHEMA|THIN_CONTENT|TITLE|META_DESCRIPTION|H1/i.test(f.issueType || ""),
-                          );
+                          const hasCompetitorData = rivalCount > 0 || Boolean(compSummary?.summary);
                           return (
                             <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs space-y-1.5">
                               <p className="font-semibold text-brand-900">Competitor Intelligence &amp; Content Gaps</p>
-                              {rivalCount > 0 && (
-                                <p className="text-brand-600">
-                                  Tracked competitors: <strong>{rivalCount}</strong>
-                                  {rivalList.length > 0 && (
-                                    <> ({rivalList.map((c: any) => c.domain || c.url || c.name).filter(Boolean).join(", ")})</>
+                              {!hasCompetitorData ? (
+                                <p className="text-brand-500">No Competitor Intelligence run yet. Add a competitor and run analysis to track Before &amp; After gaps.</p>
+                              ) : (
+                                <>
+                                  {rivalCount > 0 && (
+                                    <p className="text-brand-600">
+                                      Tracked competitors: <strong>{rivalCount}</strong>
+                                      {rivalList.length > 0 && (
+                                        <> ({rivalList.map((c: any) => c.domain || c.url || c.name).filter(Boolean).join(", ")})</>
+                                      )}
+                                    </p>
                                   )}
-                                </p>
+                                  {compSummary?.summary && <p className="text-brand-600">{compSummary.summary}</p>}
+                                  {Array.isArray(compSummary?.gaps) && compSummary.gaps.length > 0 && (
+                                    <ul className="mt-1 list-disc pl-4 text-brand-700 space-y-0.5">
+                                      {compSummary.gaps.slice(0, 5).map((g: any, i: number) => (
+                                        <li key={i}>{typeof g === "string" ? g : g.title || g.topic || JSON.stringify(g)}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </>
                               )}
-                              {compSummary?.summary && <p className="text-brand-600">{compSummary.summary}</p>}
-                              {Array.isArray(compSummary?.gaps) && compSummary.gaps.length > 0 && (
-                                <ul className="mt-1 list-disc pl-4 text-brand-700 space-y-0.5">
-                                  {compSummary.gaps.slice(0, 5).map((g: any, i: number) => (
-                                    <li key={i}>{typeof g === "string" ? g : g.title || g.topic || JSON.stringify(g)}</li>
-                                  ))}
-                                </ul>
-                              )}
-                              {renderFixCards(compFixes)}
                             </div>
                           );
                         }
 
                         if (beforeAfterTab === "AI_VISIBILITY") {
-                          const aiFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
-                            /SCHEMA|JSON_LD|FAQ|H1|THIN_CONTENT/i.test(f.issueType || ""),
-                          );
+                          const promptCount = Array.isArray((visibility.data as any)?.prompts) ? (visibility.data as any).prompts.length : 0;
                           return (
                             <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
                               <p className="font-semibold text-brand-900">AI Visibility (ChatGPT / Gemini / Perplexity)</p>
-                              <p className="mt-1 text-brand-600">
-                                Tracked prompts: <strong>{Array.isArray((visibility.data as any)?.prompts) ? (visibility.data as any).prompts.length : 0}</strong> ·{" "}
-                                Citation &amp; brand mention changes are tracked across monthly AI visibility runs.
-                              </p>
-                              {renderFixCards(aiFixes)}
+                              {promptCount === 0 ? (
+                                <p className="mt-1 text-brand-500">No AI Visibility prompts tracked yet. Add prompts and run a scan to track Before &amp; After brand citations.</p>
+                              ) : (
+                                <p className="mt-1 text-brand-600">
+                                  Tracked prompts: <strong>{promptCount}</strong> · Citation &amp; brand mention changes are tracked across monthly AI visibility runs.
+                                </p>
+                              )}
                             </div>
                           );
                         }
 
                         if (beforeAfterTab === "BACKLINKS") {
-                          const blFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
-                            /ORPHAN|CANONICAL|DEAD_FOOTER|BROKEN_LINK/i.test(f.issueType || ""),
-                          );
+                          const bl = (monthlySnapshot.data as any)?.payload?.backlinks;
+                          const hasBacklinks = Boolean(bl && (bl.verifiedLive > 0 || bl.newThisMonth > 0 || bl.lostThisMonth > 0));
                           return (
                             <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
                               <p className="font-semibold text-brand-900">Backlink Intelligence</p>
-                              <p className="mt-1 text-brand-600">
-                                Verified live backlinks: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.verifiedLive ?? 0}</strong> ·{" "}
-                                New this month: <strong className="text-success-700">+{(monthlySnapshot.data as any)?.payload?.backlinks?.newThisMonth ?? 0}</strong> ·{" "}
-                                Lost: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.lostThisMonth ?? 0}</strong>
-                              </p>
-                              {renderFixCards(blFixes)}
+                              {!hasBacklinks ? (
+                                <p className="mt-1 text-brand-500">No Backlink Intelligence data recorded this month yet.</p>
+                              ) : (
+                                <p className="mt-1 text-brand-600">
+                                  Verified live backlinks: <strong>{bl.verifiedLive ?? 0}</strong> ·{" "}
+                                  New this month: <strong className="text-success-700">+{bl.newThisMonth ?? 0}</strong> ·{" "}
+                                  Lost: <strong>{bl.lostThisMonth ?? 0}</strong>
+                                </p>
+                              )}
                             </div>
                           );
                         }
 
                         if (beforeAfterTab === "LOCAL") {
-                          const localFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
-                            /LOCAL|SCHEMA|TITLE|META_DESCRIPTION|H1/i.test(f.issueType || ""),
-                          );
+                          const areas: string[] = (monthlySnapshot.data as any)?.payload?.businessProfile?.serviceAreas ?? [];
                           return (
                             <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
                               <p className="font-semibold text-brand-900">Local &amp; Maps SEO</p>
-                              <p className="mt-1 text-brand-600">
-                                Covered service areas: <strong>{((monthlySnapshot.data as any)?.payload?.businessProfile?.serviceAreas ?? []).join(", ") || "Not configured"}</strong>
-                              </p>
-                              {renderFixCards(localFixes)}
+                              {areas.length === 0 ? (
+                                <p className="mt-1 text-brand-500">No Local SEO service areas configured yet.</p>
+                              ) : (
+                                <p className="mt-1 text-brand-600">
+                                  Covered service areas: <strong>{areas.join(", ")}</strong>
+                                </p>
+                              )}
                             </div>
                           );
                         }
