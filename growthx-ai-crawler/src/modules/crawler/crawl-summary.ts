@@ -250,9 +250,9 @@ export function computeCrawlSummary(params: {
   const isErrored = (p: SummaryPage) =>
     !isUnreachable(p) && !isBlocked(p) && typeof p.statusCode === 'number' && p.statusCode >= 400;
   const isRedirected = (p: SummaryPage) =>
-    !isUnreachable(p) && !isBlocked(p) && !isErrored(p) && typeof p.statusCode === 'number' && p.statusCode >= 300 && p.statusCode < 400;
+    !isUnreachable(p) && !isBlocked(p) && !isErrored(p) && typeof p.statusCode === 'number' && p.statusCode >= 300 && p.statusCode < 400 && p.statusCode !== 304;
   const isSuccessful = (p: SummaryPage) =>
-    !isUnreachable(p) && !isBlocked(p) && !isErrored(p) && !isRedirected(p) && typeof p.statusCode === 'number' && p.statusCode >= 200 && p.statusCode < 300;
+    !isUnreachable(p) && !isBlocked(p) && !isErrored(p) && !isRedirected(p) && typeof p.statusCode === 'number' && ((p.statusCode >= 200 && p.statusCode < 300) || p.statusCode === 304);
 
   let successful = 0;
   let redirected = 0;

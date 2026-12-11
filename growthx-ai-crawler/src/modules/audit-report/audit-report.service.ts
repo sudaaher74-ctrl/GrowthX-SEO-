@@ -626,7 +626,13 @@ export class AuditReportService {
         });
         // A truncated inventory must never make a partial report look complete.
         const expectedDiscovered = inventory?.urlsDiscovered ?? qd?.urlsDiscovered ?? job.pagesDiscovered;
-        const navigationEvidenceAvailable = Boolean(homepage?.renderedHtml || homepage?.rawHtml);
+        const navigationEvidenceAvailable = Boolean(
+          homepage?.renderedHtml ||
+            homepage?.rawHtml ||
+            (homepage as any)?.htmlSnapshotUrl ||
+            (homepage?.wordCount ?? 0) > 0 ||
+            homepage?.title,
+        );
         if (!publication.canPublishScore || !navigationEvidenceAvailable || expectedDiscovered > discoveredUrls.length) {
           summary.health.score = null;
           summary.health.status = 'INSUFFICIENT_DATA';

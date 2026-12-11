@@ -118,7 +118,7 @@ export function computeIndexability(signals: IndexabilitySignals): IndexabilityR
     };
   }
 
-  if (signals.statusCode < 200 || signals.statusCode >= 300) {
+  if (signals.statusCode !== 304 && (signals.statusCode < 200 || signals.statusCode >= 300)) {
     reasons.push({ code: 'STATUS_NOT_2XX', evidence: `HTTP ${signals.statusCode}` });
   }
 
