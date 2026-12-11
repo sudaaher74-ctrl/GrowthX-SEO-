@@ -1968,24 +1968,52 @@ export default function MonthlyReport() {
                     </div>
 
                     {beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0 && (
-                      <div className="mt-4 rounded-xl border border-success-200 bg-success-50/40 p-4">
+                      <div className="mt-4 rounded-xl border border-success-200 bg-success-50/40 p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-xs font-bold text-brand-950">
-                            {beforeAfterAudit.verifiedExternalFixesCount} verified external fix(es) detected on re-crawl
+                            Before &amp; After · {beforeAfterAudit.verifiedExternalFixesCount} verified external fix(es) on re-crawl
                           </p>
                           {beforeAfterAudit.startHealthScore != null && beforeAfterAudit.endHealthScore != null && (
-                            <span className="rounded-full bg-surface-1 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700 border border-brand-200">
-                              Health Score: {beforeAfterAudit.startHealthScore} → {beforeAfterAudit.endHealthScore}
-                            </span>
+                            <div className="flex items-center gap-2 text-[11px] font-semibold">
+                              <span className="rounded-full bg-surface-1 px-2.5 py-0.5 text-brand-600 border border-brand-200">
+                                Before: {beforeAfterAudit.startHealthScore}/100
+                              </span>
+                              <span className="text-brand-400">→</span>
+                              <span className="rounded-full bg-success-50 px-2.5 py-0.5 text-success-700 border border-success-200">
+                                After: {beforeAfterAudit.endHealthScore}/100
+                              </span>
+                            </div>
                           )}
                         </div>
-                        <ul className="mt-2 space-y-1 text-xs text-brand-700">
+                        <div className="grid gap-2">
                           {beforeAfterAudit.verifiedExternalFixes.slice(0, 10).map((fix, idx) => (
-                            <li key={`${fix.issueType}-${fix.affectedUrl}-${idx}`} className="truncate">
-                              <span className="font-semibold text-brand-900">{fix.title}</span> — {fix.affectedUrl}
-                            </li>
+                            <div
+                              key={`${fix.issueType}-${fix.affectedUrl}-${idx}`}
+                              className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-brand-200 bg-surface-1 p-2.5 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <span className="inline-block rounded bg-error-50 px-1.5 py-0.5 text-[10px] font-semibold text-error-700">
+                                  Before
+                                </span>
+                                <p className="mt-1 font-semibold text-brand-900 truncate">
+                                  {fix.title || fix.issueType.replace(/_/g, " ")}
+                                </p>
+                                <p className="text-[11px] text-brand-500 truncate">{fix.affectedUrl}</p>
+                              </div>
+                              <div className="min-w-0 sm:border-l sm:border-brand-100 sm:pl-3">
+                                <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">
+                                  After · Verified Fixed
+                                </span>
+                                <p className="mt-1 font-semibold text-success-800">
+                                  Resolved on re-crawl
+                                </p>
+                                <p className="text-[11px] text-brand-500 truncate">
+                                  {fix.resolvedAt ? new Date(fix.resolvedAt).toLocaleDateString() : "Latest audit"}
+                                </p>
+                              </div>
+                            </div>
                           ))}
-                        </ul>
+                        </div>
                       </div>
                     )}
 
