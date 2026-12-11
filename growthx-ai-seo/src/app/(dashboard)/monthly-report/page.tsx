@@ -2076,13 +2076,41 @@ export default function MonthlyReport() {
                                     </button>
                                   ))}
                                 </div>
-                                <input
-                                  type="search"
-                                  value={fixSearchQuery}
-                                  onChange={(e) => setFixSearchQuery(e.target.value)}
-                                  placeholder="Search by URL or text..."
-                                  className="h-7 w-full sm:w-52 rounded-lg border border-brand-200 bg-surface-1 px-2.5 text-xs text-brand-900 placeholder:text-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-950"
-                                />
+                                <div className="flex items-center gap-2 w-full sm:w-auto">
+                                  <input
+                                    type="search"
+                                    value={fixSearchQuery}
+                                    onChange={(e) => setFixSearchQuery(e.target.value)}
+                                    placeholder="Search by URL or text..."
+                                    className="h-7 w-full sm:w-52 rounded-lg border border-brand-200 bg-surface-1 px-2.5 text-xs text-brand-900 placeholder:text-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-950"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const header = ["Issue Type", "URL", "Before", "After", "Verified At"];
+                                      const rows = filtered.map((f) => [
+                                        f.issueType || "",
+                                        f.affectedUrl || "",
+                                        f.beforeValue || "",
+                                        f.afterValue || "Resolved on re-crawl",
+                                        f.verifiedAt || f.resolvedAt || "",
+                                      ]);
+                                      const csv = [header, ...rows]
+                                        .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
+                                        .join("\n");
+                                      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                                      const url = URL.createObjectURL(blob);
+                                      const a = document.createElement("a");
+                                      a.href = url;
+                                      a.download = `before-after-fixes-${reportMonth}.csv`;
+                                      a.click();
+                                      URL.revokeObjectURL(url);
+                                    }}
+                                    className="h-7 shrink-0 rounded-lg border border-brand-200 bg-surface-1 px-2.5 text-[11px] font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer"
+                                  >
+                                    Export CSV
+                                  </button>
+                                </div>
                               </div>
                               <div className="grid gap-2 max-h-[520px] overflow-y-auto pr-1">
                                 {filtered.map((fix, idx) => {
@@ -2136,13 +2164,22 @@ export default function MonthlyReport() {
                         const trafficFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
                           /TITLE|META_DESCRIPTION|NOINDEX|CANONICAL|H1|THIN_CONTENT/i.test(f.issueType || ""),
                         );
+                        const totalConversions = trafficRows.reduce(
+                          (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
+                          0,
+                        );
+                        const priorConversions = priorTraffic.reduce(
+                          (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
+                          0,
+                        );
                         return (
                           <div className="space-y-3">
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                               {[
                                 { label: "Organic Clicks (GSC)", before: priorClicks, after: totalClicks },
                                 { label: "Search Impressions (GSC)", before: priorImpressions, after: totalImpressions },
                                 { label: "Website Sessions (GA4)", before: priorSessions, after: totalSessions },
+                                { label: "Key Events / Conversions (GA4)", before: priorConversions, after: totalConversions },
                               ].map((m) => {
                                 const pct = m.before > 0 ? Math.round(((m.after - m.before) / m.before) * 100) : null;
                                 return (
