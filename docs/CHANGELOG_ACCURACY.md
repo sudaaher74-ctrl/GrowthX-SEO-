@@ -82,3 +82,7 @@ HTML reuse verification: clean backend build, 4 relevant Jest suites / 78 passin
 Pending production validation integration: added a deterministic report adapter preserving mixed-severity counts and an explicit linter rejection of numeric scores on incomplete audits. Save/read enforcement and the remaining requested checks are still being implemented.
 
 Validation enforcement now runs on generation, latest saved report reads, and explicit snapshot exports. Generated reports persist validation diagnostics; failed validation returns FAILED_VALIDATION without report contents. Missing legacy facts and contradictory legacy totals are rejected. Verified: clean backend build, 4 Jest suites / 52 passing tests, frontend data/design/typecheck/build passed. This implements the existing linter boundary; remaining thirteen-check coverage and admin alert delivery are still open.
+
+Pending admin visibility: operations summary queries persisted FAILED_VALIDATION reports from the last24hours and displays critical alerts with project/report identifiers. Database errors are not silently treated as zero failures. Validation and deployment are pending.
+
+Admin alert verification: clean backend build, 3 relevant suites / 37 passing tests (including 13 admin tests), and frontend data/design/typecheck/build passed. Alerts identify blocked reports using persisted diagnostics; failures to query diagnostics are surfaced rather than interpreted as healthy.
