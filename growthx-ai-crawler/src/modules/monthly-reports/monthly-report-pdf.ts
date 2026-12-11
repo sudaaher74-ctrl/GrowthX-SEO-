@@ -551,6 +551,31 @@ export function renderMonthlyReportHtml(
       : ''
   }
 
+  ${
+    payload.beforeAfterAudit && payload.beforeAfterAudit.verifiedExternalFixesCount > 0
+      ? `<div class="card" style="margin-top:12px;">
+          <h3>Before &amp; After · ${payload.beforeAfterAudit.verifiedExternalFixesCount} Verified External Fix(es)${
+            payload.beforeAfterAudit.startHealthScore != null && payload.beforeAfterAudit.endHealthScore != null
+              ? ` (Health Score: ${payload.beforeAfterAudit.startHealthScore}/100 &rarr; ${payload.beforeAfterAudit.endHealthScore}/100)`
+              : ''
+          }</h3>
+          <ul style="margin:6px 0 0;padding-left:16px;font-size:11px;line-height:1.5;">
+            ${payload.beforeAfterAudit.verifiedExternalFixes
+              .slice(0, 15)
+              .map(
+                (f) =>
+                  `<li><strong>${escapeHtml(f.issueType.replace(/_/g, ' '))}</strong> (${escapeHtml(f.affectedUrl ?? '')})${
+                    f.beforeValue && f.afterValue && f.beforeValue !== f.afterValue
+                      ? `: "${escapeHtml(f.beforeValue)}" &rarr; "${escapeHtml(f.afterValue)}"`
+                      : ''
+                  }</li>`,
+              )
+              .join('')}
+          </ul>
+        </div>`
+      : ''
+  }
+
   ${trendSvg}
   ${aiSvg}
 

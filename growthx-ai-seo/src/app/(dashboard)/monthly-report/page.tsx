@@ -214,6 +214,7 @@ export default function MonthlyReport() {
     .at(-1);
 
   const [selectedFixCategory, setSelectedFixCategory] = useState<string>("ALL");
+  const [fixSearchQuery, setFixSearchQuery] = useState<string>("");
   const [beforeAfterTab, setBeforeAfterTab] = useState<"AUDIT" | "TRAFFIC" | "COMPETITORS" | "AI_VISIBILITY" | "BACKLINKS" | "LOCAL">("AUDIT");
   const reportMonth = selectedMonth ?? latestAnalyticsMonth ?? new Date().toISOString().slice(0, 7);
   const monthlySnapshot = useQuery({
@@ -2034,38 +2035,54 @@ export default function MonthlyReport() {
                             counts.set(key, (counts.get(key) ?? 0) + 1);
                           }
                           const categories = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-                          const filtered =
-                            selectedFixCategory === "ALL"
-                              ? beforeAfterAudit.verifiedExternalFixes
-                              : beforeAfterAudit.verifiedExternalFixes.filter((f) => (f.issueType || "OTHER") === selectedFixCategory);
+                          const q = fixSearchQuery.trim().toLowerCase();
+                          const filtered = beforeAfterAudit.verifiedExternalFixes.filter((f) => {
+                            if (selectedFixCategory !== "ALL" && (f.issueType || "OTHER") !== selectedFixCategory) return false;
+                            if (!q) return true;
+                            return (
+                              (f.affectedUrl || "").toLowerCase().includes(q) ||
+                              (f.issueType || "").toLowerCase().includes(q) ||
+                              (f.beforeValue || "").toLowerCase().includes(q) ||
+                              (f.afterValue || "").toLowerCase().includes(q)
+                            );
+                          });
                           return (
                             <>
-                              <div className="flex flex-wrap gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedFixCategory("ALL")}
-                                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
-                                    selectedFixCategory === "ALL"
-                                      ? "bg-brand-950 text-white border-brand-950"
-                                      : "bg-surface-1 text-brand-700 border-brand-200 hover:bg-surface-2"
-                                  }`}
-                                >
-                                  All ({beforeAfterAudit.verifiedExternalFixes.length})
-                                </button>
-                                {categories.map(([cat, count]) => (
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap gap-1.5">
                                   <button
-                                    key={cat}
                                     type="button"
-                                    onClick={() => setSelectedFixCategory(cat)}
+                                    onClick={() => setSelectedFixCategory("ALL")}
                                     className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
-                                      selectedFixCategory === cat
+                                      selectedFixCategory === "ALL"
                                         ? "bg-brand-950 text-white border-brand-950"
                                         : "bg-surface-1 text-brand-700 border-brand-200 hover:bg-surface-2"
                                     }`}
                                   >
-                                    {cat.replace(/_/g, " ")} ({count})
+                                    All ({beforeAfterAudit.verifiedExternalFixes.length})
                                   </button>
-                                ))}
+                                  {categories.map(([cat, count]) => (
+                                    <button
+                                      key={cat}
+                                      type="button"
+                                      onClick={() => setSelectedFixCategory(cat)}
+                                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
+                                        selectedFixCategory === cat
+                                          ? "bg-brand-950 text-white border-brand-950"
+                                          : "bg-surface-1 text-brand-700 border-brand-200 hover:bg-surface-2"
+                                      }`}
+                                    >
+                                      {cat.replace(/_/g, " ")} ({count})
+                                    </button>
+                                  ))}
+                                </div>
+                                <input
+                                  type="search"
+                                  value={fixSearchQuery}
+                                  onChange={(e) => setFixSearchQuery(e.target.value)}
+                                  placeholder="Search by URL or text..."
+                                  className="h-7 w-full sm:w-52 rounded-lg border border-brand-200 bg-surface-1 px-2.5 text-xs text-brand-900 placeholder:text-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-950"
+                                />
                               </div>
                               <div className="grid gap-2 max-h-[520px] overflow-y-auto pr-1">
                                 {filtered.map((fix, idx) => {
@@ -2121,16 +2138,30 @@ export default function MonthlyReport() {
                             { label: "Organic Clicks (GSC)", before: priorClicks, after: totalClicks },
                             { label: "Search Impressions (GSC)", before: priorImpressions, after: totalImpressions },
                             { label: "Website Sessions (GA4)", before: priorSessions, after: totalSessions },
-                          ].map((m) => (
-                            <div key={m.label} className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
-                              <p className="font-semibold text-brand-900">{m.label}</p>
-                              <div className="mt-2 flex items-center justify-between">
-                                <span className="text-brand-500">Before: <strong className="text-brand-800">{m.before.toLocaleString()}</strong></span>
-                                <span className="text-brand-400">→</span>
-                                <span className="text-success-700">After: <strong>{m.after.toLocaleString()}</strong></span>
+                          ].map((m) => {
+                            const pct = m.before > 0 ? Math.round(((m.after - m.before) / m.before) * 100) : null;
+                            return (
+                              <div key={m.label} className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="font-semibold text-brand-900">{m.label}</p>
+                                  {pct !== null && (
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                        pct >= 0 ? "bg-success-50 text-success-700" : "bg-error-50 text-error-700"
+                                      }`}
+                                    >
+                                      {pct >= 0 ? `+${pct}%` : `${pct}%`}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-2 flex items-center justify-between">
+                                  <span className="text-brand-500">Before: <strong className="text-brand-800">{m.before.toLocaleString()}</strong></span>
+                                  <span className="text-brand-400">→</span>
+                                  <span className="text-success-700">After: <strong>{m.after.toLocaleString()}</strong></span>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
 
