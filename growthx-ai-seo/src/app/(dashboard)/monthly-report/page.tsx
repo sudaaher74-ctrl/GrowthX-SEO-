@@ -2212,73 +2212,149 @@ export default function MonthlyReport() {
                         );
                       })()}
 
-                      {beforeAfterTab === "COMPETITORS" && (() => {
-                        const rivalList = Array.isArray(competitors.data)
-                          ? competitors.data
-                          : Array.isArray((competitors.data as any)?.competitors)
-                            ? (competitors.data as any).competitors
-                            : [];
-                        const compSummary = (monthlySnapshot.data as any)?.payload?.competitors;
-                        const rivalCount = Number(
-                          rivalList.length ||
-                            compSummary?.trackedRivals ||
-                            (Array.isArray(compSummary?.rivals) ? compSummary.rivals.length : 0) ||
-                            0,
-                        );
-                        return (
-                          <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs space-y-1.5">
-                            <p className="font-semibold text-brand-900">Competitor Intelligence &amp; Content Gaps</p>
-                            {rivalCount > 0 && (
-                              <p className="text-brand-600">
-                                Tracked competitors: <strong>{rivalCount}</strong>
-                                {rivalList.length > 0 && (
-                                  <> ({rivalList.map((c: any) => c.domain || c.url || c.name).filter(Boolean).join(", ")})</>
-                                )}
+                      {(() => {
+                        const renderFixCards = (
+                          fixes: Array<{
+                            issueType: string;
+                            title?: string;
+                            affectedUrl: string;
+                            resolvedAt?: string;
+                            verifiedAt?: string;
+                            beforeValue?: string | null;
+                            afterValue?: string | null;
+                          }>,
+                        ) =>
+                          fixes.length > 0 ? (
+                            <div className="grid gap-2 max-h-[380px] overflow-y-auto pr-1 mt-3">
+                              {fixes.map((fix, idx) => {
+                                const sameText = Boolean(fix.beforeValue && fix.afterValue && fix.beforeValue === fix.afterValue);
+                                const beforeLabel = sameText
+                                  ? `${fix.issueType.replace(/_/g, " ")} on "${fix.beforeValue}"`
+                                  : fix.beforeValue || fix.issueType.replace(/_/g, " ");
+                                const afterLabel = sameText
+                                  ? `Verified fixed — "${fix.afterValue}"`
+                                  : fix.afterValue || "Resolved on re-crawl";
+                                return (
+                                  <div
+                                    key={`${fix.issueType}-${fix.affectedUrl}-${idx}`}
+                                    className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-brand-200 bg-surface-1 p-2.5 text-xs"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="inline-block rounded bg-error-50 px-1.5 py-0.5 text-[10px] font-semibold text-error-700">
+                                        Before · {fix.title || fix.issueType.replace(/_/g, " ")}
+                                      </span>
+                                      <p className="mt-1 font-semibold text-brand-900 truncate" title={beforeLabel}>
+                                        {beforeLabel}
+                                      </p>
+                                      <p className="text-[11px] text-brand-500 truncate">{fix.affectedUrl}</p>
+                                    </div>
+                                    <div className="min-w-0 sm:border-l sm:border-brand-100 sm:pl-3">
+                                      <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">
+                                        After · Verified Fixed
+                                      </span>
+                                      <p className="mt-1 font-semibold text-success-800 truncate" title={afterLabel}>
+                                        {afterLabel}
+                                      </p>
+                                      <p className="text-[11px] text-brand-500 truncate">
+                                        {(fix.verifiedAt || fix.resolvedAt) ? new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString() : "Latest audit"}
+                                      </p>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : null;
+
+                        if (beforeAfterTab === "COMPETITORS") {
+                          const rivalList = Array.isArray(competitors.data)
+                            ? competitors.data
+                            : Array.isArray((competitors.data as any)?.competitors)
+                              ? (competitors.data as any).competitors
+                              : [];
+                          const compSummary = (monthlySnapshot.data as any)?.payload?.competitors;
+                          const rivalCount = Number(
+                            rivalList.length ||
+                              compSummary?.trackedRivals ||
+                              (Array.isArray(compSummary?.rivals) ? compSummary.rivals.length : 0) ||
+                              0,
+                          );
+                          const compFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
+                            /SCHEMA|THIN_CONTENT|TITLE|META_DESCRIPTION|H1/i.test(f.issueType || ""),
+                          );
+                          return (
+                            <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs space-y-1.5">
+                              <p className="font-semibold text-brand-900">Competitor Intelligence &amp; Content Gaps</p>
+                              {rivalCount > 0 && (
+                                <p className="text-brand-600">
+                                  Tracked competitors: <strong>{rivalCount}</strong>
+                                  {rivalList.length > 0 && (
+                                    <> ({rivalList.map((c: any) => c.domain || c.url || c.name).filter(Boolean).join(", ")})</>
+                                  )}
+                                </p>
+                              )}
+                              {compSummary?.summary && <p className="text-brand-600">{compSummary.summary}</p>}
+                              {Array.isArray(compSummary?.gaps) && compSummary.gaps.length > 0 && (
+                                <ul className="mt-1 list-disc pl-4 text-brand-700 space-y-0.5">
+                                  {compSummary.gaps.slice(0, 5).map((g: any, i: number) => (
+                                    <li key={i}>{typeof g === "string" ? g : g.title || g.topic || JSON.stringify(g)}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              {renderFixCards(compFixes)}
+                            </div>
+                          );
+                        }
+
+                        if (beforeAfterTab === "AI_VISIBILITY") {
+                          const aiFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
+                            /SCHEMA|JSON_LD|FAQ|H1|THIN_CONTENT/i.test(f.issueType || ""),
+                          );
+                          return (
+                            <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                              <p className="font-semibold text-brand-900">AI Visibility (ChatGPT / Gemini / Perplexity)</p>
+                              <p className="mt-1 text-brand-600">
+                                Tracked prompts: <strong>{Array.isArray((visibility.data as any)?.prompts) ? (visibility.data as any).prompts.length : 0}</strong> ·{" "}
+                                Citation &amp; brand mention changes are tracked across monthly AI visibility runs.
                               </p>
-                            )}
-                            {compSummary?.summary && (
-                              <p className="text-brand-600">{compSummary.summary}</p>
-                            )}
-                            {Array.isArray(compSummary?.gaps) && compSummary.gaps.length > 0 && (
-                              <ul className="mt-1 list-disc pl-4 text-brand-700 space-y-0.5">
-                                {compSummary.gaps.slice(0, 5).map((g: any, i: number) => (
-                                  <li key={i}>{typeof g === "string" ? g : g.title || g.topic || JSON.stringify(g)}</li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        );
+                              {renderFixCards(aiFixes)}
+                            </div>
+                          );
+                        }
+
+                        if (beforeAfterTab === "BACKLINKS") {
+                          const blFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
+                            /ORPHAN|CANONICAL|DEAD_FOOTER|BROKEN_LINK/i.test(f.issueType || ""),
+                          );
+                          return (
+                            <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                              <p className="font-semibold text-brand-900">Backlink Intelligence</p>
+                              <p className="mt-1 text-brand-600">
+                                Verified live backlinks: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.verifiedLive ?? 0}</strong> ·{" "}
+                                New this month: <strong className="text-success-700">+{(monthlySnapshot.data as any)?.payload?.backlinks?.newThisMonth ?? 0}</strong> ·{" "}
+                                Lost: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.lostThisMonth ?? 0}</strong>
+                              </p>
+                              {renderFixCards(blFixes)}
+                            </div>
+                          );
+                        }
+
+                        if (beforeAfterTab === "LOCAL") {
+                          const localFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
+                            /LOCAL|SCHEMA|TITLE|META_DESCRIPTION|H1/i.test(f.issueType || ""),
+                          );
+                          return (
+                            <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                              <p className="font-semibold text-brand-900">Local &amp; Maps SEO</p>
+                              <p className="mt-1 text-brand-600">
+                                Covered service areas: <strong>{((monthlySnapshot.data as any)?.payload?.businessProfile?.serviceAreas ?? []).join(", ") || "Not configured"}</strong>
+                              </p>
+                              {renderFixCards(localFixes)}
+                            </div>
+                          );
+                        }
+
+                        return null;
                       })()}
-
-                      {beforeAfterTab === "AI_VISIBILITY" && (
-                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
-                          <p className="font-semibold text-brand-900">AI Visibility (ChatGPT / Gemini / Perplexity)</p>
-                          <p className="mt-1 text-brand-600">
-                            Tracked prompts: <strong>{Array.isArray((visibility.data as any)?.prompts) ? (visibility.data as any).prompts.length : 0}</strong> ·{" "}
-                            Citation &amp; brand mention changes are tracked across monthly AI visibility runs.
-                          </p>
-                        </div>
-                      )}
-
-                      {beforeAfterTab === "BACKLINKS" && (
-                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
-                          <p className="font-semibold text-brand-900">Backlink Intelligence</p>
-                          <p className="mt-1 text-brand-600">
-                            Verified live backlinks: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.verifiedLive ?? 0}</strong> ·{" "}
-                            New this month: <strong className="text-success-700">+{(monthlySnapshot.data as any)?.payload?.backlinks?.newThisMonth ?? 0}</strong> ·{" "}
-                            Lost: <strong>{(monthlySnapshot.data as any)?.payload?.backlinks?.lostThisMonth ?? 0}</strong>
-                          </p>
-                        </div>
-                      )}
-
-                      {beforeAfterTab === "LOCAL" && (
-                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
-                          <p className="font-semibold text-brand-900">Local &amp; Maps SEO</p>
-                          <p className="mt-1 text-brand-600">
-                            Covered service areas: <strong>{((monthlySnapshot.data as any)?.payload?.businessProfile?.serviceAreas ?? []).join(", ") || "Not configured"}</strong>
-                          </p>
-                        </div>
-                      )}
                     </div>
 
                     {merged.length === 0 && live.length === 0 && !(beforeAfterAudit && beforeAfterAudit.verifiedExternalFixesCount > 0) ? (
