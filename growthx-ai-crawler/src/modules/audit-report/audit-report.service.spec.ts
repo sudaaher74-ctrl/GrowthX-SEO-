@@ -47,15 +47,32 @@ function setup(router: { generate: jest.Mock }, crawledAt: string | null = '2026
       ],
     }),
   };
-  return { service: new AuditReportService(prisma as any, counts as any, groups as any, router as any), prisma };
+  return { service: new AuditReportService(prisma as any, counts as any, groups as any, router as any), prisma, groups };
 }
 
 describe('AuditReportService', () => {
+  it('preserves mixed member severities rather than escalating all group occurrences', async () => {
+    const { service, prisma, groups } = setup({ generate: jest.fn() });
+    (prisma as any).issue = { findMany: jest.fn().mockResolvedValue([
+      { issueType: 'LONG_TITLE', severity: 'MEDIUM', affectedUrl: 'https://example.test/a' },
+      { issueType: 'LONG_TITLE', severity: 'LOW', affectedUrl: 'https://example.test/b' },
+    ]) };
+    groups.groupsForProject.mockResolvedValue({ groups: [{
+      title: 'Long titles', severity: 'MEDIUM', affectedCount: 2,
+      summary: 'Measured title lengths', action: 'Review wording',
+      sampleUrls: ['https://example.test/a', 'https://example.test/b'], issueType: 'LONG_TITLE',
+    }] });
+    const facts = await service.gatherFacts('p1');
+    expect(facts.problemsBySeverity).toMatchObject({ MEDIUM: 1, LOW: 1 });
+    expect(facts.findingOccurrences).toBe(2);
+    expect(facts.problems[0].severityCounts).toEqual({ MEDIUM: 1, LOW: 1 });
+  });
+
   it('counts the page facts from the latest crawl', async () => {
     const { service } = setup({ generate: jest.fn() });
     const facts = await service.gatherFacts('p1');
-    expect(facts.site).toMatchObject({ domain: 'milquufresh.in', healthScore: 72 });
-    expect(facts.pages).toMatchObject({ read: 3, broken: 1, slow: 1, thin: 1, missingTitle: 1, missingHeadline: 1, missingDescription: 1, hiddenFromGoogle: 1, withGoogleDetails: 1 });
+    expect(facts.site).toMatchObject({ domain: 'milquufresh.in', healthScore: null, healthScoreStatus: 'INSUFFICIENT_DATA' });
+    expect(facts.pages).toMatchObject({ read: 3, broken: 1, slow: 1, thin: 0, missingTitle: 1, missingHeadline: 1, missingDescription: 1, hiddenFromGoogle: 1, withGoogleDetails: 1 });
     expect(facts.scope?.isVerifiedGooglebot).toBe(false);
     expect(facts.scope?.crawlerIdentity).toMatch(/Reigel Crawler.*NOT verified Googlebot/i);
     expect(facts.problems[0]).toMatchObject({ pages: 12, action: 'Write one or two sentences for each page' });
@@ -246,7 +263,9 @@ describe('buildAuditPrompt', () => {
   it('carries the numbers and bans jargon in the answer', async () => {
     const { service } = setup({ generate: jest.fn() });
     const prompt = buildAuditPrompt(await service.gatherFacts('p1'));
-    expect(prompt).toContain('health score 72/100');
+    // This fixture lacks complete, valid URL evidence: the legacy score must be withheld.
+    expect(prompt).toContain('health score SUPPRESSED');
+    expect(prompt).not.toContain('health score 72/100');
     expect(prompt).toContain('confirmed HTTP error pages (404/410/5xx): 1');
     expect(prompt).toContain('fetch-refused / blocked outcome (401/403/429, cause unconfirmed): 0');
     expect(prompt).toContain('(12 pages)');
@@ -665,7 +684,7 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
 
     const { service, prisma } = setup({ generate: jest.fn() });
     (prisma.project as any).findFirst = jest.fn().mockResolvedValue(null);
-    prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_secret', report: { generatedAt: '2026-01-01' } });
+    prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_secret', report: { generatedAt: '2026-01-01', facts: await service.gatherFacts('p1'), analysis: null } });
     const controller = new AuditReportController(service);
 
     const denied = await controller.latest('proj_other', { organizationId: 'org_caller' });
@@ -681,7 +700,7 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
     expect(allowed).toMatchObject({ snapshotId: 'snap_secret' });
   });
 
-  it('preserves legacy report facts and marks unknown crawl provenance for regeneration', async () => {
+  it('blocks inconsistent legacy report facts rather than displaying them', async () => {
     const legacySnapshot: any = {
       generatedAt: '2026-12-07T08:00:00.000Z',
       model: 'gemini-3.1-flash-lite',
@@ -719,11 +738,7 @@ describe('AuditReportController & AuditReportService tenant scoping (D-05)', () 
     const { service, prisma } = setup(router);
     prisma.auditReportSnapshot.findFirst.mockResolvedValue({ id: 'snap_legacy', report: legacySnapshot });
 
-    const upgraded = await service.latest('p1');
+    await expect(service.latest('p1')).rejects.toMatchObject({ response: expect.objectContaining({ status: 'FAILED_VALIDATION' }) });
     expect(router.generate).not.toHaveBeenCalled();
-    expect(upgraded?.facts.site?.healthScore).toBe(57);
-    expect(upgraded?.facts.scope?.runUnavailable).toBe(true);
-    expect(upgraded?.crawlRunId).toBeNull();
-    expect(upgraded?.analysis?.summary).toMatch(/firewall is blocking Google/i);
   });
 });

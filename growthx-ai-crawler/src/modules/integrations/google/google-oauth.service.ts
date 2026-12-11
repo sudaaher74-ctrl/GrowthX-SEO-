@@ -19,7 +19,7 @@ import { OAuthTransactionService } from '../../security/oauth-transaction.servic
 import { decryptToken, encryptToken, tokenEncryptionAvailable } from './token-crypto';
 import { decodeState, encodeState } from './oauth-state';
 import { GOOGLE_PROVIDERS, GoogleProviderId } from './google-provider';
-import { doesGooglePropertyMatchDomain } from './google-integration-state.service';
+import { doesGooglePropertyMatchDomain, GoogleIntegrationStateService } from './google-integration-state.service';
 
 export const GOOGLE_INTEGRATION_TX_PROVIDER = 'google_integration';
 export const GOOGLE_INTEGRATION_NONCE_COOKIE = 'oauth_google_int_nonce';
@@ -44,11 +44,15 @@ const GOOGLE_SUITE_MEMBERS: GoogleProviderId[] = ['search_console', 'analytics']
 @Injectable()
 export class GoogleOAuthService {
   private readonly logger = new Logger(GoogleOAuthService.name);
+  private readonly integrationState: GoogleIntegrationStateService;
 
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly oauthTransactions?: OAuthTransactionService,
-  ) {}
+    integrationState?: GoogleIntegrationStateService,
+  ) {
+    this.integrationState = integrationState ?? new GoogleIntegrationStateService(prisma);
+  }
 
   /**
    * Whether this deployment can connect Google at all.
@@ -585,9 +589,12 @@ export class GoogleOAuthService {
 
   /** Connection status for every Google provider, for the integrations page. */
   async statusFor(projectId: string) {
-    const rows = await this.prisma.integration.findMany({
+    const [rows, dataStates] = await Promise.all([
+      this.prisma.integration.findMany({
       where: { projectId, provider: { in: Object.keys(GOOGLE_PROVIDERS) } },
-    });
+      }),
+      this.integrationState.getProjectSnapshot(projectId),
+    ]);
     const byProvider = new Map(rows.map((row) => [row.provider, row]));
 
     return {
@@ -611,6 +618,31 @@ export class GoogleOAuthService {
           googleAccountEmail: row?.googleAccountEmail ?? null,
           lastSyncedAt: row?.lastSyncedAt ?? null,
           nextSyncAt: row?.nextSyncAt ?? null,
+          dataState: provider.id === 'search_console' && dataStates
+            ? dataStates.searchConsole.state
+            : provider.id === 'analytics' && dataStates
+              ? dataStates.analytics.state
+              : null,
+          dataStatusMessage: provider.id === 'search_console' && dataStates
+            ? dataStates.searchConsole.statusMessage
+            : provider.id === 'analytics' && dataStates
+              ? dataStates.analytics.statusMessage
+              : null,
+          verifiedDomainMatch: provider.id === 'search_console' && dataStates
+            ? dataStates.searchConsole.verifiedDomainMatch
+            : provider.id === 'analytics' && dataStates
+              ? dataStates.analytics.verifiedDomainMatch
+              : null,
+          dataPeriodStart: provider.id === 'search_console' && dataStates
+            ? dataStates.searchConsole.dataPeriodStart
+            : provider.id === 'analytics' && dataStates
+              ? dataStates.analytics.dataPeriodStart
+              : null,
+          dataPeriodEnd: provider.id === 'search_console' && dataStates
+            ? dataStates.searchConsole.dataPeriodEnd
+            : provider.id === 'analytics' && dataStates
+              ? dataStates.analytics.dataPeriodEnd
+              : null,
         };
       }),
     };

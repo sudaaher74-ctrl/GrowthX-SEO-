@@ -452,10 +452,12 @@ function WebsiteAuditClient() {
         {qualityDiagnostics?.crawlStatus && qualityDiagnostics.crawlStatus !== "COMPLETED" && (
           <StatusNote tone="warn">This is a partial website audit. The findings cover the URLs successfully audited, not every page on the website.</StatusNote>
         )}
-        <CrawlDiffRibbon
-          historyRuns={historyRuns}
-          onJumpToIssues={() => selectTab("issues")}
-        />
+        {crawl.data?.status === "COMPLETED" && (
+          <CrawlDiffRibbon
+            historyRuns={historyRuns}
+            onJumpToIssues={() => selectTab("issues")}
+          />
+        )}
         {/* Render Tab Content based on activeTab */}
         {activeTab === "technical-seo" && (
           <TechnicalSeoTab

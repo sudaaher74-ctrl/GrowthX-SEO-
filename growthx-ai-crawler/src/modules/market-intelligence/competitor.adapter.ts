@@ -20,6 +20,7 @@ export class CompetitorAdapter implements FindingAdapter {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
       include: {
+        businessProfile: { select: { industry: true, businessName: true } },
         websites: { select: { domain: true }, take: 1 },
       },
     });
@@ -135,7 +136,8 @@ export class CompetitorAdapter implements FindingAdapter {
       });
     }
 
-    // Process tracked competitors to ensure Competitor Intelligence tab is always rich with improvements
+    // A tracked competitor alone is not evidence of query demand or conversion impact.
+    // Keep generated strategy proposals reviewable instead of presenting them as measured fixes.
     if (competitors.length > 0) {
       for (const comp of competitors.slice(0, 3)) {
         const compLabel = comp.name?.trim() || comp.domain;
@@ -151,16 +153,16 @@ export class CompetitorAdapter implements FindingAdapter {
             source: 'COMPETITOR',
             category: 'COMPETITOR',
             title: `Cover high-intent topics that ${compLabel} ranks for and you do not`,
-            summary: `${compLabel} (${comp.domain}) maintains dedicated landing pages capturing high commercial search demand in your market where your website has no dedicated page.`,
+            summary: `${compLabel} (${comp.domain}) is tracked as a competitor. No project-specific keyword gap or search demand was measured for this proposal.`,
             recommendedAction: `Review ${comp.domain}'s primary navigation and service pages. Publish dedicated, high-depth pages targeting these exact search topics.`,
             evidence: [
               { label: 'Tracked Competitor', value: `${compLabel} (${comp.domain})`, source: 'Competitor Intelligence' },
-              { label: 'Market Opportunity', value: 'Commercial search queries captured by competitor', source: 'SERP & Topic Matrix' },
+              { label: 'Measurement status', value: 'Search demand and ranking gap are unverified.', source: 'Data availability' },
             ],
-            potential: 'HIGH',
+            potential: 'MEDIUM',
             effort: 'MEDIUM',
-            confidence: 88,
-            impact: 80,
+            confidence: 50,
+            impact: 40,
             fixClass: 'MANUAL',
             affectedPages: [],
             affectedCount: 1,
@@ -180,16 +182,16 @@ export class CompetitorAdapter implements FindingAdapter {
             source: 'COMPETITOR',
             category: 'COMPETITOR',
             title: `Publish competitor comparison guide: Why choose ${businessName} vs ${compLabel}`,
-            summary: `Prospective customers actively search for "${businessName} vs ${compLabel}". Having your own transparent comparison page controls the narrative and captures high-converting decision traffic.`,
+            summary: `A competitor comparison page may help buyers evaluate ${businessName} and ${compLabel}. Search demand and conversion impact have not been verified.`,
             recommendedAction: `Create a neutral, factual comparison page highlighting your distinctive strengths, local presence, and customer guarantees.`,
             evidence: [
               { label: 'Comparison Target', value: `${compLabel} (${comp.domain})`, source: 'Competitor Intelligence' },
-              { label: 'Intent Factor', value: 'High purchase intent comparison searches', source: 'CRO Best Practices' },
+              { label: 'Measurement status', value: 'No query-volume or conversion evidence is attached to this proposal.', source: 'Data availability' },
             ],
-            potential: 'HIGH',
-            effort: 'LOW',
-            confidence: 86,
-            impact: 75,
+            potential: 'MEDIUM',
+            effort: 'MEDIUM',
+            confidence: 45,
+            impact: 35,
             fixClass: 'MANUAL',
             affectedPages: [],
             affectedCount: 1,
@@ -209,16 +211,16 @@ export class CompetitorAdapter implements FindingAdapter {
             source: 'COMPETITOR',
             category: 'TECHNICAL',
             title: `Implement schema markup to match ${compLabel}'s rich search snippets`,
-            summary: `Competitors utilize structured JSON-LD data (Product, Review, LocalBusiness, FAQ) to earn prominent star ratings and price badges in Google search results.`,
-            recommendedAction: `Deploy Product, AggregateRating, and FAQPage JSON-LD schemas across your website to match competitor SERP CTR.`,
+            summary: `No verified competitor rich-result advantage or project-specific SERP lift is attached to this proposal. Select schema types that accurately describe this site's business and content.`,
+            recommendedAction: `Audit existing structured data and add only eligible, truthful Schema.org types that match the pages (for example Organization, Service, Product, or FAQPage where applicable).`,
             evidence: [
-              { label: 'Competitor SERP Presence', value: `${compLabel} uses structured rich snippets`, source: 'Competitor Crawler' },
-              { label: 'CTR Benefit', value: 'Rich snippets increase organic click-through rates by up to 30%', source: 'Google SERP Studies' },
+              { label: 'Tracked Competitor', value: `${compLabel} (${comp.domain})`, source: 'Competitor Intelligence' },
+              { label: 'Measurement status', value: 'Competitor schema and CTR impact are not verified.', source: 'Data availability' },
             ],
-            potential: 'HIGH',
+            potential: 'MEDIUM',
             effort: 'LOW',
-            confidence: 90,
-            impact: 70,
+            confidence: 40,
+            impact: 30,
             fixClass: 'APPROVAL',
             affectedPages: [],
             affectedCount: 1,

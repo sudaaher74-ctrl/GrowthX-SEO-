@@ -234,6 +234,8 @@ describe('CrawlerService writes the v2 columns', () => {
       if (where.crawlJobId_url?.crawlJobId === 'prev-job-0') {
         return {
           id: 'prev-page-1',
+          rawHtml: '<html><nav><a href="/about">About</a></nav></html>',
+          renderedHtml: '<html><nav><a href="/about">About</a></nav><main>Rendered evidence</main></html>',
           finalUrl: 'https://example.com/',
           statusCode: 200,
           contentType: 'text/html',
@@ -296,8 +298,8 @@ describe('CrawlerService writes the v2 columns', () => {
       wordCount: 420,
       contentHash: 'hash-unchanged',
       httpEtag: '"v42"',
-      rawHtml: null,
-      renderedHtml: null,
+      rawHtml: '<html><nav><a href="/about">About</a></nav></html>',
+      renderedHtml: '<html><nav><a href="/about">About</a></nav><main>Rendered evidence</main></html>',
     });
     if (previousIncrementalSetting === undefined) delete process.env.ENABLE_INCREMENTAL_CRAWL;
     else process.env.ENABLE_INCREMENTAL_CRAWL = previousIncrementalSetting;

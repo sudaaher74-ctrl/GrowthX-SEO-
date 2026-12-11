@@ -1,3 +1,4 @@
+import { templateContentEvidence } from '../crawler/template-content-evidence';
 import { Injectable, Logger } from '@nestjs/common';
 import * as cheerio from 'cheerio';
 import { PrismaService } from '../../database/prisma.service';
@@ -45,6 +46,35 @@ export type PersistedIssue = DetectedIssueInput & { fingerprint: string };
 @Injectable()
 export class IssueEngineService {
   private readonly logger = new Logger(IssueEngineService.name);
+  async reconcileTemplateContent(crawlJobId: string, websiteId: string): Promise<void> {
+    const [pages, website] = await Promise.all([
+      this.prisma.page.findMany({ where: { crawlJobId }, select: { id:true,url:true,pageType:true,wordCount:true,statusCode:true,indexability:true,blockedSuspected:true,fetchErrorKind:true,contentHash:true } }),
+      this.prisma.website.findUnique({ where:{id:websiteId},select:{projectId:true} }),
+    ]);
+    const hashes = new Map<string, number>();
+    for (const page of pages) if (page.contentHash) hashes.set(page.contentHash, (hashes.get(page.contentHash) ?? 0) + 1);
+    const evidence = templateContentEvidence(pages.map(page => ({
+      url:page.url, template:page.pageType, wordCount:page.wordCount,
+      readable:page.statusCode >= 200 && page.statusCode < 300 && !page.blockedSuspected && !page.fetchErrorKind,
+      publicContent:!new URL(page.url).search && (!page.contentHash || hashes.get(page.contentHash) === 1) && page.indexability === 'INDEXABLE' && ['SERVICE','PRODUCT','BLOG','LOCATION','CASE_STUDY'].includes(page.pageType),
+    })));
+    const scope = fingerprintScope(website?.projectId ?? null, websiteId);
+    const data = evidence.map(item => ({
+      crawlJobId,projectId:website?.projectId ?? null,pageId:pages.find(page=>page.url===item.url)!.id,
+      issueType:'THIN_CONTENT',severity:'LOW' as const,confidence:'LIKELY' as const,category:'CONTENT' as const,
+      affectedUrl:item.url,description:`Page has ${item.wordCount} words, compared with a median of ${item.medianWords} across ${item.cohortSize} similar pages on this site.`,
+      explanation:'The page is lighter than peers of the same page type in this crawl. Word count alone does not establish missing information or ranking impact.',
+      impact:'Visitor information needs require editorial review; search impact was not measured.',
+      recommendation:'Compare the listed peer pages and add accurate details only where this page leaves visitor questions unanswered.',
+      evidence:JSON.stringify(item),dedupKey:`${item.url}::THIN_CONTENT`,status:'OPEN' as const,aiFixAvailable:false,
+      fingerprint:fingerprintFor(scope,'THIN_CONTENT',item.url),groupKey:issueGroupKey(scope,'THIN_CONTENT'),
+    }));
+    await this.prisma.$transaction(async tx => {
+      await tx.issue.deleteMany({where:{crawlJobId,issueType:'THIN_CONTENT'}});
+      if (data.length) await tx.issue.createMany({data});
+    });
+  }
+
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -494,28 +524,8 @@ export class IssueEngineService {
       });
     }
 
-    // 8. Context-Aware Thin Content Detection. Skipped for a soft 404: a
-    // not-found page is short because it is missing, and saying so once is
-    // enough.
-    if (statusCode === 200 && htmlParsedOk && !soft404 && searchContent && !isCanonicalizedElsewhere && !isVariantOrFilterUrl) {
-      const thinThreshold = this.getThinContentThreshold(pageType, pageUrl);
-      if (thinThreshold > 0 && content.wordCount < thinThreshold) {
-        issues.push({
-          issueType: 'THIN_CONTENT',
-          severity: 'MEDIUM',
-          confidence: 'LIKELY',
-          category: 'CONTENT',
-          affectedUrl: pageUrl,
-          description: `Page has low meaningful word count (${content.wordCount} words; recommended threshold for ${pageType.toLowerCase()} is ${thinThreshold}).`,
-          explanation: 'Pages with minimal unique body copy risk being classified as low-value or doorway pages by search quality algorithms.',
-          impact: 'Reduced search visibility and lower likelihood of ranking for competitive search terms.',
-          recommendation: 'Enrich page copy with detailed, high-quality information addressing search intent.',
-          evidence: `Word count: ${content.wordCount} | Threshold: ${thinThreshold} | Extracted via: ${content.extractionMethod} (${content.mainContentSelector}) | Boilerplate: ${content.boilerplatePercentage}%`,
-          dedupKey: `${pageUrl}::THIN_CONTENT`,
-          aiFixAvailable: true,
-        });
-      }
-    }
+    // THIN_CONTENT is evaluated after crawl completion using same-site template cohorts.
+
 
     // 9. Large Decoded HTML (> 150 KB) — measured separately from transfer size and loading speed (Case C)
     const htmlSizeKb = Buffer.byteLength(html || '', 'utf8') / 1024;
@@ -636,17 +646,30 @@ export class IssueEngineService {
         aiFixAvailable: false,
       });
     } else if (statusCode >= 400) {
+      const providerEmailProtectionUrl = /\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(
+        new URL(pageUrl).pathname,
+      );
       issues.push({
         issueType: 'BROKEN_LINK_4XX',
-        severity: isHomePage ? 'CRITICAL' : 'HIGH',
-        confidence: 'CONFIRMED',
+        severity: providerEmailProtectionUrl ? 'LOW' : isHomePage ? 'CRITICAL' : 'HIGH',
+        confidence: providerEmailProtectionUrl ? 'ADVISORY' : 'CONFIRMED',
         category: 'TECHNICAL',
         affectedUrl: pageUrl,
-        description: `Page returned HTTP status code ${statusCode} (Client Error).`,
-        explanation: '4xx errors occur when a page has been deleted, moved without a redirect, or linked with an incorrect URL.',
-        impact: 'Dead ends for visitors and wasted search engine crawl budget.',
-        recommendation: 'Restore missing content or establish a 301 permanent redirect to a relevant live page.',
-        evidence: `HTTP Status Code: ${statusCode}`,
+        description: providerEmailProtectionUrl
+          ? `The crawler received HTTP ${statusCode} for a provider-generated email-protection URL; browser behavior is unverified.`
+          : `Page returned HTTP status code ${statusCode} (Client Error).`,
+        explanation: providerEmailProtectionUrl
+          ? 'This Cloudflare email-protection endpoint may behave differently for visitors than for an automated crawler. The referring page and visitor impact were not established.'
+          : '4xx errors occur when a page has been deleted, moved without a redirect, or linked with an incorrect URL.',
+        impact: providerEmailProtectionUrl
+          ? 'Unknown until the original email link is checked in a normal browser.'
+          : 'Dead ends for visitors and wasted search engine crawl budget.',
+        recommendation: providerEmailProtectionUrl
+          ? 'Test the original email link in a normal browser. Leave it unchanged if it works; if it fails, update the referring source link to a verified destination. Do not add a redirect based only on this crawler response.'
+          : 'Restore missing content or establish a 301 permanent redirect to a relevant live page.',
+        evidence: providerEmailProtectionUrl
+          ? `Crawler HTTP Status Code: ${statusCode} | Provider-generated Cloudflare email-protection URL | Referring page: not recorded`
+          : `HTTP Status Code: ${statusCode}`,
         dedupKey: `${pageUrl}::BROKEN_LINK_4XX`,
         aiFixAvailable: false,
       });

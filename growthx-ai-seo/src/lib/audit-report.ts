@@ -44,7 +44,7 @@ export function pageRows(report: WebsiteAuditReport): Array<{ label: string; val
     { label: "Slow pages (over 1 second)", value: String(p.slow), ok: p.slow === 0 },
     { label: "Average time to respond (readable pages)", value: p.averageResponseMs != null ? `${(p.averageResponseMs / 1000).toFixed(1)} s` : "not measured", ok: p.averageResponseMs == null ? null : p.averageResponseMs <= 1000 },
     { label: "Primary indexable pages evaluated for metadata", value: String(p.evaluatedForMetadata ?? p.read), ok: null },
-    { label: "Pages with very little text (under 250 words)", value: String(p.thin), ok: p.thin === 0 },
+    { label: "Pages with lighter copy than similar templates on this site", value: String(p.thin), ok: p.thin === 0 },
     { label: "Typical page length (readable pages)", value: p.medianWords != null ? `${p.medianWords} words` : "not measured", ok: null },
     { label: "Primary pages missing a title tag", value: String(p.missingTitle), ok: p.missingTitle === 0 },
     { label: "Primary pages missing a meta description", value: String(p.missingDescription), ok: p.missingDescription === 0 },

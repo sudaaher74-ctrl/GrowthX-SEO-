@@ -153,7 +153,7 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                 </p>
                 <p className="mt-1 text-[11px] text-brand-500">
                   {healthSuppressed
-                    ? "Suppressed — too few readable pages"
+                    ? (data.facts.health?.insufficientDataReason || "Suppressed — crawl evidence is incomplete")
                     : data.facts.site?.domain || "Crawled site"}
                 </p>
               </div>
@@ -495,6 +495,9 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
                     <ChevronDown size={13} className="text-brand-400 transition-transform group-open:rotate-180" />
                   </summary>
                   <div className="mt-2 space-y-1.5 text-[12px] text-brand-600">
+                    {p.severityCounts && (
+                      <p>Finding severities: {Object.entries(p.severityCounts).map(([severity, count]) => `${count.toLocaleString()} ${severity.toLowerCase()}`).join(", ")}. The group badge shows its most severe finding.</p>
+                    )}
                     {p.evidence && (
                       <p className="rounded-lg bg-surface-2 px-2.5 py-1.5 font-mono text-[11px] text-brand-800 break-words">
                         <span className="font-semibold text-brand-950">Captured evidence: </span>

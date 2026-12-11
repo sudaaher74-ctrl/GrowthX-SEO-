@@ -1688,6 +1688,20 @@ export class AdminService {
       timestamp: string | null;
     }> = [];
 
+    const invalidReports = await this.prisma.auditReportSnapshot.findMany({
+      where: { createdAt: { gte: since24h }, report: { path: ['validation', 'status'], equals: 'FAILED_VALIDATION' } },
+      orderBy: { createdAt: 'desc' }, take: 12,
+      select: { id: true, projectId: true, createdAt: true },
+    });
+    for (const report of invalidReports) {
+      alerts.push({
+        id: `report-validation-${report.id}`, severity: 'critical', category: 'crawl',
+        title: 'Audit report blocked by accuracy validation',
+        detail: `Project ${report.projectId} · report ${report.id}. Inspect stored validation diagnostics before regeneration.`,
+        timestamp: report.createdAt.toISOString(),
+      });
+    }
+
     for (const fc of recentFailedCrawls as any[]) {
       alerts.push({
         id: `crawl-${fc.id}`,

@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { validateWebsiteAuditReport } from './report-validation';
+import type { ReportLintResult } from './report-linter';
+import { auditPublicationGate } from '../crawler/audit-publication-gate';
+import { extractPage } from '../crawler/page-extract';
+import { ServiceUnavailableException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
@@ -49,6 +53,7 @@ export const SLOW_MS = 1000;
 export type EpistemicClass = 'OBSERVED' | 'INFERRED' | 'RECOMMENDED' | 'ILLUSTRATIVE';
 
 export interface AuditProblem {
+  severityCounts?: Record<string, number>;
   /** Plain title with the page count in it, as the audit shows it. */
   title: string;
   severity: string;
@@ -232,6 +237,7 @@ export interface AuditAnalysis {
 }
 
 export interface WebsiteAuditReport {
+  validation?: ReportLintResult;
   generatedAt: string;
   /** Immutable crawl identity selected before report generation begins. */
   crawlRunId?: string | null;
@@ -438,6 +444,7 @@ export class AuditReportService {
       ? { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 }
       : { ...(counts.bySeverity as unknown as Record<string, number>) };
     let urlsByIssueType = new Map<string, string[]>();
+    const severityCountsByType = new Map<string, Record<string, number>>();
     let qd: Record<string, any> | null = null;
     let renderedPages = 0;
     let javascriptDomScanned = false;
@@ -477,6 +484,9 @@ export class AuditReportService {
             where: { crawlJobId: job.id },
             select: {
               url: true,
+              finalUrl: true,
+              rawHtml: true,
+              renderedHtml: true,
               statusCode: true,
               responseTimeMs: true,
               wordCount: true,
@@ -551,6 +561,9 @@ export class AuditReportService {
               crawlAccessIssuesCount++;
             } else {
               const sev = (iss.severity || 'LOW').toUpperCase();
+              const split = severityCountsByType.get(type) ?? {};
+              split[sev] = (split[sev] ?? 0) + 1;
+              severityCountsByType.set(type, split);
               sevCounts[sev] = (sevCounts[sev] ?? 0) + 1;
             }
           }
@@ -590,6 +603,35 @@ export class AuditReportService {
             discoveredNotCrawled: inventory?.discoveredNotCrawled ?? storedSummary?.discoveredNotCrawled,
           },
         });
+
+        const readableRows = rows.filter(p => !p.fetchErrorKind && !p.blockedSuspected && p.statusCode >= 200 && p.statusCode < 300);
+        const homepage = rows.find(p => {
+          try { return new URL(p.url).pathname === '/'; } catch { return false; }
+        });
+        const homepageReadable = Boolean(homepage && readableRows.includes(homepage));
+        const navigationUrls = homepage && (homepage.renderedHtml || homepage.rawHtml)
+          ? extractPage(homepage.renderedHtml || homepage.rawHtml || '', homepage.finalUrl || homepage.url)
+              .internalLinks.filter(link => link.location === 'navigation' || link.location === 'header').map(link => link.absoluteUrl)
+          : [];
+        const discoveredUrls = [...rows.map(p => p.url), ...(inventory?.discoveredNotCrawled ?? storedSummary?.discoveredNotCrawled ?? []).map((p: { url: string }) => p.url)];
+        const analysedFinalUrls = readableRows.map(p => p.finalUrl || p.url);
+        const redirects = rows.filter(p => p.finalUrl && p.finalUrl !== p.url).map(p => ({ sourceUrl: p.url, finalUrl: p.finalUrl }));
+        const publication = auditPublicationGate({
+          crawlStatus: crawlStatus || 'UNKNOWN', discoveredUrls, analysedFinalUrls, redirects,
+          homepageAnalysed: homepageReadable,
+          failedNavigationUrls: navigationUrls.filter(url => !auditPublicationGate({
+            crawlStatus: 'COMPLETED', discoveredUrls: [url], analysedFinalUrls, redirects,
+            homepageAnalysed: true, failedNavigationUrls: [],
+          }).canPublishScore),
+        });
+        // A truncated inventory must never make a partial report look complete.
+        const expectedDiscovered = inventory?.urlsDiscovered ?? qd?.urlsDiscovered ?? job.pagesDiscovered;
+        const navigationEvidenceAvailable = Boolean(homepage?.renderedHtml || homepage?.rawHtml);
+        if (!publication.canPublishScore || !navigationEvidenceAvailable || expectedDiscovered > discoveredUrls.length) {
+          summary.health.score = null;
+          summary.health.status = 'INSUFFICIENT_DATA';
+          summary.health.insufficientDataReason = publication.reasons.join('; ') || 'Complete discovery and navigation evidence is not available for this crawl.';
+        }
 
         reconciliation = summary.reconciliation;
         health = summary.health;
@@ -639,7 +681,7 @@ export class AuditReportService {
           parseOrRenderIncomplete: parseIncomplete,
           slow: ok.filter((p) => p.responseTimeMs > SLOW_MS).length,
           averageResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
-          thin: metadataEligible.filter((p) => p.wordCount > 0 && p.wordCount < THIN_WORDS).length,
+          thin: issuesForSummary.filter(issue => issue.issueType === 'THIN_CONTENT').length,
           medianWords: median(ok.map((p) => p.wordCount)),
           missingTitle: metadataEligible.filter((p) => !(p.title ?? '').trim()).length,
           missingDescription: metadataEligible.filter((p) => !(p.metaDescription ?? '').trim()).length,
@@ -763,6 +805,7 @@ export class AuditReportService {
             ? `${reconciliation.blocked.toLocaleString()} ${reconciliation.blocked === 1 ? 'page' : 'pages'} could not be fetched by our audit tool (cause unconfirmed)`
             : g.title,
         severity: g.severity,
+        severityCounts: severityCountsByType.get(upperType),
         pages: reconciledPages,
         findingOccurrences: g.findingOccurrences ?? g.affectedCount,
         uniqueAffectedUrls: upperType === 'FETCH_BLOCKED_SUSPECTED' && reconciliation && reconciliation.blocked > 0 ? reconciliation.blocked : mergedFullUrls.length || reconciledPages,
@@ -806,6 +849,7 @@ export class AuditReportService {
           ...p,
           title: gate.titleOverride ?? p.title,
           severity: gate.severity,
+          severityCounts: gate.severity === p.severity ? p.severityCounts : { [gate.severity]: p.findingOccurrences ?? p.pages },
           severityRationale: severityRationaleFor(gate.severity, p.issueType),
           why: gate.whyOverride ?? p.why,
           action: gate.actionOverride ?? p.action,
@@ -851,8 +895,10 @@ export class AuditReportService {
     for (const p of problems) {
       const upperType = (p.issueType || '').toUpperCase();
       if (NON_SEO_CRAWL_OUTCOME_ISSUES.has(upperType)) continue;
-      const sev = (p.severity || 'LOW').toUpperCase();
-      reconciledProblemsBySeverity[sev] = (reconciledProblemsBySeverity[sev] ?? 0) + (p.findingOccurrences ?? p.pages ?? 1);
+      const split = p.severityCounts ?? { [(p.severity || 'LOW').toUpperCase()]: p.findingOccurrences ?? p.pages ?? 1 };
+      for (const [severity, count] of Object.entries(split)) {
+        reconciledProblemsBySeverity[severity] = (reconciledProblemsBySeverity[severity] ?? 0) + count;
+      }
     }
 
     const listedProblems = problems.slice(0, GROUPS_KEPT);
@@ -919,6 +965,9 @@ export class AuditReportService {
         return null;
       });
       facts.crawlComparison = comparison?.currentCrawlId === selectedCrawlJobId ? comparison : null;
+      if (facts.crawlComparison?.comparison && facts.health?.status === 'INSUFFICIENT_DATA') {
+        facts.crawlComparison.comparison.current.healthScore = null;
+      }
     }
     const base = { generatedAt: new Date().toISOString(), facts };
     let report: WebsiteAuditReport;
@@ -933,7 +982,10 @@ export class AuditReportService {
       const ideas = await this.guardIdeasAgainstExistingPages(selectedCrawlJobId, rawIdeas);
       report = { ...base, crawlRunId: facts.scope?.crawlJobId ?? null, ...analysis, ...ideas };
     }
-    return { ...report, snapshotId: await this.store(projectId, report) };
+    report.validation = validateWebsiteAuditReport(report);
+    const snapshotId = await this.store(projectId, report);
+    this.assertReportValid(report, projectId);
+    return { ...report, snapshotId };
   }
 
   private async latestCompletedCrawl(projectId: string): Promise<{ id: string; completedAt: string | null } | null> {
@@ -1006,6 +1058,7 @@ export class AuditReportService {
     if (!row) return null;
 
     const stored = row.report as unknown as WebsiteAuditReport;
+    this.assertReportValid(stored, projectId);
     // Historical reports are frozen. Never hydrate old prose against today's
     // crawl; if no run identity was saved, say so and let the user regenerate.
     const savedRunId = stored?.crawlRunId ?? stored?.facts?.scope?.crawlJobId ?? null;
@@ -1095,7 +1148,9 @@ export class AuditReportService {
       select: { id: true, report: true },
     });
     if (!row) throw new NotFoundException('The requested audit report is not available for this project.');
-    return { ...(row.report as unknown as WebsiteAuditReport), snapshotId: row.id };
+    const stored = row.report as unknown as WebsiteAuditReport;
+    this.assertReportValid(stored, projectId);
+    return { ...stored, snapshotId: row.id };
   }
 
   private async guardIdeasAgainstExistingPages(
@@ -1127,6 +1182,14 @@ export class AuditReportService {
     }
   }
 
+  private assertReportValid(report: WebsiteAuditReport, projectId: string): void {
+    const validation = validateWebsiteAuditReport(report);
+    if (report.validation?.status === 'FAILED_VALIDATION' || !validation.passed) {
+      this.logger.error(`[${projectId}] FAILED_VALIDATION ${JSON.stringify(validation.violations)}`);
+      throw new ServiceUnavailableException({ status: 'FAILED_VALIDATION', message: 'This report failed accuracy validation. Generate a new report after the audit completes.' });
+    }
+  }
+
   private async store(projectId: string, report: WebsiteAuditReport): Promise<string | null> {
     try {
       const row = await this.prisma.auditReportSnapshot.create({ data: { projectId, report: report as any }, select: { id: true } });
@@ -1148,7 +1211,7 @@ export function buildAuditPrompt(f: AuditFacts): string {
       `healthy 2xx pages read: ${p.read}; redirected 3xx: ${p.redirected ?? 0}; fetch-refused / blocked outcome (401/403/429, cause unconfirmed): ${p.blocked ?? 0}; confirmed HTTP error pages (404/410/5xx): ${p.broken}; unreachable (network/timeout): ${p.unreachable ?? 0}`,
       `slow pages (over ${SLOW_MS / 1000} second to respond): ${p.slow}; average response ${p.averageResponseMs ?? 'unknown'} ms`,
       `primary indexable pages evaluated for metadata: ${p.evaluatedForMetadata ?? p.read}; parse/render incomplete: ${p.parseOrRenderIncomplete ?? 0}`,
-      `thin pages (under ${THIN_WORDS} words): ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
+      `pages lighter than similar templates on this site: ${p.thin}; typical page length ${p.medianWords ?? 'unknown'} words`,
       `pages with no title: ${p.missingTitle}; no search description: ${p.missingDescription}; no main headline: ${p.missingHeadline}`,
       `crawl-level non-indexable signals on readable pages: ${p.hiddenFromGoogle}; pages with structured data: ${p.withGoogleDetails}`,
     ].join('\n')

@@ -451,3 +451,24 @@ describe('AdminService queues, operator updates, and session revocation', () => 
     expect(cleared).toEqual({ success: true, clearedResponses: 3, clearedOrgTiers: 2 });
   });
 });
+
+describe('AdminService validation alerts', () => {
+  function setupValidationAlerts() {
+    const prisma = {
+      organization: { groupBy: jest.fn().mockResolvedValue([]), findMany: jest.fn().mockResolvedValue([]) },
+      auditReportSnapshot: { findMany: jest.fn().mockResolvedValue([{ id:'report-1', projectId:'project-1', createdAt:new Date('2026-12-11T00:00:00Z') }]) },
+    };
+    return { prisma, service:new AdminService({} as any, prisma as any, {} as any) };
+  }
+  it('shows persisted validation failures in the admin operations summary', async () => {
+    const { service, prisma } = setupValidationAlerts();
+    const summary = await service.getOpsSummary();
+    expect(summary.alerts).toEqual(expect.arrayContaining([expect.objectContaining({id:'report-validation-report-1',severity:'critical',detail:expect.stringContaining('project-1')})]));
+    expect(prisma.auditReportSnapshot.findMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({report:{path:['validation','status'],equals:'FAILED_VALIDATION'}})}));
+  });
+  it('does not hide a failure to read validation diagnostics', async () => {
+    const { service, prisma } = setupValidationAlerts();
+    prisma.auditReportSnapshot.findMany.mockRejectedValue(new Error('database unavailable'));
+    await expect(service.getOpsSummary()).rejects.toThrow('database unavailable');
+  });
+});

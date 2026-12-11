@@ -1056,6 +1056,11 @@ export interface GoogleProviderStatus {
   googleAccountEmail: string | null;
   lastSyncedAt: string | null;
   nextSyncAt: string | null;
+  dataState: "NOT_CONNECTED" | "CONNECTED" | "AUTHORIZED" | "SYNCING" | "DATA_AVAILABLE" | "NO_DATA_AVAILABLE" | "PERMISSION_DENIED" | "EXPIRED" | "FAILED" | "STALE" | null;
+  dataStatusMessage: string | null;
+  verifiedDomainMatch: boolean | null;
+  dataPeriodStart: string | null;
+  dataPeriodEnd: string | null;
 }
 
 export interface GoogleConnectionStatus {
@@ -3271,6 +3276,7 @@ export interface WebsiteAuditReport {
     scoredFindingOccurrences?: number;
     crawlAccessIssuesCount?: number;
     problems: Array<{
+      severityCounts?: Record<string, number>;
       title: string;
       severity: string;
       pages: number;

@@ -93,8 +93,8 @@ describe('IssueEngineService', () => {
     expect(missingTitle?.confidence).toBe('CONFIRMED');
 
     const thinContent = issues.find((i) => i.issueType === 'THIN_CONTENT');
-    expect(thinContent).toBeDefined();
-    expect(thinContent?.severity).toBe('MEDIUM');
+    // A single short page has no same-site cohort evidence yet.
+    expect(thinContent).toBeUndefined();
   });
 
   it('marks multiple H1s as LOW advisory rather than high or critical', async () => {
@@ -308,6 +308,22 @@ describe('IssueEngineService', () => {
     expect(types).not.toContain('MISSING_H1');
   });
 
+  it('treats Cloudflare email-protection crawler 404s as browser verification, not redirect instructions', async () => {
+    const htmlData: any = { title: '', metaDescription: '', h1: [], h2: [], h3: [] };
+    const content: any = { wordCount: 0, readingTimeMin: 0, headingStructureErrors: [] };
+    const issues = await service.evaluateAndPersistIssues(
+      'job_email_404', 'proj_1', 'site_1', 'page_email_404',
+      'https://reigel.in/cdn-cgi/l/email-protection', 404,
+      ['https://reigel.in/cdn-cgi/l/email-protection'], '<html>404</html>', cheerio.load('<html>404</html>'),
+      htmlData, [], { internalCount: 0, externalCount: 0 } as any, content, [], false, true, 'OTHER',
+    );
+    const issue = issues.find((i) => i.issueType === 'BROKEN_LINK_4XX');
+    expect(issue).toMatchObject({ severity: 'LOW', confidence: 'ADVISORY' });
+    expect(issue?.recommendation).toMatch(/test the original email link in a normal browser/i);
+    expect(issue?.recommendation).toMatch(/do not add a redirect/i);
+    expect(issue?.impact).toMatch(/unknown/i);
+  });
+
   it('downgrades NOINDEX_DETECTED to LOW advisory on utility paths like /cart or /app/cart', async () => {
     const htmlData: any = {
       title: 'Cart - My Store',
@@ -430,5 +446,23 @@ describe('IssueEngineService', () => {
     expect(canonTypes).not.toContain('MISSING_H1');
     expect(canonTypes).not.toContain('THIN_CONTENT');
     expect(canonTypes).toContain('CANONICAL_POINTS_ELSEWHERE');
+  });
+});
+
+describe('template content reconciliation', () => {
+  it('replaces only the selected crawl findings and stores cohort evidence', async () => {
+    const tx = { issue:{deleteMany:jest.fn().mockResolvedValue({count:2}),createMany:jest.fn().mockResolvedValue({count:1})} };
+    const prisma = {
+      page:{findMany:jest.fn().mockResolvedValue([40,400,500].map((wordCount,i)=>({id:`page-${i}`,url:`https://example.test/${i}`,pageType:'SERVICE',wordCount,statusCode:200,indexability:'INDEXABLE',blockedSuspected:false,fetchErrorKind:null})))},
+      website:{findUnique:jest.fn().mockResolvedValue({projectId:'project-a'})},
+      $transaction:jest.fn(async callback=>callback(tx)),
+    };
+    await new IssueEngineService(prisma as any).reconcileTemplateContent('crawl-a','website-a');
+    expect(prisma.page.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{crawlJobId:'crawl-a'}}));
+    expect(tx.issue.deleteMany).toHaveBeenCalledWith({where:{crawlJobId:'crawl-a',issueType:'THIN_CONTENT'}});
+    const data=tx.issue.createMany.mock.calls[0][0].data;
+    expect(data).toHaveLength(1);
+    expect(data[0]).toMatchObject({crawlJobId:'crawl-a',projectId:'project-a',pageId:'page-0',severity:'LOW',confidence:'LIKELY'});
+    expect(JSON.parse(data[0].evidence)).toMatchObject({medianWords:400,wordCount:40,cohortSize:3});
   });
 });

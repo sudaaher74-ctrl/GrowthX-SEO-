@@ -813,6 +813,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           indexability: true,
           indexabilityReason: true,
           htmlSnapshotUrl: true,
+          rawHtml: true,
+          renderedHtml: true,
           httpEtag: true,
           httpLastModified: true,
           schemas: {
@@ -883,8 +885,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       responseTimeMs: outcome.totalMs,
       contentType: priorPage.contentType || 'text/html',
       htmlSnapshotUrl: priorPage.htmlSnapshotUrl ?? undefined,
-      rawHtml: null,
-      renderedHtml: null,
+      rawHtml: priorPage.rawHtml ?? null,
+      renderedHtml: priorPage.renderedHtml ?? null,
       jsRequired: Boolean(priorPage.jsRequired),
       discoverySource: sitemapSetForJob.has(normUrl) ? 'sitemap' : payload.sourceUrl ? 'link' : 'seed',
       statusChain: outcome.statusChain as unknown as object,
@@ -2079,6 +2081,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     // (sitemap errors, domain blocks, etc.) are omitted from totalFindings,
     // uniqueIssuesCount, and the persisted healthScore.
     await this.recorder.persistSiteFindings(jobId, job.websiteId);
+    await this.issueEngine.reconcileTemplateContent(jobId, job.websiteId);
 
     // 1. Retrieve crawled pages, issues, and performance records to calculate
     // the single authoritative health score and diagnostics.

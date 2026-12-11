@@ -155,6 +155,18 @@ function TrafficViewClient() {
   const googleAlerts = useGoogleAlerts(projectId);
   const changeLedger = useChangeLedger(projectId);
   const googleRefresh = useGoogleRefresh(projectId);
+  const googleConnections = useQuery({
+    queryKey: ["google-connections", projectId],
+    queryFn: () => api.googleConnections(projectId!),
+    enabled: Boolean(projectId),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const googleProviders = googleConnections.data?.providers ?? [];
+  const searchConsoleProvider = googleProviders.find((provider) => provider.id === "search_console");
+  const analyticsProvider = googleProviders.find((provider) => provider.id === "analytics");
+  const searchConsoleConnected = searchConsoleProvider?.status === "CONNECTED" && Boolean(searchConsoleProvider.selectedResourceId);
+  const analyticsConnected = analyticsProvider?.status === "CONNECTED" && Boolean(analyticsProvider.selectedResourceId);
 
   const aiReferralsQuery = useQuery({
     queryKey: ["ai-referrals", projectId, rangeKey],
@@ -463,15 +475,15 @@ function TrafficViewClient() {
     setSyncNotice(null);
     googleRefresh.mutate(
       {
-        searchConsole: Boolean(gscSummary.query.data) || gscTimeseries.query.isSuccess,
-        analytics: ga4State !== "NOT_CONNECTED",
+        searchConsole: searchConsoleConnected,
+        analytics: analyticsConnected,
       },
       {
         onSuccess: () => setSyncNotice("Live GA4 & Search Console sync completed."),
         onError: (err) => setSyncNotice(err instanceof Error ? err.message : "Sync failed."),
       },
     );
-  }, [projectId, googleRefresh, gscSummary.query.data, gscTimeseries.query.isSuccess, ga4State]);
+  }, [projectId, googleRefresh, searchConsoleConnected, analyticsConnected]);
 
   const jumpToGlobeTab = useCallback((tab: "countries" | "cities" | "live") => {
     setGlobeTabSignal((prev) => ({ tab, nonce: (prev?.nonce ?? 0) + 1 }));
@@ -602,6 +614,22 @@ function TrafficViewClient() {
                 Connect
               </Link>
             </div>
+          )}
+          {analyticsProvider?.dataState === "NO_DATA_AVAILABLE" && (
+            <Panel padded title="Google Analytics is connected, but has no report data">
+              <p className="text-sm text-brand-600">{analyticsProvider.dataStatusMessage || "The selected property returned no stored metrics. Check the property selection and sync status."}</p>
+              {analyticsProvider.verifiedDomainMatch === false && (
+                <p className="mt-2 text-sm font-semibold text-warning-700">The selected Analytics property could not be matched to this project’s website. Verify the property before using its data.</p>
+              )}
+            </Panel>
+          )}
+          {searchConsoleProvider?.dataState === "NO_DATA_AVAILABLE" && (
+            <Panel padded title="Search Console is connected, but has no report data">
+              <p className="text-sm text-brand-600">{searchConsoleProvider.dataStatusMessage || "No stored Search Console metrics are available for the selected property yet."}</p>
+              {searchConsoleProvider.verifiedDomainMatch === false && (
+                <p className="mt-2 text-sm font-semibold text-warning-700">The selected Search Console property does not match this project’s website. Verify the property before using its data.</p>
+              )}
+            </Panel>
           )}
           {ga4State && ga4State !== "READY" && ga4State !== "NOT_CONNECTED" && (
             <Panel padded title={ga4State === "EMPTY" ? "No historical GA4 activity" : "GA4 report status"}>

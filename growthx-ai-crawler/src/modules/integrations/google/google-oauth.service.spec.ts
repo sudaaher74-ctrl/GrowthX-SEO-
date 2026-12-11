@@ -32,6 +32,10 @@ describe('GoogleOAuthService', () => {
         update: jest.fn(async ({ data }: any) => ({ id: 'i1', ...data })),
         delete: jest.fn().mockResolvedValue({}),
       },
+      gscDailyMetric: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      ga4DailyMetric: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      website: { findFirst: jest.fn().mockResolvedValue({ domain: 'example.com' }) },
+      dataSyncJob: { findMany: jest.fn().mockResolvedValue([]) },
       integrationAuditEvent: { create: jest.fn().mockResolvedValue({}) },
       ...overrides,
     };
@@ -253,6 +257,24 @@ describe('GoogleOAuthService', () => {
 
       expect(status.providers.map((p) => p.id).sort()).toEqual(['analytics', 'business_profile', 'search_console']);
       expect(status.providers.every((p) => p.status === 'NOT_CONNECTED')).toBe(true);
+    });
+
+    it('reports connection status separately from verified metric availability', async () => {
+      const { prisma, service } = build();
+      prisma.integration.findMany.mockResolvedValue([
+        {
+          provider: 'search_console', status: 'CONNECTED', selectedResourceId: 'sc-domain:example.com',
+          selectedResourceName: 'example.com', lastSyncedAt: new Date('2026-12-09T00:00:00Z'),
+        },
+      ]);
+
+      const status = await service.statusFor('p1');
+      const searchConsole = status.providers.find((provider) => provider.id === 'search_console')!;
+
+      expect(searchConsole.status).toBe('CONNECTED');
+      expect(searchConsole.dataState).toBe('NO_DATA_AVAILABLE');
+      expect(searchConsole.dataStatusMessage).toMatch(/no non-zero metrics/i);
+      expect(searchConsole.verifiedDomainMatch).toBe(true);
     });
 
     it('flags the provider Google gates behind its own approval', async () => {
