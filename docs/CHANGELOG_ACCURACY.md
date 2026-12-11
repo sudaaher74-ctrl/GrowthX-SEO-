@@ -2,6 +2,16 @@
 
 All changes to crawler failure classification, coverage gates, severity/scoring rules, URL normalization, and report validation are documented here.
 
+## [2026-12-11] — Round 4 Accuracy & Linter Upgrade
+
+- `content-ideas.service.ts`: Filtered `sitePages` to `INDEXABLE` 200 pages; added `matchContentIdeaTarget` with topic overlap + page-type compatibility (`New page idea` when unmatched).
+- `executive-pdf-chrome.ts`: Labeled Copy-Paste Growth Kit `TEMPLATE` unless `allClaimsVerified` is true.
+- `src/config/issueRules.ts` & `issue-rules.ts`: Added `RAW_RENDERED_HEAD_DIFFER` (`MEDIUM`), downgraded identical JS-only `MULTIPLE_TITLE_TAGS` to `LOW`, and added `justification` field to `IssueRuleDefinition`.
+- `report-linter.ts`: Added blocking checks for per-URL evidence parity, suggested copy pixel-width, invalid content-idea targets, utility-page High findings, lowercase prose fragments, unnamed unfetched URLs, and generic `"Business Services"` when product/service evidence exists.
+- `eval/accuracy-eval.spec.ts`: Added multi-platform `/eval` harness (Shopify, WordPress, Next.js SPA, B2B, Local Service, Content Site) enforcing `>= 95%` precision and `0` false High findings.
+
+---
+
 ## [2026-12-09] — Phases 1–9 Accuracy Upgrade
 
 ### Phase 1: Crawler Reliability

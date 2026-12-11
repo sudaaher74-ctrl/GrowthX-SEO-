@@ -356,7 +356,7 @@ describe('Reigel Accuracy & Regression Suite (5 Test Sites + 5 Controls)', () =>
       isHomepage: false,
       inSitemap: true,
     });
-    expect(findings.find((f) => f.id === 'MULTIPLE_TITLE_TAGS')?.severity).toBe('MEDIUM');
+    expect(findings.find((f) => f.id === 'MULTIPLE_TITLE_TAGS')?.severity).toBe('LOW');
     expect(findings.find((f) => f.id === 'NOINDEX_ON_COMMERCIAL_PAGE')?.severity).toBe('HIGH');
   });
 

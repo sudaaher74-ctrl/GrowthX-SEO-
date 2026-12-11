@@ -256,17 +256,34 @@ export function evaluatePage(input: PageRuleInput): Finding[] {
     }
 
     if (
+      outcome.renderDiff?.rawTitle &&
+      outcome.renderDiff?.renderedTitle &&
+      outcome.renderDiff.rawTitle.trim() !== outcome.renderDiff.renderedTitle.trim()
+    ) {
+      findings.push(content('RAW_RENDERED_HEAD_DIFFER', 'MEDIUM', 'CONFIRMED', url, {
+        description: `Raw and rendered <title> differ: raw="${outcome.renderDiff.rawTitle}" vs rendered="${outcome.renderDiff.renderedTitle}".`,
+        explanation: 'Search engines may index either the raw HTML or rendered DOM value when they disagree.',
+        impact: 'Inconsistent title signals across static and JavaScript rendering.',
+        recommendation: 'Align server-rendered <title> with client-side hydration.',
+        evidence: `raw="${outcome.renderDiff.rawTitle}" | rendered="${outcome.renderDiff.renderedTitle}"`,
+        sourceField: 'renderDiff.renderedTitle',
+      }));
+    }
+
+    if (
       outcome.renderDiff?.renderedTitleCount &&
       outcome.renderDiff.renderedTitleCount > 1
     ) {
       const rawCount = outcome.renderDiff.rawTitleCount ?? 1;
       const jsOnlyDup = rawCount <= 1;
-      findings.push(content('MULTIPLE_TITLE_TAGS', jsOnlyDup ? 'MEDIUM' : 'HIGH', 'CONFIRMED', url, {
+      findings.push(content('MULTIPLE_TITLE_TAGS', jsOnlyDup ? 'LOW' : 'HIGH', 'CONFIRMED', url, {
         description: jsOnlyDup
-          ? `Multiple <title> tags (${outcome.renderDiff.renderedTitleCount}) detected — second tag appears after JavaScript rendering.`
+          ? `Identical repeated <title> tag (${outcome.renderDiff.renderedTitleCount}) appears after JavaScript rendering; search impact not measured.`
           : `Multiple <title> tags (${rawCount}) found in raw HTML.`,
-        explanation: 'Multiple <title> elements in <head> can cause search engines to pick an unintended title.',
-        impact: 'Unpredictable SERP titles.',
+        explanation: jsOnlyDup
+          ? 'Client hydration appended a duplicate <title> element after initial HTML.'
+          : 'Multiple <title> elements in <head> can cause search engines to pick an unintended title.',
+        impact: jsOnlyDup ? 'Minor DOM hygiene issue; search impact not measured.' : 'Unpredictable SERP titles.',
         recommendation: 'Ensure only a single <title> element is rendered across SSR and client hydration.',
         evidence: `rawTitleCount=${rawCount}, renderedTitleCount=${outcome.renderDiff.renderedTitleCount}`,
         sourceField: 'renderDiff.renderedTitleCount',

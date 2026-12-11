@@ -1,4 +1,10 @@
-import { SEVERITY_WEIGHTS, type IssueSeverity } from '../../config/issueRules';
+import {
+  SEVERITY_WEIGHTS,
+  estimatePixelWidth,
+  TITLE_MAX_PX,
+  isUtilityOrParameterizedUrl,
+  type IssueSeverity,
+} from '../../config/issueRules';
 
 export interface LinterViolation {
   checkId: string;
@@ -51,6 +57,17 @@ export interface LintableReport {
   currentSchemaCoveragePct?: number | null;
   siteChangedFlagged?: boolean;
   nonIndexableReasonsRecorded?: number;
+  hasExplicitExclusionNote?: boolean;
+  perUrlEvidenceChecks?: Array<{ url: string; displayedValue: string; storedValue: string }>;
+  suggestedTitles?: string[];
+  contentIdeaTargets?: Array<{ url: string; indexability?: string; statusCode?: number }>;
+  medianWords?: number | null;
+  pctSubstantialWords?: number | null;
+  thinContentCount?: number | null;
+  proseSentences?: string[];
+  unnamedUnfetchedCount?: number;
+  businessCategory?: string | null;
+  hasProductOrServiceEvidence?: boolean;
 }
 
 export function validateReport(report: LintableReport): ReportLintResult {
@@ -209,6 +226,88 @@ export function validateReport(report: LintableReport): ReportLintResult {
       checkId: 'NON_INDEXABLE_WITHOUT_REASON',
       severity: 'ERROR',
       message: `${r.nonIndexable} pages marked non-indexable with 0 stored reasons.`,
+    });
+  }
+
+  // 12. Per-URL evidence parity
+  for (const ev of report.perUrlEvidenceChecks ?? []) {
+    if (ev.displayedValue !== ev.storedValue) {
+      violations.push({
+        checkId: 'EVIDENCE_URL_MISMATCH',
+        severity: 'ERROR',
+        message: `Displayed evidence for ${ev.url} ("${ev.displayedValue}") != stored value ("${ev.storedValue}").`,
+      });
+    }
+  }
+
+  // 13. Suggested copy must pass report's own pixel-width rules
+  for (const t of report.suggestedTitles ?? []) {
+    if (estimatePixelWidth(t, 20) > TITLE_MAX_PX) {
+      violations.push({
+        checkId: 'SUGGESTED_COPY_FAILS_RULES',
+        severity: 'ERROR',
+        message: `Suggested title "${t.slice(0, 40)}..." exceeds ${TITLE_MAX_PX}px.`,
+      });
+    }
+  }
+
+  // 14. Content idea targets must be indexable, non-utility, non-param, 200
+  for (const ci of report.contentIdeaTargets ?? []) {
+    if (
+      isUtilityOrParameterizedUrl(ci.url) ||
+      (ci.indexability && ci.indexability !== 'INDEXABLE') ||
+      (ci.statusCode != null && ci.statusCode !== 200)
+    ) {
+      violations.push({
+        checkId: 'CONTENT_IDEA_INVALID_TARGET',
+        severity: 'ERROR',
+        message: `Content idea targets invalid URL ${ci.url} (indexability=${ci.indexability}, status=${ci.statusCode}).`,
+      });
+    }
+  }
+
+  // 15. High finding or quick win on a utility page
+  for (const f of report.findings ?? []) {
+    if (['CRITICAL', 'HIGH'].includes((f.severity || '').toUpperCase())) {
+      for (const u of f.affectedUrls ?? []) {
+        if (isUtilityOrParameterizedUrl(u)) {
+          violations.push({
+            checkId: 'UTILITY_PAGE_HIGH_OR_QUICK_WIN',
+            severity: 'ERROR',
+            message: `High/Critical finding ${f.issueType} targets utility/parameter URL ${u}.`,
+          });
+        }
+      }
+    }
+  }
+
+  // 16. Broken / lowercase sentence fragments in non-template prose
+  for (const s of report.proseSentences ?? []) {
+    const trimmed = s.trim();
+    if (trimmed && /^[a-z]/.test(trimmed)) {
+      violations.push({
+        checkId: 'BROKEN_COPY_FRAGMENT',
+        severity: 'ERROR',
+        message: `Prose sentence starts lowercase: "${trimmed.slice(0, 50)}".`,
+      });
+    }
+  }
+
+  // 17. Unnamed unfetched URLs
+  if ((report.unnamedUnfetchedCount ?? 0) > 0) {
+    violations.push({
+      checkId: 'UNNAMED_UNFETCHED_URLS',
+      severity: 'ERROR',
+      message: `${report.unnamedUnfetchedCount} discovered-but-not-fetched URLs lack an exclusion reason.`,
+    });
+  }
+
+  // 18. Generic "Business Services" while product/service evidence exists
+  if (report.businessCategory === 'Business Services' && report.hasProductOrServiceEvidence) {
+    violations.push({
+      checkId: 'GENERIC_BUSINESS_SERVICES',
+      severity: 'ERROR',
+      message: 'Business category defaulted to "Business Services" despite product/service evidence.',
     });
   }
 

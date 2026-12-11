@@ -9,6 +9,7 @@ export interface IssueRuleDefinition {
   appliesTo: string[];
   exclusions: string[];
   title: string;
+  justification?: string;
   severityRationale: string;
   fixSteps: string[];
 }
@@ -261,6 +262,18 @@ export const ISSUE_RULES_CONFIG: Record<string, IssueRuleDefinition> = {
     title: 'Indexable page has zero incoming internal HTML links',
     severityRationale: 'Medium (weight 3): no other crawled page links to this URL.',
     fixSteps: ['Add contextual <a href> links from relevant category or hub pages.'],
+  },
+  RAW_RENDERED_HEAD_DIFFER: {
+    id: 'RAW_RENDERED_HEAD_DIFFER',
+    severity: 'MEDIUM',
+    weight: 3,
+    confidence: 'CONFIRMED',
+    appliesTo: ['primary_indexable'],
+    exclusions: ['utility_page'],
+    title: 'Raw and rendered head differ',
+    justification: 'Conflicting raw HTML vs JS-rendered head metadata creates indexing ambiguity.',
+    severityRationale: 'Medium (weight 3): raw HTML and rendered DOM declare different title/meta/canonical/robots values.',
+    fixSteps: ['Align server-rendered <head> metadata with client-side hydration values.'],
   },
   JS_RENDER_REQUIRED: {
     id: 'JS_RENDER_REQUIRED',

@@ -203,7 +203,7 @@ export class ContentIdeasService {
     if (!job) return { name: project?.name ?? null, domain: website.domain, pages: [] };
 
     const rows = await this.prisma.page.findMany({
-      where: { crawlJobId: job.id, statusCode: 200, title: { not: null } },
+      where: { crawlJobId: job.id, statusCode: 200, indexability: 'INDEXABLE', title: { not: null } },
       select: { url: true, title: true, h1: true, pageType: true },
       take: 300,
     });
@@ -318,10 +318,46 @@ export function pathOf(url: string): string {
 export function isValidContentIdeaTarget(rawUrl: string | null | undefined): boolean {
   if (!rawUrl) return false;
   if (/\?/.test(rawUrl)) return false;
-  if (/\/(?:contact|about|about-us|cart|checkout|login|register|account|privacy|terms)(?:\/|$)/i.test(rawUrl)) {
+  if (/\/(?:contact|about|about-us|cart|checkout|login|register|account|app|admin|search|privacy|terms|policy)(?:\/|$)/i.test(rawUrl)) {
     return false;
   }
   return true;
+}
+
+export function matchContentIdeaTarget(
+  topic: string,
+  pages: Array<{ path: string; title: string; heading?: string | null; indexability?: string; statusCode?: number }>,
+  ideaKind: 'guide' | 'commercial' = 'guide',
+): { matchedUrl: string | null; label: 'Expand/refresh existing page' | 'New page idea' } {
+  const tokens = topic
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3);
+  if (tokens.length === 0) return { matchedUrl: null, label: 'New page idea' };
+
+  let bestUrl: string | null = null;
+  let bestScore = 0;
+
+  for (const p of pages) {
+    if (p.indexability && p.indexability !== 'INDEXABLE') continue;
+    if (p.statusCode != null && p.statusCode !== 200) continue;
+    if (!isValidContentIdeaTarget(p.path)) continue;
+    const isGuidePage = /\/(?:blog|guide|guides|resource|resources|learn|article|articles)\b/i.test(p.path);
+    const isAreaOrProduct = /\/(?:location|locations|area|areas|product|products)\b/i.test(p.path);
+    if (ideaKind === 'guide' && isAreaOrProduct && !isGuidePage) continue;
+
+    const hay = `${p.path} ${p.title} ${p.heading ?? ''}`.toLowerCase();
+    const hits = tokens.filter((t) => hay.includes(t)).length;
+    const overlap = hits / tokens.length;
+    if (overlap >= 0.5 && overlap > bestScore) {
+      bestScore = overlap;
+      bestUrl = p.path;
+    }
+  }
+
+  return bestUrl
+    ? { matchedUrl: bestUrl, label: 'Expand/refresh existing page' }
+    : { matchedUrl: null, label: 'New page idea' };
 }
 
 export function attachMeasured(keywords: KeywordIdea[], demand: SearchDemand): KeywordIdea[] {
