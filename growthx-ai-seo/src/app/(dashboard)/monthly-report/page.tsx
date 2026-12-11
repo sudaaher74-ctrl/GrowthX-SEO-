@@ -2172,15 +2172,23 @@ export default function MonthlyReport() {
                             ? (competitors.data as any).competitors
                             : [];
                         const compSummary = (monthlySnapshot.data as any)?.payload?.competitors;
+                        const rivalCount = Number(
+                          rivalList.length ||
+                            compSummary?.trackedRivals ||
+                            (Array.isArray(compSummary?.rivals) ? compSummary.rivals.length : 0) ||
+                            0,
+                        );
                         return (
                           <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs space-y-1.5">
                             <p className="font-semibold text-brand-900">Competitor Intelligence &amp; Content Gaps</p>
-                            <p className="text-brand-600">
-                              Tracked competitors: <strong>{rivalList.length}</strong>
-                              {rivalList.length > 0 && (
-                                <> ({rivalList.map((c: any) => c.domain || c.url || c.name).filter(Boolean).join(", ")})</>
-                              )}
-                            </p>
+                            {rivalCount > 0 && (
+                              <p className="text-brand-600">
+                                Tracked competitors: <strong>{rivalCount}</strong>
+                                {rivalList.length > 0 && (
+                                  <> ({rivalList.map((c: any) => c.domain || c.url || c.name).filter(Boolean).join(", ")})</>
+                                )}
+                              </p>
+                            )}
                             {compSummary?.summary && (
                               <p className="text-brand-600">{compSummary.summary}</p>
                             )}
