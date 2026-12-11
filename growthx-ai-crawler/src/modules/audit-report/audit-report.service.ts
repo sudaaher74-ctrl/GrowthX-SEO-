@@ -9,7 +9,7 @@ import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { wrapUntrustedContent } from '../security/ai-sanitizer.util';
 import { OWN_OR_CLAIM_SCOPE_WHERE } from '../crawler/website-scope';
 import { IssueCountService } from '../issues/issue-count.service';
-import { getRuleDefinition, SEVERITY_WEIGHTS, type IssueSeverity } from '../../config/issueRules';
+import { getRuleDefinition, SEVERITY_WEIGHTS, isUtilityOrParameterizedUrl, type IssueSeverity } from '../../config/issueRules';
 import { IssueGroupService } from '../issues/issue-group.service';
 import { ContentIdeas, ContentIdeasService } from '../content-ideas/content-ideas.service';
 import {
@@ -829,33 +829,54 @@ export class AuditReportService {
 
     const problems: AuditProblem[] = [];
     for (const p of rawProblems) {
+      const upperType = (p.issueType || '').toUpperCase();
+      let filteredFullUrls = p.fullUrls ?? p.exampleUrls;
+      let filteredExampleUrls = p.exampleUrls;
+      let filteredPages = p.pages;
+      if (!NON_SEO_CRAWL_OUTCOME_ISSUES.has(upperType) && Array.isArray(filteredFullUrls) && filteredFullUrls.length > 0) {
+        const nonUtilFull = filteredFullUrls.filter((u) => !isUtilityOrParameterizedUrl(u));
+        if (nonUtilFull.length === 0) {
+          continue;
+        }
+        if (nonUtilFull.length < filteredFullUrls.length) {
+          filteredFullUrls = nonUtilFull;
+          filteredExampleUrls = nonUtilFull.slice(0, 10);
+          filteredPages = Math.max(0, p.pages - (filteredFullUrls.length - nonUtilFull.length));
+        }
+      }
+      const adjustedProblem: AuditProblem = {
+        ...p,
+        pages: filteredPages,
+        exampleUrls: filteredExampleUrls,
+        fullUrls: filteredFullUrls,
+      };
       if (this.applicabilityGate && classification) {
         const hasVisiblePrice = Boolean(
           businessContext?.catalogHighlights?.some((item) => Boolean(item.price)),
         );
-        const gate = this.applicabilityGate.evaluate(p.issueType, {
+        const gate = this.applicabilityGate.evaluate(adjustedProblem.issueType, {
           businessType: classification.businessType,
           visiblePriceOnPage: hasVisiblePrice,
-          originalSeverity: p.severity,
+          originalSeverity: adjustedProblem.severity,
         });
         if (gate.status === 'NOT_APPLICABLE') {
           notApplicableChecks.push({
-            checkId: p.issueType,
+            checkId: adjustedProblem.issueType,
             reason: gate.notApplicableReason || `Not applicable to ${classification.businessType}`,
           });
           continue;
         }
         problems.push({
-          ...p,
-          title: gate.titleOverride ?? p.title,
+          ...adjustedProblem,
+          title: gate.titleOverride ?? adjustedProblem.title,
           severity: gate.severity,
-          severityCounts: gate.severity === p.severity ? p.severityCounts : { [gate.severity]: p.findingOccurrences ?? p.pages },
-          severityRationale: severityRationaleFor(gate.severity, p.issueType),
-          why: gate.whyOverride ?? p.why,
-          action: gate.actionOverride ?? p.action,
+          severityCounts: gate.severity === adjustedProblem.severity ? adjustedProblem.severityCounts : { [gate.severity]: adjustedProblem.findingOccurrences ?? adjustedProblem.pages },
+          severityRationale: severityRationaleFor(gate.severity, adjustedProblem.issueType),
+          why: gate.whyOverride ?? adjustedProblem.why,
+          action: gate.actionOverride ?? adjustedProblem.action,
         });
       } else {
-        problems.push(p);
+        problems.push(adjustedProblem);
       }
     }
 
