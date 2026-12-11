@@ -2165,15 +2165,35 @@ export default function MonthlyReport() {
                         </div>
                       )}
 
-                      {beforeAfterTab === "COMPETITORS" && (
-                        <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
-                          <p className="font-semibold text-brand-900">Competitor Intelligence &amp; Content Gaps</p>
-                          <p className="mt-1 text-brand-600">
-                            Tracked competitors: <strong>{Array.isArray((competitors.data as any)?.competitors) ? (competitors.data as any).competitors.length : 0}</strong> ·{" "}
-                            Keyword &amp; content gap analyses are compared each month as new pages are published and re-crawled.
-                          </p>
-                        </div>
-                      )}
+                      {beforeAfterTab === "COMPETITORS" && (() => {
+                        const rivalList = Array.isArray(competitors.data)
+                          ? competitors.data
+                          : Array.isArray((competitors.data as any)?.competitors)
+                            ? (competitors.data as any).competitors
+                            : [];
+                        const compSummary = (monthlySnapshot.data as any)?.payload?.competitors;
+                        return (
+                          <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs space-y-1.5">
+                            <p className="font-semibold text-brand-900">Competitor Intelligence &amp; Content Gaps</p>
+                            <p className="text-brand-600">
+                              Tracked competitors: <strong>{rivalList.length}</strong>
+                              {rivalList.length > 0 && (
+                                <> ({rivalList.map((c: any) => c.domain || c.url || c.name).filter(Boolean).join(", ")})</>
+                              )}
+                            </p>
+                            {compSummary?.summary && (
+                              <p className="text-brand-600">{compSummary.summary}</p>
+                            )}
+                            {Array.isArray(compSummary?.gaps) && compSummary.gaps.length > 0 && (
+                              <ul className="mt-1 list-disc pl-4 text-brand-700 space-y-0.5">
+                                {compSummary.gaps.slice(0, 5).map((g: any, i: number) => (
+                                  <li key={i}>{typeof g === "string" ? g : g.title || g.topic || JSON.stringify(g)}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {beforeAfterTab === "AI_VISIBILITY" && (
                         <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
