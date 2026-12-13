@@ -1,4 +1,5 @@
 import { CrawlerService } from './crawler.service';
+import { Logger } from '@nestjs/common';
 
 /**
  * The columns the dashboard reads must actually be written by the crawler that
@@ -15,7 +16,7 @@ function makeService(overrides: Record<string, any> = {}): { service: CrawlerSer
   const upserts: any[] = [];
   const issues: any[] = [];
 
-  const prisma = {
+  const prisma: any = {
     page: {
       upsert: jest.fn(async (args: any) => {
         upserts.push(args);
@@ -24,12 +25,15 @@ function makeService(overrides: Record<string, any> = {}): { service: CrawlerSer
     },
     crawlJob: { update: jest.fn(async () => ({ pagesCrawled: 1 })) },
     issue: { findFirst: jest.fn(async () => null), create: jest.fn(async (args: any) => issues.push(args.data)) },
-    image: { create: jest.fn(async () => ({})) },
-    schema: { create: jest.fn(async () => ({})) },
-    link: { create: jest.fn(async () => ({})) },
+    image: { deleteMany: jest.fn(async () => ({})), createMany: jest.fn(async () => ({})) },
+    schema: { deleteMany: jest.fn(async () => ({})), createMany: jest.fn(async () => ({})) },
+    link: { deleteMany: jest.fn(async () => ({})), createMany: jest.fn(async () => ({})) },
+    internalLinkEdge: { deleteMany: jest.fn(async () => ({})), createMany: jest.fn(async () => ({})) },
     internalGraph: { create: jest.fn(async () => ({})) },
     siteSocialLink: { upsert: jest.fn(async () => ({})) },
   };
+
+  prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
 
   const empty = {
     title: undefined,
@@ -383,7 +387,7 @@ describe('CrawlerService budgets rendering', () => {
       const { service } = makeService({ fetchSvc: { fetch } });
       (service as any).state.jobRendersUsed.set(payload.jobId, 600);
       await service.processPageFetch(payload);
-      expect(fetch).toHaveBeenCalledWith(payload.targetUrl, { renderAllowed: true });
+      expect(fetch).toHaveBeenCalledWith(payload.targetUrl, { renderAllowed: true, forceRender: true });
     } finally {
       if (previous === undefined) delete process.env.CRAWL_RENDER_ALL_PAGES;
       else process.env.CRAWL_RENDER_ALL_PAGES = previous;
@@ -817,8 +821,8 @@ describe('CrawlerService split static/render queue handoff', () => {
         metrics: jest.fn(async () => null),
       },
     });
-    (service as any).prisma.link.create = jest.fn(async (args: any) => {
-      linkCreates.push(args.data);
+    (service as any).prisma.link.createMany = jest.fn(async (args: any) => {
+      linkCreates.push(...args.data);
       return {};
     });
 
@@ -842,8 +846,9 @@ describe('CrawlerService split static/render queue handoff', () => {
     const schemaCreates: any[] = [];
     const base = makeService();
     (base.service as any).prisma.schema = {
-      create: jest.fn(async (args: any) => {
-        schemaCreates.push(args.data);
+      deleteMany: jest.fn(async () => ({})),
+      createMany: jest.fn(async (args: any) => {
+        schemaCreates.push(...args.data);
         return {};
       }),
     };
@@ -878,4 +883,96 @@ describe('CrawlerService split static/render queue handoff', () => {
       ]),
     );
   });
+});
+
+
+describe('Crawler capacity regressions', () => {
+  let restore: () => void;
+  beforeEach(() => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    restore = () => { log.mockRestore(); warn.mockRestore(); };
+  });
+  afterEach(() => restore());
+  it('processes 1,500 sitemap pages without treating them as homepages or blasting PageSpeed', async () => {
+    const measure = jest.fn(async () => ({}));
+    const { service, upserts } = makeService({
+      fetchSvc: { fetch: jest.fn(async (url: string) => outcome({ url, finalUrl: url })) },
+      performanceService: { fetchPageSpeedMetrics: measure },
+    });
+    // Include the homepage last: its reserved sample slot must survive.
+    for (let start = 0; start < 1500; start += 20) {
+      await Promise.all(Array.from({ length: 20 }, (_, n) => service.processPageFetch({
+        ...payload, targetUrl: `https://example.com/catalog/item-${start + n}`, depth: 0,
+      })));
+    }
+    await service.processPageFetch(payload);
+    expect(upserts).toHaveLength(1501);
+    expect(upserts.slice(0, 1500).every(row => row.create.rawHtml === null)).toBe(true);
+    expect(upserts[1500].create.rawHtml).toContain('root');
+    expect(measure).toHaveBeenCalledTimes(6);
+    expect(measure).toHaveBeenCalledWith('page1', 'https://example.com/');
+  });
+
+  it('propagates graph-write failures instead of finishing a page without its links', async () => {
+    const { service } = makeService({
+      fetchSvc: { fetch: jest.fn(async () => outcome()) },
+      linkAnalyzer: { analyzeLinks: jest.fn(() => ({ internalLinks: [
+        { targetUrl: 'https://example.com/contact', anchorText: 'Contact' },
+      ], externalLinks: [] })) },
+    });
+    (service as any).prisma.link.createMany.mockRejectedValue(new Error('database unavailable'));
+    await expect(service.processPageFetch(payload)).rejects.toThrow('database unavailable');
+    expect((service as any).inventory.markCrawled).not.toHaveBeenCalled();
+  });
+  it('replaces extracted images and schemas when a page retries after a graph-write failure', async () => {
+    let images: any[] = [];
+    let schemas: any[] = [];
+    const { service } = makeService({
+      fetchSvc: { fetch: jest.fn(async () => outcome()) },
+      imageAnalyzer: { analyzeImages: jest.fn(() => [
+        { imageUrl: 'https://example.com/logo.png', altText: 'Business logo', isLazy: false },
+      ]) },
+      schemaValidator: { validateSchemas: jest.fn(() => [
+        { schemaType: 'ORGANIZATION', isValid: true, errors: [], rawJson: '{}' },
+      ]) },
+      linkAnalyzer: { analyzeLinks: jest.fn(() => ({ internalLinks: [
+        { targetUrl: 'https://example.com/contact', anchorText: 'Contact' },
+      ], externalLinks: [] })) },
+    });
+    const prisma = (service as any).prisma;
+    prisma.image.deleteMany.mockImplementation(async () => { images = []; });
+    prisma.image.createMany.mockImplementation(async ({ data }: any) => { images.push(...data); });
+    prisma.schema.deleteMany.mockImplementation(async () => { schemas = []; });
+    prisma.schema.createMany.mockImplementation(async ({ data }: any) => { schemas.push(...data); });
+    prisma.link.createMany.mockRejectedValueOnce(new Error('temporary database error'));
+    await expect(service.processPageFetch(payload)).rejects.toThrow('temporary database error');
+    await service.processPageFetch({ ...payload, resumeAttempt: true });
+    expect(images).toHaveLength(1);
+    expect(schemas).toHaveLength(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect((service as any).inventory.markCrawled).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains separate raw and rendered snapshots when inner-page HTML leaves PostgreSQL', async () => {
+    const saveSnapshot = jest.fn(async (_job: string, _id: string, _body: string, extension: string) => `file:///snapshots/page.${extension}`);
+    const { service, upserts } = makeService({
+      storage: { saveSnapshot },
+      fetchSvc: { fetch: jest.fn(async () => outcome({
+        tier: 'rendered', jsRequired: true,
+        rawHtml: '<html><body>Raw response</body></html>',
+        renderedHtml: '<html><body>Rendered content</body></html>',
+        html: '<html><body>Rendered content</body></html>',
+      })) },
+    });
+    await service.processPageFetch({ ...payload, targetUrl: 'https://example.com/catalog/product', depth: 0 });
+    expect(saveSnapshot).toHaveBeenCalledTimes(2);
+    expect(upserts[0].create.rawHtml).toBeNull();
+    expect(upserts[0].create.renderedHtml).toBeNull();
+    expect(upserts[0].create.evidenceJson).toEqual(expect.objectContaining({
+      rawHtmlSnapshotUrl: 'file:///snapshots/page.raw.html.gz',
+      renderedHtmlSnapshotUrl: 'file:///snapshots/page.html.gz',
+    }));
+  });
+
 });

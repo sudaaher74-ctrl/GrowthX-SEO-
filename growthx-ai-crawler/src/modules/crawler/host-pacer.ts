@@ -1,72 +1,73 @@
-/** Longest gap honoured, however slow a site's robots.txt asks us to be. */
+/** Ceiling for exponential penalty only; an origin's requested delay is never shortened. */
 export const MAX_GAP_MS = 10_000;
+interface SharedPacer { eval(script: string, count: number, ...args: Array<string | number>): Promise<unknown>; }
 
-/**
- * Spaces this process's requests to one website at least `gapMs` apart.
- *
- * Every crawl carries a `rateLimitDelayMs` — the site's own setting, or the
- * slower of that and the caller's — and until this existed nothing waited on
- * it: page workers asked for the next page the moment they were free. Small
- * sites' hosting reads that as an attack and starts answering 429 and 403, so
- * a competitor crawl stored 300 attempts of which 16 were pages.
- *
- * Each caller reserves the next free slot for the host before it sleeps, so
- * concurrent workers queue behind one another instead of all waking together.
- * Per process: one instance serves every worker in this process, which on a
- * single-instance deployment is every worker there is.
- */
+/** Per-origin reservations use Redis TIME when available, so all worker
+ * processes honour the same pacing/backoff even when their clocks differ. */
 export class HostPacer {
   private readonly nextFree = new Map<string, number>();
   private readonly blockStrikes = new Map<string, number>();
-
   constructor(
     private readonly now: () => number = Date.now,
-    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    private readonly sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    private readonly shared: () => SharedPacer | undefined = () => undefined,
   ) {}
 
-  /** Record a WAF/rate-limit block (403/429) or Retry-After header so subsequent requests back off politely. */
-  recordBlock(host: string, retryAfterMs?: number): void {
-    const strikes = Math.min(6, (this.blockStrikes.get(host) ?? 0) + 1);
-    this.blockStrikes.set(host, strikes);
-    if (retryAfterMs && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
-      const target = this.now() + Math.min(retryAfterMs, 60_000);
-      const current = this.nextFree.get(host) ?? 0;
-      if (target > current) this.nextFree.set(host, target);
-    }
+  private key(host: string): string { return `crawl:origin:${host.toLowerCase().replace(/^www\./, '')}`; }
+
+  async recordBlock(host: string, retryAfterMs?: number): Promise<void> {
+    this.blockStrikes.set(host, Math.min(6, (this.blockStrikes.get(host) ?? 0) + 1));
+    const delay = Number.isFinite(retryAfterMs) && retryAfterMs! > 0 ? retryAfterMs! : 0;
+    this.nextFree.set(host, Math.max(this.nextFree.get(host) ?? 0, this.now() + delay));
+    const redis = this.shared();
+    if (redis) await redis.eval(`
+      local t = redis.call('TIME'); local now = t[1]*1000 + math.floor(t[2]/1000)
+      local strikes = math.min(6, tonumber(redis.call('HGET', KEYS[1], 'strikes') or '0')+1)
+      local next = math.max(tonumber(redis.call('HGET', KEYS[1], 'next') or '0'), now+tonumber(ARGV[1]))
+      redis.call('HSET', KEYS[1], 'strikes', strikes, 'next', next)
+      redis.call('PEXPIRE', KEYS[1], math.max(60000, next-now+60000))
+      return strikes`, 1, this.key(host), delay);
   }
 
-  /** Record a clean 2xx response to gradually clear any prior WAF backoff. */
-  recordSuccess(host: string): void {
+  async recordSuccess(host: string): Promise<void> {
     const strikes = this.blockStrikes.get(host) ?? 0;
     if (strikes <= 1) this.blockStrikes.delete(host);
     else this.blockStrikes.set(host, strikes - 1);
+    const redis = this.shared();
+    if (redis) await redis.eval(`
+      local n = tonumber(redis.call('HGET', KEYS[1], 'strikes') or '0')
+      if n > 0 then redis.call('HSET', KEYS[1], 'strikes', n-1) end
+      return 1`, 1, this.key(host));
   }
 
-  /** True once a host has repeatedly answered with WAF/rate-limit blocks (3+ strikes). */
-  isUnderBackoff(host: string): boolean {
-    return (this.blockStrikes.get(host) ?? 0) >= 3;
-  }
+  isUnderBackoff(host: string): boolean { return (this.blockStrikes.get(host) ?? 0) >= 3; }
 
   async wait(host: string, gapMs: number | undefined): Promise<void> {
+    const base = Number.isFinite(gapMs) && gapMs! > 0 ? gapMs! : 0;
+    const redis = this.shared();
+    if (redis) {
+      const result = await redis.eval(`
+        local t = redis.call('TIME'); local now = t[1]*1000 + math.floor(t[2]/1000)
+        local strikes = tonumber(redis.call('HGET', KEYS[1], 'strikes') or '0')
+        local base = tonumber(ARGV[1]); if base == 0 and strikes > 0 then base = 500 end
+        local gap = math.max(base, math.min(base*math.pow(2, math.min(strikes, 4)), 10000))
+        local slot = math.max(now, tonumber(redis.call('HGET', KEYS[1], 'next') or '0'))
+        redis.call('HSET', KEYS[1], 'next', slot+gap)
+        redis.call('PEXPIRE', KEYS[1], math.max(60000, slot+gap-now+60000))
+        return {slot-now, strikes}`, 1, this.key(host), base) as [number, number];
+      this.blockStrikes.set(host, Number(result[1]));
+      if (Number(result[0]) > 0) await this.sleep(Number(result[0]));
+      return;
+    }
     const strikes = this.blockStrikes.get(host) ?? 0;
-    const baseGap = gapMs && gapMs > 0 ? gapMs : strikes > 0 ? 500 : 0;
-    if (baseGap <= 0) return;
-    const multiplier = strikes > 0 ? Math.pow(2, Math.min(strikes, 4)) : 1;
-    const gap = Math.min(baseGap * multiplier, MAX_GAP_MS);
+    const baseGap = base || (strikes > 0 ? 500 : 0);
     const now = this.now();
+    const gap = Math.max(baseGap, Math.min(baseGap * 2 ** Math.min(strikes, 4), MAX_GAP_MS));
     const slot = Math.max(now, this.nextFree.get(host) ?? 0);
     this.nextFree.set(host, slot + gap);
-    if (this.nextFree.size > 1000) this.forgetIdle(now);
-    if (slot > now) await this.sleep(slot - now);
-  }
-
-  /** Hosts whose next slot has already passed carry no state worth keeping. */
-  private forgetIdle(now: number): void {
-    for (const [host, next] of this.nextFree) {
-      if (next <= now) {
-        this.nextFree.delete(host);
-        this.blockStrikes.delete(host);
-      }
+    if (this.nextFree.size > 1000) {
+      for (const [h, next] of this.nextFree) if (next <= now) { this.nextFree.delete(h); this.blockStrikes.delete(h); }
     }
+    if (slot > now) await this.sleep(slot - now);
   }
 }

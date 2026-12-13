@@ -1,10 +1,20 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import IORedis from 'ioredis';
-import { randomUUID } from 'crypto';
+import { randomUUID, createHash } from 'crypto';
 import { crawlStateRetentionSeconds } from '../crawler/crawl-state-retention';
 import { Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+
+export interface PageSpeedPayload {
+  jobId: string;
+  pageId: string;
+  url: string;
+  isHomepage: boolean;
+}
+
+export const renderQueueJobId = (taskId: string): string =>
+  `render-${createHash('sha256').update(taskId).digest('hex')}`;
 
 export interface CrawlJobPayload {
   jobId: string;
@@ -21,6 +31,8 @@ export interface CrawlJobPayload {
    *  limit. Pages still waiting when it runs out are skipped, and the crawl
    *  finishes with what it has read. */
   timeBudgetMs?: number;
+  /** Resolved once when execution starts; retained by fair dispatch. */
+  deadlineAt?: number;
   /** Ceiling on pages opened in the headless browser, below the deployment's
    *  own CRAWL_MAX_RENDERED_PAGES. Undefined means the deployment's ceiling. */
   renderBudget?: number;
@@ -31,6 +43,8 @@ export interface PageFetchPayload {
   websiteId: string;
   domain: string;
   targetUrl: string;
+  /** Actual audit landing URL, independent of sitemap discovery depth. */
+  startUrl?: string;
   sourceUrl?: string;
   depth: number;
   maxDepth: number;
@@ -65,6 +79,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   public crawlJobsQueue?: Queue<CrawlJobPayload>;
   public pageFetchQueue?: Queue<PageFetchPayload>;
   public pageRenderQueue?: Queue<PageFetchPayload>;
+  public pageSpeedQueue?: Queue<PageSpeedPayload>;
 
   private markReady!: () => void;
 
@@ -129,6 +144,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       this.crawlJobsQueue = new Queue<CrawlJobPayload>('crawl-jobs', { connection: this.redisConnection });
       this.pageFetchQueue = new Queue<PageFetchPayload>('page-fetch', { connection: this.redisConnection });
       this.pageRenderQueue = new Queue<PageFetchPayload>('page-render', { connection: this.redisConnection });
+      this.pageSpeedQueue = new Queue<PageSpeedPayload>('page-speed', { connection: this.redisConnection });
+      await this.pageSpeedQueue.setGlobalConcurrency(Math.max(1, Number(process.env.CRAWL_PSI_CONCURRENCY || 2)));
+
     } catch (err: any) {
       this.logger.warn(
         `Could not connect to Redis at ${host}:${port}. Crawls will run synchronously. (${err?.message})`,
@@ -204,6 +222,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       if (this.crawlJobsQueue) await this.crawlJobsQueue.close();
       if (this.pageFetchQueue) await this.pageFetchQueue.close();
       if (this.pageRenderQueue) await this.pageRenderQueue.close();
+      if (this.pageSpeedQueue) await this.pageSpeedQueue.close();
     } catch (err: any) {
       this.logger.warn(`Error closing queues: ${err?.message}`);
     }
@@ -264,12 +283,42 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       renderLane: true,
     };
     await this.pageRenderQueue.add('render-url', task, {
-      removeOnComplete: true,
-      removeOnFail: true,
+      jobId: renderQueueJobId(task.taskId!),
+      // Retain identity across replayed static tasks and dispatcher recovery.
+      removeOnComplete: { age: 604800, count: 10000 },
+      removeOnFail: { age: 604800, count: 10000 },
       attempts: 3,
       backoff: { type: 'exponential', delay: 15000 },
     });
     return true;
+  }
+
+  /** Atomically select a crawl-wide sample; separate workers share the cap.
+   * One slot is reserved for the homepage even if sitemap pages finish first. */
+  async enqueuePageSpeed(task: PageSpeedPayload, limit: number): Promise<boolean> {
+    if (!this.pageSpeedQueue || !this.redisConnection || limit < 1) return false;
+    const member = task.isHomepage ? 'homepage' : task.url;
+    const reserved = Number(await this.redisConnection.eval(`
+      if redis.call('SISMEMBER', KEYS[1], ARGV[1]) == 1 then return 0 end
+      if ARGV[1] ~= 'homepage' then
+        local inner = redis.call('SCARD', KEYS[1]) - redis.call('SISMEMBER', KEYS[1], 'homepage')
+        if inner >= tonumber(ARGV[2]) - 1 then return 0 end
+      end
+      redis.call('SADD', KEYS[1], ARGV[1])
+      redis.call('EXPIRE', KEYS[1], ARGV[3])
+      return 1`, 1, `job:${task.jobId}:psi_sample`, member, limit, crawlStateRetentionSeconds()));
+    if (!reserved) return false;
+    try {
+      await this.pageSpeedQueue.add('measure-page', task, {
+        jobId: createHash('sha256').update(`${task.jobId}:${member}`).digest('hex'),
+        attempts: 2, backoff: { type: 'exponential', delay: 15000 },
+        removeOnComplete: { age: 604800, count: 10000 }, removeOnFail: { age: 604800, count: 10000 },
+      });
+      return true;
+    } catch (error) {
+      await this.redisConnection.srem(`job:${task.jobId}:psi_sample`, member);
+      throw error;
+    }
   }
 
   /**

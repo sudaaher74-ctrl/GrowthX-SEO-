@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { QueueService, CrawlJobPayload, PageFetchPayload } from '../queue/queue.service';
+import { QueueService, CrawlJobPayload, PageFetchPayload, renderQueueJobId } from '../queue/queue.service';
 import { FrontierService } from './frontier/frontier.service';
 import { CrawlerService } from './crawler.service';
 
@@ -34,12 +34,31 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
     const token = `${process.pid}-${Date.now()}-${Math.random()}`;
     const lock = 'crawl:fair:dispatch-lock';
     let acquired = false;
+    let renewal: NodeJS.Timeout | undefined;
+    let leaseLost = false;
+    const renewLease = async (): Promise<boolean> => {
+      if (leaseLost) return false;
+      const renewed = await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], 30000) end return 0", 1, lock, token);
+      if (Number(renewed) !== 1) leaseLost = true;
+      return !leaseLost;
+    };
     try {
       acquired = await redis.set(lock, token, 'PX', 30000, 'NX') === 'OK';
       if (!acquired) return;
+      renewal = setInterval(() => {
+        void renewLease().catch(() => { leaseLost = true; });
+      }, 10000);
+      renewal.unref?.();
       const counts = await pageQueue.getJobCounts('waiting', 'active', 'delayed', 'prioritized');
+      const renderCounts = await this.queue.pageRenderQueue?.getJobCounts('waiting', 'active', 'delayed', 'prioritized') ?? {};
       const window = Math.max(1, Math.min(100, Number(process.env.CRAWL_DISPATCH_WINDOW || 12)));
-      let free = Math.max(0, window - Object.values(counts).reduce((n, c) => n + c, 0));
+      const activeRows = await this.prisma.crawlFrontier.groupBy({
+        by: ['crawlJobId'], where: { state: 'IN_PROGRESS', crawlJob: { status: 'RUNNING' } }, _count: { _all: true },
+      });
+      const activeByJob = new Map(activeRows.map(row => [row.crawlJobId, row._count._all]));
+      const queueUsed = [...Object.values(counts), ...Object.values(renderCounts)].reduce((n, c) => n + c, 0);
+      const frontierUsed = activeRows.reduce((n, row) => n + row._count._all, 0);
+      let free = Math.max(0, window - Math.max(queueUsed, frontierUsed));
       const jobs = await this.prisma.crawlJob.findMany({
         where: { status: 'RUNNING' }, orderBy: { createdAt: 'asc' },
         include: { website: { include: { project: { select: { organizationId: true } } } } },
@@ -61,7 +80,19 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
           where: { crawlJobId: job.id, state: 'IN_PROGRESS', claimedAt: { lt: new Date(Date.now() - 60000) } }, take: window,
         });
         for (const row of stale) {
-          const queued = await pageQueue.getJob(`frontier-${row.id}`);
+          if (!(await renewLease())) return;
+          const taskId = `frontier-${row.id}`;
+          const renderJob = await this.queue.pageRenderQueue?.getJob(renderQueueJobId(taskId));
+          if (renderJob) {
+            const renderState = await renderJob.getState();
+            if (renderState === 'failed') {
+              await this.crawler.failPageFetchTask(renderJob.data, renderJob.failedReason || 'Render task failed');
+            }
+            // A queued/active render owns this claim. A completed render with
+            // unsettled frontier evidence needs investigation, never a second fetch.
+            continue;
+          }
+          const queued = await pageQueue.getJob(taskId);
           const state = queued ? await queued.getState() : 'missing';
           if (state === 'missing' || state === 'completed') {
             await this.prisma.crawlFrontier.updateMany({ where: { id: row.id, state: 'IN_PROGRESS' }, data: { state: 'PENDING', claimedAt: null } });
@@ -77,9 +108,9 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
       const perTenant = Math.max(1, Math.min(window, Number(process.env.CRAWL_TENANT_PAGE_SLOTS || 4)));
       for (let offset = 0; offset < entries.length; offset++) {
         const [, tenantJobs] = entries[(turn + offset) % entries.length];
-        const active = await this.prisma.crawlFrontier.count({ where: { crawlJobId: { in: tenantJobs.map(j => j.id) }, state: 'IN_PROGRESS' } });
-        const perSite = new Map<string, number>();
-        for (const job of tenantJobs) perSite.set(job.id, await this.prisma.crawlFrontier.count({ where: { crawlJobId: job.id, state: 'IN_PROGRESS' } }));
+        if (!(await renewLease())) return;
+        const perSite = new Map(tenantJobs.map(job => [job.id, activeByJob.get(job.id) ?? 0]));
+        const active = [...perSite.values()].reduce((total, count) => total + count, 0);
         let slots = Math.min(free, Math.max(0, perTenant - active));
         const rounds = tenantJobs.length;
         const orderedJobs = prioritizeSites(tenantJobs, turn);
@@ -91,14 +122,15 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
             if (hasCompetitors && perTenant > 1 && job.website.scope === 'own' && ownActive >= perTenant - 1) continue;
             if ((perSite.get(job.id) ?? 0) >= job.concurrency) continue;
             const config = (job.qualityDiagnostics as any).crawlConfig as CrawlJobPayload;
+            if (!(await renewLease())) return;
             const rows = await this.frontier.claimNext(job.id, 1);
             for (const row of rows) {
               const task: PageFetchPayload = {
-                jobId: job.id, websiteId: job.websiteId, domain: config.domain, targetUrl: row.url,
+                jobId: job.id, websiteId: job.websiteId, domain: config.domain, targetUrl: row.url, startUrl: config.startUrl,
                 sourceUrl: row.sourceUrl ?? undefined, depth: row.depth, maxDepth: config.maxDepth,
                 rateLimitDelayMs: config.rateLimitDelayMs, pageLimit: config.pageLimit,
                 renderBudget: config.renderBudget, taskId: `frontier-${row.id}`,
-                deadlineAt: config.timeBudgetMs && job.startedAt ? job.startedAt.getTime() + config.timeBudgetMs : undefined,
+                deadlineAt: config.deadlineAt ?? (config.timeBudgetMs && job.startedAt ? job.startedAt.getTime() + config.timeBudgetMs : undefined),
               };
               await pageQueue.add('fetch-url', task, { jobId: task.taskId, attempts: 5,
                 backoff: { type: 'exponential', delay: 15000 },
@@ -116,6 +148,7 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.error(`Fair dispatch failed; database frontier retained for retry: ${(error as Error).message}`);
     } finally {
+      if (renewal) clearInterval(renewal);
       if (acquired) await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0", 1, lock, token).catch(() => undefined);
       this.busy = false;
     }

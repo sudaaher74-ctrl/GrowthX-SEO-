@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Worker, Job } from 'bullmq';
-import { QueueService, CrawlJobPayload, PageFetchPayload } from '../queue/queue.service';
+import { QueueService, CrawlJobPayload, PageFetchPayload, PageSpeedPayload } from '../queue/queue.service';
 import { CrawlerService } from './crawler.service';
 
 @Injectable()
@@ -9,6 +9,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
   private crawlJobWorker?: Worker<CrawlJobPayload>;
   private pageFetchWorker?: Worker<PageFetchPayload>;
   private pageRenderWorker?: Worker<PageFetchPayload>;
+  private pageSpeedWorker?: Worker<PageSpeedPayload>;
   /** Resolves once the workers have been started, or decided against. */
   private startup?: Promise<void>;
 
@@ -22,6 +23,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       crawlJobs: Boolean(this.crawlJobWorker?.isRunning()),
       pageFetch: Boolean(this.pageFetchWorker?.isRunning()),
       pageRender: Boolean(this.pageRenderWorker?.isRunning()),
+      pageSpeed: Boolean(this.pageSpeedWorker?.isRunning()),
       splitRenderQueue: process.env.CRAWL_SPLIT_RENDER_QUEUE === 'true',
       disabledByEnv: process.env.WORKER_MODE === 'false' || process.env.DISABLE_WORKERS === 'true',
     };
@@ -169,6 +171,18 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    if (this.queue.pageSpeedQueue) {
+      this.pageSpeedWorker = new Worker<PageSpeedPayload>('page-speed',
+        async job => this.crawlerService.processPageSpeedTask(job.data), {
+          connection: redisConnection,
+          concurrency: Math.max(1, Number(process.env.CRAWL_PSI_CONCURRENCY || 2)),
+          limiter: { max: 2, duration: 1000 },
+        });
+      this.pageSpeedWorker.on('failed', (job, error) => {
+        this.logger.warn(`PageSpeed sample ${job?.id} failed: ${error.message}`);
+      });
+    }
+
     this.logger.log(
       `BullMQ crawler workers started: Job [${maxCrawlJobConcurrency}], Page Fetch [${maxPageFetchConcurrency}]` +
         (splitRenderQueue ? `, Page Render [${renderSlots}].` : '.'),
@@ -183,5 +197,6 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
     if (this.crawlJobWorker) await this.crawlJobWorker.close();
     if (this.pageFetchWorker) await this.pageFetchWorker.close();
     if (this.pageRenderWorker) await this.pageRenderWorker.close();
+    if (this.pageSpeedWorker) await this.pageSpeedWorker.close();
   }
 }

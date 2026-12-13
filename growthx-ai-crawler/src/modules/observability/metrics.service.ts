@@ -9,6 +9,7 @@ export class MetricsService implements OnModuleInit {
   public crawlDurationSeconds!: client.Histogram<string>;
   public activeCrawlJobs!: client.Gauge<string>;
   public issuesDetectedTotal!: client.Counter<string>;
+  public crawlStageDurationSeconds!: client.Histogram<string>;
   public pageFetchDurationSeconds!: client.Histogram<string>;
 
   onModuleInit() {
@@ -40,6 +41,14 @@ export class MetricsService implements OnModuleInit {
       name: 'growthx_issues_detected_total',
       help: 'Total number of technical SEO issues detected',
       labelNames: ['jobId', 'severity', 'issueType'],
+      registers: [this.registry],
+    });
+
+    this.crawlStageDurationSeconds = new client.Histogram({
+      name: 'growthx_crawl_stage_duration_seconds',
+      help: 'Wall-clock time in the active crawler pipeline (includes wait and retries within a stage)',
+      labelNames: ['stage'],
+      buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60, 120],
       registers: [this.registry],
     });
 

@@ -1,4 +1,4 @@
-import { HostPacer, MAX_GAP_MS } from './host-pacer';
+import { HostPacer } from './host-pacer';
 
 function pacer() {
   let clock = 1_000_000;
@@ -56,10 +56,10 @@ describe('HostPacer', () => {
     expect(slept).toEqual([]);
   });
 
-  it('caps an extreme crawl-delay so a worker is not held for minutes', async () => {
+  it('honours a long origin crawl-delay rather than silently shortening it', async () => {
     const { p, slept } = pacer();
     await p.wait('example.com', 120_000);
     await p.wait('example.com', 120_000);
-    expect(slept).toEqual([MAX_GAP_MS]);
+    expect(slept).toEqual([120_000]);
   });
 });

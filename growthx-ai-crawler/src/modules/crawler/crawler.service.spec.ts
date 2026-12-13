@@ -188,7 +188,7 @@ describe('CrawlerService', () => {
         markExcluded: jest.fn(async () => undefined),
       };
       const service = makeService({
-        prisma: { link: { create: jest.fn(() => Promise.resolve()) } },
+        prisma: { link: { createMany: jest.fn(() => Promise.resolve()) } },
         queue: { getRedisClient: () => null, pageFetchQueue: null },
         inventory,
       });

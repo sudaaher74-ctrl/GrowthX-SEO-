@@ -98,4 +98,14 @@ describe('StorageService — deleting snapshots', () => {
     const restored = await storage.readSnapshot(locator);
     expect(restored).toBe(html);
   });
+  it('keeps concurrent same-page snapshots distinct even in the same millisecond', async () => {
+    const time = jest.spyOn(Date, 'now').mockReturnValue(12345);
+    try {
+      const bodies = Array.from({ length: 40 }, (_, i) => `<html>page ${i}</html>`);
+      const urls = await Promise.all(bodies.map(body => storage.saveSnapshot('job', 'shared-prefix', body)));
+      expect(new Set(urls).size).toBe(bodies.length);
+      expect(await Promise.all(urls.map(url => storage.readSnapshot(url)))).toEqual(bodies);
+    } finally { time.mockRestore(); }
+  });
+
 });

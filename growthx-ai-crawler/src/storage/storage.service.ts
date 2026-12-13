@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
 import * as zlib from 'zlib';
+import { randomUUID } from 'crypto';
 
 const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
@@ -94,7 +95,7 @@ export class StorageService implements OnModuleInit {
     const shouldCompress = Boolean(options?.compress) || extension.endsWith('.gz');
     const normalizedExt =
       shouldCompress && !extension.endsWith('.gz') ? `${extension}.gz` : extension;
-    const filename = `${jobId}_${pageId}_${Date.now()}.${normalizedExt}`;
+    const filename = `${jobId}_${pageId}_${randomUUID()}.${normalizedExt}`;
 
     if (this.provider !== 'local') return `error://storage-unavailable/${filename}`;
 
