@@ -54,7 +54,16 @@ export class GitService {
     }
     const git = simpleGit({
       // Only authenticated transports set one fixed, origin-scoped header below.
-      ...(authenticated ? { unsafe: { allowUnsafeConfigEnvCount: true } } : {}),
+      strict: true,
+      allowEnvironment: [
+        'GIT_TERMINAL_PROMPT', 'GCM_INTERACTIVE',
+        ...(authenticated ? ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'] : []),
+      ],
+      allowConfig: [
+        'http.version', 'http.postBuffer', 'http.lowSpeedLimit', 'http.lowSpeedTime',
+        'protocol.version', 'user.name', 'user.email',
+        ...(authenticated ? ['http.https://github.com/.extraHeader'] : []),
+      ],
       ...(baseDir ? { baseDir } : {}),
       timeout: { block: timeoutMs },
       config: [

@@ -4,6 +4,11 @@ import type {
   VisibilityBrief,
   VisibilityJourneyResponse,
 } from "../src/lib/visibility-workflow";
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 const endpoint = "/api/projects/project_test/ai-visibility/journey";
 function fixture(): VisibilityJourneyResponse {
@@ -182,16 +187,16 @@ test("reviews local questions before checking and preserves missing-source truth
     .getByRole("button", { name: "Confirm & check 20 prompts" })
     .click();
   await expect(page.getByRole("status")).toContainText(
-    "Asking Gemini and OpenAI",
+    "Asking Gemini and ChatGPT",
   );
   expect(sent.brief?.questions[0].text).toContain("families in Panvel");
   expect(sent.brief?.questions).toHaveLength(20);
   await page.reload();
   await expect(page.getByRole("status")).toContainText(
-    "Asking Gemini and OpenAI",
+    "Asking Gemini and ChatGPT",
   );
   await expect(
-    page.getByRole("button", { name: "Start a new analysis" }),
+    page.getByRole("button", { name: "Run new analysis" }),
   ).toBeDisabled();
 });
 
@@ -298,9 +303,13 @@ test("formats assistant answers safely on desktop and mobile", async ({ page, co
   // The Windows clipboard normalizes LF to CRLF; wording must remain identical.
   expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n")).toBe(text);
   for (const theme of ["light", "dark"]) {
-    await page.getByTitle(theme === "dark" ? "Switch to Night mode" : "Switch to Day mode", {exact:true}).click();
+    // The fixture starts in day mode. Switch using the desktop control before checking mobile.
+    if (theme === "dark") {
+      await page.setViewportSize({width:1280, height:720});
+      await page.getByRole("button", {name:"Switch to Night mode"}).click();
+    }
+    await expect(page.locator("html")).toHaveClass(new RegExp("(?:^| )" + theme + "(?: |$)"));
     await page.setViewportSize({width:390, height:844});
-    if (process.env.ANSWER_SCREENSHOT_DIR) await page.screenshot({path:`${process.env.ANSWER_SCREENSHOT_DIR}/answer-${theme}.png`, fullPage:true});
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page.getByRole("heading", {name:"Supplier overview"})).toBeVisible();
     if (process.env.ANSWER_SCREENSHOT_DIR) await page.screenshot({path:`${process.env.ANSWER_SCREENSHOT_DIR}/answer-${theme}.png`, fullPage:true});
@@ -328,7 +337,8 @@ test("does not invent answer measurements or competitor addresses before a scan"
   data.journey!.brief!.questions[0].intent = "comparison";
   await setup(page, data);
   await page.goto('/ai-visibility');
-  await expect(page.getByText('Not measured — no successfully classified answers',{exact:true})).toHaveCount(4);
+  await expect(page.getByText('No results yet', {exact:true})).toHaveCount(2);
+  await expect(page.getByText('Not configured', {exact:true})).toHaveCount(2);
   await expect(page.getByText('0%',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Get a plan',exact:true})).toHaveCount(0);
   await expect(page.getByText(/localdairy\.com|industryrival\.com/)).toHaveCount(0);
@@ -354,10 +364,10 @@ test("saves a review task only after the server acknowledges it and allows retry
   await page.getByRole('button',{name:'Get a plan',exact:true}).click();
   const dialog = page.getByRole('dialog',{name:'AI Strategy Plan for Local Dairy'});
   await expect(dialog.getByText('Website address: Not verified',{exact:true})).toBeVisible();
-  await dialog.getByRole('button',{name:'Send review task to Fix Engine',exact:true}).click();
+  await dialog.getByRole('button',{name:'Save to Fix Engine',exact:true}).click();
   await expect(dialog.getByText('Storage unavailable',{exact:false})).toBeVisible();
   await expect(page.getByText('Review task saved to Fix Engine.',{exact:true})).toHaveCount(0);
-  await dialog.getByRole('button',{name:'Send review task to Fix Engine',exact:true}).click();
+  await dialog.getByRole('button',{name:'Save to Fix Engine',exact:true}).click();
   await expect(page.getByText('Review task saved to Fix Engine.',{exact:true})).toBeVisible();
   expect(attempts).toBe(2);
   expect(submittedIds[0]).toBe(submittedIds[1]);

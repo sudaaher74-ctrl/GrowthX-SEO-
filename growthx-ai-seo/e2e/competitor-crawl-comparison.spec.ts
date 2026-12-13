@@ -1,5 +1,10 @@
 import {test,expect} from '@playwright/test';
 import {API_BASE} from './api-base';
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 test('completed competitor crawls populate comparisons and close discovery across reloads',async({page})=>{
   let complete=false;let discoveries=0;
@@ -24,9 +29,9 @@ test('completed competitor crawls populate comparisons and close discovery acros
   await expect(page.getByText('Reading 1 competitor website. This usually takes a few minutes.',{exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Choose your competitors',exact:true})).toHaveCount(0);
   complete=true;
-  await expect(page.getByText('48',{exact:true}).first()).toBeVisible({timeout:15000});
+  await expect(page.getByRole('row', {name:/Recorded rival.*96\/100.*48 pages/})).toBeVisible({timeout:15000});
   await page.reload();
-  await expect(page.getByText('48',{exact:true}).first()).toBeVisible();
+  await expect(page.getByRole('row', {name:/Recorded rival.*96\/100.*48 pages/})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Choose your competitors',exact:true})).toHaveCount(0);
   expect(discoveries).toBe(0);
 });

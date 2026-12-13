@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,17 +12,13 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Database,
   Globe,
   LayoutGrid,
   Pencil,
   Plus,
   Bot,
   Radar,
-  RefreshCw,
   ShieldCheck,
-  Sparkles,
-  Target,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -36,13 +33,11 @@ import {
   providerName,
   type BuyerQuestion,
   type VisibilityAnswer,
-  type VisibilityAssessment,
   type VisibilityBrief,
-  type VisibilityContext,
 } from "@/lib/visibility-workflow";
-import { ActionButton, PageHeader, Panel, Pill, StatusNote, Table, Th, Tr, Td } from "@/components/ui/console";
+import { ActionButton, PageHeader, Panel, Pill, StatusNote } from "@/components/ui/console";
 import { QueryState } from "@/components/ui/query-state";
-import { EvidenceLinks, AnswerResults, GapResults } from "./visibility-journey-results";
+import { AnswerResults, GapResults } from "./visibility-journey-results";
 import { AiVisibilityCharts, buildJourneyChartProps } from "./ai-visibility-charts";
 import { GapPlanModal } from "./gap-plan-modal";
 import { GscSuggestedPromptsSection } from "./gsc-suggested-prompts";
@@ -59,7 +54,7 @@ export function VisibilityJourneyPage() {
 function Journey({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const { orgId, projects } = useWorkspace();
-  const { subscription, plan } = useSubscription(orgId);
+  const { subscription } = useSubscription(orgId);
   const aiCyclesGranted = subscription ? subscription.limits.aiCycles : DEFAULT_SUBSCRIPTION_LIMITS.aiCycles;
   const currentProject = projects.find((p) => p.id === projectId);
   const currentDomain = currentProject?.name || null;
@@ -68,7 +63,7 @@ function Journey({ projectId }: { projectId: string }) {
   const rawTab = searchParams?.get("tab");
   const [activeTab, setActiveTab] = useState<"prompts" | "simulator" | "answers">(() => {
     if (rawTab === "simulator") return "simulator";
-    if (rawTab === "answers") return "answers";
+    if (rawTab === "answers" || rawTab === "results") return "answers";
     return "prompts";
   });
 
@@ -646,106 +641,6 @@ function Journey({ projectId }: { projectId: string }) {
   </div>;
 }
 
-function SourceCards({ context }: { context: VisibilityContext }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {context.sources.map((s) => (
-        <Panel key={s.id} padded>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-brand-950">
-              {s.label}
-            </span>
-            {s.available ? (
-              <Check size={15} className="text-success-600" />
-            ) : (
-              <Database size={15} className="text-warning-600" />
-            )}
-          </div>
-          <p className="mt-2 text-xs leading-5 text-brand-600">{s.detail}</p>
-          <p className="mt-2 text-[11px] text-brand-400">
-            {s.updatedAt
-              ? `Source updated ${new Date(s.updatedAt).toLocaleDateString()}`
-              : "No saved source date"}
-          </p>
-          <Link
-            className="mt-3 inline-block text-xs font-semibold text-primary-700"
-            href={s.href}
-          >
-            {s.available ? "Open source" : "Complete this source"} →
-          </Link>
-        </Panel>
-      ))}
-    </div>
-  );
-}
-
-function LocalDemand({
-  context,
-  locations,
-}: {
-  context: VisibilityContext;
-  locations: string[];
-}) {
-  return (
-    <Panel
-      title="Are visits coming from your service areas?"
-      subtitle="GA4 visitor cities · last 28 days · reported top-city sample"
-    >
-      {context.cities.length ? (
-        <Table minWidth={500}>
-          <thead>
-            <tr>
-              <Th>Reported city</Th>
-              <Th>Sessions</Th>
-              <Th>Service-area match</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {context.cities.map((c, i) => (
-              <Tr key={`${c.city}-${i}`}>
-                <Td>
-                  {c.city}, {c.country}
-                </Td>
-                <Td>{c.sessions.toLocaleString()}</Td>
-                <Td>
-                  <Pill
-                    tone={
-                      locations.some(
-                        (l) => l.toLowerCase() === c.city.toLowerCase(),
-                      )
-                        ? "good"
-                        : "default"
-                    }
-                  >
-                    {locations.some(
-                      (l) => l.toLowerCase() === c.city.toLowerCase(),
-                    )
-                      ? "Named service area"
-                      : "Review location"}
-                  </Pill>
-                </Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
-      ) : (
-        <p className="p-4 text-sm text-brand-500">
-          City traffic is not available. Sync GA4 to compare visits with your
-          service areas.
-        </p>
-      )}
-      <p className="border-t p-4 text-xs leading-5 text-brand-500">
-        Nearby neighbourhoods can be reported under a larger city. Unmatched
-        cities need review; this sample does not establish the share of all
-        traffic outside your area.{" "}
-        {context.keyEvents === null
-          ? "Lead measurement is unknown because key-event data is unavailable."
-          : `${context.keyEvents.toLocaleString()} key events recorded; check that they represent qualified leads.`}
-      </p>
-    </Panel>
-  );
-}
-
 function ChatGptIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-label="ChatGPT" role="img">
@@ -755,15 +650,15 @@ function ChatGptIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
 }
 
 function GoogleAiIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
-  return <img src="https://cdn.simpleicons.org/googlegemini" alt="Google Gemini" className={className} />;
+  return <Image unoptimized width={14} height={14} src="https://cdn.simpleicons.org/googlegemini" alt="Google Gemini" className={className} />;
 }
 
 function ClaudeIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
-  return <img src="https://cdn.simpleicons.org/claude" alt="Claude" className={className} />;
+  return <Image unoptimized width={14} height={14} src="https://cdn.simpleicons.org/claude" alt="Claude" className={className} />;
 }
 
 function PerplexityIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
-  return <img src="https://cdn.simpleicons.org/perplexity" alt="Perplexity" className={className} />;
+  return <Image unoptimized width={14} height={14} src="https://cdn.simpleicons.org/perplexity" alt="Perplexity" className={className} />;
 }
 
 type PromptCategory = "best-of" | "jobs-to-be-done" | "competitor" | "branded";

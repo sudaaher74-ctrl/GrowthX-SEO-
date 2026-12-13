@@ -18,6 +18,14 @@ import { BacklinksService } from "./backlinks.service";
 import { BacklinkAnalyticsService } from "./backlink-analytics.service";
 import { BacklinkDiscovery } from "./backlink-discovery.service";
 import { PublicBacklinkIndex } from "./public-backlink-index.service";
+import { RecommendationService } from "./recommendation.service";
+import { DataForSeoBacklinksService } from "./dataforseo-backlinks.service";
+import { BacklinkIntelligenceService } from "./backlink-intelligence.service";
+import { BacklinkOutreachService } from "./backlink-outreach.service";
+import { BacklinkBudgetService } from "./backlink-budget.service";
+import { BacklinkIntelligenceV2Service } from "./backlink-intelligence-v2.service";
+import { BacklinkExecutionService } from "./backlink-execution.service";
+import { BacklinkAdvancedService } from "./backlink-advanced.service";
 import { DAY } from "./backlink-evidence";
 import { publicAxios } from "../security/ssrf";
 
@@ -251,10 +259,19 @@ integration(
           BacklinkAnalyticsService,
           BacklinkDiscovery,
           PublicBacklinkIndex,
+          ConfigService,
+          RecommendationService,
+          DataForSeoBacklinksService,
+          BacklinkIntelligenceService,
+          BacklinkOutreachService,
+          BacklinkBudgetService,
+          BacklinkIntelligenceV2Service,
+          BacklinkExecutionService,
+          BacklinkAdvancedService,
         ],
       })
       class IntegrationModule {}
-      app = await NestFactory.create(IntegrationModule, { logger: false });
+      app = await NestFactory.create(IntegrationModule, { logger: false, abortOnError: false });
       app.useGlobalPipes(
         new ValidationPipe({
           whitelist: true,

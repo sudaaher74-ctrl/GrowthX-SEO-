@@ -52,7 +52,7 @@ describe('ValidatorService', () => {
   }
 
   function mockTlsConnect(socket: any) {
-    (mockedTls.connect as jest.Mock).mockImplementation((port, host, opts, callback) => {
+    (mockedTls.connect as jest.Mock).mockImplementation((_options, callback) => {
       if (callback) {
         process.nextTick(callback);
       }
@@ -104,9 +104,10 @@ describe('ValidatorService', () => {
 
     const result = await service.validateWebsite('growthx.ai');
     expect(mockedTls.connect).toHaveBeenCalledWith(
-      443,
-      'growthx.ai',
-      expect.objectContaining({ servername: 'growthx.ai', rejectUnauthorized: false }),
+      expect.objectContaining({
+        host: 'growthx.ai', port: 443, servername: 'growthx.ai',
+        rejectUnauthorized: false, lookup: expect.any(Function),
+      }),
       expect.any(Function),
     );
     expect(mockedAxios.get).toHaveBeenCalledWith(

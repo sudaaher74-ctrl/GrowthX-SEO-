@@ -1,3 +1,4 @@
+import { createPublicReader } from "@/lib/public-text";
 import { NextRequest, NextResponse } from "next/server";
 
 const PRIVATE_HOST_RE =
@@ -104,16 +105,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const upstream = await fetch(targetUrl.toString(), {
+    const upstream = await createPublicReader()(targetUrl.toString(), {
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
       },
-      redirect: "follow",
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
+      timeoutMs: 10000,
     });
 
     if (!upstream.ok) {
@@ -123,7 +122,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const rawHtml = (await upstream.text()).slice(0, 1_200_000);
+    const rawHtml = upstream.text.slice(0, 1_200_000);
     const finalUrl = upstream.url || targetUrl.toString();
     const origin = new URL(finalUrl).origin;
     const canEmbedLive = !isFrameBlockedByHeaders(upstream.headers);
@@ -186,9 +185,9 @@ export async function GET(req: NextRequest) {
       },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to fetch website for visual preview." },
+      { error: "Failed to fetch website for visual preview." },
       { status: 502 },
     );
   }

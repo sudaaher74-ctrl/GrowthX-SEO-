@@ -24,6 +24,16 @@ const { BacklinkDiscovery } = require('../src/modules/backlinks/backlink-discove
 const { PublicBacklinkIndex } = require('../src/modules/backlinks/public-backlink-index.service');
 const { publicAxios } = require('../src/modules/security/ssrf');
 
+const { ConfigService } = require('@nestjs/config');
+const { RecommendationService } = require('../src/modules/backlinks/recommendation.service');
+const { DataForSeoBacklinksService } = require('../src/modules/backlinks/dataforseo-backlinks.service');
+const { BacklinkIntelligenceService } = require('../src/modules/backlinks/backlink-intelligence.service');
+const { BacklinkOutreachService } = require('../src/modules/backlinks/backlink-outreach.service');
+const { BacklinkBudgetService } = require('../src/modules/backlinks/backlink-budget.service');
+const { BacklinkIntelligenceV2Service } = require('../src/modules/backlinks/backlink-intelligence-v2.service');
+const { BacklinkExecutionService } = require('../src/modules/backlinks/backlink-execution.service');
+const { BacklinkAdvancedService } = require('../src/modules/backlinks/backlink-advanced.service');
+
 async function main() {
   const database = new URL(process.env.DATABASE_URL || 'http://missing');
   if (database.hostname !== '127.0.0.1' || database.port !== '55439' || !database.pathname.endsWith('_test') || process.env.REDIS_URL !== 'redis://127.0.0.1:56389' || !process.env.BACKLINKS_TEST_MANIFEST) {
@@ -64,6 +74,7 @@ async function main() {
       { provide: PrismaService, useValue: db },
       { provide: QueueService, useValue: { ready: Promise.resolve(), getRedisClient: () => redis } },
       { provide: JwtStrategy, useFactory: () => new JwtStrategy({}, { findById: (id) => db.user.findUnique({ where: { id } }) }, db) },
+      ConfigService, RecommendationService, DataForSeoBacklinksService, BacklinkIntelligenceService, BacklinkOutreachService, BacklinkBudgetService, BacklinkIntelligenceV2Service, BacklinkExecutionService, BacklinkAdvancedService,
       JwtAuthGuard, BacklinksService, BacklinkFetcher, BacklinkQueue, BacklinkAnalyticsService, BacklinkDiscovery, PublicBacklinkIndex,
     ],
   })(BrowserTestModule);

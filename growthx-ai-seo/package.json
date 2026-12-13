@@ -2,7 +2,7 @@
   "name": "growthx-ai-seo",
   "version": "0.1.0",
   "engines": {
-    "node": ">=20.19"
+    "node": ">=24.0.0"
   },
   "private": true,
   "scripts": {
@@ -22,9 +22,10 @@
     "clsx": "^2.1.1",
     "d3-geo": "^3.1.2",
     "framer-motion": "^12.42.2",
+    "ipaddr.js": "^2.5.0",
     "lucide-react": "^1.27.0",
     "maplibre-gl": "^6.19.0",
-    "next": "16.3.6",
+    "next": "16.5.1",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",
@@ -38,7 +39,7 @@
     "world-atlas": "^2.0.2"
   },
   "devDependencies": {
-    "@next/env": "^16.3.6",
+    "@next/env": "^16.5.1",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/d3-geo": "^3.1.1",
@@ -49,13 +50,13 @@
     "@types/three": "^0.187.0",
     "@types/topojson-client": "^3.1.5",
     "eslint": "^9",
-    "eslint-config-next": "16.3.6",
+    "eslint-config-next": "16.5.1",
     "knip": "^5.88.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   },
   "allowScripts": {
-    "sharp@0.35.4": true,
+    "sharp@0.35.6": true,
     "unrs-resolver@1.12.2": true
   }
 }

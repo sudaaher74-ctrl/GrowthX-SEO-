@@ -52,16 +52,26 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: npm
           cache-dependency-path: growthx-ai-seo/package-lock.json
+
+      - name: Audit workspace production dependencies
+        working-directory: .
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Install dependencies
         run: npm ci --workspaces=false
         working-directory: growthx-ai-seo
 
+      - name: Audit production dependencies
+        run: npm audit --workspaces=false --omit=dev --audit-level=high
+
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Public website request security tests
+        run: node --test scripts/public-text.test.mjs
 
       - name: Crawl count regression test
         run: node scripts/test-crawl-page-total.cjs
@@ -127,7 +137,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: npm
           cache-dependency-path: growthx-ai-crawler/package-lock.json
 
@@ -135,6 +145,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --workspaces=false
         working-directory: growthx-ai-crawler
+
+      - name: Audit production dependencies
+        run: npm audit --workspaces=false --omit=dev --audit-level=high
 
       - name: Typecheck
         run: npx --yes --package=typescript@5.9.3 -- tsc --noEmit
@@ -156,3 +169,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify Git transport with a temporary repository
+        run: node --test scripts/git-transport.test.cjs

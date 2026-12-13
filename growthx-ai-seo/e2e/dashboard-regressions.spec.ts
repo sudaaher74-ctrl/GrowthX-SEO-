@@ -1,5 +1,10 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { API_BASE } from "./api-base";
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 const ORG = "org_test";
 const PROJECT = "project_test";
@@ -19,7 +24,7 @@ async function baseApi(route: Route) {
   const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 
   if (path === "/organizations") return json([{ id: ORG, name: "Test", slug: "test" }]);
-  if (path === `/projects/org/${ORG}`) return json([{ id: PROJECT, name: "Milquu Fresh" }]);
+  if (path === `/projects/org/${ORG}`) return json([{ id: PROJECT, name: DOMAIN }]);
   if (path === `/api/organizations/${ORG}/portfolio`) return json({
     clients: [{ projectId: PROJECT, name: "Milquu Fresh", domain: DOMAIN, trend: [] }],
     summary: {},
@@ -58,12 +63,16 @@ test("all Website Audit tabs remain selectable after Full Report", async ({ page
 
 test("Technical health keeps measured zeroes hidden while page data is loading", async ({ page }) => {
   await authenticate(page);
+  // Keep the real page request pending while checking the loading state.
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const pagesRequested = page.waitForRequest(/\/api\/crawls\/crawl_1\/pages/);
   await page.route(`${API_BASE}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     if (path === `/api/websites/${DOMAIN}/latest-crawl`) return json({ id: "crawl_1", status: "COMPLETED", healthScore: 83, pagesCrawled: 38 });
     if (path === "/api/crawls/crawl_1/issues" || path === "/api/crawls/crawl_1/pages") {
-      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      await pending;
       return json(path.endsWith("/issues")
         ? { data: [], meta: { total: 0, page: 1, limit: 100, totalPages: 0, totalFindings: 0, uniqueOpenIssues: 0, resolvedIssues: 0, countsBySeverity: {}, countsByCategory: {}, countsByConfidence: {} } }
         : { data: [], meta: { total: 0, page: 1, totalPages: 0 } });
@@ -74,10 +83,15 @@ test("Technical health keeps measured zeroes hidden while page data is loading",
     return baseApi(route);
   });
 
-  await page.goto("/website?tab=technical-seo", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".animate-pulse").first()).toBeVisible();
-  await expect(page.getByText("0 pages scored", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("0% Optimal", { exact: true })).toHaveCount(0);
+  try {
+    await page.goto("/website?tab=technical-seo", { waitUntil: "domcontentloaded" });
+    await pagesRequested;
+    await expect(page.locator(".animate-pulse").first()).toBeVisible();
+    await expect(page.getByText("0 pages scored", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("0% Optimal", { exact: true })).toHaveCount(0);
+  } finally {
+    release();
+  }
 });
 
 test("the Google entry route uses the authoritative unconnected overview", async ({ page }) => {
@@ -155,9 +169,11 @@ test("every report card has a working destination", async ({ page }) => {
   await authenticate(page);
   await page.route(`${API_BASE}/**`, baseApi);
   const destinations = [
-    ["Complete improvement plan", "/reports/plan"],
+    ["Monthly Client Report", "/monthly-report"],
+    ["Backlinks & Authority Report", "/reports/backlinks"],
+    ["Complete Improvement Plan", "/reports/plan"],
     ["Website Audit", "/website?tab=report"],
-    ["Google", "/reports/google"],
+    ["Traffic & Growth Intelligence", "/google?tab=report"],
     ["Competitor Intelligence", "/competitor-intelligence?tab=report"],
     ["AI Visibility", "/reports/ai-visibility"],
   ] as const;

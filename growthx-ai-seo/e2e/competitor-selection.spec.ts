@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { API_BASE } from './api-base';
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 async function setup(page: Page, audited = true, failure = false) {
   const selected: unknown[] = [];

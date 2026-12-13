@@ -13,6 +13,11 @@
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { API_BASE } from "./api-base";
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 const API = API_BASE;
 const ORG = "org_test";
@@ -131,10 +136,10 @@ test.describe("Tokens page", () => {
       overview({ available: 6_995_208, bonus: 2_000_000, remaining: 4_995_208, usage: [{ action: "AI_USAGE", tokens: 4_792, shortfall: 0, count: 4 }] }),
     );
 
-    await expect(page.getByText("Available now")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Available credits")).toBeVisible({ timeout: 15_000 });
     // Not "7M" and "5M": 4,792 tokens have been used and the figures must not hide it.
     await expect(page.getByText("6.995M", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("6,995,208 tokens. Monthly tokens are used first.")).toBeVisible();
+    await expect(page.getByText("6,995,208 credits. Monthly allowance is used first.")).toBeVisible();
     await expect(page.getByText("4.995M", { exact: true })).toBeVisible();
     await expect(page.getByText(/of 5M · refills 1 October/)).toBeVisible();
     await expect(page.getByText("2M", { exact: true })).toBeVisible();
@@ -145,7 +150,7 @@ test.describe("Tokens page", () => {
     await open(page, "/tokens", () => overview({ available: 4_995_208, remaining: 4_995_208, granted: 5_000_000, monthly: 1_000_000 }));
 
     await expect(page.getByText("of 5M · refills 1 October · then 1M a month")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole("progressbar", { name: "Monthly tokens left" }).first()).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "Monthly allowance left" }).first()).toBeVisible();
   });
 
   test("breaks usage down by feature", async ({ page }) => {
@@ -160,7 +165,7 @@ test.describe("Tokens page", () => {
       }),
     );
 
-    await expect(page.getByText("57,345 tokens in total")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("57,345 credits in total")).toBeVisible({ timeout: 15_000 });
     const usage = page.locator("table").first();
     await expect(usage.locator("tr", { hasText: "Local ranking scan" })).toContainText("45,000");
     await expect(usage.locator("tr", { hasText: "AI analysis and writing" })).toContainText("12,345");
@@ -169,8 +174,8 @@ test.describe("Tokens page", () => {
   test("prices what costs tokens from the API, not from a copy in the page", async ({ page }) => {
     await open(page, "/tokens", () => overview({ available: 100, remaining: 100 }));
 
-    await expect(page.getByText(/Every piece it reads costs 1 of your tokens, and every piece it writes costs 4/)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/5,000 tokens per grid point\. A 3×3 scan checks 9 points \(45,000 tokens\)/)).toBeVisible();
+    await expect(page.getByText(/Every piece it reads costs 1 credit, and every piece it writes costs 4/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/5,000 credits per grid point\. A 3×3 scan checks 9 points \(45,000 credits\)/)).toBeVisible();
   });
 
   test("lists the ledger in plain words and pages through it", async ({ page }) => {
@@ -207,7 +212,7 @@ test.describe("Tokens page", () => {
 
     await expect(page.getByText(/nothing is limited yet/)).toBeVisible({ timeout: 15_000 });
     // 3 calls on an empty wallet took nothing but cost 3,603: that is the number to watch.
-    await expect(page.getByText("3,603 tokens in total")).toBeVisible();
+    await expect(page.getByText("3,603 credits in total")).toBeVisible();
     await expect(page.getByText(/not covered/)).toHaveCount(0);
     await expect(page.getByText("Usage is counted, not limited")).toBeVisible();
   });
@@ -215,7 +220,7 @@ test.describe("Tokens page", () => {
   test("says tokens are off when the deployment has them off", async ({ page }) => {
     await open(page, "/tokens", () => ({ enabled: false, mode: "off" }));
 
-    await expect(page.getByText("Tokens are switched off")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Credits are switched off")).toBeVisible({ timeout: 15_000 });
     await expect(sidebarChip(page)).toHaveCount(0);
   });
 
@@ -255,7 +260,7 @@ test.describe("everywhere else in the dashboard", () => {
   test("the banner stays off the Tokens page, which already says it", async ({ page }) => {
     await open(page, "/tokens", () => overview({ available: 0, remaining: 0 }));
 
-    await expect(page.getByText("Available now")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Available credits")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("status").filter({ hasText: "used all of this month" })).toHaveCount(0);
   });
 

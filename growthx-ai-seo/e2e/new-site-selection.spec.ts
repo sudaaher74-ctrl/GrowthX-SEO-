@@ -1,5 +1,10 @@
 import {test,expect} from '@playwright/test';
 import {API_BASE} from './api-base';
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 test('adding a website keeps the new project selected while the directory refreshes',async({page})=>{
  let added=false;

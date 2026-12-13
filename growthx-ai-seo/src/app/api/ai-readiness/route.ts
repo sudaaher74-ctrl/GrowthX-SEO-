@@ -1,3 +1,4 @@
+import { createPublicReader } from "@/lib/public-text";
 import { NextRequest, NextResponse } from "next/server";
 
 interface AiBotRuleResult {
@@ -108,23 +109,22 @@ export async function GET(req: NextRequest) {
   }
 
   const origin = `https://${domain}`;
+  const read = createPublicReader();
   const [robotsResult, llmsResult] = await Promise.all([
-    fetch(`${origin}/robots.txt`, {
+    read(`${origin}/robots.txt`, {
       headers: { "User-Agent": "Reigel-AI-SEO-Audit/1.0" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
+      timeoutMs: 5000,
     })
-      .then(async (r) => ({ status: r.status, text: r.ok ? await r.text() : null }))
+      .then((r) => ({ status: r.status, text: r.ok ? r.text : null }))
       .catch(() => ({ status: 0, text: null })),
-    fetch(`${origin}/llms.txt`, {
+    read(`${origin}/llms.txt`, {
       headers: { "User-Agent": "Reigel-AI-SEO-Audit/1.0" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
+      timeoutMs: 5000,
     })
-      .then(async (r) => ({
+      .then((r) => ({
         exists: r.ok,
         status: r.status,
-        preview: r.ok ? (await r.text()).slice(0, 1200) : null,
+        preview: r.ok ? r.text.slice(0, 1200) : null,
       }))
       .catch(() => ({ exists: false, status: 0, preview: null })),
   ]);

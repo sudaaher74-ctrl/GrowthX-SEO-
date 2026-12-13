@@ -69,9 +69,19 @@ test('silent renewal retries a temporary failure without losing the session', as
 });
 
 test('manual logout stops silent renewal', async () => {
-  let requests = 0;
-  const { client } = browser(async () => { requests++; return response(200); });
+  const requests = [];
+  const { client } = browser(async (url, init) => {
+    requests.push({ url, method: init?.method, body: init?.body });
+    return response(200);
+  });
   client.auth.clear();
+  assert.deepEqual(requests, [{
+    url: '/api/github/oauth',
+    method: 'POST',
+    body: JSON.stringify({ action: 'disconnect_session' }),
+  }]);
+
+  requests.length = 0;
   assert.equal(await client.renewSession(), 'expired');
-  assert.equal(requests, 0);
+  assert.equal(requests.length, 0);
 });

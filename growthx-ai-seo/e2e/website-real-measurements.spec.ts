@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { API_BASE } from "./api-base";
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 for (const measured of [false, true]) test(`audit counts and ${measured ? "recorded" : "unavailable"} speed measurements`, async ({ page }) => {
   const requests: string[] = [];
@@ -26,18 +31,19 @@ for (const measured of [false, true]) test(`audit counts and ${measured ? "recor
     return route.fulfill({status:404,contentType:"application/json",body:"{}"});
   });
   await page.goto("/website?tab=technical-seo");
-  await expect(page.getByText("236 findings across 58 audited URLs.",{exact:false})).toBeVisible();
+  await expect(page.getByRole("img", {name: "Issues: 236", exact:true})).toBeVisible();
+  await expect(page.getByText(/58 URLs attempted/)).toBeVisible();
   await expect(page.getByRole("tab",{name:/10 problem types/})).toBeVisible();
   expect(requests.some(r=>r.includes("/issues?page=2&limit=200"))).toBeTruthy();
   await page.getByRole("tab",{name:"Speed",exact:true}).click();
-  await expect(page.getByText("Homepage Core Web Vitals trend",{exact:true})).toBeVisible();
+  await expect(page.getByText("Homepage Core Web Vitals Trend",{exact:true})).toBeVisible();
   if(measured){
     await expect(page.getByText("0.000",{exact:true}).first()).toBeVisible();
     await expect(page.getByRole("img",{name:"LCP values for the homepage from completed audits"})).toBeVisible();
     await page.getByText("View recorded values",{exact:true}).click();
     await expect(page.getByText(/: 1.8s$/)).toBeVisible();
   }else{
-    await expect(page.getByText("No speed results for this audit",{exact:true})).toBeVisible();
+    await expect(page.getByText("No PageSpeed results recorded",{exact:true})).toBeVisible();
     await expect(page.getByText("No LCP history yet",{exact:false})).toBeVisible();
   }
   await expect(page.getByText("Homepage INP",{exact:true})).toHaveCount(0);

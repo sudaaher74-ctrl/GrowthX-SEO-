@@ -1,3 +1,4 @@
+import { seedSubscribedWorkspace } from "./workspace-fixture";
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -7,6 +8,7 @@ test('backlink evidence → destination prerequisite → verified publisher link
   const fixture = JSON.parse(readFileSync(process.env.BACKLINKS_TEST_MANIFEST!, 'utf8')) as {
     apiBase: string; organizationId: string; projectId: string; token: string; csrfToken: string; ownSource: string; competitorSource: string; targetUrl: string;
   };
+  await seedSubscribedWorkspace(page, fixture.organizationId);
   const crashes: string[] = [];
   page.on('pageerror', (error) => crashes.push(error.message));
   page.on('console', (message) => { if (/Encountered two children|hydration failed/i.test(message.text())) crashes.push(message.text()); });
@@ -21,19 +23,19 @@ test('backlink evidence → destination prerequisite → verified publisher link
     localStorage.setItem('growthx.project', data.projectId);
   }, fixture);
   await page.goto('/backlinks');
-  await expect(page.getByRole('heading', { name: 'Backlink intelligence', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Manage sources', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Backlink Intelligence', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add source URLs', exact: true }).click();
   await page.getByLabel('One source URL per line').fill(`${fixture.ownSource}\n${fixture.competitorSource}`);
   await page.getByRole('button', { name: 'Save candidates' }).click();
   await expect(page.getByRole('status')).toContainText('Saved as candidates');
   await page.getByRole('button', { name: 'Verify next 25 sources' }).click();
   await expect(page.getByText('READ', { exact: true })).toHaveCount(2, { timeout: 30_000 });
-  await page.getByRole('button', { name: 'Observed competitor sources', exact: true }).click();
+  await page.getByRole('button', { name: 'Link Gap', exact: true }).click();
   await page.getByLabel('Your business page URL').fill(fixture.targetUrl);
   await page.getByRole('checkbox', { name: 'I reviewed this source' }).check();
   await page.getByRole('button', { name: 'Check readiness and save plan' }).click();
   await expect(page.getByText('Plan saved with a destination prerequisite.', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Next actions', exact: true }).click();
+  await page.getByRole('button', { name: 'Opportunities', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Prepare your destination before pursuing this link' })).toBeVisible();
   const fixed = await request.post(`${fixture.apiBase}/__test__/audit-fixed`, { headers: { authorization: `Bearer ${fixture.token}` } });
   expect(fixed.ok()).toBeTruthy();
@@ -43,14 +45,14 @@ test('backlink evidence → destination prerequisite → verified publisher link
   expect(published.ok()).toBeTruthy();
   await page.getByRole('button', { name: 'Verify source again' }).click();
   await expect(page.getByText('No verified link actions yet')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Source evidence', exact: true }).click();
+  await page.getByRole('button', { name: 'Source Checks', exact: true }).click();
   const source = page.getByRole('row').filter({ hasText: fixture.competitorSource });
   await source.locator('summary').click();
   await expect(source.getByText('VERIFIED', { exact: true })).toHaveCount(2);
   await source.getByRole('button', { name: 'History' }).click();
   await expect(page.getByRole('heading', { name: 'Verification history' })).toBeVisible();
   await expect(page.getByText('Evidence SHA-256:', { exact: false }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Profile & reports', exact: true }).click();
+  await page.getByRole('button', { name: 'Profile & Reports', exact: true }).click();
   await expect(page.getByText('Follow and qualification profile', { exact: true })).toBeVisible();
   await page.getByLabel('Backlink trend window').selectOption('7');
   await page.getByRole('button', { name: 'Referring domains', exact: true }).click();
@@ -76,6 +78,7 @@ test('backlink evidence → destination prerequisite → verified publisher link
   expect((await downloaded).suggestedFilename()).toMatch(/\.csv$/);
   await expect(page.getByRole('status').filter({ hasText: 'Exported' })).toContainText('Exported 2 of 2 matching rows');
   expect((await request.post(`${fixture.apiBase}/__test__/prepare-discovery`,{headers:{authorization:`Bearer ${fixture.token}`}})).ok()).toBeTruthy();
+  await page.getByRole("button", {name:"Source Checks",exact:true}).click();
   await page.getByRole('button',{name:'Discover backlinks',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'Discovery started'})).toBeVisible();
   await expect.poll(async()=>{
@@ -86,10 +89,10 @@ test('backlink evidence → destination prerequisite → verified publisher link
   await expect(page.getByText('Discovery finished; live verification continues automatically',{exact:true})).toBeVisible();
   await expect(page.getByTestId('discovery-verified')).toHaveText('1');
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
-  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch to Day mode', exact: true }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: 'test-results/backlinks-workflow-desktop.png', fullPage: true });
-  await page.getByRole('button', { name: 'Night', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch to Night mode', exact: true }).click();
   await page.screenshot({ path: 'test-results/backlinks-workflow-dark.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('main')).toHaveCSS('margin-left', '0px');

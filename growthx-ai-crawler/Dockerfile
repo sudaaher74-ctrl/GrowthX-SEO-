@@ -1,7 +1,7 @@
 # Base stage for dependencies and Playwright browser binaries
-FROM node:20-bookworm-slim AS base
+FROM node:24-bookworm-slim AS base
 WORKDIR /app
-# git is not in node:20-bookworm-slim, and the autonomous engineer shells out to
+# git is not in node:24-bookworm-slim, and the autonomous engineer shells out to
 # it through simple-git to clone a customer's repository, branch, commit and
 # push. Without it every fix run died on `spawn git ENOENT` before it reached
 # the first file. ca-certificates is what lets that clone speak HTTPS.

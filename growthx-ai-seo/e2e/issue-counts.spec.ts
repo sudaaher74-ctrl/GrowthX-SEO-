@@ -16,6 +16,11 @@
  */
 import { test, expect, type Route } from "@playwright/test";
 import { API_BASE } from "./api-base";
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 const API = API_BASE;
 const ORG = "org_test";
@@ -76,7 +81,7 @@ async function serve(route: Route) {
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 
   if (path === "/organizations") return json([{ id: ORG, name: "Test Org", slug: "test" }]);
-  if (path === `/projects/org/${ORG}`) return json([{ id: PROJECT, name: "Aiva" }]);
+  if (path === `/projects/org/${ORG}`) return json([{ id: PROJECT, name: DOMAIN }]);
   if (path === `/api/organizations/${ORG}/portfolio`) {
     return json({
       clients: [{ projectId: PROJECT, name: "Aiva", domain: DOMAIN, health: 89, criticalIssues: 1, trend: [] }],
@@ -125,8 +130,8 @@ test.describe("dashboard issue counts", () => {
 
   test("gives the score a plain-word verdict", async ({ page }) => {
     // 89 sits in the same 80+ band the Website Audit gauge colours as good.
-    await expect(page.getByText("Good", { exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("89/100", { exact: true })).toBeVisible();
+    await expect(page.locator("#health").getByText("Good", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#health").getByText("89/100", { exact: true })).toBeVisible();
   });
 
   test("the to-do list shows distinct problems, one of them on 29 pages", async ({ page }) => {

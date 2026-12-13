@@ -26,7 +26,7 @@ export function RealtimeActivity({
     refetchInterval: (query) => query.state.data?.state === "READY" ? 5 * 60_000 : false,
     refetchIntervalInBackground: false,
   });
-  const live = !report.isError ? report.data?.data : null;
+  const live = !report.isError && report.data?.state === "READY" ? report.data.data : null;
   if (compact && !expanded) {
     const unavailable = report.isError || report.data?.state !== "READY" || !live || !Number.isFinite(live.activeUsers);
     return (
@@ -57,13 +57,25 @@ export function RealtimeActivity({
                     ? (report.data?.message ?? "Connect GA4")
                     : `Updated ${new Date(report.data.data?.fetchedAt ?? "").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
             </span>
-            <button
-              type="button"
-              className="shrink-0 font-semibold text-primary-700 hover:underline cursor-pointer"
-              onClick={() => (onInspectLive ? onInspectLive() : setExpanded(true))}
-            >
-              {onInspectLive ? "Live globe →" : "Details →"}
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                aria-label="View realtime details"
+                className="font-semibold text-primary-700 hover:underline cursor-pointer"
+                onClick={() => setExpanded(true)}
+              >
+                Details
+              </button>
+              {onInspectLive && (
+                <button
+                  type="button"
+                  className="font-semibold text-primary-700 hover:underline cursor-pointer"
+                  onClick={onInspectLive}
+                >
+                  Live globe →
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -72,7 +84,12 @@ export function RealtimeActivity({
 
   return (
     <Panel padded title="Realtime activity" subtitle="Active users in the last 30 minutes · refreshes every 5 minutes while this page is visible"
-      actions={<ActionButton disabled={report.isFetching || !projectId} onClick={() => report.refetch()}>Refresh realtime</ActionButton>}>
+      actions={
+        <>
+          {compact && <ActionButton onClick={() => setExpanded(false)}>Close details</ActionButton>}
+          <ActionButton disabled={report.isFetching || !projectId} onClick={() => report.refetch()}>Refresh realtime</ActionButton>
+        </>
+      }>
       <div aria-live="polite">
         {report.isPending ? <p className="text-sm text-brand-500">Loading realtime activity…</p> : report.isError ? (
           <p role="alert" className="text-sm text-error-700">Realtime activity is unavailable. {report.error.message} Use Refresh realtime to retry.</p>

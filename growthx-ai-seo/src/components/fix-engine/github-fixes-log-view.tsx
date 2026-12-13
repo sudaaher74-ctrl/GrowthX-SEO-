@@ -4,11 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle,
   Bot,
   CheckCircle2,
   CircleX,
-  Clock,
   Compass,
   Download,
   ExternalLink,
@@ -186,23 +184,6 @@ function recoveryGuidance(run: AutomationRun) {
   return "No pull request was created, so your website was not changed. Select Retry from Current Repository to start a fresh run from the latest GitHub state.";
 }
 
-interface UnifiedLogEntry {
-  id: string;
-  timestamp: string;
-  category: "GITHUB_PR" | "CODE_DIFF" | "VERIFICATION" | "PLAN_ACTION";
-  moduleId: string;
-  moduleLabel: string;
-  title: string;
-  detail: string;
-  beforeText?: string | null;
-  afterText?: string | null;
-  url?: string | null;
-  file?: string | null;
-  prUrl?: string | null;
-  statusLabel: string;
-  statusTone: "good" | "warn" | "bad" | "info" | "default";
-}
-
 export function GitHubFixesLogView({
   initialFindingId,
   initialInstruction,
@@ -219,8 +200,11 @@ export function GitHubFixesLogView({
   const queryClient = useQueryClient();
 
   const [moduleFilter, setModuleFilter] = useState<string>("ALL");
-  const [subSection, setSubSection] = useState<SubSection>(initialSection);
+  const [subSection, setSubSection] = useState<SubSection>(
+    initialInstruction && initialSection === "ALL" ? "GITHUB_RUNNER" : initialSection,
+  );
   const [searchQuery, setSearchQuery] = useState("");
+  // The parent keys this view by project and finding, so each selection starts fresh.
   const [selectedFindingIds, setSelectedFindingIds] = useState<string[]>(
     initialFindingId ? [initialFindingId] : [],
   );
@@ -232,14 +216,6 @@ export function GitHubFixesLogView({
   const [cmsModalPlatform, setCmsModalPlatform] = useState<CmsConnectPlatform | null>(null);
   const [actionBanner, setActionBanner] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
   const autoVerificationAttempts = useRef(new Map<string, number>());
-
-  useEffect(() => {
-    setSelectedFindingIds([]);
-    setTrackedRunId(null);
-    setShowRepoConnect(false);
-    setActionBanner(null);
-    setCmsFinding(undefined);
-  }, [projectId]);
 
   const findingsQuery = useFindings(projectId, { limit: 200 });
   const transition = useTransitionFinding(projectId);
@@ -627,10 +603,6 @@ export function GitHubFixesLogView({
     changeReports,
     proofCards,
     ledgerEvents,
-    connectedRepo,
-    wpQuery.data?.connected,
-    shopifyQuery.data?.connected,
-    webflowQuery.data?.connected,
   ]);
 
   const runPlanFixesMutation = useMutation({

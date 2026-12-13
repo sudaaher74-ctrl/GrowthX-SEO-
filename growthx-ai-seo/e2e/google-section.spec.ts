@@ -11,6 +11,11 @@
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { API_BASE } from "./api-base";
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page);
+});
 
 const API = API_BASE;
 const ORG = "org_test";
@@ -167,7 +172,11 @@ const DETAIL = {
 };
 
 async function open(page: Page, path: string, setup: { overview?: OverviewSetup; pages?: unknown; failOverview?: boolean; ga4?: unknown; realtime?: unknown; failRealtime?: boolean } = {}) {
-  await page.addInitScript(() => window.localStorage.setItem("growthx.token", "smoke-test-token"));
+  await page.addInitScript(({ org, project }) => {
+    localStorage.setItem("growthx.session", "1");
+    localStorage.setItem("growthx.project", project);
+    localStorage.setItem("growthx.org", org);
+  }, { org: ORG, project: PROJECT });
   await page.route(`${API}/**`, async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -200,9 +209,13 @@ test.describe("Google section, hub", () => {
   });
   test("offers the current overview and report destinations without fabricated telemetry", async ({page}) => {
     await open(page, "/google");
-    await expect(page.getByRole('tab',{name:'Traffic Overview',exact:true})).toBeVisible();
-    await expect(page.getByRole('tab',{name:'Report',exact:true})).toBeVisible();
+    await expect(page.getByRole('tab',{name:'Overview',exact:true})).toBeVisible();
+    await expect(page.getByRole('tab',{name:'Growth Report',exact:true})).toBeVisible();
+    await expect(page.getByRole('button', {name: /Live globe/})).toBeVisible();
+    await page.getByRole('button', {name: 'View realtime details'}).click();
     await expect(page.getByText(/Realtime activity is unavailable/)).toBeVisible();
+    await page.getByRole('button', {name: 'Close details'}).click();
+    await expect(page.getByRole('button', {name: /Live globe/})).toBeVisible();
     for (const value of ['84.8%','27.3%','#1.6','$0']) await expect(page.getByText(value,{exact:true})).toHaveCount(0);
   });
   test("shows realtime users while an empty historical report stays connected", async ({ page }) => {

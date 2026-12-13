@@ -1,3 +1,4 @@
+import { createPublicReader } from "@/lib/public-text";
 import { NextResponse } from "next/server";
 import { cleanDomainInput } from "@/lib/domain-utils";
 
@@ -11,20 +12,6 @@ function isPrivateOrBlockedHost(hostname: string): boolean {
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
   if (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return true;
   return false;
-}
-
-async function fetchTextFast(url: string, timeoutMs = 4500): Promise<string | null> {
-  try {
-    const res = await fetch(url, {
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { "User-Agent": "GrowthXBot/2.0 (+https://reigel.in)" },
-    });
-    if (!res.ok) return null;
-    return await res.text();
-  } catch {
-    return null;
-  }
 }
 
 function extractXmlLocs(xml: string): { sitemaps: string[]; urls: string[] } {
@@ -52,6 +39,18 @@ export async function POST(req: Request) {
   }
 
   const origin = `https://${cleaned}`;
+  const read = createPublicReader();
+  async function fetchTextFast(url: string, timeoutMs: number, sitemapDomain?: string) {
+    try {
+      const res = await read(url, {
+        timeoutMs, sitemapDomain,
+        headers: { "User-Agent": "GrowthXBot/2.0 (+https://reigel.in)" },
+      });
+      return res.ok ? res.text : null;
+    } catch {
+      return null;
+    }
+  }
   const urlSet = new Set<string>();
   let sitemapCount = 0;
   let homeLinkCount = 0;
@@ -82,7 +81,7 @@ export async function POST(req: Request) {
     }
   }
 
-  // 2. Collect sitemap URLs (plus up to 5 child sitemaps from any sitemap index in parallel)
+  // 2. Collect sitemap URLs (plus up to 6 child sitemaps from any sitemap index in parallel)
   const sitemapCandidates = new Set<string>();
   if (robotsTxt) {
     for (const m of robotsTxt.matchAll(/^Sitemap:\s*(https?:\/\/\S+)/gim)) {
@@ -110,7 +109,7 @@ export async function POST(req: Request) {
   }
 
   if (childSitemaps.length > 0) {
-    const childXmls = await Promise.all(childSitemaps.slice(0, 6).map((sm) => fetchTextFast(sm, 4000)));
+    const childXmls = await Promise.all(childSitemaps.slice(0, 6).map((sm) => fetchTextFast(sm, 4000, cleaned)));
     for (const xml of childXmls) {
       if (!xml) continue;
       const { urls } = extractXmlLocs(xml);

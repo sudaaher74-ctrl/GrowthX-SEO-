@@ -47,7 +47,7 @@ test.describe("Google sign-in callback", () => {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify([]),
+        body: JSON.stringify([{ id: "project_existing", name: "Existing project" }]),
       });
     });
 
@@ -61,13 +61,24 @@ test.describe("Google sign-in callback", () => {
     expect(exchangeCalled).toBe(true);
     expect(exchangedCode).toBe("valid-onetime-code-123");
 
-    // Tokens must be stored in localStorage
+    // The browser stores a session marker only.
     const storedToken = await page.evaluate(() => window.localStorage.getItem("growthx.token"));
     const storedOrg = await page.evaluate(() => window.localStorage.getItem("growthx.org"));
 
     expect(storedToken).toBeNull();
     expect(await page.evaluate(() => localStorage.getItem("growthx.session"))).toBe("1");
     expect(storedOrg).toBe("org_test_123");
+  });
+
+  test("a first sign-in with no projects opens website setup", async ({ page }) => {
+    await page.route("**/auth/exchange", (route) => route.fulfill({ json: { success: true } }));
+    await page.route("**/organizations", (route) => route.fulfill({ json: [{ id: "new_org", name: "New" }] }));
+    await page.route("**/projects/org/new_org", (route) => route.fulfill({ json: [] }));
+    const projects = page.waitForResponse("**/projects/org/new_org");
+    await page.goto("/auth/callback?code=first-login", { waitUntil: "domcontentloaded" });
+    expect((await projects).ok()).toBe(true);
+    await expect(page).toHaveURL(/\/analyze$/);
+    expect(await page.evaluate(() => localStorage.getItem("growthx.session"))).toBe("1");
   });
 
   test("expired or refused code shows error message and redirects to login", async ({ page }) => {

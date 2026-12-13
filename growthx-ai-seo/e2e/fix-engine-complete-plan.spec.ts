@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { API_BASE } from './api-base';
+import { seedSubscribedWorkspace } from "./workspace-fixture";
+
+test.beforeEach(async ({ page }) => {
+  await seedSubscribedWorkspace(page, 'org_test', 'agency');
+});
 
 test('four-module plan and PDF report include the final findings page and evidence', async ({ page }) => {
   await page.addInitScript(() => {
@@ -26,7 +31,7 @@ test('four-module plan and PDF report include the final findings page and eviden
     return json(null);
   });
   await page.goto('/fix-engine');
-  await expect(page.getByRole('tab', { name: 'Improvement', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Action Plan & Guides', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Answer buyer questions', { exact: true })).toBeVisible();
   expect(finalPageRequests).toBeGreaterThan(0);
   await page.getByRole('button', { name: /^AI Visibility 1$/ }).click();
@@ -35,9 +40,9 @@ test('four-module plan and PDF report include the final findings page and eviden
   await expect(page.getByText('Original report observation', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open source report →' })).toHaveAttribute('href', '/ai-visibility?tab=actions');
   await page.getByRole('link', { name: /Complete plan report/ }).click();
-  await expect(page.getByRole('heading', { name: 'Complete improvement plan', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Complete Improvement Plan', exact: true })).toBeVisible();
   for (const moduleName of ['Website Audit', 'Traffic', 'Competitor Intelligence', 'AI Visibility']) await expect(page.getByRole('heading', { name: `${moduleName} (1)`, exact: true })).toBeVisible();
-  await expect(page.getByText('Answer buyer questions', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Answer buyer questions', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download PDF' })).toBeVisible();
 });
 
@@ -64,20 +69,22 @@ test('saved proposals reach the engineer without becoming fabricated detector fi
     return json(null);
   });
   await page.goto('/fix-engine');
-  await expect(page.getByRole('heading',{name:'Saved improvement tasks (1)',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Staged Improvement Pipeline (1)',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:task.title,exact:true})).toBeVisible();
   await expect(page.getByText('Build foundational niche backlinks and partner citations',{exact:true})).toHaveCount(0);
   await expect(page.getByText('Balance inbound anchor text distribution with brand-first anchors',{exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Use in GitHub Engineer',exact:true}).click();
+  await page.getByRole('button',{name:'Prepare in composer',exact:true}).click();
   const instruction = page.getByRole('textbox',{name:'Custom instruction for the GitHub Engineer',exact:true});
   await expect(instruction).toHaveValue(new RegExp(task.title));
   await expect(instruction).toHaveValue(/Inspect the saved answer/);
   expect((await instruction.inputValue()).length).toBeLessThanOrEqual(2000);
   expect(engineerRequests).toBe(0);
-  for (const alias of ['impact-ledger', 'ledger', 'proof']) {
+  for (const alias of ['impact-ledger', 'ledger']) {
     await page.goto(`/fix-engine?tab=${alias}`);
     await expect(page.getByRole('tab', { name: 'Improvement Journey', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'GitHub Fixes & Improvement Log', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByText('Complete Improvement Log — What We Did & What We Improved', { exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Auto-Apply & Log', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('heading', { name: 'Improvement Log', exact: true })).toBeVisible();
   }
+  await page.goto('/fix-engine?tab=proof');
+  await expect(page.getByRole('tab', { name: 'Verified Results', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
