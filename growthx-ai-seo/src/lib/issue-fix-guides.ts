@@ -1119,7 +1119,7 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
   if (key.includes("SLOW") || key.includes("SPEED") || key.includes("TTFB") || key.includes("LCP") || key.includes("PERFORMANCE")) {
     return finalize({
       whatIsWrong:
-        "Server response or page-load timing exceeded the threshold (Core Web Vitals require PageSpeed/CrUX telemetry to confirm user-facing load speed).",
+        "Performance or Core Web Vitals telemetry has not been measured yet. Run PageSpeed Insights or Lighthouse to measure actual load speed before optimizing.",
       whyItMatters:
         "Most mobile visitors leave if a page takes longer than 3 seconds to appear — costing you leads and hurting your Google rankings.",
       difficulty: "developer",

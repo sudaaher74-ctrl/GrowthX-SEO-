@@ -629,6 +629,20 @@ export class MonthlyReportsService {
       return null;
     };
 
+    const openIssueKeys =
+      resolvedExternalFixes.length > 0 && this.prisma.issue?.findMany
+        ? new Set(
+            (
+              await this.prisma.issue
+                .findMany({
+                  where: { projectId, status: 'OPEN' },
+                  select: { issueType: true, affectedUrl: true },
+                })
+                .catch(() => [] as Array<{ issueType: string; affectedUrl: string | null }>)
+            ).map((o) => `${o.issueType}::${o.affectedUrl ?? ''}`),
+          )
+        : new Set<string>();
+
     const compData = (compReport?.report ?? null) as Record<string, any> | null;
 
     const serviceAreas: string[] = [];
@@ -659,6 +673,7 @@ export class MonthlyReportsService {
           affectedUrl: f.affectedUrl,
           detectedAt: (f as any).createdAt ? (f as any).createdAt.toISOString() : null,
           verifiedAt: f.updatedAt.toISOString(),
+          stillOpenInLatestCrawl: openIssueKeys.has(`${f.issueType}::${f.affectedUrl ?? ''}`),
           source: 'Website change observed & verified on re-crawl (external fix)',
           beforeValue: f.affectedUrl ? extractFieldValue(f.issueType, beforeByUrl.get(f.affectedUrl)) : null,
           afterValue: f.affectedUrl ? extractFieldValue(f.issueType, afterByUrl.get(f.affectedUrl)) : null,

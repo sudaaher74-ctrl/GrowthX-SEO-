@@ -2230,8 +2230,12 @@ export default function MonthlyReport() {
                                         <p className="text-[11px] text-brand-500 truncate">{fix.affectedUrl}</p>
                                       </div>
                                       <div className="min-w-0 sm:border-l sm:border-brand-100 sm:pl-3">
-                                        <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">
-                                          After · Verified Fixed
+                                        <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                          (fix as any).stillOpenInLatestCrawl
+                                            ? "bg-warning-50 text-warning-700"
+                                            : "bg-success-50 text-success-700"
+                                        }`}>
+                                          {(fix as any).stillOpenInLatestCrawl ? "Reappeared in latest audit" : "After · Verified Fixed"}
                                         </span>
                                         <p className="mt-1 font-semibold text-success-800 truncate" title={afterLabel}>
                                           {afterLabel}

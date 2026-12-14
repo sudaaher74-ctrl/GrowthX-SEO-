@@ -616,7 +616,7 @@ export function BacklinkOverview({
               tone={suspiciousDomains.length > 0 ? "warn" : "good"}
             />
             <Kpi domain="search"
-              label="High-Risk Toxic Domains"
+              label="Elevated Spam-Score Domains"
               value={`${number(toxicDomains.length)} (${toxicPct}%)`}
               sub="Spam score > 30% · Manual review recommended (do not disavow on score alone)"
               tone={toxicDomains.length > 0 ? "danger" : "good"}
