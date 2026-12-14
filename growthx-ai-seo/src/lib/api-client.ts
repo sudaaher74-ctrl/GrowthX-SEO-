@@ -1148,25 +1148,11 @@ export const api = {
       projectId: string,
       month: string,
       body?: { payload?: Partial<import("./api-types").MonthlyReportPayload>; agencyNotes?: string },
-    ): Promise<Blob> => {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      const orgId = auth.getOrgId();
-      if (orgId) headers["X-Org-Id"] = orgId;
-      const res = await fetch(
-        `${getApiBase()}/api/projects/${encodeURIComponent(projectId)}/monthly-reports/${encodeURIComponent(month)}/pdf`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: JSON.stringify(body ?? {}),
-        },
-      );
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new ApiError(res.status, text || `PDF generation failed (${res.status})`);
-      }
-      return res.blob();
-    },
+    ): Promise<Blob> =>
+      postPdf(
+        `/api/projects/${encodeURIComponent(projectId)}/monthly-reports/${encodeURIComponent(month)}/pdf`,
+        body ?? {},
+      ),
     getPublicShared: async (token: string): Promise<import("./api-types").PublicSharedReportResponse> => {
       const res = await fetch(`${getApiBase()}/api/public/reports/${encodeURIComponent(token)}`, {
         method: "GET",
