@@ -604,13 +604,13 @@ export class MonthlyReportsService {
             this.prisma.page
               .findMany({
                 where: { crawlJobId: firstCrawlInMonth.id, url: { in: resolvedUrls } },
-                select: { url: true, title: true, metaDescription: true, h1: true, wordCount: true, robotsMeta: true, canonicalUrl: true },
+                select: { url: true, statusCode: true, title: true, metaDescription: true, h1: true, wordCount: true, robotsMeta: true, canonicalUrl: true },
               })
               .catch(() => [] as any[]),
             this.prisma.page
               .findMany({
                 where: { crawlJobId: latestCrawl.id, url: { in: resolvedUrls } },
-                select: { url: true, title: true, metaDescription: true, h1: true, wordCount: true, robotsMeta: true, canonicalUrl: true },
+                select: { url: true, statusCode: true, title: true, metaDescription: true, h1: true, wordCount: true, robotsMeta: true, canonicalUrl: true },
               })
               .catch(() => [] as any[]),
           ])
@@ -675,7 +675,9 @@ export class MonthlyReportsService {
           stillOpenInLatestCrawl: openIssueKeys
             ? openIssueKeys.has(`${f.issueType}::${f.affectedUrl ?? ''}`)
               ? true
-              : f.affectedUrl && afterByUrl.has(f.affectedUrl)
+              : f.affectedUrl &&
+                  afterByUrl.get(f.affectedUrl)?.statusCode >= 200 &&
+                  afterByUrl.get(f.affectedUrl)?.statusCode < 300
                 ? false
                 : null
             : null,
