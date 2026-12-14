@@ -142,7 +142,7 @@ export function BacklinkOverview({
 
   const overOptimizedAnchors = anchorAnalysis.filter((a) => a.isOverOptimized);
 
-  const targetDomain = snapshot?.domain || report?.ownDomains?.[0] || "your-site.com";
+  const targetDomain = snapshot?.domain || report?.ownDomains?.[0] || "";
 
   const generateDisavowText = () => {
     const lines = [
@@ -672,7 +672,7 @@ export function BacklinkOverview({
                 </h4>
               </div>
               <span className="text-[11px] font-mono text-brand-500">
-                Safe Threshold: &lt;20% commercial exact-match share
+                Review Signal: commercial exact-match share (&gt;20% warrants manual anchor-profile review)
               </span>
             </div>
 

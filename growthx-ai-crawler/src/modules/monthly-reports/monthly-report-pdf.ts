@@ -563,15 +563,26 @@ export function renderMonthlyReportHtml(
             ${payload.beforeAfterAudit.verifiedExternalFixes
               .slice(0, 15)
               .map(
-                (f) =>
+                (f: any) =>
                   `<li><strong>${escapeHtml(f.issueType.replace(/_/g, ' '))}</strong> (${escapeHtml(f.affectedUrl ?? '')})${
                     f.beforeValue && f.afterValue && f.beforeValue !== f.afterValue
                       ? `: "${escapeHtml(f.beforeValue)}" &rarr; "${escapeHtml(f.afterValue)}"`
                       : ''
+                  }${
+                    f.stillOpenInLatestCrawl === true
+                      ? ' <em>(Reappeared in latest audit)</em>'
+                      : f.stillOpenInLatestCrawl !== false
+                        ? ' <em>(Verification unconfirmed)</em>'
+                        : ''
                   }</li>`,
               )
               .join('')}
           </ul>
+          ${
+            payload.beforeAfterAudit.verifiedExternalFixes.length > 15
+              ? `<p style="margin:6px 0 0;font-size:10px;color:#64748b;">Showing 15 of ${payload.beforeAfterAudit.verifiedExternalFixes.length} recorded fixes.</p>`
+              : ''
+          }
         </div>`
       : ''
   }

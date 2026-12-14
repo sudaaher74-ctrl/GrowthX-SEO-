@@ -209,7 +209,7 @@ function Journey({ projectId }: { projectId: string }) {
                         : "bg-error-50 text-error-700 border border-error-200/60",
                   )}
                 >
-                  {recommendationRate}% Cited ({recommended}/{measured.length})
+                  {recommendationRate}% Recommended ({recommended}/{measured.length})
                 </span>
               ) : (
                 <span className="rounded-full bg-brand-100 border border-brand-200/80 px-2.5 py-0.5 text-[10.5px] font-mono font-semibold text-brand-700">
