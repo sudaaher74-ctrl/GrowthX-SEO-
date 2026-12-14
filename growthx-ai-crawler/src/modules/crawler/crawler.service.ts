@@ -1,4 +1,5 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { claimScope, isClaimScope, isCompetitorScope, isOwnOrClaimScope, OWN_SCOPE } from './website-scope';
 import { StorageService } from '../../storage/storage.service';
@@ -1715,18 +1716,19 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         where: { id: websiteId },
         select: { projectId: true },
       });
-      if (!website?.projectId || !(this.prisma as any).projectBusinessProfile?.findUnique) {
+      if (!website?.projectId || !this.prisma.projectBusinessProfile?.findUnique) {
         this.websiteB2bCache.set(websiteId, { isB2B: false, cachedAt: Date.now() });
         return false;
       }
-      const profile = await (this.prisma as any).projectBusinessProfile.findUnique({
+      const profile = await this.prisma.projectBusinessProfile.findUnique({
         where: { projectId: website.projectId },
-        select: { businessType: true, quoteBasedPricing: true },
+        select: { businessTypeV2: true, userOverrideType: true, businessModel: true, detectedFeaturesJson: true },
       });
+      const features = profile?.detectedFeaturesJson as Record<string, unknown> | null;
       const isB2B = Boolean(
-        profile?.quoteBasedPricing === true ||
+        features?.quoteBasedPricing === true ||
           ['b2b_quote', 'b2b_ecommerce', 'manufacturer', 'exporter', 'importer', 'wholesaler', 'distributor'].includes(
-            String(profile?.businessType || '').toLowerCase(),
+            String(profile?.userOverrideType || profile?.businessTypeV2 || profile?.businessModel || '').toLowerCase(),
           ),
       );
       this.websiteB2bCache.set(websiteId, { isB2B, cachedAt: Date.now() });
@@ -1933,8 +1935,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const batchKeys = new Set<string>();
 
     const SYNTHETIC_ANCHORS = new Set(['bundle', 'structured_data', 'canonical', 'pagination', 'hreflang']);
-    const edgeRows: Array<any> = [];
-    const linkRows: Array<any> = [];
+    const edgeRows: Prisma.InternalLinkEdgeCreateManyInput[] = [];
+    const linkRows: Prisma.LinkCreateManyInput[] = [];
 
     const claimedTargets = await this.state.claimedUrls(payload.jobId, [...new Set(internalLinks.map(link => this.state.normalizeUrl(link.targetUrl)))]);
     for (const link of internalLinks) {
@@ -1952,12 +1954,13 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           crawlJobId: payload.jobId,
           sourcePageId,
           sourceUrl: this.state.normalizeUrl(payload.targetUrl),
-          destinationUrl: targetClean,
+          targetUrl: targetClean,
+          finalDestination: targetClean,
           originalHref: link.originalHref || link.targetUrl,
           resolvedUrl: targetClean,
           anchorText: link.anchorText || null,
-          domLocation: link.domLocation || null,
-          linkPlacement: link.linkPlacement || 'CONTENT',
+          domLocation: link.domLocation || 'body',
+          linkPlacement: link.linkPlacement || 'contextual',
           sourceStage: jsOnlyTargets.has(targetClean) ? 'RENDERED' : 'RAW',
           isNofollow: Boolean(link.isNofollow),
           isJsOnlyControl: false,

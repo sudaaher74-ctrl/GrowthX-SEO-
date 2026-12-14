@@ -6,7 +6,7 @@
 async function main() {
   const [mode, target] = process.argv.slice(2);
   if (mode === '--help') { console.log('Run inside API: node - --start DOMAIN | --status JOB_ID | --verify JOB_ID'); return; }
-  if (!['--start', '--status', '--verify'].includes(mode) || !target) throw new Error('Invalid smoke-test arguments');
+  if (!['--start', '--status', '--verify', '--cancel'].includes(mode) || !target) throw new Error('Invalid smoke-test arguments');
   const { PrismaClient } = require('@prisma/client');
   const jwt = require('jsonwebtoken');
   const db = new PrismaClient();
@@ -26,6 +26,10 @@ async function main() {
     if (mode === '--start') {
       const result = await api('crawls/start', { websiteId: website.id, pageLimit: 1500, maxConcurrency: 2, maxDepth: 25, useSitemap: true });
       console.log(JSON.stringify({ website: website.domain, jobId: result.jobId, submittedAt: new Date().toISOString() })); return;
+    }
+    if (mode === '--cancel') {
+      await api(`crawls/${encodeURIComponent(target)}/cancel`, {});
+      console.log(JSON.stringify({ cancelledTestJob: target })); return;
     }
     const job = await api(`crawls/${encodeURIComponent(target)}`);
     const pages = [];

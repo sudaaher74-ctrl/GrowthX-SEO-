@@ -4,6 +4,8 @@ import { resolve } from 'path';
 import { PrismaClient } from '@prisma/client';
 import * as cheerio from 'cheerio';
 import { FrontierService } from './frontier/frontier.service';
+import { CrawlerService } from './crawler.service';
+import { CrawlJobState } from './crawl-job-state';
 import { IssueEngineService } from '../issues/issue-engine.service';
 
 const integration = process.env.RUN_CRAWLER_POSTGRES_TESTS === '1' ? describe : describe.skip;
@@ -81,4 +83,33 @@ integration('real PostgreSQL claims and issue persistence', () => {
     expect(new Set(issues.map(issue => issue.dedupKey)).size).toBe(issues.length);
     expect((await db.crawlJob.findUniqueOrThrow({ where: { id: jobId } })).issuesFound).toBe(issues.length);
   });
+  it('persists real anchor batches with the generated Prisma edge schema', async () => {
+    const page = await db.page.create({ data: { crawlJobId: jobId, url: 'https://business.example/', finalUrl: 'https://business.example/', statusCode: 200, responseTimeMs: 10 } });
+    const queue = { getRedisClient: () => null };
+    const service = Object.create(CrawlerService.prototype) as any;
+    Object.assign(service, { prisma: db, queue, state: new CrawlJobState(queue as any), inventory: { record: jest.fn().mockResolvedValue(undefined), markExcluded: jest.fn().mockResolvedValue(undefined) } });
+    const target = 'https://business.example/services';
+    await service.discoverInternalLinksAndEnqueue({ jobId, websiteId: 'site', domain: 'business.example', targetUrl: page.url, depth: 0, maxDepth: 0 },
+      [{ targetUrl: target, anchorText: 'Services' }, { targetUrl: target, anchorText: 'Our services' },
+        { targetUrl: page.url, anchorText: 'canonical', isSyntheticDiscovery: true }], page.id, new Set([target]));
+    const edges = await db.internalLinkEdge.findMany({ where: { crawlJobId: jobId } });
+    expect(edges).toHaveLength(2);
+    expect(edges.every(edge => edge.targetUrl === target && edge.finalDestination === target && edge.domLocation === 'body' && edge.sourceStage === 'RENDERED')).toBe(true);
+    expect(await db.link.count({ where: { sourcePageId: page.id } })).toBe(2);
+  });
+
+  it('reads B2B classification from real profile columns and respects overrides', async () => {
+    const org = await db.organization.create({ data: { name: 'Fixture', slug: jobId } });
+    const project = await db.project.create({ data: { name: 'Fixture', organizationId: org.id } });
+    const job = await db.crawlJob.findUniqueOrThrow({ where: { id: jobId } });
+    await db.website.update({ where: { id: job.websiteId }, data: { projectId: project.id } });
+    await db.projectBusinessProfile.create({ data: { projectId: project.id, domain: 'business.example', businessName: 'Fixture', industry: 'Manufacturing', offerings: [], seedKeywords: [], signals: [], businessTypeV2: 'b2b_quote' } });
+    const service = Object.create(CrawlerService.prototype) as any;
+    Object.assign(service, { prisma: db, websiteB2bCache: new Map() });
+    expect(await service.resolveWebsiteIsB2B(job.websiteId)).toBe(true);
+    await db.projectBusinessProfile.update({ where: { projectId: project.id }, data: { userOverrideType: 'local_service' } });
+    service.websiteB2bCache.clear();
+    expect(await service.resolveWebsiteIsB2B(job.websiteId)).toBe(false);
+  });
+
 });
