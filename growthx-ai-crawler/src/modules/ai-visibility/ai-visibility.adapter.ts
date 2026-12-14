@@ -215,9 +215,9 @@ export class AiVisibilityAdapter implements FindingAdapter {
         fingerprint,
         source: this.source,
         category: 'COMPETITOR',
-        title: `AI models cite ${competitorName} instead of your business`,
-        summary: `Across ${uniquePrompts.length} buyer ${uniquePrompts.length === 1 ? 'query' : 'queries'}, AI assistants (including ${this.formatEngine(sample.provider, sample.model)}) suggested ${competitorName} but did not recommend your brand.`,
-        recommendedAction: `Publish dedicated comparison and solution pages targeting these buyer queries, update local citations, and add structured entity schemas to earn recommendation share over ${competitorName}.`,
+        title: `AI responses recommend ${competitorName} instead of your business`,
+        summary: `Across ${uniquePrompts.length} buyer ${uniquePrompts.length === 1 ? 'query' : 'queries'}, AI assistants (including ${this.formatEngine(sample.provider, sample.model)}) recommended or shortlisted ${competitorName} while your brand was not recommended.`,
+        recommendedAction: `Consider publishing dedicated comparison or solution pages targeting these buyer queries, updating local citations, and adding structured entity schemas where applicable to improve eligibility.`,
         evidence: [
           { label: 'Competitor', value: competitorName, source: 'AI Visibility Scan' },
           { label: 'Lost Queries', value: uniquePrompts.length.toString(), source: 'AI Mentions' },

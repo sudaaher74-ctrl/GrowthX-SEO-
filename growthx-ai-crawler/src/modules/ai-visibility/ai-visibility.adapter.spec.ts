@@ -208,4 +208,55 @@ describe('AiVisibilityAdapter', () => {
     const compFindings = findings.filter((f) => f.detailType === 'AI_VISIBILITY_LOSS');
     expect(compFindings.map((f) => f.detailRef)).toEqual(['Country Delight']);
   });
+
+  it('ignores non-recommended mentions, unanalyzed responses, and lookalike hostnames', async () => {
+    const prisma: any = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'proj_neg',
+          organizationId: 'org_neg',
+          name: 'MilQuuFresh',
+          websites: [{ domain: 'milquufresh.in' }],
+        }),
+      },
+      aiVisibilityJourney: { findFirst: jest.fn().mockResolvedValue(null) },
+      aiVisibilityScan: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'scan_neg', status: 'COMPLETED', createdAt: new Date('2026-12-14T00:00:00Z') }),
+      },
+      aiVisibilityResponse: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'r_unanalyzed',
+            provider: 'GEMINI',
+            model: 'gemini-2.5-flash-lite',
+            promptId: 'p1',
+            promptText: 'Prompt 1',
+            prompt: { id: 'p1', text: 'Prompt 1' },
+            mentions: [{ isCustomer: false, recommended: false, shortlisted: false, brandName: 'OtherBrand' }],
+            citations: [{ brandMentioned: false, domain: 'notmilquufresh.in' }],
+            analysis: null,
+          },
+          {
+            id: 'r_lookalike',
+            provider: 'PERPLEXITY',
+            model: 'sonar',
+            promptId: 'p2',
+            promptText: 'Prompt 2',
+            prompt: { id: 'p2', text: 'Prompt 2' },
+            mentions: [{ isCustomer: false, recommended: false, shortlisted: false, brandName: 'MentionedOnly' }],
+            citations: [{ brandMentioned: false, domain: 'notmilquufresh.in' }],
+            analysis: { brandMentioned: false, recommended: false },
+          },
+        ]),
+      },
+    };
+
+    const adapter = new AiVisibilityAdapter(prisma);
+    const findings = await adapter.collect('proj_neg');
+
+    expect(findings.filter((f) => f.detailType === 'AI_VISIBILITY_LOSS')).toHaveLength(0);
+    const zeroFindings = findings.filter((f) => f.detailType === 'AI_ZERO_VISIBILITY');
+    expect(zeroFindings).toHaveLength(1);
+    expect(zeroFindings[0].title).toBe('Brand not mentioned in 1 of 1 sampled responses from Perplexity (sonar)');
+  });
 });
