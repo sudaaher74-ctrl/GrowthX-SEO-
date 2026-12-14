@@ -37,7 +37,7 @@ const TABS: { id: Tab; label: string; about: string }[] = [
   { id: "top", label: "Top keywords", about: "Your queries with the most clicks in the period." },
   { id: "new", label: "New", about: "Queries that brought impressions this period and had none in the period before." },
   { id: "rising", label: "Rising", about: "Queries that gained clicks or moved up the page against the previous period." },
-  { id: "page2", label: "Page-2 opportunities", about: "Queries ranking just off page one, where a small lift can win clicks." },
+  { id: "page2", label: "Striking-distance queries (pos 4–20)", about: "Queries ranking in positions 4–20, where a small lift can win clicks." },
   { id: "ctr", label: "Low CTR", about: "Queries that get fewer clicks than a page at that position normally would." },
   { id: "declining", label: "Declining", about: "Queries whose position got worse against the previous period." },
   { id: "cannibalization", label: "Cannibalization", about: "Queries where two or more of your pages split the impressions." },

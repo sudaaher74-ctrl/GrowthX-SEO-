@@ -1388,7 +1388,7 @@ export function enrichAnalysisWithBusinessGaps(
         impact: 'high',
         effort: 'medium',
         evidence: gap.finding,
-        whyItMatters: `Website Audit confirms you operate in ${gap.location}, so 0 search clicks means high-intent local buyers are finding competitors first.`,
+        whyItMatters: `Website Audit confirms you operate in ${gap.location}; 0 search clicks were recorded for this location query, though competitor click share was not measured here.`,
         steps: gap.recommendedSteps,
         measureBy: `Search Console clicks for "${gap.location}" queries and non-datacenter GA4 sessions from ${gap.location}.`,
       });
