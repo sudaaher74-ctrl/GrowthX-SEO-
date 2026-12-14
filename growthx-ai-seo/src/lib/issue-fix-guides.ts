@@ -1119,7 +1119,7 @@ export function getIssueFixGuide(input: IssueGuideInput): IssueFixGuide {
   if (key.includes("SLOW") || key.includes("SPEED") || key.includes("TTFB") || key.includes("LCP") || key.includes("PERFORMANCE")) {
     return finalize({
       whatIsWrong:
-        "This page takes too long to load on mobile phones or desktop browsers.",
+        "Server response or page-load timing exceeded the threshold (Core Web Vitals require PageSpeed/CrUX telemetry to confirm user-facing load speed).",
       whyItMatters:
         "Most mobile visitors leave if a page takes longer than 3 seconds to appear — costing you leads and hurting your Google rankings.",
       difficulty: "developer",

@@ -815,7 +815,7 @@ export class GoogleReportService {
       const finding = source === 'target_market'
         ? `${brand} recorded ${sessions} GA4 session${sessions === 1 ? '' : 's'} and ${searchClicks} search click${searchClicks === 1 ? '' : 's'} from ${location} in the last ${days} days. This is an observed visitor market, not a confirmed service area; confirm coverage before targeting it.`
         : status === 'NO_CLICKS'
-          ? `Website Audit shows ${brand} serves ${location} (${cleanOfferingText}), but Traffic recorded 0 search clicks and 0 GA4 sessions from ${location} in the last ${days} days.`
+          ? `Website Audit shows ${brand} serves ${location} (${cleanOfferingText}), but for "${location}"-specific queries, Search Console recorded 0 search clicks and 0 GA4 sessions in the last ${days} days (separate from site-wide totals).`
           : status === 'LOW_TRAFFIC'
             ? `${brand} serves ${location} (${cleanOfferingText}), recording ${sessions} GA4 session${sessions === 1 ? '' : 's'} and ${searchClicks} search click${searchClicks === 1 ? '' : 's'}${searchImpressions > 0 ? ` (${searchImpressions} impressions)` : ''} in the last ${days} days.`
             : `${location} is actively converting local search demand (${sessions} GA4 sessions, ${searchClicks} search clicks in ${days} days).`;

@@ -489,7 +489,7 @@ export class MonthlyReportsService {
               where: { projectId, status: 'RESOLVED', updatedAt: { gte: monthStart, lt: monthEnd } },
               orderBy: { updatedAt: 'desc' },
               take: 500,
-              select: { issueType: true, severity: true, affectedUrl: true, updatedAt: true },
+              select: { issueType: true, severity: true, affectedUrl: true, createdAt: true, updatedAt: true },
             })
             .catch(() => [] as Array<{ issueType: string; severity: string; affectedUrl: string | null; updatedAt: Date }>)
         : Promise.resolve([] as Array<{ issueType: string; severity: string; affectedUrl: string | null; updatedAt: Date }>),
@@ -657,6 +657,7 @@ export class MonthlyReportsService {
           issueType: f.issueType,
           severity: f.severity,
           affectedUrl: f.affectedUrl,
+          detectedAt: (f as any).createdAt ? (f as any).createdAt.toISOString() : null,
           verifiedAt: f.updatedAt.toISOString(),
           source: 'Website change observed & verified on re-crawl (external fix)',
           beforeValue: f.affectedUrl ? extractFieldValue(f.issueType, beforeByUrl.get(f.affectedUrl)) : null,

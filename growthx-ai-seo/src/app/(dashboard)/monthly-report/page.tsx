@@ -2237,7 +2237,8 @@ export default function MonthlyReport() {
                                           {afterLabel}
                                         </p>
                                         <p className="text-[11px] text-brand-500 truncate">
-                                          {(fix.verifiedAt || fix.resolvedAt) ? new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString() : "Latest audit"}
+                                          {(fix as any).detectedAt ? `Detected ${new Date((fix as any).detectedAt).toLocaleDateString()} · ` : ""}
+                                          {(fix.verifiedAt || fix.resolvedAt) ? `Verified ${new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString()}` : "Latest audit"}
                                         </p>
                                       </div>
                                     </div>
