@@ -32,10 +32,17 @@ if (!$rule) {
     $rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -LocalAddress 100.127.45.54 -RemoteAddress 100.119.212.11
     $rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -Protocol TCP -LocalPort 5432,6379
 }
-# Refresh stale proxy listeners left behind when WSL/Tailscale started late.
-Restart-Service iphlpsvc
-Start-Sleep -Seconds 3
+# Run this repair via Task Scheduler: Tailscale depends on IP Helper, and an
+# SSH session can disconnect while the independent task finishes the refresh.
 if (!(Test-LocalPort 5432 '100.127.45.54') -or !(Test-LocalPort 6379 '100.127.45.54')) {
-    throw 'Private proxy listeners are unavailable after refresh; inspect IP Helper before deployment.'
+    $dependents = @((Get-Service iphlpsvc).DependentServices | Where-Object { $_.Status -eq 'Running' } | Select-Object -ExpandProperty Name)
+    try { Restart-Service iphlpsvc -Force }
+    finally { foreach ($name in $dependents) { Start-Service $name } }
+    $until = (Get-Date).AddSeconds(45)
+    do {
+        $ready = (Test-LocalPort 5432 '100.127.45.54') -and (Test-LocalPort 6379 '100.127.45.54')
+        if (!$ready) { Start-Sleep -Seconds 2 }
+    } until ($ready -or (Get-Date) -gt $until)
+    if (!$ready) { throw 'Private proxy listeners are unavailable after refresh; inspect IP Helper before deployment.' }
 }
 Write-Output 'WSL keepalive running; loopback database/Redis reachable; private forwarding configured.'
