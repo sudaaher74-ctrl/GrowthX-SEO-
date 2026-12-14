@@ -2346,16 +2346,41 @@ export default function MonthlyReport() {
                         }
 
                         if (beforeAfterTab === "AI_VISIBILITY") {
-                          const promptCount = Array.isArray((visibility.data as any)?.prompts) ? (visibility.data as any).prompts.length : 0;
+                          const summary = visibility.data?.summary;
+                          const trend = (visibility.data?.trend ?? []).filter((p) => p.checked > 0);
+                          const checkedCount = Number(summary?.checked ?? 0);
+                          const beforeShare = trend.length > 1 ? trend[0].citationSharePct : null;
+                          const afterShare = summary?.citationSharePct ?? null;
                           return (
-                            <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
+                            <div className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs space-y-2">
                               <p className="font-semibold text-brand-900">AI Visibility (ChatGPT / Gemini / Perplexity)</p>
-                              {promptCount === 0 ? (
-                                <p className="mt-1 text-brand-500">No AI Visibility prompts tracked yet. Add prompts and run a scan to track Before &amp; After brand citations.</p>
+                              {checkedCount === 0 ? (
+                                <p className="text-brand-500">No AI Visibility answers audited yet. Run a scan to track Before &amp; After brand citations.</p>
                               ) : (
-                                <p className="mt-1 text-brand-600">
-                                  Tracked prompts: <strong>{promptCount}</strong> · Citation &amp; brand mention changes are tracked across monthly AI visibility runs.
-                                </p>
+                                <>
+                                  <div className="flex flex-wrap items-center gap-3 text-brand-700">
+                                    <span>Audited answers: <strong>{checkedCount}</strong></span>
+                                    {afterShare != null && (
+                                      <span>
+                                        Citation share:{" "}
+                                        {beforeShare != null && beforeShare !== afterShare ? (
+                                          <><strong>{beforeShare}%</strong> → <strong className="text-success-700">{afterShare}%</strong></>
+                                        ) : (
+                                          <strong>{afterShare}%</strong>
+                                        )}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {Array.isArray(visibility.data?.byAssistant) && visibility.data.byAssistant.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 pt-1">
+                                      {visibility.data.byAssistant.map((a) => (
+                                        <span key={a.assistant} className="rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-brand-800">
+                                          {a.assistant}: {a.cited}/{a.checked} cited ({a.citationSharePct}%)
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </>
                               )}
                             </div>
                           );
