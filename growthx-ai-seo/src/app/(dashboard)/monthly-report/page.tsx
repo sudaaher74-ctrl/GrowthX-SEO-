@@ -2231,11 +2231,17 @@ export default function MonthlyReport() {
                                       </div>
                                       <div className="min-w-0 sm:border-l sm:border-brand-100 sm:pl-3">
                                         <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                          (fix as any).stillOpenInLatestCrawl
+                                          (fix as any).stillOpenInLatestCrawl === true
                                             ? "bg-warning-50 text-warning-700"
-                                            : "bg-success-50 text-success-700"
+                                            : (fix as any).stillOpenInLatestCrawl === false
+                                              ? "bg-success-50 text-success-700"
+                                              : "bg-brand-100 text-brand-700"
                                         }`}>
-                                          {(fix as any).stillOpenInLatestCrawl ? "Reappeared in latest audit" : "After · Verified Fixed"}
+                                          {(fix as any).stillOpenInLatestCrawl === true
+                                            ? "Reappeared in latest audit"
+                                            : (fix as any).stillOpenInLatestCrawl === false
+                                              ? "After · Verified Fixed"
+                                              : "Verification unavailable"}
                                         </span>
                                         <p className="mt-1 font-semibold text-success-800 truncate" title={afterLabel}>
                                           {afterLabel}
