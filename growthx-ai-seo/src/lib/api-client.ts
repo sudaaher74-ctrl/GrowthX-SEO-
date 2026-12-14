@@ -1148,11 +1148,13 @@ export const api = {
       projectId: string,
       month: string,
       body?: { payload?: Partial<import("./api-types").MonthlyReportPayload>; agencyNotes?: string },
-    ): Promise<Blob> =>
-      postPdf(
+    ): Promise<Blob> => {
+      const { blob } = await postPdf(
         `/api/projects/${encodeURIComponent(projectId)}/monthly-reports/${encodeURIComponent(month)}/pdf`,
         body ?? {},
-      ),
+      );
+      return blob;
+    },
     getPublicShared: async (token: string): Promise<import("./api-types").PublicSharedReportResponse> => {
       const res = await fetch(`${getApiBase()}/api/public/reports/${encodeURIComponent(token)}`, {
         method: "GET",
