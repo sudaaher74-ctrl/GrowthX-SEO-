@@ -21,6 +21,9 @@ if (!$ready) { throw 'WSL database/Redis loopback forwarding is unavailable; ins
 Set-Service iphlpsvc -StartupType Automatic
 Start-Service iphlpsvc
 foreach ($port in @(5432,6379)) {
+    # Updating an existing stale entry may leave it without a listener. Recreate
+    # only these two known mappings; never reset unrelated forwarding rules.
+    & netsh interface portproxy delete v4tov4 listenaddress=100.127.45.54 listenport=$port | Out-Null
     & netsh interface portproxy add v4tov4 listenaddress=100.127.45.54 listenport=$port connectaddress=127.0.0.1 connectport=$port
     if ($LASTEXITCODE -ne 0) { throw "Portproxy update failed for $port" }
 }
