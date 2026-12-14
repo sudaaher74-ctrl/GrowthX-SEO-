@@ -330,11 +330,13 @@ function CompetitorIntelligenceClient() {
     if (!projectId || recheckingCached) return;
     setRecheckingCached(true);
     try {
-      await fetch(`/api/projects/${projectId}/competitor-report`, { method: "POST", credentials: "include" }).catch(() => null);
+      await api.generateCompetitorIntelReport(projectId);
       await queryClient.invalidateQueries({ queryKey: ["competitor"] });
       await queryClient.invalidateQueries({ queryKey: ["competitors"] });
       await queryClient.invalidateQueries({ queryKey: ["website-comparison"] });
       await queryClient.invalidateQueries({ queryKey: ["rival-advantages"] });
+      await queryClient.invalidateQueries({ queryKey: ["monthly-competitors"] });
+      await queryClient.invalidateQueries({ queryKey: ["monthly-report-snapshot"] });
     } finally {
       setRecheckingCached(false);
     }
