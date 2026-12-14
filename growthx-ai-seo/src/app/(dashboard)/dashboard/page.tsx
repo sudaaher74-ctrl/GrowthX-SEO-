@@ -698,8 +698,8 @@ export default function UnifiedDashboardPage() {
                 {aiSharePct != null ? `${Math.round(aiSharePct)}%` : aiSessions != null ? aiSessions.toLocaleString() : "—"}
               </span>
               {aiChecked > 0 ? (
-                <span className="font-mono text-[11px] text-brand-400">
-                  {aiCited}/{aiChecked} checks{aiPromptsCount ? ` (${aiPromptsCount} prompts)` : ""}
+                <span className="font-mono text-[11px] text-brand-400" title="Weighted citation share vs. total brand-mentioned/cited checks">
+                  {aiSharePct != null ? "citation share · " : ""}{aiCited}/{aiChecked} checks{aiPromptsCount ? ` (${aiPromptsCount} prompts)` : ""}
                 </span>
               ) : aiSessions != null ? (
                 <span className="rounded-md bg-success-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-success-700">
