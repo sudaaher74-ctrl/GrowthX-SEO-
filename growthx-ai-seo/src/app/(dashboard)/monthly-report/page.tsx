@@ -2164,16 +2164,19 @@ export default function MonthlyReport() {
                         const trafficFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
                           /TITLE|META_DESCRIPTION|NOINDEX|CANONICAL|H1|THIN_CONTENT/i.test(f.issueType || ""),
                         );
-                        const hasConversionData = [...trafficRows, ...priorTraffic].some(
+                        const hasPriorConversions = priorTraffic.some(
                           (row) => (row as any).conversions != null || (row as any).keyEvents != null,
                         );
-                        const totalConversions = hasConversionData
+                        const hasCurrentConversions = trafficRows.some(
+                          (row) => (row as any).conversions != null || (row as any).keyEvents != null,
+                        );
+                        const totalConversions = hasCurrentConversions
                           ? trafficRows.reduce(
                               (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
                               0,
                             )
                           : null;
-                        const priorConversions = hasConversionData
+                        const priorConversions = hasPriorConversions
                           ? priorTraffic.reduce(
                               (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
                               0,

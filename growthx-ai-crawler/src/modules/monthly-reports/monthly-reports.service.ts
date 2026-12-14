@@ -672,7 +672,13 @@ export class MonthlyReportsService {
           affectedUrl: f.affectedUrl,
           detectedAt: (f as any).createdAt ? (f as any).createdAt.toISOString() : null,
           verifiedAt: f.updatedAt.toISOString(),
-          stillOpenInLatestCrawl: openIssueKeys ? openIssueKeys.has(`${f.issueType}::${f.affectedUrl ?? ''}`) : null,
+          stillOpenInLatestCrawl: openIssueKeys
+            ? openIssueKeys.has(`${f.issueType}::${f.affectedUrl ?? ''}`)
+              ? true
+              : f.affectedUrl && afterByUrl.has(f.affectedUrl)
+                ? false
+                : null
+            : null,
           source: 'Website change observed & verified on re-crawl (external fix)',
           beforeValue: f.affectedUrl ? extractFieldValue(f.issueType, beforeByUrl.get(f.affectedUrl)) : null,
           afterValue: f.affectedUrl ? extractFieldValue(f.issueType, afterByUrl.get(f.affectedUrl)) : null,
