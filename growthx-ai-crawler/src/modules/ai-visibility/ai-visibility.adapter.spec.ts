@@ -53,7 +53,7 @@ describe('AiVisibilityAdapter', () => {
             promptText: 'Which suppliers deliver milk in Navi Mumbai?',
             rawResponse: 'Aavin delivers fresh milk.',
             mentions: [
-              { brandName: 'Aavin', isCustomer: false, recommended: false },
+              { brandName: 'Aavin', isCustomer: false, recommended: true },
             ],
             citations: [
               { domain: 'aavin.com', brandMentioned: false },
@@ -67,7 +67,7 @@ describe('AiVisibilityAdapter', () => {
             promptText: 'Which suppliers deliver milk in Navi Mumbai?',
             rawResponse: 'Blinkit provides 10-minute delivery.',
             mentions: [
-              { brandName: 'Blinkit', isCustomer: false, recommended: false },
+              { brandName: 'Blinkit', isCustomer: false, recommended: true },
             ],
             citations: [
               { domain: 'blinkit.com', brandMentioned: false },

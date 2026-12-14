@@ -143,7 +143,7 @@ export class AiVisibilityAdapter implements FindingAdapter {
     for (const r of responses) {
       const promptText = r.prompt?.text || r.promptText;
       const promptId = r.prompt?.id || r.promptId || promptText;
-      const hasAnalysisEvidence = Boolean(r.analysis != null || r.mentions.length > 0 || r.citations.length > 0);
+      const hasAnalysisEvidence = Boolean(r.analysis != null);
       const customerCited = Boolean(
         domain && r.citations.some((c) => c.domain?.trim() && isSameOrSubdomain(c.domain, domain)),
       );
@@ -155,9 +155,9 @@ export class AiVisibilityAdapter implements FindingAdapter {
 
       const competitorNames = new Set<string>();
 
-      // Only named non-customer brands in mentions count as competitor wins (never raw citation domains)
+      // Only named non-customer brands that were actually recommended or shortlisted count as competitor wins
       for (const m of r.mentions) {
-        if (!m.isCustomer && m.brandName?.trim()) {
+        if (!m.isCustomer && m.brandName?.trim() && (m.recommended || m.shortlisted)) {
           competitorNames.add(m.brandName.trim());
         }
       }
