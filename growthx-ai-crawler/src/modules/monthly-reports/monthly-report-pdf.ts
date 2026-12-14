@@ -553,8 +553,15 @@ export function renderMonthlyReportHtml(
 
   ${
     payload.beforeAfterAudit && payload.beforeAfterAudit.verifiedExternalFixesCount > 0
-      ? `<div class="card" style="margin-top:12px;">
-          <h3>Before &amp; After · ${payload.beforeAfterAudit.verifiedExternalFixesCount} Verified External Fix(es)${
+      ? (() => {
+          const fixes = payload.beforeAfterAudit.verifiedExternalFixes as Array<any>;
+          const currentlyVerifiedCount = fixes.filter((f) => f.stillOpenInLatestCrawl === false).length;
+          const reappearedCount = fixes.filter((f) => f.stillOpenInLatestCrawl === true).length;
+          const unconfirmedCount = fixes.length - currentlyVerifiedCount - reappearedCount;
+          return `<div class="card" style="margin-top:12px;">
+          <h3>Before &amp; After · ${currentlyVerifiedCount} Currently Verified Fix(es)${
+            reappearedCount > 0 ? ` · ${reappearedCount} Reappeared` : ''
+          }${unconfirmedCount > 0 ? ` · ${unconfirmedCount} Unconfirmed` : ''}${
             payload.beforeAfterAudit.startHealthScore != null && payload.beforeAfterAudit.endHealthScore != null
               ? ` (Health Score: ${payload.beforeAfterAudit.startHealthScore}/100 &rarr; ${payload.beforeAfterAudit.endHealthScore}/100)`
               : ''
@@ -583,7 +590,8 @@ export function renderMonthlyReportHtml(
               ? `<p style="margin:6px 0 0;font-size:10px;color:#64748b;">Showing 15 of ${payload.beforeAfterAudit.verifiedExternalFixes.length} recorded fixes.</p>`
               : ''
           }
-        </div>`
+        </div>`;
+        })()
       : ''
   }
 

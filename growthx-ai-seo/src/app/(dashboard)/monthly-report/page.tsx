@@ -2164,24 +2164,34 @@ export default function MonthlyReport() {
                         const trafficFixes = (beforeAfterAudit?.verifiedExternalFixes ?? []).filter((f) =>
                           /TITLE|META_DESCRIPTION|NOINDEX|CANONICAL|H1|THIN_CONTENT/i.test(f.issueType || ""),
                         );
-                        const totalConversions = trafficRows.reduce(
-                          (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
-                          0,
+                        const hasConversionData = [...trafficRows, ...priorTraffic].some(
+                          (row) => (row as any).conversions != null || (row as any).keyEvents != null,
                         );
-                        const priorConversions = priorTraffic.reduce(
-                          (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
-                          0,
-                        );
+                        const totalConversions = hasConversionData
+                          ? trafficRows.reduce(
+                              (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
+                              0,
+                            )
+                          : null;
+                        const priorConversions = hasConversionData
+                          ? priorTraffic.reduce(
+                              (acc, row) => acc + Number((row as any).conversions ?? (row as any).keyEvents ?? 0),
+                              0,
+                            )
+                          : null;
                         return (
                           <div className="space-y-3">
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                               {[
-                                { label: "Organic Clicks (GSC)", before: priorClicks, after: totalClicks },
-                                { label: "Search Impressions (GSC)", before: priorImpressions, after: totalImpressions },
-                                { label: "Website Sessions (GA4)", before: priorSessions, after: totalSessions },
+                                { label: "Organic Clicks (GSC)", before: priorClicks as number | null, after: totalClicks as number | null },
+                                { label: "Search Impressions (GSC)", before: priorImpressions as number | null, after: totalImpressions as number | null },
+                                { label: "Website Sessions (GA4)", before: priorSessions as number | null, after: totalSessions as number | null },
                                 { label: "Key Events / Conversions (GA4)", before: priorConversions, after: totalConversions },
                               ].map((m) => {
-                                const pct = m.before > 0 ? Math.round(((m.after - m.before) / m.before) * 100) : null;
+                                const pct =
+                                  m.before != null && m.after != null && m.before > 0
+                                    ? Math.round(((m.after - m.before) / m.before) * 100)
+                                    : null;
                                 return (
                                   <div key={m.label} className="rounded-lg border border-brand-200 bg-surface-1 p-3 text-xs">
                                     <div className="flex items-center justify-between gap-2">
@@ -2197,9 +2207,13 @@ export default function MonthlyReport() {
                                       )}
                                     </div>
                                     <div className="mt-2 flex items-center justify-between">
-                                      <span className="text-brand-500">Before: <strong className="text-brand-800">{m.before.toLocaleString()}</strong></span>
+                                      <span className="text-brand-500">
+                                        Before: <strong className="text-brand-800">{m.before != null ? m.before.toLocaleString() : "Unavailable"}</strong>
+                                      </span>
                                       <span className="text-brand-400">→</span>
-                                      <span className="text-success-700">After: <strong>{m.after.toLocaleString()}</strong></span>
+                                      <span className="text-success-700">
+                                        After: <strong>{m.after != null ? m.after.toLocaleString() : "Unavailable"}</strong>
+                                      </span>
                                     </div>
                                   </div>
                                 );
