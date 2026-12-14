@@ -237,9 +237,9 @@ export class AiVisibilityAdapter implements FindingAdapter {
           fingerprint: fp,
           source: this.source,
           category: 'CONTENT',
-          title: `Zero AI brand visibility across ${uniqueUnmentioned.length} commercial buyer queries`,
-          summary: `Major AI search engines (including ${this.formatEngine(sample.provider, sample.model)}) answered ${uniqueUnmentioned.length} commercial buyer prompts without citing or mentioning ${businessName}.`,
-          recommendedAction: `Create content targeting these commercial prompts, embed LocalBusiness structured data, and build entity authority to appear in AI search results.`,
+          title: `Not mentioned in ${uniqueUnmentioned.length} sampled AI responses (${this.formatEngine(sample.provider, sample.model)})`,
+          summary: `In the sampled ${this.formatEngine(sample.provider, sample.model)} responses, ${businessName} was not cited or mentioned across ${uniqueUnmentioned.length} buyer prompt(s). Other engines or runs may differ.`,
+          recommendedAction: `Create content targeting these commercial prompts, embed LocalBusiness structured data, and build entity authority to improve eligibility for AI search citations.`,
           evidence: [
             { label: 'Omitted Queries', value: uniqueUnmentioned.length.toString(), source: 'AI Visibility Scan' },
             { label: 'Example Query', value: sample.promptText, source: 'Buyer Prompts' },
