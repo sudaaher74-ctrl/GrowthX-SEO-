@@ -2,10 +2,10 @@
 # Preserve the loopback-only Docker bindings and restrict access to IMMUNITY09.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-function Test-LocalPort([int]$Port) {
+function Test-LocalPort([int]$Port, [string]$Address = '127.0.0.1') {
     $client = New-Object System.Net.Sockets.TcpClient
     try {
-        $pending = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+        $pending = $client.BeginConnect($Address, $Port, $null, $null)
         return ($pending.AsyncWaitHandle.WaitOne(500) -and $client.Connected)
     } finally { $client.Close() }
 }
@@ -31,5 +31,11 @@ if (!$rule) {
     $rule | Set-NetFirewallRule -Enabled True -Direction Inbound -Action Allow
     $rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -LocalAddress 100.127.45.54 -RemoteAddress 100.119.212.11
     $rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -Protocol TCP -LocalPort 5432,6379
+}
+# Refresh stale proxy listeners left behind when WSL/Tailscale started late.
+Restart-Service iphlpsvc
+Start-Sleep -Seconds 3
+if (!(Test-LocalPort 5432 '100.127.45.54') -or !(Test-LocalPort 6379 '100.127.45.54')) {
+    throw 'Private proxy listeners are unavailable after refresh; inspect IP Helper before deployment.'
 }
 Write-Output 'WSL keepalive running; loopback database/Redis reachable; private forwarding configured.'
