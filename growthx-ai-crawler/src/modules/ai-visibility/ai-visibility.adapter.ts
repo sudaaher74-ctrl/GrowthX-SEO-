@@ -3,35 +3,11 @@ import { PrismaService } from '../../database/prisma.service';
 import { FindingAdapter, NormalisedFinding } from '../opportunities/finding-adapter.interface';
 import * as crypto from 'crypto';
 
-const NON_COMPETITOR_DOMAINS = new Set([
-  'github.com',
-  'gitlab.com',
-  'play.google.com',
-  'apps.apple.com',
-  'youtube.com',
-  'facebook.com',
-  'instagram.com',
-  'linkedin.com',
-  'twitter.com',
-  'x.com',
-  'reddit.com',
-  'wikipedia.org',
-  'justdial.com',
-  'indiamart.com',
-  'sulekha.com',
-  'amazon.in',
-  'amazon.com',
-  'flipkart.com',
-  'medium.com',
-  'quora.com',
-]);
-
-function isNonCompetitorSource(rawDomain: string): boolean {
-  const clean = rawDomain.trim().toLowerCase().replace(/^www\./, '');
-  for (const d of NON_COMPETITOR_DOMAINS) {
-    if (clean === d || clean.endsWith(`.${d}`)) return true;
-  }
-  return false;
+function isSameOrSubdomain(candidateHost: string, targetDomain: string): boolean {
+  const clean = candidateHost.trim().toLowerCase().replace(/^www\./, '');
+  const base = targetDomain.trim().toLowerCase().replace(/^www\./, '');
+  if (!clean || !base) return false;
+  return clean === base || clean.endsWith(`.${base}`);
 }
 
 @Injectable()
@@ -167,9 +143,9 @@ export class AiVisibilityAdapter implements FindingAdapter {
     for (const r of responses) {
       const promptText = r.prompt?.text || r.promptText;
       const promptId = r.prompt?.id || r.promptId || promptText;
+      const hasAnalysisEvidence = Boolean(r.analysis != null || r.mentions.length > 0 || r.citations.length > 0);
       const customerCited = Boolean(
-        domain &&
-          r.citations.some((c) => c.domain?.trim().toLowerCase().replace(/^www\./, '').includes(domain)),
+        domain && r.citations.some((c) => c.domain?.trim() && isSameOrSubdomain(c.domain, domain)),
       );
       const customerMentioned =
         r.mentions.some((m) => m.isCustomer) || (r.analysis?.brandMentioned ?? false) || customerCited;
@@ -179,24 +155,14 @@ export class AiVisibilityAdapter implements FindingAdapter {
 
       const competitorNames = new Set<string>();
 
-      // Competitors named in mentions
+      // Only named non-customer brands in mentions count as competitor wins (never raw citation domains)
       for (const m of r.mentions) {
         if (!m.isCustomer && m.brandName?.trim()) {
           competitorNames.add(m.brandName.trim());
         }
       }
 
-      // External domains cited in response links (exclude non-competitor platforms/directories)
-      for (const c of r.citations) {
-        if (!c.brandMentioned && c.domain?.trim()) {
-          const clean = c.domain.trim().toLowerCase().replace(/^www\./, '');
-          if ((!domain || !clean.includes(domain)) && !isNonCompetitorSource(clean)) {
-            competitorNames.add(c.domain.trim());
-          }
-        }
-      }
-
-      // If customer was NOT recommended and competitors were cited / recommended
+      // If customer was NOT recommended and competitors were recommended
       if (!customerRecommended && competitorNames.size > 0) {
         for (const comp of competitorNames) {
           if (!lossesByCompetitor.has(comp)) {
@@ -210,19 +176,21 @@ export class AiVisibilityAdapter implements FindingAdapter {
         }
       }
 
-      const engineKey = `${r.provider || 'UNKNOWN'}::${(r.model || 'unknown').trim()}`;
-      if (!responsesByEngine.has(engineKey)) {
-        responsesByEngine.set(engineKey, {
-          provider: r.provider || 'UNKNOWN',
-          model: (r.model || '').trim(),
-          total: 0,
-          omitted: [],
-        });
-      }
-      const bucket = responsesByEngine.get(engineKey)!;
-      bucket.total += 1;
-      if (!customerMentioned) {
-        bucket.omitted.push({ promptId, promptText });
+      if (hasAnalysisEvidence) {
+        const engineKey = `${r.provider || 'UNKNOWN'}::${(r.model || 'unknown').trim()}`;
+        if (!responsesByEngine.has(engineKey)) {
+          responsesByEngine.set(engineKey, {
+            provider: r.provider || 'UNKNOWN',
+            model: (r.model || '').trim(),
+            total: 0,
+            omitted: [],
+          });
+        }
+        const bucket = responsesByEngine.get(engineKey)!;
+        bucket.total += 1;
+        if (!customerMentioned) {
+          bucket.omitted.push({ promptId, promptText });
+        }
       }
     }
 
