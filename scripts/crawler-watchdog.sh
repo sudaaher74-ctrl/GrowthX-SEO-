@@ -4,6 +4,7 @@ set -u
 LOG=${GROWTHX_WATCHDOG_LOG:-/tmp/growthx-watchdog.log}
 LOCK=${GROWTHX_WATCHDOG_LOCK:-/tmp/growthx-watchdog-v2.lock}
 PROJECT=${GROWTHX_PROJECT_DIR:-/home/growthx/GrowthX-SEO}
+COMPOSE_ENV=${GROWTHX_COMPOSE_ENV_FILE:-.env.laptop}
 CLOUDFLARED=${CLOUDFLARED_PATH:-$HOME/.local/bin/cloudflared}
 CONFIG=${CLOUDFLARED_CONFIG:-$HOME/.cloudflared/config.yml}
 TUNNEL_NAME=${CLOUDFLARED_TUNNEL_NAME:-growthx-laptop}
@@ -26,7 +27,7 @@ start_tunnel() {
 
 start_stack() {
   cd "$PROJECT" || return 1
-  docker compose --env-file .env.laptop up -d --no-recreate postgres redis api worker >/tmp/growthx-docker-start.log 2>&1
+  docker compose --env-file "$COMPOSE_ENV" up -d --no-recreate postgres redis api worker >/tmp/growthx-docker-start.log 2>&1
 }
 
 check_local_api() { curl -fsS --max-time 8 http://127.0.0.1:3000/health >/dev/null; }
@@ -76,7 +77,7 @@ main() {
       log "local API probe failed ($local_failures/3); worker left running"
       if [ "$local_failures" -ge 3 ]; then
         log "local API failed three consecutive probes; restarting API only"
-        (cd "$PROJECT" && docker compose --env-file .env.laptop restart -t 180 api >/tmp/growthx-docker-repair.log 2>&1) || true
+        (cd "$PROJECT" && docker compose --env-file "$COMPOSE_ENV" restart -t 180 api >/tmp/growthx-docker-repair.log 2>&1) || true
         local_failures=0
         sleep 20
       fi
