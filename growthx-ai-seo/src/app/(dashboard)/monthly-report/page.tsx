@@ -2415,6 +2415,39 @@ export default function MonthlyReport() {
                                       ))}
                                     </div>
                                   )}
+                                  {(() => {
+                                    const aiCards = [
+                                      ...(beforeShare != null && afterShare != null
+                                        ? [{ label: "AI Citation Share", before: `${beforeShare}%`, after: `${afterShare}%` }]
+                                        : []),
+                                      ...((beforeAfterAudit?.verifiedExternalFixes ?? [])
+                                        .filter((f) => /SCHEMA|JSON_LD|FAQ|H1/i.test(f.issueType || ""))
+                                        .slice(0, 6)
+                                        .map((f) => ({
+                                          label: `${f.issueType.replace(/_/g, " ")} (${f.affectedUrl})`,
+                                          before: f.beforeValue || f.issueType.replace(/_/g, " "),
+                                          after: f.afterValue || "Verified fixed on re-crawl",
+                                        }))),
+                                    ];
+                                    return aiCards.length > 0 ? (
+                                      <div className="grid gap-2 pt-2">
+                                        {aiCards.map((c, idx) => (
+                                          <div key={idx} className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-brand-200 bg-surface-2/50 p-2.5 text-xs">
+                                            <div className="min-w-0">
+                                              <span className="inline-block rounded bg-error-50 px-1.5 py-0.5 text-[10px] font-semibold text-error-700">Before</span>
+                                              <p className="mt-1 font-semibold text-brand-900 truncate" title={c.before}>{c.before}</p>
+                                              <p className="text-[11px] text-brand-500 truncate">{c.label}</p>
+                                            </div>
+                                            <div className="min-w-0 sm:border-l sm:border-brand-100 sm:pl-3">
+                                              <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">After · Updated</span>
+                                              <p className="mt-1 font-semibold text-success-800 truncate" title={c.after}>{c.after}</p>
+                                              <p className="text-[11px] text-brand-500 truncate">Latest AI scan</p>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : null;
+                                  })()}
                                 </>
                               )}
                             </div>
