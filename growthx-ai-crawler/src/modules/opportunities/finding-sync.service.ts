@@ -394,6 +394,39 @@ export class FindingSyncService implements OnModuleInit {
         continue;
       }
 
+      // Legacy project-wide AI omission fingerprint was replaced by per-(provider, model)
+      // fingerprints. Never mark it RESOLVED as if the problem were fixed.
+      if (stored.fingerprint === `ai-zero-visibility|${projectId}`) {
+        const isOpenState =
+          stored.status === 'OPEN' &&
+          (stored.lifecycle === FindingLifecycle.QUEUED ||
+            stored.lifecycle === FindingLifecycle.DETECTED);
+        if (isOpenState) {
+          const existingTransitions = Array.isArray(stored.transitions)
+            ? (stored.transitions as any[])
+            : [];
+          await this.prisma.growthOpportunity.update({
+            where: { id: stored.id },
+            data: {
+              status: 'DISMISSED',
+              lifecycle: FindingLifecycle.DISMISSED,
+              lastTransitionAt: now,
+              transitions: [
+                ...existingTransitions,
+                {
+                  from: stored.lifecycle,
+                  to: FindingLifecycle.DISMISSED,
+                  at: now.toISOString(),
+                  actor: { type: 'SYSTEM' },
+                  reason: 'Superseded by per-provider/model AI visibility findings (not verified fixed)',
+                },
+              ] as unknown as Prisma.InputJsonValue,
+            },
+          });
+        }
+        continue;
+      }
+
       // If absent and row was OPEN/QUEUED/DETECTED, mark it as resolved
       const isOpenState =
         stored.status === 'OPEN' &&
