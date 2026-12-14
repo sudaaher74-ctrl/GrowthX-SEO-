@@ -5,6 +5,7 @@ interface SharedPacer { eval(script: string, count: number, ...args: Array<strin
 /** Per-origin reservations use Redis TIME when available, so all worker
  * processes honour the same pacing/backoff even when their clocks differ. */
 export class HostPacer {
+  private readonly blockedUntil = new Map<string, number>();
   private readonly nextFree = new Map<string, number>();
   private readonly blockStrikes = new Map<string, number>();
   constructor(
@@ -18,13 +19,14 @@ export class HostPacer {
   async recordBlock(host: string, retryAfterMs?: number): Promise<void> {
     this.blockStrikes.set(host, Math.min(6, (this.blockStrikes.get(host) ?? 0) + 1));
     const delay = Number.isFinite(retryAfterMs) && retryAfterMs! > 0 ? retryAfterMs! : 0;
+    this.blockedUntil.set(host, Math.max(this.blockedUntil.get(host) ?? 0, this.now() + delay));
     this.nextFree.set(host, Math.max(this.nextFree.get(host) ?? 0, this.now() + delay));
     const redis = this.shared();
     if (redis) await redis.eval(`
       local t = redis.call('TIME'); local now = t[1]*1000 + math.floor(t[2]/1000)
       local strikes = math.min(6, tonumber(redis.call('HGET', KEYS[1], 'strikes') or '0')+1)
       local next = math.max(tonumber(redis.call('HGET', KEYS[1], 'next') or '0'), now+tonumber(ARGV[1]))
-      redis.call('HSET', KEYS[1], 'strikes', strikes, 'next', next)
+      redis.call('HSET', KEYS[1], 'strikes', strikes, 'next', next, 'blockedUntil', math.max(tonumber(redis.call('HGET', KEYS[1], 'blockedUntil') or '0'), now+tonumber(ARGV[1])))
       redis.call('PEXPIRE', KEYS[1], math.max(60000, next-now+60000))
       return strikes`, 1, this.key(host), delay);
   }
@@ -43,6 +45,22 @@ export class HostPacer {
   isUnderBackoff(host: string): boolean { return (this.blockStrikes.get(host) ?? 0) >= 3; }
 
   async wait(host: string, gapMs: number | undefined): Promise<void> {
+    const delay = await this.reserve(host, gapMs);
+    if (delay > 0) await this.sleep(delay);
+    // An origin can announce a new Retry-After after our slot was reserved.
+    let backoff = await this.remainingBackoff(host);
+    while (backoff > 0) { await this.sleep(backoff); backoff = await this.remainingBackoff(host); }
+  }
+
+  async remainingBackoff(host: string): Promise<number> {
+    const redis = this.shared();
+    if (redis) return Number(await redis.eval(`
+      local t = redis.call('TIME'); local now = t[1]*1000 + math.floor(t[2]/1000)
+      return math.max(0, tonumber(redis.call('HGET', KEYS[1], 'blockedUntil') or '0')-now)`, 1, this.key(host)));
+    return Math.max(0, (this.blockedUntil.get(host) ?? 0) - this.now());
+  }
+
+  async reserve(host: string, gapMs: number | undefined): Promise<number> {
     const base = Number.isFinite(gapMs) && gapMs! > 0 ? gapMs! : 0;
     const redis = this.shared();
     if (redis) {
@@ -56,8 +74,7 @@ export class HostPacer {
         redis.call('PEXPIRE', KEYS[1], math.max(60000, slot+gap-now+60000))
         return {slot-now, strikes}`, 1, this.key(host), base) as [number, number];
       this.blockStrikes.set(host, Number(result[1]));
-      if (Number(result[0]) > 0) await this.sleep(Number(result[0]));
-      return;
+      return Math.max(0, Number(result[0]));
     }
     const strikes = this.blockStrikes.get(host) ?? 0;
     const baseGap = base || (strikes > 0 ? 500 : 0);
@@ -66,8 +83,8 @@ export class HostPacer {
     const slot = Math.max(now, this.nextFree.get(host) ?? 0);
     this.nextFree.set(host, slot + gap);
     if (this.nextFree.size > 1000) {
-      for (const [h, next] of this.nextFree) if (next <= now) { this.nextFree.delete(h); this.blockStrikes.delete(h); }
+      for (const [h, next] of this.nextFree) if (next <= now) { this.nextFree.delete(h); this.blockStrikes.delete(h); this.blockedUntil.delete(h); }
     }
-    if (slot > now) await this.sleep(slot - now);
+    return Math.max(0, slot - now);
   }
 }

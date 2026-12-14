@@ -1,7 +1,9 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
-import { Worker, Job } from 'bullmq';
+import { Worker, Job, DelayedError } from 'bullmq';
 import { QueueService, CrawlJobPayload, PageFetchPayload, PageSpeedPayload } from '../queue/queue.service';
 import { CrawlerService } from './crawler.service';
+import { crawlerRoles, validateCrawlerSettings } from './worker-roles';
+import { PageRetry } from './page-retry';
 
 @Injectable()
 export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
@@ -9,6 +11,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
   private crawlJobWorker?: Worker<CrawlJobPayload>;
   private pageFetchWorker?: Worker<PageFetchPayload>;
   private pageRenderWorker?: Worker<PageFetchPayload>;
+  private finalizeWorker?: Worker<{ jobId: string }>;
   private pageSpeedWorker?: Worker<PageSpeedPayload>;
   /** Resolves once the workers have been started, or decided against. */
   private startup?: Promise<void>;
@@ -23,6 +26,8 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       crawlJobs: Boolean(this.crawlJobWorker?.isRunning()),
       pageFetch: Boolean(this.pageFetchWorker?.isRunning()),
       pageRender: Boolean(this.pageRenderWorker?.isRunning()),
+      finalize: Boolean(this.finalizeWorker?.isRunning()),
+      roles: [...crawlerRoles()],
       pageSpeed: Boolean(this.pageSpeedWorker?.isRunning()),
       splitRenderQueue: process.env.CRAWL_SPLIT_RENDER_QUEUE === 'true',
       disabledByEnv: process.env.WORKER_MODE === 'false' || process.env.DISABLE_WORKERS === 'true',
@@ -51,6 +56,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
    * rather than closing workers that have not been created yet.
    */
   onModuleInit(): void {
+    validateCrawlerSettings();
     this.startup = this.queue.ready.then(() => this.startWorkers());
   }
 
@@ -65,6 +71,8 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       this.logger.warn('Redis connection unavailable. BullMQ workers will not start; operating in synchronous fallback mode.');
       return;
     }
+
+    const roles = crawlerRoles();
 
     // Sized against the render capacity, not against the CPU.
     //
@@ -89,6 +97,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
     const maxCrawlJobConcurrency = process.env.CRAWLER_JOB_CONCURRENCY ? parseInt(process.env.CRAWLER_JOB_CONCURRENCY, 10) : 5;
 
     // Worker for orchestrating crawl jobs
+    if (roles.has('orchestrate')) {
     this.crawlJobWorker = new Worker<CrawlJobPayload>(
       'crawl-jobs',
       async (job: Job<CrawlJobPayload>) => {
@@ -102,20 +111,13 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`Crawl job worker failed for job ${job?.id}`, err);
     });
 
+    }
+
     // Worker for fetching individual pages horizontally
+    if (roles.has('fetch')) {
     this.pageFetchWorker = new Worker<PageFetchPayload>(
       'page-fetch',
-      async (job: Job<PageFetchPayload>) => {
-        try {
-          await this.crawlerService.processPageFetch({ ...job.data,
-            resumeAttempt: job.attemptsMade > 0 || Number((job as any).attemptsStarted || 0) > 1 });
-        } catch (error) {
-          if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
-            await this.crawlerService.failPageFetchTask(job.data, (error as Error).message);
-          }
-          throw error;
-        }
-      },
+      async (job, token) => this.processPage(job, token),
       {
         connection: redisConnection,
         concurrency: maxPageFetchConcurrency,
@@ -140,25 +142,14 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`Page fetch worker failed for url ${job?.data?.targetUrl}`, err);
     });
 
-    if (splitRenderQueue) {
+    }
+
+    if (splitRenderQueue && roles.has('render')) {
       // Dedicated Chromium render lane sized strictly to MAX_RENDER_CONCURRENCY so
       // static HTTP workers never block waiting behind slow JS-heavy SPA pages.
       this.pageRenderWorker = new Worker<PageFetchPayload>(
         'page-render',
-        async (job: Job<PageFetchPayload>) => {
-          try {
-            await this.crawlerService.processPageFetch({
-              ...job.data,
-              renderLane: true,
-              resumeAttempt: job.attemptsMade > 0 || Number((job as any).attemptsStarted || 0) > 1,
-            });
-          } catch (error) {
-            if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
-              await this.crawlerService.failPageFetchTask(job.data, (error as Error).message);
-            }
-            throw error;
-          }
-        },
+        async (job, token) => this.processPage(job, token, true),
         {
           connection: redisConnection,
           concurrency: renderSlots,
@@ -171,7 +162,7 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    if (this.queue.pageSpeedQueue) {
+    if (this.queue.pageSpeedQueue && roles.has('pagespeed')) {
       this.pageSpeedWorker = new Worker<PageSpeedPayload>('page-speed',
         async job => this.crawlerService.processPageSpeedTask(job.data), {
           connection: redisConnection,
@@ -183,10 +174,46 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    if (this.queue.finalizeQueue && roles.has('finalize')) {
+      this.finalizeWorker = new Worker<{ jobId: string }>('crawl-finalize', async job => {
+        await this.crawlerService.finalizeCrawlJob(job.data.jobId);
+      }, { connection: redisConnection, concurrency: Math.max(1, Number(process.env.CRAWL_FINALIZE_CONCURRENCY || 1)),
+        lockDuration: 180000 });
+      this.finalizeWorker.on('failed', (job, error) => {
+        this.logger.error(`Crawl finalization ${job?.data.jobId} failed: ${error.message}`);
+        if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
+          void this.crawlerService.recordFinalizationFailure(job.data.jobId)
+            .catch(failure => this.logger.error(`Could not record failed finalization: ${failure.message}`));
+        }
+      });
+    }
+
     this.logger.log(
       `BullMQ crawler workers started: Job [${maxCrawlJobConcurrency}], Page Fetch [${maxPageFetchConcurrency}]` +
         (splitRenderQueue ? `, Page Render [${renderSlots}].` : '.'),
     );
+  }
+
+  private async processPage(job: Job<PageFetchPayload>, token?: string, renderLane = false): Promise<void> {
+    const attempt = (job.data.retryCount ?? 0) + job.attemptsMade;
+    const maxAttempts = Math.max(1, Number(process.env.CRAWL_PAGE_MAX_ATTEMPTS || 5));
+    try {
+      await this.crawlerService.processPageFetch({ ...job.data, renderLane: renderLane || job.data.renderLane,
+        resumeAttempt: attempt > 0 || Number((job as any).attemptsStarted || 0) > 1 },
+        { queued: true, attempt, maxAttempts });
+    } catch (error) {
+      if (error instanceof PageRetry && (!error.consumeAttempt || attempt + 1 < maxAttempts)) {
+        await job.updateData({ ...job.data, retryCount: (job.data.retryCount ?? 0) + Number(error.consumeAttempt), originReadyAt: error.originReadyAt });
+        await job.moveToDelayed(Date.now() + error.delayMs, token);
+        throw new DelayedError();
+      }
+      if (attempt + 1 >= Math.min(maxAttempts, job.opts.attempts ?? maxAttempts)) {
+        await this.crawlerService.failPageFetchTask(job.data, (error as Error).message);
+        // Stop BullMQ from retrying an already-settled page under a different budget.
+        job.discard();
+      }
+      throw error;
+    }
   }
 
   async onModuleDestroy() {
@@ -198,5 +225,6 @@ export class CrawlerProcessor implements OnModuleInit, OnModuleDestroy {
     if (this.pageFetchWorker) await this.pageFetchWorker.close();
     if (this.pageRenderWorker) await this.pageRenderWorker.close();
     if (this.pageSpeedWorker) await this.pageSpeedWorker.close();
+    if (this.finalizeWorker) await this.finalizeWorker.close();
   }
 }

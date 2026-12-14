@@ -1,7 +1,8 @@
 const workerInstances: any[] = [];
 jest.mock('bullmq', () => ({
+  DelayedError: jest.requireActual('bullmq').DelayedError,
   Worker: jest.fn().mockImplementation((name: string, _processor: unknown, opts: any) => {
-    const instance = { name, opts, on: jest.fn(), close: jest.fn().mockResolvedValue(undefined) };
+    const instance = { name, opts, processor: _processor, on: jest.fn(), close: jest.fn().mockResolvedValue(undefined) };
     workerInstances.push(instance);
     return instance;
   }),
@@ -151,5 +152,38 @@ describe('CrawlerProcessor — how many page fetches run at once', () => {
     expect(workerInstances.map((w) => w.name).sort()).toEqual(['crawl-jobs', 'page-fetch', 'page-render']);
     expect(fetchWorker.opts.concurrency).toBe(8);
     expect(renderWorker.opts.concurrency).toBe(2);
+  });
+});
+
+
+describe('CrawlerProcessor delayed page retries', () => {
+  const old = { ...process.env };
+  afterEach(() => { process.env = { ...old }; });
+  it('delays origin pacing without consuming the attempt budget or settling the page', async () => {
+    const { PageRetry } = await import('./page-retry');
+    const service = { processPageFetch: jest.fn().mockRejectedValue(new PageRetry(2000, 'pacing', false, 1234)), failPageFetchTask: jest.fn() };
+    const processor = new CrawlerProcessor({} as any, service as any);
+    const job = { data: { jobId: 'crawl' }, attemptsMade: 0, opts: { attempts: 5 }, updateData: jest.fn(), moveToDelayed: jest.fn(), discard: jest.fn() };
+    await expect((processor as any).processPage(job, 'owner')).rejects.toThrow('bullmq:movedToDelayed');
+    expect(job.updateData).toHaveBeenCalledWith({ jobId: 'crawl', retryCount: 0, originReadyAt: 1234 });
+    expect(job.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), 'owner');
+    expect(service.failPageFetchTask).not.toHaveBeenCalled();
+  });
+  it('settles an exhausted page once and disables automatic retry', async () => {
+    process.env.CRAWL_PAGE_MAX_ATTEMPTS = '5';
+    const service = { processPageFetch: jest.fn().mockRejectedValue(new Error('fetch failed')), failPageFetchTask: jest.fn() };
+    const processor = new CrawlerProcessor({} as any, service as any);
+    const job = { data: { jobId: 'crawl', retryCount: 4 }, attemptsMade: 0, opts: { attempts: 5 }, discard: jest.fn() };
+    await expect((processor as any).processPage(job, 'owner')).rejects.toThrow('fetch failed');
+    expect(service.failPageFetchTask).toHaveBeenCalledTimes(1);
+    expect(job.discard).toHaveBeenCalledTimes(1);
+  });
+  it('starts only the configured crawler role', async () => {
+    workerInstances.length = 0;
+    process.env.CRAWLER_WORKER_ROLES = 'finalize';
+    const queue = { ready: Promise.resolve(), getRedisClient: () => ({}), finalizeQueue: {} };
+    const processor = new CrawlerProcessor(queue as any, {} as any);
+    processor.onModuleInit(); await queue.ready;
+    expect(workerInstances.map(worker => worker.name)).toEqual(['crawl-finalize']);
   });
 });

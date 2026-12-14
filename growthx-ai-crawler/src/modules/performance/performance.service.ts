@@ -1,5 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import axios from 'axios';
+import { createHash } from 'crypto';
+import { QueueService } from '../queue/queue.service';
 import { PrismaService } from '../../database/prisma.service';
 
 export interface PerformanceMetrics {
@@ -30,12 +32,18 @@ export class PerformanceService {
   /** Cooldown timestamp after an HTTP 429 quota exhaustion to avoid hanging worker threads on 60s timeouts */
   private quotaExhaustedUntil: number | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly queue?: QueueService) {}
 
   /**
    * Fetches Google PageSpeed Insights Core Web Vitals and Lighthouse scores for a URL
    */
   async fetchPageSpeedMetrics(pageId: string, targetUrl: string, strategy: 'MOBILE' | 'DESKTOP' = 'MOBILE'): Promise<PerformanceMetrics> {
+    const redis = this.queue?.getRedisClient();
+    const cooldownKey = `provider:pagespeed:cooldown:${createHash('sha256').update(this.apiKey || 'anonymous').digest('hex')}`;
+    if (redis) {
+      try { if (await redis.pttl(cooldownKey) > 0) return {}; }
+      catch { this.logger.warn('PageSpeed shared cooldown unavailable; measurement deferred'); return {}; }
+    }
     if (this.quotaExhaustedUntil && Date.now() < this.quotaExhaustedUntil) {
       const waitSeconds = Math.round((this.quotaExhaustedUntil - Date.now()) / 1000);
       this.logger.debug(
@@ -100,7 +108,13 @@ export class PerformanceService {
         const status = error?.response?.status;
         if (status === 429) {
           // Set 15-minute cooldown to avoid hammering the exhausted pool with 60-second timeouts
-          this.quotaExhaustedUntil = Date.now() + 15 * 60 * 1000;
+          const retryAfter = error.response?.headers?.['retry-after'];
+          const asked = Number(retryAfter) > 0 ? Number(retryAfter) * 1000 : Date.parse(retryAfter || '') - Date.now();
+          const cooldownMs = Math.max(15 * 60 * 1000, Number.isFinite(asked) ? asked : 0);
+          this.quotaExhaustedUntil = Date.now() + cooldownMs;
+          if (redis) await redis.eval(`local ttl = redis.call('PTTL', KEYS[1]);
+            if ttl < tonumber(ARGV[1]) then redis.call('SET', KEYS[1], '1', 'PX', ARGV[1]) end; return 1`,
+            1, cooldownKey, cooldownMs).catch(() => undefined);
           this.logger.warn(
             `PageSpeed quota exhausted for ${targetUrl}` +
               (hasKey

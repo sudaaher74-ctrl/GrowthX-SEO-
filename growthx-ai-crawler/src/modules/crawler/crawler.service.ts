@@ -25,6 +25,7 @@ import { CrawlerGateway } from '../socket/crawler.gateway';
 import { FetchService, FetchOutcome, REIGEL_CRAWLER_UA } from './fetch/fetch.service';
 import { HostPacer } from './host-pacer';
 import { createHash } from 'crypto';
+import { PageRetry, PageAttempt, retryDelay } from './page-retry';
 import { isHomepageUrl } from './page-policy';
 import { DiscoveryService, SitemapFinding } from './discovery/discovery.service';
 import { ParsedRobots } from './discovery/robots-txt';
@@ -183,7 +184,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       });
       const pipeline = redis.pipeline();
       for (const job of jobs) {
-        for (const suffix of ['visited', 'claims', 'pending_tasks', 'settled_tasks', 'crawl_state', 'renders_used', 'stats']) {
+        for (const suffix of ['visited', 'claims', 'pending_tasks', 'settled_tasks', 'crawl_state', 'renders_used', 'render_reservations', 'stats']) {
           pipeline.expire(`job:${job.id}:${suffix}`, crawlStateRetentionSeconds());
         }
       }
@@ -1013,7 +1014,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async processPageFetch(payload: PageFetchPayload): Promise<void> {
+  async processPageFetch(payload: PageFetchPayload, attempt?: PageAttempt): Promise<void> {
     let settled = true;
     try {
       // Before any fetch, render or write: this queue is shared by every
@@ -1068,13 +1069,24 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // wait on. Keyed by the website's domain rather than the URL's host, so
       // the www and bare spellings of one site share one queue.
       const hostKey = payload.domain || new URL(normUrl).host;
-      await this.pacer.wait(hostKey, payload.rateLimitDelayMs);
+      if (attempt?.queued) {
+        const wait = payload.originReadyAt
+          ? Math.max(0, payload.originReadyAt - Date.now(), await this.pacer.remainingBackoff(hostKey))
+          : await this.pacer.reserve(hostKey, payload.rateLimitDelayMs);
+        if (wait > 0) {
+          if (payload.deadlineAt && Date.now() + wait >= payload.deadlineAt) {
+            await this.state.setJobCrawlStatus(payload.jobId, 'LIMIT_REACHED');
+            await this.inventory.markExcluded(payload.jobId, normUrl, 'crawl_budget_exceeded');
+            return;
+          }
+          throw new PageRetry(wait, 'Waiting for origin pacing', false, Date.now() + wait);
+        }
+      } else await this.pacer.wait(hostKey, payload.rateLimitDelayMs);
       const priorPage = process.env.CRAWL_RENDER_ALL_PAGES === 'true'
         ? null : await this.loadPriorPageForDelta(payload.jobId, payload.websiteId, normUrl);
       const conditional = priorPage
         ? { etag: priorPage.httpEtag, lastModified: priorPage.httpLastModified }
         : undefined;
-      const hasRenderBudget = (await this.state.rendersUsed(payload.jobId)) < this.renderBudgetFor(payload);
       const splitRenderActive =
         process.env.CRAWL_SPLIT_RENDER_QUEUE === 'true' &&
         Boolean(this.queue.pageRenderQueue) &&
@@ -1083,21 +1095,36 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // Avoid launching Playwright repeatedly once a host is actively answering with WAF 403/429 challenges.
       const renderAllowed = splitRenderActive
         ? false
-        : hasRenderBudget && !(typeof this.pacer.isUnderBackoff === 'function' && this.pacer.isUnderBackoff(hostKey));
+        : !(typeof this.pacer.isUnderBackoff === 'function' && this.pacer.isUnderBackoff(hostKey));
       const fetchStarted = Date.now();
+      const beforeRender = () => this.state.reserveRender(payload.jobId, normUrl, this.renderBudgetFor(payload));
+      const fetchOptions = { beforeRender, ...(attempt?.queued ? { maxRetries: 0 } : {}),
+        ...(payload.deadlineAt ? { deadlineAt: payload.deadlineAt } : {}) };
       const outcome = await this.fetchSvc.fetch(
         normUrl,
         conditional
-          ? { renderAllowed, conditional, ...((payload.renderLane || process.env.CRAWL_RENDER_ALL_PAGES === 'true') ? { forceRender: true } : {}) }
-          : { renderAllowed, ...((payload.renderLane || process.env.CRAWL_RENDER_ALL_PAGES === 'true') ? { forceRender: true } : {}) },
+          ? { renderAllowed, conditional, ...fetchOptions, ...((payload.renderLane || process.env.CRAWL_RENDER_ALL_PAGES === 'true') ? { forceRender: true } : {}) }
+          : { renderAllowed, ...fetchOptions, ...((payload.renderLane || process.env.CRAWL_RENDER_ALL_PAGES === 'true') ? { forceRender: true } : {}) },
       );
 
       this.metrics.crawlStageDurationSeconds?.observe({ stage: 'fetch' }, (Date.now() - fetchStarted) / 1000);
 
+      const transient = ['timeout', 'dns', 'proxy', 'unknown'].includes(outcome.error?.kind ?? '') ||
+        [429, 500, 502, 503, 504].includes(outcome.statusCode ?? 0) ||
+        (outcome.renderUnavailable && !outcome.renderBudgetExhausted && !splitRenderActive);
+      if (attempt?.queued && transient && attempt.attempt + 1 < attempt.maxAttempts) {
+        const wait = retryDelay(attempt.attempt, outcome.retryAfterMs);
+        if (!payload.deadlineAt || Date.now() + wait < payload.deadlineAt) {
+          if (outcome.statusCode === 429 || outcome.retryAfterMs) await this.pacer.recordBlock(hostKey, outcome.retryAfterMs);
+          throw new PageRetry(wait, outcome.error?.message || 'Transient origin or browser failure');
+        }
+      }
+      if (outcome.renderUnavailable && !splitRenderActive) await this.state.setJobCrawlStatus(payload.jobId, 'PARTIAL');
+
       // Split queue handoff: fast static worker detected an SPA/JS page and
       // hands it off to the dedicated Chromium `page-render` queue immediately
       // without holding a static slot or double-decrementing pending tasks.
-      if (splitRenderActive && outcome.needsRender && hasRenderBudget) {
+      if (splitRenderActive && outcome.needsRender) {
         const handedOff = await this.queue.handoffToPageRender({ ...payload, targetUrl: normUrl });
         if (handedOff) {
           settled = false;
@@ -1909,6 +1936,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const edgeRows: Array<any> = [];
     const linkRows: Array<any> = [];
 
+    const claimedTargets = await this.state.claimedUrls(payload.jobId, [...new Set(internalLinks.map(link => this.state.normalizeUrl(link.targetUrl)))]);
     for (const link of internalLinks) {
       const targetClean = this.state.normalizeUrl(link.targetUrl);
       const isSynthetic = Boolean(link.isSyntheticDiscovery) || SYNTHETIC_ANCHORS.has(String(link.anchorText || '').toLowerCase());
@@ -1954,7 +1982,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       const key = this.state.visitKey(targetClean);
       if (batchKeys.has(key)) continue;
       batchKeys.add(key);
-      if (await this.state.isUrlClaimed(payload.jobId, targetClean)) {
+      if (claimedTargets.has(targetClean)) {
         alreadyClaimed.push(targetClean);
         continue;
       }
@@ -2067,18 +2095,40 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
   }
 
   async completeJob(jobId: string): Promise<void> {
+    if (this.queue.finalizeQueue) return this.queue.enqueueFinalization(jobId);
+    await this.finalizeCrawlJob(jobId);
+  }
+
+  async recordFinalizationFailure(jobId: string): Promise<void> {
+    await this.prisma.crawlJob.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: {
+      status: 'FAILED', finishedAt: new Date(),
+      errorMessage: 'Page fetching finished but required crawl finalization failed after retries. Stored pages are preserved; retry finalization after checking worker logs.',
+    } });
+  }
+
+  async finalizeCrawlJob(jobId: string): Promise<void> {
     const redis = this.queue?.getRedisClient?.();
     const token = `${process.pid}-${Date.now()}-${Math.random()}`;
     const key = `job:${jobId}:completing`;
-    if (redis && await redis.set(key, token, 'PX', 180000, 'NX') !== 'OK') return;
+    if (redis && await redis.set(key, token, 'PX', 180000, 'NX') !== 'OK') throw new Error('Crawl finalization is already owned by another worker');
+    let lost = false;
+    const guard = async () => {
+      if (lost || (redis && await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], 180000) end return 0", 1, key, token) !== 1)) {
+        lost = true; throw new Error('Lost crawl finalization lease; retry without publishing stale completion');
+      }
+    };
+    const renewal = redis ? setInterval(() => { void guard().catch(() => { lost = true; }); }, 30000) : undefined;
+    renewal?.unref?.();
     try {
-      await CrawlerService.prototype.completeJobUnlocked.call(this, jobId);
+      await CrawlerService.prototype.completeJobUnlocked.call(this, jobId, guard);
     } finally {
+      if (renewal) clearInterval(renewal);
       if (redis) await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0", 1, key, token);
     }
   }
 
-  private async completeJobUnlocked(jobId: string): Promise<void> {
+  private async completeJobUnlocked(jobId: string, guard: () => Promise<void> = async () => {}): Promise<void> {
+    await guard();
     const job = await this.prisma.crawlJob.findUnique({ where: { id: jobId } });
     // A cancelled crawl stays cancelled. The in-memory worker pool calls this
     // when its workers drain, and a crawl cancelled mid-flight (its competitor
@@ -2089,13 +2139,15 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.graphService.generateGraphReport(jobId);
     } catch (graphErr) {
-      this.logger.error(`[JOB ${jobId}] Graph analysis error`, graphErr);
+      this.logger.error(`[JOB ${jobId}] Graph analysis error; finalization will retry`, graphErr);
+      throw graphErr;
     }
 
     // Site-level findings MUST run BEFORE querying issues and computing the
     // finalized crawl summary & health score, otherwise site-level findings
     // (sitemap errors, domain blocks, etc.) are omitted from totalFindings,
     // uniqueIssuesCount, and the persisted healthScore.
+    await guard();
     await this.recorder.persistSiteFindings(jobId, job.websiteId);
     await this.issueEngine.reconcileTemplateContent(jobId, job.websiteId);
 
@@ -2361,6 +2413,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       summary: crawlSummary,
     };
 
+    await guard();
     const _finished = await this.prisma.crawlJob.update({
       where: { id: jobId },
       data: {

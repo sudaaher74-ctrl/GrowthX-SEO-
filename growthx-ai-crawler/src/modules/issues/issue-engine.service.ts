@@ -965,67 +965,31 @@ export class IssueEngineService {
       }
     }
 
-    // Persist unique issues using stable deduplication keys
-    const persistedIssues: PersistedIssue[] = [];
-    const seenInBatch = new Set<string>();
-
-    // The scope a fingerprint is unique within: the project normally, the
-    // website for a competitor crawl, which has no project by design.
+    const seen = new Set<string>();
+    const unique = issues.filter(issue => { if (seen.has(issue.dedupKey)) return false; seen.add(issue.dedupKey); return true; });
+    if (!unique.length) return [];
     const scope = fingerprintScope(projectId, websiteId);
-
-    for (const issue of issues) {
-      if (seenInBatch.has(issue.dedupKey)) continue;
-      seenInBatch.add(issue.dedupKey);
-
-      const fingerprint = fingerprintFor(scope, issue.issueType, issue.affectedUrl);
-      const groupKey = issueGroupKey(scope, issue.issueType);
-
-      try {
-        const existing = await this.prisma.issue.findFirst({
-          where: { crawlJobId, dedupKey: issue.dedupKey },
-        });
-
-        if (!existing) {
-          await this.prisma.issue.create({
-            data: {
-              crawlJobId,
-              projectId,
-              fingerprint,
-              groupKey,
-              pageId,
-              issueType: issue.issueType,
-              severity: issue.severity,
-              confidence: issue.confidence,
-              category: issue.category,
-              affectedUrl: issue.affectedUrl,
-              description: issue.description,
-              explanation: issue.explanation,
-              impact: issue.impact,
-              recommendation: issue.recommendation,
-              evidence: issue.evidence,
-              dedupKey: issue.dedupKey,
-              status: 'OPEN',
-              aiFixAvailable: issue.aiFixAvailable,
-              // firstDetectedAt and lastSeenAt default to now(). Reconciliation
-              // at the end of the crawl carries the real first-seen date
-              // forward from the previous crawl for a fingerprint we have seen
-              // before; doing it here would cost a lookup per finding.
-            },
-          });
-
-          await this.prisma.crawlJob.update({
-            where: { id: crawlJobId },
-            data: { issuesFound: { increment: 1 } },
-          });
-
-          persistedIssues.push({ ...issue, fingerprint });
-        }
-      } catch (err) {
-        this.logger.error(`Failed to persist issue ${issue.issueType} for ${pageUrl}`, err);
+    // Serialize this short write section per crawl across processes. The old
+    // index is not unique, so findMany + createMany alone would race on retries.
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'issue-batch:' + crawlJobId}, 0))`;
+      const existing = await tx.issue.findMany({ where: { crawlJobId, dedupKey: { in: unique.map(issue => issue.dedupKey) } },
+        select: { dedupKey: true } });
+      const known = new Set(existing.map(issue => issue.dedupKey));
+      const fresh = unique.filter(issue => !known.has(issue.dedupKey));
+      for (let start = 0; start < fresh.length; start += 200) {
+        await tx.issue.createMany({ data: fresh.slice(start, start + 200).map(issue => ({
+          crawlJobId, projectId, pageId, fingerprint: fingerprintFor(scope, issue.issueType, issue.affectedUrl),
+          groupKey: issueGroupKey(scope, issue.issueType), issueType: issue.issueType,
+          severity: issue.severity, confidence: issue.confidence, category: issue.category,
+          affectedUrl: issue.affectedUrl, description: issue.description, explanation: issue.explanation,
+          impact: issue.impact, recommendation: issue.recommendation, evidence: issue.evidence,
+          dedupKey: issue.dedupKey, status: 'OPEN', aiFixAvailable: issue.aiFixAvailable,
+        })) });
       }
-    }
-
-    return persistedIssues;
+      if (fresh.length) await tx.crawlJob.update({ where: { id: crawlJobId }, data: { issuesFound: { increment: fresh.length } } });
+      return fresh.map(issue => ({ ...issue, fingerprint: fingerprintFor(scope, issue.issueType, issue.affectedUrl) }));
+    });
   }
 
   /**

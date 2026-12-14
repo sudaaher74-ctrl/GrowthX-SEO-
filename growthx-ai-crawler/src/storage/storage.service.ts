@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
 import * as zlib from 'zlib';
+import { S3SnapshotStore } from './s3-snapshot-store';
 import { randomUUID } from 'crypto';
 
 const gzipAsync = promisify(zlib.gzip);
@@ -13,7 +14,7 @@ function errorCode(error: unknown): string | undefined {
 }
 
 @Injectable()
-export class StorageService implements OnModuleInit {
+export class StorageService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(StorageService.name);
   private readonly provider = process.env.STORAGE_PROVIDER || 'local';
 
@@ -29,8 +30,13 @@ export class StorageService implements OnModuleInit {
 
   /** Whether the snapshot directory is known to exist and be writable. */
   private directoryReady = false;
+  private shared?: S3SnapshotStore;
+  private sharedWriteUnavailableUntil = 0;
+  private s3(): S3SnapshotStore { return this.shared ??= new S3SnapshotStore(); }
+  onModuleDestroy(): void { this.shared?.close(); }
 
   async onModuleInit(): Promise<void> {
+    if (this.provider === 's3') { this.s3(); return; }
     if (this.provider !== 'local') {
       throw new Error(`STORAGE_PROVIDER=${this.provider} is not implemented. Configure shared snapshot storage before deploying multiple API or worker hosts.`);
     }
@@ -97,18 +103,22 @@ export class StorageService implements OnModuleInit {
       shouldCompress && !extension.endsWith('.gz') ? `${extension}.gz` : extension;
     const filename = `${jobId}_${pageId}_${randomUUID()}.${normalizedExt}`;
 
-    if (this.provider !== 'local') return `error://storage-unavailable/${filename}`;
-
-    if (!(await this.ensureDirectory())) {
-      return `error://storage-unavailable/${filename}`;
-    }
-
+    if (!['local', 's3'].includes(this.provider)) return `error://storage-unavailable/${filename}`;
     const targetPath = path.join(this.localPath, filename);
     let payload: string | Buffer = content;
     if (shouldCompress) {
       const rawBuf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
       payload = await gzipAsync(rawBuf, { level: 6 });
     }
+
+    if (this.provider === 's3') {
+      if (Date.now() < this.sharedWriteUnavailableUntil) return `error://storage-unavailable/${filename}`;
+      try { return await this.s3().put(filename, Buffer.isBuffer(payload) ? payload : Buffer.from(payload)); }
+      catch { this.sharedWriteUnavailableUntil = Date.now() + 60000;
+        this.logger.error('Shared snapshot write failed; retaining page HTML in PostgreSQL and cooling down writes for one minute.');
+        return `error://storage-failure/${filename}`; }
+    }
+    if (!(await this.ensureDirectory())) return `error://storage-unavailable/${filename}`;
 
     try {
       await fs.promises.writeFile(targetPath, payload);
@@ -151,12 +161,15 @@ export class StorageService implements OnModuleInit {
    * all, and the caller only wants it not to be there.
    */
   async deleteSnapshot(fileUrl: string): Promise<boolean> {
+    if (fileUrl.startsWith('s3://')) return this.s3().delete(fileUrl);
     if (!fileUrl.startsWith('file://')) return false;
     const filePath = path.resolve(fileUrl.slice('file://'.length));
     if (path.dirname(filePath) !== this.localPath) {
       this.logger.warn(`Refusing to delete ${filePath}: it is outside the snapshot directory ${this.localPath}.`);
       return false;
     }
+    let sharedDeleted = false;
+    if (this.provider === 's3') sharedDeleted = await this.s3().delete(this.s3().locator(path.basename(filePath)));
     try {
       await fs.promises.unlink(filePath);
       return true;
@@ -164,7 +177,7 @@ export class StorageService implements OnModuleInit {
       if (errorCode(error) !== 'ENOENT') {
         this.logger.warn(`Could not delete snapshot ${filePath}: ${(error as Error).message}`);
       }
-      return false;
+      return sharedDeleted;
     }
   }
 
@@ -178,8 +191,10 @@ export class StorageService implements OnModuleInit {
    * last. One directory read covers every crawl in the batch.
    */
   async deleteSnapshotsForJobs(jobIds: Iterable<string>, keep: Set<string> = new Set()): Promise<number> {
-    const prefixes = [...jobIds].map((id) => `${id}_`);
-    if (prefixes.length === 0 || this.provider === 's3') return 0;
+    const ids = [...jobIds];
+    const prefixes = ids.map((id) => `${id}_`);
+    if (prefixes.length === 0) return 0;
+    const sharedDeleted = this.provider === 's3' ? await this.s3().deleteJobs(ids, keep) : 0;
 
     let names: string[];
     try {
@@ -188,20 +203,27 @@ export class StorageService implements OnModuleInit {
       if (errorCode(error) !== 'ENOENT') {
         this.logger.warn(`Could not list snapshots in ${this.localPath}: ${(error as Error).message}`);
       }
-      return 0;
+      return sharedDeleted;
     }
 
-    let removed = 0;
+    let removed = sharedDeleted;
     for (const name of names) {
       if (!prefixes.some((prefix) => name.startsWith(prefix))) continue;
       const locator = `file://${path.join(this.localPath, name)}`;
       if (keep.has(locator)) continue;
-      if (await this.deleteSnapshot(locator)) removed++;
+      if (this.provider === 's3') { await fs.promises.unlink(path.join(this.localPath, name)); removed++; }
+      else if (await this.deleteSnapshot(locator)) removed++;
     }
     return removed;
   }
 
   async readSnapshot(fileUrl: string): Promise<string | null> {
+    if (fileUrl.startsWith('s3://')) {
+      try {
+        const body = await this.s3().read(fileUrl);
+        return body ? (fileUrl.endsWith('.gz') ? await gunzipAsync(body) : body).toString('utf8') : null;
+      } catch { this.logger.error('Shared snapshot read failed'); return null; }
+    }
     if (fileUrl.startsWith('file://')) {
       const filePath = path.resolve(fileUrl.slice('file://'.length));
       if (path.dirname(filePath) !== this.localPath) {
@@ -216,6 +238,10 @@ export class StorageService implements OnModuleInit {
         }
         return await fs.promises.readFile(filePath, 'utf-8');
       } catch (err) {
+        if (this.provider === 's3' && errorCode(err) === 'ENOENT') {
+          const migrated = this.s3().locator(path.basename(filePath));
+          return this.readSnapshot(migrated);
+        }
         this.logger.error(`Failed to read local snapshot from ${filePath}`, err);
         return null;
       }

@@ -8,8 +8,12 @@ import type { IndexabilityReasonCode } from '../crawler/indexability';
 describe('IssueEngineService', () => {
   let service: IssueEngineService;
 
-  const mockPrisma = {
+  const mockPrisma: any = {
+    $transaction: jest.fn(async (fn: any) => fn(mockPrisma)),
+    $queryRaw: jest.fn(async () => []),
     issue: {
+      findMany: jest.fn().mockResolvedValue([]),
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({ id: 'issue_1' }),
     },
@@ -24,6 +28,7 @@ describe('IssueEngineService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockPrisma.issue.findFirst.mockResolvedValue(null);
+    mockPrisma.issue.findMany.mockResolvedValue([]);
     mockPrisma.page.findFirst.mockResolvedValue(null);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -173,7 +178,7 @@ describe('IssueEngineService', () => {
   });
 
   it('deduplicates issues so the same issue is not persisted twice', async () => {
-    mockPrisma.issue.findFirst.mockResolvedValueOnce({ id: 'already_existing' });
+    mockPrisma.issue.findMany.mockResolvedValueOnce([{ dedupKey: 'https://growthx.ai/p::MISSING_TITLE' }]);
 
     const htmlData: any = {
       title: '',
@@ -206,10 +211,9 @@ describe('IssueEngineService', () => {
       'BLOG'
     );
 
-    // The mock returned an existing row for the first check, so create was not called for that duplicate
-    expect(mockPrisma.issue.create).not.toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ dedupKey: 'https://growthx.ai/p::MISSING_TITLE' }),
-    }));
+    const written = mockPrisma.issue.createMany.mock.calls.flatMap(([args]: any) => args.data);
+    expect(written.some((issue: any) => issue.dedupKey === 'https://growthx.ai/p::MISSING_TITLE')).toBe(false);
+
   });
 
   it('distinguishes a clean noindex directive from conflicting index + noindex directives', async () => {

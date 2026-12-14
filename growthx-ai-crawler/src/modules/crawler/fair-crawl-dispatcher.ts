@@ -4,6 +4,7 @@ import { QueueService, CrawlJobPayload, PageFetchPayload, renderQueueJobId } fro
 import { FrontierService } from './frontier/frontier.service';
 import { CrawlerService } from './crawler.service';
 
+import { crawlerRoles } from './worker-roles';
 import { prioritizeSites } from './crawl-priority';
 
 /** Reuses the existing Postgres frontier; BullMQ holds only a bounded window.
@@ -17,7 +18,7 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
     private readonly frontier: FrontierService, private readonly crawler: CrawlerService) {}
 
   onModuleInit(): void {
-    if (process.env.CRAWL_FAIR_SCHEDULING !== 'true' || process.env.WORKER_MODE === 'false') return;
+    if (process.env.CRAWL_FAIR_SCHEDULING !== 'true' || process.env.WORKER_MODE === 'false' || !crawlerRoles().has('orchestrate')) return;
     void this.queue.ready.then(() => {
       this.timer = setInterval(() => { void this.pump(); }, 500);
       this.timer.unref?.();
@@ -112,34 +113,41 @@ export class FairCrawlDispatcher implements OnModuleInit, OnModuleDestroy {
         const perSite = new Map(tenantJobs.map(job => [job.id, activeByJob.get(job.id) ?? 0]));
         const active = [...perSite.values()].reduce((total, count) => total + count, 0);
         let slots = Math.min(free, Math.max(0, perTenant - active));
-        const rounds = tenantJobs.length;
         const orderedJobs = prioritizeSites(tenantJobs, turn);
         const hasCompetitors = tenantJobs.some(job => job.website.scope !== 'own');
         let ownActive = tenantJobs.filter(job => job.website.scope === 'own').reduce((total, job) => total + (perSite.get(job.id) ?? 0), 0);
+        const planned = new Map<string, number>();
         for (let pass = 0; pass < perTenant && slots > 0; pass++) {
-          for (let j = 0; j < rounds && slots > 0; j++) {
-            const job = orderedJobs[j];
+          for (const job of orderedJobs) {
+            if (slots <= 0) break;
             if (hasCompetitors && perTenant > 1 && job.website.scope === 'own' && ownActive >= perTenant - 1) continue;
             if ((perSite.get(job.id) ?? 0) >= job.concurrency) continue;
-            const config = (job.qualityDiagnostics as any).crawlConfig as CrawlJobPayload;
-            if (!(await renewLease())) return;
-            const rows = await this.frontier.claimNext(job.id, 1);
-            for (const row of rows) {
-              const task: PageFetchPayload = {
-                jobId: job.id, websiteId: job.websiteId, domain: config.domain, targetUrl: row.url, startUrl: config.startUrl,
-                sourceUrl: row.sourceUrl ?? undefined, depth: row.depth, maxDepth: config.maxDepth,
-                rateLimitDelayMs: config.rateLimitDelayMs, pageLimit: config.pageLimit,
-                renderBudget: config.renderBudget, taskId: `frontier-${row.id}`,
-                deadlineAt: config.deadlineAt ?? (config.timeBudgetMs && job.startedAt ? job.startedAt.getTime() + config.timeBudgetMs : undefined),
-              };
-              await pageQueue.add('fetch-url', task, { jobId: task.taskId, attempts: 5,
-                backoff: { type: 'exponential', delay: 15000 },
-                removeOnComplete: { age: 604800, count: 10000 }, removeOnFail: { age: 604800, count: 10000 } });
-              slots--; free--;
-              perSite.set(job.id, (perSite.get(job.id) ?? 0) + 1);
-              if (job.website.scope === 'own') ownActive++;
-            }
+            planned.set(job.id, (planned.get(job.id) ?? 0) + 1);
+            perSite.set(job.id, (perSite.get(job.id) ?? 0) + 1);
+            if (job.website.scope === 'own') ownActive++;
+            slots--;
           }
+        }
+        for (const job of orderedJobs) {
+          const count = Math.min(free, planned.get(job.id) ?? 0);
+          if (!count || !(await renewLease())) continue;
+          const config = (job.qualityDiagnostics as any).crawlConfig as CrawlJobPayload;
+          const rows = await this.frontier.claimNext(job.id, count);
+          if (!rows.length) continue;
+          // addBulk preserves task identity and publishes one bounded batch.
+          await pageQueue.addBulk(rows.map(row => {
+            const task: PageFetchPayload = {
+              jobId: job.id, websiteId: job.websiteId, domain: config.domain, targetUrl: row.url, startUrl: config.startUrl,
+              sourceUrl: row.sourceUrl ?? undefined, depth: row.depth, maxDepth: config.maxDepth,
+              rateLimitDelayMs: config.rateLimitDelayMs, pageLimit: config.pageLimit, renderBudget: config.renderBudget,
+              taskId: `frontier-${row.id}`, deadlineAt: config.deadlineAt ??
+                (config.timeBudgetMs && job.startedAt ? job.startedAt.getTime() + config.timeBudgetMs : undefined),
+            };
+            return { name: 'fetch-url', data: task, opts: { jobId: task.taskId, attempts: 5,
+              backoff: { type: 'exponential', delay: 15000 },
+              removeOnComplete: { age: 604800, count: 10000 }, removeOnFail: { age: 604800, count: 10000 } } };
+          }));
+          free -= rows.length;
         }
         for (const job of tenantJobs) {
           if (await this.queue.getPendingTasks(job.id) === 0) await this.crawler.completeJob(job.id);

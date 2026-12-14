@@ -21,6 +21,7 @@ export class CrawlJobState {
 
   constructor(private readonly queue: QueueService) {}
 
+  private readonly localRenderReservations = new Map<string, Set<string>>();
   readonly localVisited = new Map<string, Set<string>>();
   private readonly localClaims = new Map<string, Map<string, string>>();
 
@@ -141,11 +142,12 @@ export class CrawlJobState {
 
   /** Drops a finished crawl's shared state, which nothing will read again. */
   async forgetCrawlState(jobId: string): Promise<void> {
+    this.localRenderReservations.delete(jobId);
     await this.queue.forgetJobTasks?.(jobId);
     const redisClient = this.queue.getRedisClient?.();
     if (!redisClient) return;
     try {
-      await redisClient.del(`job:${jobId}:crawl_state`, `job:${jobId}:stats`, `job:${jobId}:renders_used`);
+      await redisClient.del(`job:${jobId}:crawl_state`, `job:${jobId}:stats`, `job:${jobId}:renders_used`, `job:${jobId}:render_reservations`);
     } catch {
       /* every one of these keys expires on its own within the day */
     }
@@ -348,6 +350,46 @@ export class CrawlJobState {
       }
     }
     return this.localVisited.get(jobId)?.has(member) ?? false;
+  }
+
+  async claimedUrls(jobId: string, urls: string[]): Promise<Set<string>> {
+    const redis = this.queue.getRedisClient?.();
+    const claimed = new Set<string>();
+    if (!redis) {
+      for (const url of urls) if (this.localVisited.get(jobId)?.has(this.visitKey(url))) claimed.add(url);
+      return claimed;
+    }
+    for (let start = 0; start < urls.length; start += 200) {
+      const chunk = urls.slice(start, start + 200);
+      const pipeline = redis.pipeline();
+      for (const url of chunk) pipeline.sismember(`job:${jobId}:visited`, this.visitKey(url));
+      const results = await pipeline.exec();
+      if (!results) throw new Error('Could not read shared URL claims');
+      results.forEach(([error, value], index) => {
+        if (error) throw error;
+        if (Number(value) === 1) claimed.add(chunk[index]);
+      });
+    }
+    return claimed;
+  }
+
+  /** Atomically reserve unique required renders, including retries of the same URL.
+   * Completed renders and reservations overlap, so use their maximum, not sum. */
+  async reserveRender(jobId: string, url: string, limit: number): Promise<boolean> {
+    if (limit <= 0) return false;
+    const member = this.visitKey(url);
+    const redis = this.queue.getRedisClient?.();
+    if (redis) return Number(await redis.eval(`
+      if redis.call('SISMEMBER', KEYS[1], ARGV[1]) == 1 then return 1 end
+      local used = tonumber(redis.call('GET', KEYS[2]) or '0')
+      if math.max(used, redis.call('SCARD', KEYS[1])) >= tonumber(ARGV[2]) then return 0 end
+      redis.call('SADD', KEYS[1], ARGV[1]); redis.call('EXPIRE', KEYS[1], ARGV[3]); return 1`,
+      2, `job:${jobId}:render_reservations`, `job:${jobId}:renders_used`, member, limit, crawlStateRetentionSeconds())) === 1;
+    const reservations = this.localRenderReservations.get(jobId) ?? new Set<string>();
+    if (reservations.has(member)) return true;
+    if (Math.max(reservations.size, this.jobRendersUsed.get(jobId) ?? 0) >= limit) return false;
+    reservations.add(member); this.localRenderReservations.set(jobId, reservations);
+    return true;
   }
 
   /**

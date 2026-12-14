@@ -23,12 +23,12 @@ function setup(numberOfSites = 1) {
   const queue = {
     getRedisClient: () => redis,
     getPendingTasks: jest.fn(async () => 1500),
-    pageFetchQueue: { getJobCounts: jest.fn(async () => ({})), getJob: jest.fn(), add: jest.fn(async () => ({})) },
+    pageFetchQueue: { getJobCounts: jest.fn(async () => ({})), getJob: jest.fn(), addBulk: jest.fn(async (_batch: any[]) => []) },
     pageRenderQueue: { getJobCounts: jest.fn(async () => ({})), getJob: jest.fn() },
   };
   let next = 0;
-  const frontier = { claimNext: jest.fn(async (id: string) => [{ id: `${id}-${next++}`,
-    url: `https://${id}.example/page`, sourceUrl: null, depth: 0 }]) };
+  const frontier = { claimNext: jest.fn(async (id: string, count: number) => Array.from({ length: count }, () => ({ id: `${id}-${next++}`,
+    url: `https://${id}.example/page`, sourceUrl: null, depth: 0 }))) };
   const crawler = { failPageFetchTask: jest.fn(async () => {}), completeJob: jest.fn(async () => {}) };
   return { dispatcher: new FairCrawlDispatcher(prisma as any, queue as any, frontier as any, crawler as any),
     prisma, redis, queue, frontier, crawler };
@@ -43,13 +43,15 @@ describe('fair dispatch preserves coverage and cross-tenant capacity', () => {
     process.env.CRAWL_TENANT_PAGE_SLOTS = '4';
     const x = setup(20);
     await x.dispatcher.pump();
-    expect(x.queue.pageFetchQueue.add).toHaveBeenCalledTimes(80);
+    expect(x.queue.pageFetchQueue.addBulk).toHaveBeenCalledTimes(20);
+    const tasks = x.queue.pageFetchQueue.addBulk.mock.calls.flatMap(([batch]) => batch.map(item => item.data));
+    expect(tasks).toHaveLength(80);
     const counts = new Map<string, number>();
-    for (const [, task] of x.queue.pageFetchQueue.add.mock.calls as any[]) counts.set(task.jobId, (counts.get(task.jobId) ?? 0) + 1);
+    for (const task of tasks) counts.set(task.jobId, (counts.get(task.jobId) ?? 0) + 1);
     expect(counts.size).toBe(20);
     expect([...counts.values()]).toEqual(Array(20).fill(4));
     expect(x.prisma.crawlFrontier.groupBy).toHaveBeenCalledTimes(1);
-    const task = (x.queue.pageFetchQueue.add.mock.calls as any[])[0][1];
+    const task = tasks[0];
     expect(task).toEqual(expect.objectContaining({ deadlineAt: 4000000, rateLimitDelayMs: 5000, pageLimit: 1500 }));
   });
 
@@ -86,6 +88,6 @@ describe('fair dispatch preserves coverage and cross-tenant capacity', () => {
     x.redis.eval.mockResolvedValue(0);
     await x.dispatcher.pump();
     expect(x.frontier.claimNext).not.toHaveBeenCalled();
-    expect(x.queue.pageFetchQueue.add).not.toHaveBeenCalled();
+    expect(x.queue.pageFetchQueue.addBulk).not.toHaveBeenCalled();
   });
 });

@@ -46,6 +46,26 @@ describe('FetchService', () => {
     expect(server.requests.length).toBeLessThan(7);
   });
 
+  it('does not start a browser after the shared render reservation is denied', async () => {
+    server = await startFixtureServer({ '/': { body: SPA_SHELL_HTML } });
+    const render = jest.spyOn(pool, 'withPage');
+    const beforeRender = jest.fn(async () => false);
+    try {
+      const out = await fetcher.fetch(server.url('/'), { beforeRender });
+      expect(beforeRender).toHaveBeenCalledTimes(1);
+      expect(render).not.toHaveBeenCalled();
+      expect(out.renderUnavailable).toBe(true);
+      expect(out.renderBudgetExhausted).toBe(true);
+    } finally { render.mockRestore(); }
+  });
+
+  it('does not request a page after its crawl deadline has expired', async () => {
+    server = await startFixtureServer({ '/': { body: SPA_SHELL_HTML } });
+    const out = await fetcher.fetch(server.url('/'), { deadlineAt: Date.now() - 1, maxRetries: 0 });
+    expect(out.error?.kind).toBe('timeout');
+    expect(server.requests).toHaveLength(0);
+  });
+
   describe('SPA with an empty shell', () => {
     // Reproduces dronaarchery.com: an 803-byte body whose only content is
     // <div id="root">, with the title, meta description, JSON-LD, headings and

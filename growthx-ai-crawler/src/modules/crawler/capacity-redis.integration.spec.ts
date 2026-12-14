@@ -1,6 +1,10 @@
 import { spawn, ChildProcess } from 'child_process';
 import { mkdtempSync, existsSync, rmSync } from 'fs';
 import IORedis from 'ioredis';
+import { Queue, Worker } from 'bullmq';
+import { CrawlerProcessor } from './crawler.processor';
+import { PageRetry } from './page-retry';
+import { CrawlJobState } from './crawl-job-state';
 import { HostPacer } from './host-pacer';
 import { QueueService, renderQueueJobId } from '../queue/queue.service';
 
@@ -50,8 +54,8 @@ integration('crawler limits shared by real Redis clients', () => {
     const one = new HostPacer(Date.now, async () => {}, () => a);
     const two = new HostPacer(Date.now, async ms => { waits.push(ms); }, () => b);
     await one.recordBlock('example.com', 120000);
-    await two.wait('example.com', 500);
-    expect(waits[0]).toBeGreaterThan(119000);
+    const delay = await two.reserve('example.com', 500);
+    expect(delay).toBeGreaterThan(119000);
   });
 
   it('reserves one global six-page sample, including the late homepage', async () => {
@@ -93,4 +97,43 @@ integration('crawler limits shared by real Redis clients', () => {
     expect(add.mock.calls[0][2]).toEqual(expect.objectContaining({ jobId: renderQueueJobId(task.taskId) }));
     expect(add.mock.calls[1][2]).toEqual(add.mock.calls[0][2]);
   });
+  it('atomically caps unique renders across workers while allowing replay', async () => {
+    const states = [a, b].map(redis => new CrawlJobState({ getRedisClient: () => redis } as any));
+    const accepted = await Promise.all(Array.from({ length: 80 }, (_, n) =>
+      states[n % 2].reserveRender('crawl', `https://example.com/${n}`, 10)));
+    expect(accepted.filter(Boolean)).toHaveLength(10);
+    const first = accepted.findIndex(Boolean);
+    expect(await states[1].reserveRender('crawl', `https://example.com/${first}`, 10)).toBe(true);
+    expect(await states[0].reserveRender('crawl', 'https://example.com/new', 10)).toBe(false);
+  });
+
+  it('releases a real BullMQ page slot during origin pacing and resumes the same task', async () => {
+    const connection = { path: a.options.path, maxRetriesPerRequest: null };
+    const queue = new Queue('test-page-delay', { connection });
+    const service = { processPageFetch: jest.fn()
+      .mockRejectedValueOnce(new PageRetry(50, 'origin pacing', false, Date.now() + 50))
+      .mockResolvedValue(undefined), failPageFetchTask: jest.fn() };
+    const processor = new CrawlerProcessor({} as any, service as any);
+    const worker = new Worker('test-page-delay', (job, token) => (processor as any).processPage(job, token), { connection });
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const done = new Promise<void>((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Delayed task did not resume')), 8000);
+        worker.once('completed', () => resolve());
+        worker.once('failed', (_job, error) => reject(error));
+        worker.once('error', reject);
+      });
+      const job = await queue.add('fetch', { jobId: 'crawl' }, { jobId: 'same-task', attempts: 5 });
+      await done;
+      expect(await job.getState()).toBe('completed');
+      expect(service.processPageFetch).toHaveBeenCalledTimes(2);
+      expect(service.processPageFetch.mock.calls[1][1]).toMatchObject({ attempt: 0 });
+      expect(service.failPageFetchTask).not.toHaveBeenCalled();
+      expect((await queue.getJob('same-task'))?.data.retryCount).toBe(0);
+    } finally {
+      if (timer) clearTimeout(timer);
+      await worker.close(); await queue.close();
+    }
+  });
+
 });

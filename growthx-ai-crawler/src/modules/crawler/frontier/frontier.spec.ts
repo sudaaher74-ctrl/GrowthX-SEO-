@@ -13,6 +13,14 @@ function fakePrisma() {
   let nextId = 1;
   return {
     rows,
+    // Lightweight table adapter for the claim statement; its real locking is
+    // separately exercised against disposable PostgreSQL in integration tests.
+    $queryRaw: async (_sql: unknown, jobId: string, count: number) => {
+      const selected = rows.filter(row => row.crawlJobId === jobId && row.state === 'PENDING')
+        .sort((a, b) => a.depth - b.depth || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)).slice(0, count);
+      selected.forEach(row => { row.state = 'IN_PROGRESS'; row.claimedAt = new Date(); row.attempts++; });
+      return selected;
+    },
     crawlFrontier: {
       count: async ({ where }: any) => rows.filter((r) => match(r, where)).length,
       create: async ({ data }: any) => {

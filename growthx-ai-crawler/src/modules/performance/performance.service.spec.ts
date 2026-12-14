@@ -268,4 +268,12 @@ describe('PerformanceService', () => {
       }),
     );
   });
+  it('defers measurements across independent services when the shared provider cooldown is active', async () => {
+    const redis = { pttl: jest.fn().mockResolvedValue(120000) };
+    const remote = new PerformanceService(mockPrisma as any, { getRedisClient: () => redis } as any);
+    await expect(remote.fetchPageSpeedMetrics('page', 'https://example.com')).resolves.toEqual({});
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(mockPrisma.performance.upsert).not.toHaveBeenCalled();
+  });
+
 });

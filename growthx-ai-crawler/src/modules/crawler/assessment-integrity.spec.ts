@@ -20,7 +20,9 @@ describe('crawl evidence integrity', () => {
     expect(computeIndexability({ statusCode: 200, robotsTxtAllows: true, pageUrl: 'https://example.com/', renderUnavailable: true, metaRobots: 'noindex' }).indexability).toBe('NOT_INDEXABLE');
   });
   it.each(['/login', '/app/cart', '/account/settings'])('does not prescribe search copy or sitemap inclusion for %s', async path => {
-    const prisma = { issue: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) }, page: { findFirst: jest.fn().mockResolvedValue(null) }, crawlJob: { update: jest.fn().mockResolvedValue({}) } };
+    const prisma: any = { issue: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn().mockResolvedValue({ count: 1 }) }, page: { findFirst: jest.fn().mockResolvedValue(null) }, crawlJob: { update: jest.fn().mockResolvedValue({}) } };
+    prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
+    prisma.$queryRaw = jest.fn(async () => []);
     const engine = new IssueEngineService(prisma as any);
     const $ = cheerio.load('<html><title>Account</title><h1>Account</h1></html>');
     const data = extractor.extract($, `https://example.com${path}`);

@@ -70,13 +70,13 @@ describe('StorageService — deleting snapshots', () => {
     await expect(storage.deleteSnapshotsForJobs(['job1'])).resolves.toBe(0);
   });
 
-  it('refuses the unimplemented S3 mode rather than returning a fake snapshot URL', async () => {
+  it('refuses incomplete S3 configuration rather than returning a fake snapshot URL', async () => {
     const previousProvider = process.env.STORAGE_PROVIDER;
     process.env.STORAGE_PROVIDER = 's3';
     try {
       const s3Storage = new StorageService();
-      await expect(s3Storage.onModuleInit()).rejects.toThrow('not implemented');
-      await expect(s3Storage.saveSnapshot('job', 'page', '<html/>')).resolves.toContain('error://storage-unavailable/');
+      await expect(s3Storage.onModuleInit()).rejects.toThrow('S3_BUCKET');
+      await expect(s3Storage.saveSnapshot('job', 'page', '<html/>')).resolves.toContain('error://storage-failure/');
     } finally {
       if (previousProvider === undefined) delete process.env.STORAGE_PROVIDER;
       else process.env.STORAGE_PROVIDER = previousProvider;

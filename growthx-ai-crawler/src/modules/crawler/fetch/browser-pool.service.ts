@@ -284,13 +284,15 @@ export class BrowserPoolService implements OnModuleDestroy {
    * Returns undefined only when the browser itself is unavailable, which the
    * caller must record rather than treat as "the page had no content".
    */
-  async withPage<T>(userAgent: string, work: (page: Page) => Promise<T>): Promise<T | undefined> {
+  async withPage<T>(userAgent: string, work: (page: Page) => Promise<T>, deadlineAt?: number): Promise<T | undefined> {
     if (this.idleTimer) clearTimeout(this.idleTimer);
 
     // Bounded, for the reason on `acquire`: a caller blocked here is a queue
     // job holding its lock and doing nothing, and past the lock duration that
     // job is re-run and the crawl's pending counter is decremented twice.
-    if (!(await this.semaphore.acquire(this.renderWaitTimeoutMs))) {
+    if (deadlineAt && Date.now() >= deadlineAt) return undefined;
+    const waitMs = Math.min(this.renderWaitTimeoutMs, deadlineAt ? Math.max(1, deadlineAt - Date.now()) : this.renderWaitTimeoutMs);
+    if (!(await this.semaphore.acquire(waitMs))) {
       this.logger.warn('Waited too long for a render slot; reading this page without JavaScript.');
       return undefined;
     }
@@ -306,6 +308,7 @@ export class BrowserPoolService implements OnModuleDestroy {
     // after it, 75 seconds each, for the rest of the crawl.
     let context: BrowserContext | undefined;
     try {
+      if (deadlineAt && Date.now() >= deadlineAt) return undefined;
       context = await this.ensureContext(userAgent);
     } finally {
       if (!context) this.semaphore.release();

@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 import { Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { randomUUID, createHash } from 'crypto';
+import { validateCrawlerSettings } from '../crawler/worker-roles';
 import { crawlStateRetentionSeconds } from '../crawler/crawl-state-retention';
 import { Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
@@ -64,6 +65,10 @@ export interface PageFetchPayload {
    */
   taskId?: string;
   resumeAttempt?: boolean;
+  /** Explicit count because BullMQ manual delays do not consume attemptsMade. */
+  retryCount?: number;
+  /** A previously acquired origin slot, carried through a manual queue delay. */
+  originReadyAt?: number;
   /**
    * True when handed off from the fast static `page-fetch` lane to the
    * dedicated Chromium `page-render` queue.
@@ -80,6 +85,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   public pageFetchQueue?: Queue<PageFetchPayload>;
   public pageRenderQueue?: Queue<PageFetchPayload>;
   public pageSpeedQueue?: Queue<PageSpeedPayload>;
+  public finalizeQueue?: Queue<{ jobId: string }>;
 
   private markReady!: () => void;
 
@@ -104,6 +110,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   });
 
   async onModuleInit() {
+    validateCrawlerSettings();
     const redisUrl = process.env.REDIS_URL;
     const host = process.env.REDIS_HOST || 'localhost';
     const port = process.env.REDIS_PORT ? parseInt(process.env.REDIS_PORT, 10) : 6379;
@@ -144,6 +151,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       this.crawlJobsQueue = new Queue<CrawlJobPayload>('crawl-jobs', { connection: this.redisConnection });
       this.pageFetchQueue = new Queue<PageFetchPayload>('page-fetch', { connection: this.redisConnection });
       this.pageRenderQueue = new Queue<PageFetchPayload>('page-render', { connection: this.redisConnection });
+      this.finalizeQueue = new Queue<{ jobId: string }>('crawl-finalize', { connection: this.redisConnection });
       this.pageSpeedQueue = new Queue<PageSpeedPayload>('page-speed', { connection: this.redisConnection });
       await this.pageSpeedQueue.setGlobalConcurrency(Math.max(1, Number(process.env.CRAWL_PSI_CONCURRENCY || 2)));
 
@@ -223,6 +231,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       if (this.pageFetchQueue) await this.pageFetchQueue.close();
       if (this.pageRenderQueue) await this.pageRenderQueue.close();
       if (this.pageSpeedQueue) await this.pageSpeedQueue.close();
+      if (this.finalizeQueue) await this.finalizeQueue.close();
     } catch (err: any) {
       this.logger.warn(`Error closing queues: ${err?.message}`);
     }
@@ -281,6 +290,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       ...payload,
       taskId: payload.taskId || randomUUID(),
       renderLane: true,
+      originReadyAt: undefined,
     };
     await this.pageRenderQueue.add('render-url', task, {
       jobId: renderQueueJobId(task.taskId!),
@@ -291,6 +301,14 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       backoff: { type: 'exponential', delay: 15000 },
     });
     return true;
+  }
+
+  async enqueueFinalization(jobId: string): Promise<void> {
+    if (!this.finalizeQueue) throw new Error('Crawl finalization queue unavailable');
+    await this.finalizeQueue.add('finalize-crawl', { jobId }, {
+      jobId, attempts: 5, backoff: { type: 'exponential', delay: 15000 },
+      removeOnComplete: { age: 604800, count: 10000 }, removeOnFail: { age: 604800, count: 10000 },
+    });
   }
 
   /** Atomically select a crawl-wide sample; separate workers share the cap.

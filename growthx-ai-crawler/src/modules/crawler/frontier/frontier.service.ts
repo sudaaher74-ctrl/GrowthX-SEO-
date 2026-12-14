@@ -133,28 +133,35 @@ export class FrontierService {
    * one trap and never reach the rest of the site.
    */
   async claimNext(crawlJobId: string, count: number): Promise<Array<{ id: string; url: string; normalizedUrl: string; depth: number; discoverySource: string; sourceUrl: string | null }>> {
-    const candidates = await this.prisma.crawlFrontier.findMany({
-      where: { crawlJobId, state: 'PENDING' },
-      orderBy: [{ depth: 'asc' }, { createdAt: 'asc' }],
-      take: Math.max(count, 64),
-      select: { id: true, url: true, normalizedUrl: true, depth: true, discoverySource: true, sourceUrl: true },
-    });
-
-    const claimed: typeof candidates = [];
-    for (const candidate of candidates) {
-      const exclusion = crawlExclusionReason(candidate.url);
-      if (exclusion) {
-        await this.prisma.crawlFrontier.updateMany({ where: { id: candidate.id, state: 'PENDING' }, data: { state: 'SKIPPED', reason: exclusion, claimedAt: null } });
-        continue;
+    const limit = Math.max(0, Math.min(200, Math.floor(count)));
+    if (!Number.isFinite(limit) || limit === 0) return [];
+    const claimed: Array<{ id: string; url: string; normalizedUrl: string; depth: number;
+      discoverySource: string; sourceUrl: string | null }> = [];
+    while (claimed.length < limit) {
+      // A single PostgreSQL statement owns the selected rows before returning
+      // them. Concurrent dispatchers skip locked rows instead of racing a read.
+      const rows = await this.prisma.$queryRaw<Array<{ id: string; url: string; normalizedUrl: string;
+        depth: number; discoverySource: string; sourceUrl: string | null; createdAt: Date }>>`
+        WITH selected AS (
+          SELECT "id" FROM "CrawlFrontier"
+          WHERE "crawlJobId" = ${crawlJobId} AND "state" = 'PENDING'
+          ORDER BY "depth", "createdAt", "id"
+          LIMIT ${limit - claimed.length} FOR UPDATE SKIP LOCKED
+        )
+        UPDATE "CrawlFrontier" AS frontier
+        SET "state" = 'IN_PROGRESS', "claimedAt" = NOW(), "updatedAt" = NOW(), "attempts" = "attempts" + 1
+        FROM selected WHERE frontier."id" = selected."id"
+        RETURNING frontier."id", frontier."url", frontier."normalizedUrl", frontier."depth",
+          frontier."discoverySource", frontier."sourceUrl", frontier."createdAt"`;
+      if (!rows.length) break;
+      rows.sort((a, b) => a.depth - b.depth || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+      for (const row of rows) {
+        const exclusion = crawlExclusionReason(row.url);
+        if (exclusion) {
+          await this.prisma.crawlFrontier.updateMany({ where: { id: row.id, state: 'IN_PROGRESS' },
+            data: { state: 'SKIPPED', reason: exclusion, claimedAt: null } });
+        } else claimed.push(row);
       }
-      if (claimed.length >= count) continue;
-      // The state guard in the WHERE clause is the claim: an update that
-      // matches nothing means another worker got there first.
-      const { count: updated } = await this.prisma.crawlFrontier.updateMany({
-        where: { id: candidate.id, state: 'PENDING' },
-        data: { state: 'IN_PROGRESS', claimedAt: new Date(), attempts: { increment: 1 } },
-      });
-      if (updated === 1) claimed.push(candidate);
     }
     return claimed;
   }

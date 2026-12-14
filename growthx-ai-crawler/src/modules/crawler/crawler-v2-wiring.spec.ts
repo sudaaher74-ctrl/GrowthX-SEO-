@@ -387,7 +387,7 @@ describe('CrawlerService budgets rendering', () => {
       const { service } = makeService({ fetchSvc: { fetch } });
       (service as any).state.jobRendersUsed.set(payload.jobId, 600);
       await service.processPageFetch(payload);
-      expect(fetch).toHaveBeenCalledWith(payload.targetUrl, { renderAllowed: true, forceRender: true });
+      expect(fetch).toHaveBeenCalledWith(payload.targetUrl, expect.objectContaining({ renderAllowed: true, forceRender: true }));
     } finally {
       if (previous === undefined) delete process.env.CRAWL_RENDER_ALL_PAGES;
       else process.env.CRAWL_RENDER_ALL_PAGES = previous;
@@ -415,7 +415,7 @@ describe('CrawlerService budgets rendering', () => {
 
     await service.processPageFetch(payload);
 
-    expect(fetch).toHaveBeenCalledWith('https://example.com/', { renderAllowed: true });
+    expect(fetch).toHaveBeenCalledWith('https://example.com/', expect.objectContaining({ renderAllowed: true }));
   });
 
   it('stops offering the render tier once the budget is spent', async () => {
@@ -423,17 +423,17 @@ describe('CrawlerService budgets rendering', () => {
     process.env.CRAWL_MAX_RENDERED_PAGES = '1';
     try {
       const fetch = jest.fn(async (_url: string, _opts?: unknown) =>
-        outcome({ tier: 'rendered', jsRequired: true, renderedHtml: '<html><body><h1>R</h1></body></html>' }),
+        outcome({ tier: (await (_opts as any).beforeRender()) ? 'rendered' : 'static', jsRequired: true, renderedHtml: '<html><body><h1>R</h1></body></html>' }),
       );
       const { service } = makeService({ fetchSvc: { fetch } });
 
       await service.processPageFetch(payload);
       await service.processPageFetch({ ...payload, targetUrl: 'https://example.com/second' });
 
-      expect(fetch.mock.calls[0][1]).toEqual({ renderAllowed: true });
+      expect(fetch.mock.calls[0][1]).toEqual(expect.objectContaining({ renderAllowed: true, beforeRender: expect.any(Function) }));
       // The budget was spent by the first page, so the second is fetched but
       // not rendered - still assessed, and honest about being partial.
-      expect(fetch.mock.calls[1][1]).toEqual({ renderAllowed: false });
+      await expect((fetch.mock.calls[1][1] as any).beforeRender()).resolves.toBe(false);
     } finally {
       if (previous === undefined) delete process.env.CRAWL_MAX_RENDERED_PAGES;
       else process.env.CRAWL_MAX_RENDERED_PAGES = previous;
@@ -442,15 +442,15 @@ describe('CrawlerService budgets rendering', () => {
 
   it('lets a crawl ask for fewer renders than the deployment allows', async () => {
     const fetch = jest.fn(async (_url: string, _opts?: unknown) =>
-      outcome({ tier: 'rendered', jsRequired: true, renderedHtml: '<html><body><h1>R</h1></body></html>' }),
+      outcome({ tier: (await (_opts as any).beforeRender()) ? 'rendered' : 'static', jsRequired: true, renderedHtml: '<html><body><h1>R</h1></body></html>' }),
     );
     const { service } = makeService({ fetchSvc: { fetch } });
 
     await service.processPageFetch({ ...payload, renderBudget: 1 });
     await service.processPageFetch({ ...payload, renderBudget: 1, targetUrl: 'https://example.com/second' });
 
-    expect(fetch.mock.calls[0][1]).toEqual({ renderAllowed: true });
-    expect(fetch.mock.calls[1][1]).toEqual({ renderAllowed: false });
+    expect(fetch.mock.calls[0][1]).toEqual(expect.objectContaining({ renderAllowed: true, beforeRender: expect.any(Function) }));
+    await expect((fetch.mock.calls[1][1] as any).beforeRender()).resolves.toBe(false);
   });
 
   it('never lets a crawl ask for more renders than the deployment allows', async () => {
@@ -458,14 +458,14 @@ describe('CrawlerService budgets rendering', () => {
     process.env.CRAWL_MAX_RENDERED_PAGES = '1';
     try {
       const fetch = jest.fn(async (_url: string, _opts?: unknown) =>
-        outcome({ tier: 'rendered', jsRequired: true, renderedHtml: '<html><body><h1>R</h1></body></html>' }),
+        outcome({ tier: (await (_opts as any).beforeRender()) ? 'rendered' : 'static', jsRequired: true, renderedHtml: '<html><body><h1>R</h1></body></html>' }),
       );
       const { service } = makeService({ fetchSvc: { fetch } });
 
       await service.processPageFetch({ ...payload, renderBudget: 10 });
       await service.processPageFetch({ ...payload, renderBudget: 10, targetUrl: 'https://example.com/second' });
 
-      expect(fetch.mock.calls[1][1]).toEqual({ renderAllowed: false });
+      await expect((fetch.mock.calls[1][1] as any).beforeRender()).resolves.toBe(false);
     } finally {
       if (previous === undefined) delete process.env.CRAWL_MAX_RENDERED_PAGES;
       else process.env.CRAWL_MAX_RENDERED_PAGES = previous;
@@ -703,14 +703,14 @@ describe('CrawlerService split static/render queue handoff', () => {
 
     // Static lane must fetch with renderAllowed=false, hand off to page-render,
     // NOT settle the pending task, and NOT persist the unrendered empty shell.
-    expect(fetch).toHaveBeenNthCalledWith(1, 'https://example.com/app', { renderAllowed: false });
+    expect(fetch).toHaveBeenNthCalledWith(1, 'https://example.com/app', expect.objectContaining({ renderAllowed: false }));
     expect(handoffToPageRender).toHaveBeenCalledTimes(1);
     expect(settlePageFetchTask).not.toHaveBeenCalled();
     expect(upserts).toHaveLength(0);
 
     // Dedicated render lane picks up the handed-off task and renders + saves + settles it.
     await service.processPageFetch({ ...handedOff[0], renderLane: true });
-    expect(fetch).toHaveBeenNthCalledWith(2, 'https://example.com/app', { renderAllowed: true, forceRender: true });
+    expect(fetch).toHaveBeenNthCalledWith(2, 'https://example.com/app', expect.objectContaining({ renderAllowed: true, forceRender: true }));
     expect(upserts).toHaveLength(1);
     expect(upserts[0].create.jsRequired).toBe(true);
     expect(settlePageFetchTask).toHaveBeenCalledTimes(1);
@@ -749,7 +749,7 @@ describe('CrawlerService split static/render queue handoff', () => {
     await service.processPageFetch({ ...payload, targetUrl: 'https://example.com/products' });
 
     // Must NOT pass conditional validators for a prior jsRequired page
-    expect(fetchMock).toHaveBeenCalledWith('https://example.com/products', { renderAllowed: true });
+    expect(fetchMock).toHaveBeenCalledWith('https://example.com/products', expect.objectContaining({ renderAllowed: true }));
   });
 
   it('attributes homepage, javascript_dom, canonical, and bundle sources accurately without fake link edges for bundle routes', async () => {

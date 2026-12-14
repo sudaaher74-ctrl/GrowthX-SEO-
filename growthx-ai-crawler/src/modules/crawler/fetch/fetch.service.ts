@@ -35,6 +35,9 @@ export interface FetchOptions {
   forceRender?: boolean;
   /** False when the crawl's render budget is spent. */
   renderAllowed?: boolean;
+  /** Atomic crawl-wide admission, called only when a browser is actually needed. */
+  beforeRender?: () => Promise<boolean>;
+  deadlineAt?: number;
   maxRedirects?: number;
   /** Max retries for transient fetch errors (default 3 in production). */
   maxRetries?: number;
@@ -149,6 +152,7 @@ export interface FetchOutcome {
   tier: 'static' | 'rendered' | 'failed';
   /** True when the render tier was wanted but the browser was unavailable. */
   renderUnavailable?: boolean;
+  renderBudgetExhausted?: boolean;
 }
 
 /** Parses numeric seconds OR HTTP-date `Retry-After` header into bounded milliseconds. */
@@ -268,14 +272,20 @@ export class FetchService {
     for (let attempt = 1; attempt <= 1 + maxRetries; attempt++) {
       if (attempt > 1) {
         const delayMs = backoffSchedule[Math.min(attempt - 2, backoffSchedule.length - 1)] ?? 2000;
+        if (options.deadlineAt && Date.now() + delayMs >= options.deadlineAt) {
+          return this.failed(targetUrl, new FetchError('timeout', 'Crawl deadline reached before retry'), startedAt);
+        }
         await new Promise((r) => setTimeout(r, delayMs));
+      }
+      if (options.deadlineAt && Date.now() >= options.deadlineAt) {
+        return this.failed(targetUrl, new FetchError('timeout', 'Crawl deadline reached before fetch'), startedAt);
       }
       const attemptStart = Date.now();
       try {
         statik = await this.fetchStatic(
           targetUrl,
           browserHeaders(userAgent, options.conditional),
-          timeoutMs,
+          Math.max(1, Math.min(timeoutMs, options.deadlineAt ? options.deadlineAt - Date.now() : timeoutMs)),
           options.maxRedirects ?? 5,
         );
         const attemptEnd = Date.now();
@@ -427,12 +437,19 @@ export class FetchService {
       return { ...base, needsRender: false };
     }
 
+    if (options.deadlineAt && Date.now() >= options.deadlineAt) {
+      return { ...base, needsRender: true, renderUnavailable: true, jsDependencyClass: 'RENDER_FAILED' };
+    }
+    if (options.beforeRender && !(await options.beforeRender())) {
+      return { ...base, needsRender: true, renderUnavailable: true, renderBudgetExhausted: true, jsDependencyClass: 'RENDER_FAILED' };
+    }
+
     // Tier 2 — rendered.
     const rendered = await this.fetchRendered(targetUrl, userAgent, timeoutMs, {
       hasSpaFingerprint: verdict.reasons.includes('SPA_FINGERPRINT'),
       rawBodyTextLength: verdict.rawBodyTextLength,
       rawAnchorCount: verdict.rawAnchorCount,
-    });
+    }, options.deadlineAt);
     if (!rendered) {
       return {
         ...base,
@@ -666,10 +683,15 @@ export class FetchService {
     userAgent: string,
     timeoutMs: number,
     baseline?: { hasSpaFingerprint?: boolean; rawBodyTextLength?: number; rawAnchorCount?: number },
+    deadlineAt?: number,
   ): Promise<RenderedResponse | undefined> {
     const settleMs = Number(process.env.RENDER_SETTLE_MS || 3000);
 
     return this.browserPool.withPage(userAgent, async (page) => {
+      if (deadlineAt && Date.now() >= deadlineAt) return undefined;
+      const timer = deadlineAt ? setTimeout(() => { void page.close().catch(() => {}); }, Math.max(1, deadlineAt - Date.now())) : undefined;
+      timer?.unref?.();
+      try {
       // Subresources that cannot change a single SEO signal are not fetched.
       // Fonts, images and media are read from the DOM, never from their bytes,
       // and a third-party stylesheet changes nothing we extract. Blocking them
@@ -1000,7 +1022,8 @@ export class FetchService {
         visibleContent: measured.visibleContent,
         failedResources,
       };
-    });
+      } finally { if (timer) clearTimeout(timer); }
+    }, deadlineAt);
   }
 
   private failed(targetUrl: string, error: FetchError, startedAt: number): FetchOutcome {
