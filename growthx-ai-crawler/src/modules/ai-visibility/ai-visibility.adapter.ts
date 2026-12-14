@@ -3,6 +3,37 @@ import { PrismaService } from '../../database/prisma.service';
 import { FindingAdapter, NormalisedFinding } from '../opportunities/finding-adapter.interface';
 import * as crypto from 'crypto';
 
+const NON_COMPETITOR_DOMAINS = new Set([
+  'github.com',
+  'gitlab.com',
+  'play.google.com',
+  'apps.apple.com',
+  'youtube.com',
+  'facebook.com',
+  'instagram.com',
+  'linkedin.com',
+  'twitter.com',
+  'x.com',
+  'reddit.com',
+  'wikipedia.org',
+  'justdial.com',
+  'indiamart.com',
+  'sulekha.com',
+  'amazon.in',
+  'amazon.com',
+  'flipkart.com',
+  'medium.com',
+  'quora.com',
+]);
+
+function isNonCompetitorSource(rawDomain: string): boolean {
+  const clean = rawDomain.trim().toLowerCase().replace(/^www\./, '');
+  for (const d of NON_COMPETITOR_DOMAINS) {
+    if (clean === d || clean.endsWith(`.${d}`)) return true;
+  }
+  return false;
+}
+
 @Injectable()
 export class AiVisibilityAdapter implements FindingAdapter {
   private readonly logger = new Logger(AiVisibilityAdapter.name);
@@ -118,17 +149,30 @@ export class AiVisibilityAdapter implements FindingAdapter {
     const findings: NormalisedFinding[] = [];
     const seenFingerprints = new Set<string>();
 
-    // 3. Track competitor wins and missed prompts
+    // 3. Track competitor wins and omitted responses grouped by (provider, model)
     const lossesByCompetitor = new Map<
       string,
       { promptText: string; provider: string; model: string }[]
     >();
-    const unmentionedPrompts: { promptText: string; provider: string; model: string }[] = [];
+    const responsesByEngine = new Map<
+      string,
+      {
+        provider: string;
+        model: string;
+        total: number;
+        omitted: { promptId: string; promptText: string }[];
+      }
+    >();
 
     for (const r of responses) {
       const promptText = r.prompt?.text || r.promptText;
+      const promptId = r.prompt?.id || r.promptId || promptText;
+      const customerCited = Boolean(
+        domain &&
+          r.citations.some((c) => c.domain?.trim().toLowerCase().replace(/^www\./, '').includes(domain)),
+      );
       const customerMentioned =
-        r.mentions.some((m) => m.isCustomer) || (r.analysis?.brandMentioned ?? false);
+        r.mentions.some((m) => m.isCustomer) || (r.analysis?.brandMentioned ?? false) || customerCited;
       const customerRecommended =
         r.mentions.some((m) => m.isCustomer && (m.recommended || m.shortlisted)) ||
         (r.analysis?.recommended ?? false);
@@ -142,11 +186,11 @@ export class AiVisibilityAdapter implements FindingAdapter {
         }
       }
 
-      // External domains cited in response links
+      // External domains cited in response links (exclude non-competitor platforms/directories)
       for (const c of r.citations) {
         if (!c.brandMentioned && c.domain?.trim()) {
           const clean = c.domain.trim().toLowerCase().replace(/^www\./, '');
-          if (!domain || !clean.includes(domain)) {
+          if ((!domain || !clean.includes(domain)) && !isNonCompetitorSource(clean)) {
             competitorNames.add(c.domain.trim());
           }
         }
@@ -166,13 +210,19 @@ export class AiVisibilityAdapter implements FindingAdapter {
         }
       }
 
-      // If customer brand was completely omitted from answer
-      if (!customerMentioned) {
-        unmentionedPrompts.push({
-          promptText,
-          provider: r.provider,
-          model: r.model,
+      const engineKey = `${r.provider || 'UNKNOWN'}::${(r.model || 'unknown').trim()}`;
+      if (!responsesByEngine.has(engineKey)) {
+        responsesByEngine.set(engineKey, {
+          provider: r.provider || 'UNKNOWN',
+          model: (r.model || '').trim(),
+          total: 0,
+          omitted: [],
         });
+      }
+      const bucket = responsesByEngine.get(engineKey)!;
+      bucket.total += 1;
+      if (!customerMentioned) {
+        bucket.omitted.push({ promptId, promptText });
       }
     }
 
@@ -219,31 +269,34 @@ export class AiVisibilityAdapter implements FindingAdapter {
       });
     }
 
-    // 5. Zero brand visibility on commercial queries
-    if (unmentionedPrompts.length > 0) {
-      const uniqueUnmentioned = Array.from(new Set(unmentionedPrompts.map((p) => p.promptText)));
+    // 5. Brand omissions per (provider, model) using exact response counts
+    for (const [engineKey, bucket] of responsesByEngine.entries()) {
+      if (bucket.omitted.length === 0) continue;
+      const engineLabel = this.formatEngine(bucket.provider, bucket.model);
+      const uniqueOmittedPrompts = Array.from(new Set(bucket.omitted.map((p) => p.promptId)));
       const fp = crypto
         .createHash('sha1')
-        .update(`ai-zero-visibility|${projectId}`)
+        .update(`ai-zero-visibility|${projectId}|${engineKey}`)
         .digest('hex')
         .slice(0, 24);
 
       if (!seenFingerprints.has(fp)) {
         seenFingerprints.add(fp);
-        const sample = unmentionedPrompts[0];
+        const sample = bucket.omitted[0];
         findings.push({
           projectId,
           organizationId,
           fingerprint: fp,
           source: this.source,
           category: 'CONTENT',
-          title: `Not mentioned in ${uniqueUnmentioned.length} sampled AI responses (${this.formatEngine(sample.provider, sample.model)})`,
-          summary: `In the sampled ${this.formatEngine(sample.provider, sample.model)} responses, ${businessName} was not cited or mentioned across ${uniqueUnmentioned.length} buyer prompt(s). Other engines or runs may differ.`,
-          recommendedAction: `Create content targeting these commercial prompts, embed LocalBusiness structured data, and build entity authority to improve eligibility for AI search citations.`,
+          title: `Brand not mentioned in ${bucket.omitted.length} of ${bucket.total} sampled responses from ${engineLabel}`,
+          summary: `In ${bucket.omitted.length} of ${bucket.total} sampled ${engineLabel} responses (${uniqueOmittedPrompts.length} distinct prompt${uniqueOmittedPrompts.length === 1 ? '' : 's'}), ${businessName} was not cited or mentioned. Other engines or runs may differ.`,
+          recommendedAction: `Consider creating content targeting these buyer prompts and adding relevant structured data (such as LocalBusiness schema where applicable) to improve eligibility for AI search citations.`,
           evidence: [
-            { label: 'Omitted Queries', value: uniqueUnmentioned.length.toString(), source: 'AI Visibility Scan' },
+            { label: 'Omitted Responses', value: `${bucket.omitted.length} of ${bucket.total}`, source: 'AI Visibility Scan' },
+            { label: 'Distinct Omitted Prompts', value: uniqueOmittedPrompts.length.toString(), source: 'Buyer Prompts' },
             { label: 'Example Query', value: sample.promptText, source: 'Buyer Prompts' },
-            { label: 'AI Assistant', value: this.formatEngine(sample.provider, sample.model), source: 'AI Engine' },
+            { label: 'AI Assistant', value: engineLabel, source: 'AI Engine' },
             ...scanProvenanceEvidence,
           ],
           potential: 'HIGH',
@@ -252,9 +305,9 @@ export class AiVisibilityAdapter implements FindingAdapter {
           impact: 80,
           fixClass: 'MANUAL',
           affectedPages: [],
-          affectedCount: uniqueUnmentioned.length,
+          affectedCount: bucket.omitted.length,
           detailType: 'AI_ZERO_VISIBILITY',
-          detailRef: projectId,
+          detailRef: `${projectId}:${engineKey}`,
         });
       }
     }

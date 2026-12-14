@@ -139,4 +139,73 @@ describe('AiVisibilityAdapter', () => {
 
     expect(run1.map((f) => f.fingerprint)).toEqual(run2.map((f) => f.fingerprint));
   });
+
+  it('groups omitted responses per (provider, model), counts responses accurately, and excludes non-competitor sources', async () => {
+    const prisma: any = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'proj_mix',
+          organizationId: 'org_mix',
+          name: 'MilQuuFresh',
+          websites: [{ domain: 'milquufresh.in' }],
+        }),
+      },
+      aiVisibilityJourney: { findFirst: jest.fn().mockResolvedValue(null) },
+      aiVisibilityScan: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'scan_mix', status: 'COMPLETED', createdAt: new Date('2026-12-14T00:00:00Z') }),
+      },
+      aiVisibilityResponse: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'r1',
+            provider: 'GEMINI',
+            model: 'gemini-2.5-flash-lite',
+            promptId: 'pA',
+            promptText: 'Prompt A',
+            prompt: { id: 'pA', text: 'Prompt A' },
+            mentions: [],
+            citations: [{ brandMentioned: false, domain: 'github.com' }],
+            analysis: { brandMentioned: false, recommended: false },
+          },
+          {
+            id: 'r2',
+            provider: 'GEMINI',
+            model: 'gemini-2.5-flash-lite',
+            promptId: 'pA',
+            promptText: 'Prompt A',
+            prompt: { id: 'pA', text: 'Prompt A' },
+            mentions: [{ isCustomer: true, recommended: false, shortlisted: false, brandName: 'MilQuuFresh' }],
+            citations: [],
+            analysis: { brandMentioned: true, recommended: false },
+          },
+          {
+            id: 'r3',
+            provider: 'PERPLEXITY',
+            model: 'sonar',
+            promptId: 'pB',
+            promptText: 'Prompt B',
+            prompt: { id: 'pB', text: 'Prompt B' },
+            mentions: [{ isCustomer: false, recommended: true, brandName: 'Country Delight' }],
+            citations: [{ brandMentioned: false, domain: 'play.google.com' }],
+            analysis: { brandMentioned: false, recommended: false },
+          },
+        ]),
+      },
+    };
+
+    const adapter = new AiVisibilityAdapter(prisma);
+    const findings = await adapter.collect('proj_mix');
+
+    const zeroFindings = findings.filter((f) => f.detailType === 'AI_ZERO_VISIBILITY');
+    expect(zeroFindings).toHaveLength(2);
+    expect(zeroFindings.map((f) => f.title)).toEqual(
+      expect.arrayContaining([
+        'Brand not mentioned in 1 of 2 sampled responses from Gemini (gemini-2.5-flash-lite)',
+        'Brand not mentioned in 1 of 1 sampled responses from Perplexity (sonar)',
+      ]),
+    );
+
+    const compFindings = findings.filter((f) => f.detailType === 'AI_VISIBILITY_LOSS');
+    expect(compFindings.map((f) => f.detailRef)).toEqual(['Country Delight']);
+  });
 });
