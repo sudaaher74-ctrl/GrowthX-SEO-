@@ -57,3 +57,7 @@ Private S3-compatible snapshot storage supports compressed reads, immutable writ
 Set `CRAWL_BENCH_API_URL`, `CRAWL_BENCH_TARGETS` and optionally `CRAWL_BENCH_REPORT`. Use normal accounts with sufficient page allowance and sites with at least 1500 eligible distinct pages. The explicit run submits all audits together and passes only if every audit finishes within one hour from submission, with at least 1500 successful pages carrying required evidence. It rejects partial coverage, failed audits, insufficient plan limits and reused old jobs. It does not auto-cancel ongoing audits when the deadline expires. A complete smaller website is valid product behavior but cannot prove a 1500-page capacity target.
 
 These changes reduce database round trips, worker occupancy and duplicate browser work. Local correctness tests do not establish a percentage speed gain or prove 30,000 pages/hour on these two machines. That remains a measured production/staging result.
+
+## Windows startup connection repair
+
+Run the committed `scripts/repair-immunity03-network.ps1` on IMMUNITY03. It starts the existing GrowthX-Fresh-WSL scheduled keepalive, verifies database/Redis loopback endpoints, and reinstates only the existing private portproxy mappings and source-restricted firewall rule. It refuses to broaden exposure when WSL is unavailable. Verify both ports from IMMUNITY09 after it finishes.
