@@ -120,7 +120,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <div
         className={cn(
           "min-h-screen transition-colors duration-200",
-          isAdmin ? "admin-noc dark" : isDark ? "dash-dark dark" : "dash-light",
+          isDark ? "dash-dark dark" : "dash-light",
         )}
         style={isAdmin ? undefined : { background: "var(--color-canvas)" }}
       >
