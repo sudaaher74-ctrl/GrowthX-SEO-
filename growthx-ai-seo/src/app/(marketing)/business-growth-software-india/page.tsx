@@ -127,14 +127,31 @@ export default function BusinessGrowthSoftwareIndiaPage() {
           </h2>
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
             {[
-              { name: "Brand Kettle", scope: "Pan-India · Interior Design" },
-              { name: "OS Interior", scope: "Pan-India · Interior & Turnkey" },
-              { name: "AIVA Enterprises", scope: "Global · Food Business" },
-              { name: "Drona Archery Academy", scope: "Navi Mumbai · Sports Academy" },
+              {
+                name: "Brand Kettle",
+                scope: "Pan-India · Interior Design",
+                desc: "Uses Reigel to audit service pages, strengthen technical SEO across regions, and capture pan-India interior design inquiries.",
+              },
+              {
+                name: "OS Interior",
+                scope: "Pan-India · Interior & Turnkey",
+                desc: "Uses Reigel to benchmark against national competitors, fix metadata and schema gaps, and grow organic visibility across India.",
+              },
+              {
+                name: "AIVA Enterprises",
+                scope: "Global · Food Business",
+                desc: "Uses Reigel to keep international product pages crawlable, indexable, and visible across Google and AI search.",
+              },
+              {
+                name: "Drona Archery Academy",
+                scope: "Navi Mumbai · Sports Academy",
+                desc: "Uses Reigel to build local visibility in Navi Mumbai so students and parents find the academy on Google and AI engines.",
+              },
             ].map((b) => (
-              <div key={b.name} className="rounded-xl border border-brand-200/70 bg-surface-0 p-4">
+              <div key={b.name} className="rounded-xl border border-brand-200/70 bg-surface-0 p-5">
                 <div className="text-sm font-semibold text-brand-950">{b.name}</div>
-                <div className="mt-1 text-xs text-brand-600">{b.scope}</div>
+                <div className="mt-1 text-xs font-medium text-brand-500">{b.scope}</div>
+                <p className="mt-2 text-sm leading-relaxed text-brand-600">{b.desc}</p>
               </div>
             ))}
           </div>
