@@ -105,6 +105,19 @@ export default function SemrushAlternativeIndiaPage() {
             ))}
           </div>
         </section>
+
+        <section className="mt-12 rounded-2xl border border-brand-200/80 bg-surface-1 p-8">
+          <h2 className="text-2xl font-bold text-brand-950">
+            A Closed-Loop Workflow—Not Just an Issue List
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-brand-600">
+            Traditional SEO tools stop after showing you a list of errors.
+            Reigel solves the technical problem with exact implementation
+            steps, verifies the fix live on re-crawl, and tracks Search Console
+            and AI visibility afterwards—so you know which changes actually
+            worked and which did not.
+          </p>
+        </section>
       </main>
 
       <LandingFooter />

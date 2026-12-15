@@ -105,6 +105,18 @@ export default function AhrefsAlternativeIndiaPage() {
             ))}
           </div>
         </section>
+
+        <section className="mt-12 rounded-2xl border border-brand-200/80 bg-surface-1 p-8">
+          <h2 className="text-2xl font-bold text-brand-950">
+            A Closed-Loop Workflow—Not Just Backlink &amp; Error Tables
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-brand-600">
+            Unlike Ahrefs, Reigel helps you fix technical problems, tracks every
+            change you ship, and measures Search Console clicks, rankings, and
+            AI recommendations afterwards—so you can see what worked on your
+            website and what needs adjustment.
+          </p>
+        </section>
       </main>
 
       <LandingFooter />
