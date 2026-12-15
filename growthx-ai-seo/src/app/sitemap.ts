@@ -18,6 +18,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/seo-software-pune`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/seo-software-bangalore`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/seo-software-delhi-ncr`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/compare/semrush-alternative-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/compare/ahrefs-alternative-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/legal/privacy`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/legal/terms`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/legal/security`, lastModified, changeFrequency: "yearly", priority: 0.2 },
