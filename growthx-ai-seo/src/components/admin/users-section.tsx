@@ -586,7 +586,7 @@ export function UsersSection({
                 <Th>Token Wallet</Th>
                 <Th align="right">Crawls &amp; JS</Th>
                 <Th align="right">AI &amp; APIs</Th>
-                <Th align="right">Auto Cost (USD / INR)</Th>
+                <Th align="right">Auto Cost (INR)</Th>
                 <Th align="right">Controls</Th>
               </tr>
             </AdminThead>
@@ -701,13 +701,10 @@ export function UsersSection({
 
                     <Td align="right">
                       <span className="block font-mono text-[13px] font-semibold text-brand-950 tabular-nums">
-                        {formatUsd(u.cost.totalUsd)}
-                      </span>
-                      <span className="block font-mono text-[10.5px] text-primary-600 tabular-nums">
                         {formatInr(u.cost.totalInr)}
                       </span>
                       <span className="block font-mono text-[9.5px] text-brand-400 tabular-nums">
-                        ~{formatUsd(u.projectedMonthlyUsd)}/mo
+                        ~{formatInr(u.projectedMonthlyUsd * (u.cost.totalUsd > 0 ? u.cost.totalInr / u.cost.totalUsd : 85))}/mo
                       </span>
                     </Td>
 
