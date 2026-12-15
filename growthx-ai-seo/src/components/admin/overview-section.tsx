@@ -139,22 +139,48 @@ export function OverviewSection({
       {/* High-density 6-tile Executive Telemetry Bar */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <NocStat
-          label="Host Load & RAM"
-          value={runtime?.host ? `${runtime.host.loadAvg1m} · ${runtime.host.memUsedPct}%` : "—"}
+          label="Server Load"
+          value={
+            runtime?.host
+              ? runtime.host.loadAvg1m > runtime.host.cpuCount
+                ? `High (${runtime.host.loadAvg1m})`
+                : runtime.host.loadAvg1m > runtime.host.cpuCount * 0.7
+                  ? `Moderate (${runtime.host.loadAvg1m})`
+                  : `Healthy (${runtime.host.loadAvg1m})`
+              : "—"
+          }
+          tone={
+            runtime?.host && runtime.host.loadAvg1m > runtime.host.cpuCount
+              ? "warn"
+              : "good"
+          }
+          sub={runtime?.host ? `${runtime.host.cpuCount} CPUs available` : "Checking"}
+        />
+        <NocStat
+          label="Memory Remaining"
+          value={
+            runtime?.host
+              ? `${Math.max(0, Math.round((runtime.host.totalMemMb - runtime.host.usedMemMb) / 1024))} GB free`
+              : "—"
+          }
           tone={runtime?.host && runtime.host.memUsedPct > 85 ? "warn" : "good"}
           sub={
             runtime?.host
-              ? `${runtime.host.cpuCount} vCPU · ${Math.round(runtime.host.usedMemMb / 1024)}/${Math.round(runtime.host.totalMemMb / 1024)} GB`
+              ? `${Math.round(runtime.host.usedMemMb / 1024)} GB used of ${Math.round(runtime.host.totalMemMb / 1024)} GB (${runtime.host.memUsedPct}%)`
               : "Checking"
           }
         />
         <NocStat
-          label="Host Storage"
-          value={runtime?.host?.diskUsedPct != null ? `${runtime.host.diskUsedPct}%` : "—"}
+          label="Storage Free"
+          value={
+            runtime?.host?.diskTotalGb != null && runtime?.host?.diskUsedGb != null
+              ? `${Math.max(0, runtime.host.diskTotalGb - runtime.host.diskUsedGb)} GB free`
+              : "—"
+          }
           tone={runtime?.host?.diskUsedPct != null && runtime.host.diskUsedPct > 85 ? "warn" : "good"}
           sub={
             runtime?.host?.diskTotalGb != null
-              ? `${runtime.host.diskUsedGb}/${runtime.host.diskTotalGb} GB used`
+              ? `${runtime.host.diskUsedGb} GB used of ${runtime.host.diskTotalGb} GB (${runtime.host.diskUsedPct}%)`
               : "Checking"
           }
         />
