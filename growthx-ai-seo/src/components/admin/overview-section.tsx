@@ -268,8 +268,8 @@ export function OverviewSection({
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart
                 data={[
-                  { name: "Crawls OK", count: systemHealth?.crawls?.completed24h ?? 0, trend: systemHealth?.crawls?.completed24h ?? 0 },
-                  { name: "Crawls Failed", count: systemHealth?.crawls?.failed24h ?? 0, trend: systemHealth?.crawls?.failed24h ?? 0 },
+                  { name: "Crawl Jobs", count: runtime?.database?.tableCounts?.crawlJobs ?? 0, trend: runtime?.database?.tableCounts?.crawlJobs ?? 0 },
+                  { name: "Crawled Pages", count: runtime?.database?.tableCounts?.pages ?? 0, trend: runtime?.database?.tableCounts?.pages ?? 0 },
                   { name: "AI Calls (24h)", count: systemHealth?.aiRouter?.calls24h ?? 0, trend: systemHealth?.aiRouter?.calls24h ?? 0 },
                   { name: "DB Conns", count: runtime?.database?.activeConnections ?? 0, trend: runtime?.database?.activeConnections ?? 0 },
                 ]}
@@ -791,61 +791,6 @@ function SubsysTile({
             </span>
           </div>
         ))}
-      </div>
-
-      {/* Real-Time Resource Trend (AreaChart) + Crawl & AI Activity (ComposedChart) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-brand-200 bg-surface-1 p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-brand-950">Real-Time Server Trend</h3>
-              <p className="text-xs text-brand-500">Rolling RAM %, CPU %, and Node Heap % across live syncs</p>
-            </div>
-            <span className="font-mono text-[11px] text-brand-500">{telemetryHistory.length} samples</span>
-          </div>
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={telemetryHistory} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-brand-200)" vertical={false} />
-                <XAxis dataKey="time" tick={{ fontSize: 10, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
-                <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 10, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
-                <Tooltip />
-                <Area type="monotone" dataKey="ramPct" name="RAM %" stroke="var(--color-brand-900)" fill="var(--color-brand-200)" fillOpacity={0.5} strokeWidth={2} />
-                <Area type="monotone" dataKey="cpuPct" name="CPU %" stroke="var(--color-success-600)" fill="var(--color-success-100)" fillOpacity={0.4} strokeWidth={2} />
-                <Area type="monotone" dataKey="heapPct" name="Heap %" stroke="var(--color-warning-500)" fill="var(--color-warning-100)" fillOpacity={0.3} strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-brand-200 bg-surface-1 p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-brand-950">24h Crawl &amp; AI Activity</h3>
-              <p className="text-xs text-brand-500">Completed vs. failed crawls alongside AI router calls</p>
-            </div>
-          </div>
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={[
-                  { name: "Crawls OK", count: systemHealth?.crawls?.completed24h ?? 0, trend: systemHealth?.crawls?.completed24h ?? 0 },
-                  { name: "Crawls Failed", count: systemHealth?.crawls?.failed24h ?? 0, trend: systemHealth?.crawls?.failed24h ?? 0 },
-                  { name: "AI Calls (24h)", count: systemHealth?.aiRouter?.calls24h ?? 0, trend: systemHealth?.aiRouter?.calls24h ?? 0 },
-                  { name: "DB Conns", count: runtime?.database?.activeConnections ?? 0, trend: runtime?.database?.activeConnections ?? 0 },
-                ]}
-                margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-brand-200)" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 10, fill: "var(--color-brand-600)" }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
-                <Tooltip />
-                <Bar dataKey="count" name="Count" fill="var(--color-brand-900)" radius={[6, 6, 0, 0]} />
-                <Line type="monotone" dataKey="trend" name="Trend" stroke="var(--color-success-600)" strokeWidth={2} dot={{ r: 3 }} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
       </div>
     </div>
   );
