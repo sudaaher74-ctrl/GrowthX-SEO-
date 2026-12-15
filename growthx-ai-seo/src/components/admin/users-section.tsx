@@ -540,25 +540,45 @@ export function UsersSection({
               type="button"
               disabled={filtered.length === 0}
               onClick={() => {
-                const headers = ["Email", "Name", "Plan", "Tokens Used", "Tokens Left", "Pages Crawled", "AI Calls", "Cost USD", "Cost INR"];
+                const headers = [
+                  "Email",
+                  "Name",
+                  "Plan",
+                  "Profitability",
+                  "Tokens Used",
+                  "Tokens Left",
+                  "Pages Crawled",
+                  "AI Calls",
+                  "AI Router (INR)",
+                  "AI Visibility (INR)",
+                  "Crawler Compute (INR)",
+                  "External APIs (INR)",
+                  "Total Cost (INR)",
+                ];
                 const escape = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
                 const csvRows = [
                   headers.join(","),
-                  ...filtered.map((u) =>
-                    [
+                  ...filtered.map((u) => {
+                    const fx = u.cost.totalUsd > 0 ? u.cost.totalInr / u.cost.totalUsd : 85;
+                    const toInr = (usd: number | undefined) => Number(((usd ?? 0) * fx).toFixed(2));
+                    return [
                       u.email,
                       u.name ?? "",
                       u.subscriptionTier ?? "",
+                      u.profitabilityStatus ?? "",
                       u.tokens?.spent ?? 0,
                       u.tokens?.available ?? 0,
                       u.crawls?.pagesCrawled ?? 0,
                       u.ai?.calls ?? 0,
-                      u.cost?.totalUsd ?? 0,
+                      toInr(u.cost?.aiRouterUsd),
+                      toInr(u.cost?.aiVisibilityUsd),
+                      toInr(u.cost?.crawlerComputeUsd),
+                      toInr((u.cost?.geoGridUsd ?? 0) + (u.cost?.externalApisUsd ?? 0)),
                       u.cost?.totalInr ?? 0,
                     ]
                       .map(escape)
-                      .join(","),
-                  ),
+                      .join(",");
+                  }),
                 ].join("\n");
                 const blob = new Blob([csvRows], { type: "text/csv;charset=utf-8;" });
                 const url = URL.createObjectURL(blob);
