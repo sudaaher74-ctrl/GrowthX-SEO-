@@ -13,6 +13,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/features/competitor-intelligence`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/features/ai-visibility`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/features/fix-engine`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/seo-software-navi-mumbai`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/seo-software-mumbai`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/legal/privacy`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/legal/terms`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/legal/security`, lastModified, changeFrequency: "yearly", priority: 0.2 },
