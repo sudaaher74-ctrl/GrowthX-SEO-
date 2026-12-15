@@ -536,13 +536,49 @@ export function UsersSection({
               <option value="newest">Sort: Newest Signups</option>
             </select>
             <AdminSearchInput value={search} onChange={setSearch} placeholder="Search email, name, workspace…" />
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() => {
+                const headers = ["Email", "Name", "Plan", "Tokens Used", "Tokens Left", "Pages Crawled", "AI Calls", "Cost USD", "Cost INR"];
+                const escape = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+                const csvRows = [
+                  headers.join(","),
+                  ...filtered.map((u) =>
+                    [
+                      u.email,
+                      u.name ?? "",
+                      u.subscriptionTier ?? "",
+                      u.tokens?.spent ?? 0,
+                      u.tokens?.available ?? 0,
+                      u.crawls?.pagesCrawled ?? 0,
+                      u.ai?.calls ?? 0,
+                      u.cost?.totalUsd ?? 0,
+                      u.cost?.totalInr ?? 0,
+                    ]
+                      .map(escape)
+                      .join(","),
+                  ),
+                ].join("\n");
+                const blob = new Blob([csvRows], { type: "text/csv;charset=utf-8;" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `reigel-admin-users-${new Date().toISOString().slice(0, 10)}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="h-8 rounded-md border border-brand-200 bg-surface-2 px-2.5 text-[11.5px] font-medium text-brand-700 hover:bg-surface-3 disabled:opacity-50"
+            >
+              Export CSV
+            </button>
           </>
         }
       >
         {loading && rows.length === 0 ? (
           <AdminSkeletonRows rows={6} cols={7} />
         ) : (
-          <AdminTableWrap label="User cost and status ledger" minWidth={1120}>
+          <AdminTableWrap label="User cost and status ledger" minWidth={860}>
             <AdminThead>
               <tr>
                 <Th>User &amp; Status</Th>

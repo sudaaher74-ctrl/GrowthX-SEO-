@@ -121,8 +121,21 @@ export function OverviewSection({
       ]
     : [];
 
+  const alerts: string[] = [];
+  if (systemHealth && systemHealth.database.status !== "CONNECTED") {
+    alerts.push(`Database status: ${systemHealth.database.status}`);
+  }
+  if (systemHealth && systemHealth.redis.status !== "CONNECTED") {
+    alerts.push(`Redis status: ${systemHealth.redis.status}`);
+  }
+
   return (
     <div className="space-y-4">
+      {alerts.length > 0 && (
+        <div className="rounded-xl border border-danger-300 bg-danger-50 px-4 py-3 text-xs font-medium text-danger-800">
+          Operational Alert: {alerts.join(" · ")}
+        </div>
+      )}
       {/* High-density 6-tile Executive Telemetry Bar */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <NocStat
