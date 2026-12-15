@@ -145,21 +145,21 @@ export function OverviewSection({
             pct: runtime?.host?.memUsedPct ?? 0,
             usedLabel: runtime?.host ? `${Math.round(runtime.host.usedMemMb / 1024)} GB used` : "—",
             freeLabel: runtime?.host ? `${Math.max(0, Math.round((runtime.host.totalMemMb - runtime.host.usedMemMb) / 1024))} GB free` : "—",
-            color: (runtime?.host?.memUsedPct ?? 0) > 85 ? "#dc2626" : "#111827",
+            color: (runtime?.host?.memUsedPct ?? 0) > 85 ? "var(--color-danger-600)" : "var(--color-brand-900)",
           },
           {
             title: "Storage (Disk)",
             pct: runtime?.host?.diskUsedPct ?? 0,
             usedLabel: runtime?.host?.diskUsedGb != null ? `${runtime.host.diskUsedGb} GB used` : "—",
             freeLabel: runtime?.host?.diskTotalGb != null && runtime?.host?.diskUsedGb != null ? `${Math.max(0, runtime.host.diskTotalGb - runtime.host.diskUsedGb)} GB free` : "—",
-            color: (runtime?.host?.diskUsedPct ?? 0) > 85 ? "#dc2626" : "#111827",
+            color: (runtime?.host?.diskUsedPct ?? 0) > 85 ? "var(--color-danger-600)" : "var(--color-brand-900)",
           },
           {
             title: "Server Health (CPU)",
             pct: runtime?.host ? Math.min(100, Math.round((runtime.host.loadAvg1m / Math.max(1, runtime.host.cpuCount)) * 100)) : 0,
             usedLabel: runtime?.host ? `Load ${runtime.host.loadAvg1m}` : "—",
             freeLabel: runtime?.host ? `${runtime.host.cpuCount} CPUs` : "—",
-            color: runtime?.host && runtime.host.loadAvg1m > runtime.host.cpuCount ? "#dc2626" : "#16a34a",
+            color: runtime?.host && runtime.host.loadAvg1m > runtime.host.cpuCount ? "var(--color-danger-600)" : "var(--color-success-600)",
           },
         ].map((g) => (
           <div key={g.title} className="rounded-xl border border-brand-200 bg-surface-1 p-4">
