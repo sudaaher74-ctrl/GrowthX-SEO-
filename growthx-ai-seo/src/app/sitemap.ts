@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/site";
+import { BLOG_POSTS } from "@/lib/blog-posts";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
@@ -20,6 +21,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/seo-software-delhi-ncr`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/compare/semrush-alternative-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/compare/ahrefs-alternative-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/industries/d2c-brands-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/industries/local-businesses-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/industries/seo-agencies-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/blog`, lastModified, changeFrequency: "weekly", priority: 0.8 },
+    ...BLOG_POSTS.map((post) => ({
+      url: `${SITE_URL}/blog/${post.slug}`,
+      lastModified,
+      changeFrequency: "monthly" as const,
+      priority: 0.7,
+    })),
     { url: `${SITE_URL}/legal/privacy`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/legal/terms`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/legal/security`, lastModified, changeFrequency: "yearly", priority: 0.2 },
