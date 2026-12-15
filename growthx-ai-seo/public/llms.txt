@@ -4,6 +4,7 @@
 
 ## Core Platform
 - Home: https://reigel.in/
+- How Reigel Works (Global & India Closed-Loop Workflow): https://reigel.in/how-reigel-works
 - Pricing: https://reigel.in/pricing
 - Business Growth Software in India: https://reigel.in/business-growth-software-india
 

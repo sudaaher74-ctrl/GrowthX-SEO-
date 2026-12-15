@@ -6,6 +6,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
   return [
     { url: `${SITE_URL}/`, lastModified, changeFrequency: "weekly", priority: 1 },
+    { url: `${SITE_URL}/how-reigel-works`, lastModified, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/pricing`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/business-growth-software-india`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/features/website-audit`, lastModified, changeFrequency: "monthly", priority: 0.8 },
