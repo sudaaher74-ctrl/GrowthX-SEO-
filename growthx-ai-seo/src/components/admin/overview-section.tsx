@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -136,6 +137,39 @@ export function OverviewSection({
           Operational Alert: {alerts.join(" · ")}
         </div>
       )}
+      {/* Live Activity & Crawl Pulse Chart */}
+      <div className="rounded-xl border border-brand-200 bg-surface-1 p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-brand-950">Live Activity &amp; Crawl Pulse</h3>
+            <p className="text-xs text-brand-500">Real-time snapshot of active crawls, queue depth, AI calls, and DB connections</p>
+          </div>
+          <span className="rounded-full bg-success-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-success-700">
+            Live
+          </span>
+        </div>
+        <div className="h-44 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={[
+                { name: "Active Crawls", count: systemHealth?.queues?.active ?? 0 },
+                { name: "Queued Jobs", count: systemHealth?.queues?.waiting ?? 0 },
+                { name: "AI Calls (24h)", count: systemHealth?.aiRouter?.calls24h ?? 0 },
+                { name: "DB Conns", count: runtime?.database?.activeConnections ?? 0 },
+                { name: "Redis Clients", count: runtime?.redis?.connectedClients ?? 0 },
+              ]}
+              margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-brand-200)" vertical={false} />
+              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--color-brand-600)" }} axisLine={false} tickLine={false} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
+              <Tooltip />
+              <Bar dataKey="count" fill="var(--color-brand-900)" radius={[6, 6, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
       {/* High-density 6-tile Executive Telemetry Bar */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <NocStat
