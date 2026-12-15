@@ -399,7 +399,38 @@ export class AdminService {
       { key: 'WORKER_MODE', value: process.env.WORKER_MODE || 'enabled' },
     ];
 
+    const os = await import('os');
+    const fs = await import('fs');
+    const totalMemMb = Math.round(os.totalmem() / 1024 / 1024);
+    const freeMemMb = Math.round(os.freemem() / 1024 / 1024);
+    const usedMemMb = Math.max(0, totalMemMb - freeMemMb);
+    let diskTotalGb: number | null = null;
+    let diskUsedGb: number | null = null;
+    let diskUsedPct: number | null = null;
+    try {
+      const stat = fs.statfsSync('/');
+      const total = stat.blocks * stat.bsize;
+      const free = stat.bavail * stat.bsize;
+      if (total > 0) {
+        diskTotalGb = Math.round(total / 1024 / 1024 / 1024);
+        diskUsedGb = Math.round((total - free) / 1024 / 1024 / 1024);
+        diskUsedPct = Math.round(((total - free) / total) * 100);
+      }
+    } catch {
+      // statfsSync unavailable
+    }
+
     return {
+      host: {
+        cpuCount: os.cpus().length,
+        loadAvg1m: Number(os.loadavg()[0].toFixed(2)),
+        totalMemMb,
+        usedMemMb,
+        memUsedPct: totalMemMb > 0 ? Math.round((usedMemMb / totalMemMb) * 100) : 0,
+        diskTotalGb,
+        diskUsedGb,
+        diskUsedPct,
+      },
       process: {
         nodeVersion: process.version,
         platform: `${process.platform}/${process.arch}`,

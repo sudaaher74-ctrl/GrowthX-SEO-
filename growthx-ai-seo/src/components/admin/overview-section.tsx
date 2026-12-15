@@ -139,6 +139,26 @@ export function OverviewSection({
       {/* High-density 6-tile Executive Telemetry Bar */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <NocStat
+          label="Host Load & RAM"
+          value={runtime?.host ? `${runtime.host.loadAvg1m} · ${runtime.host.memUsedPct}%` : "—"}
+          tone={runtime?.host && runtime.host.memUsedPct > 85 ? "warn" : "good"}
+          sub={
+            runtime?.host
+              ? `${runtime.host.cpuCount} vCPU · ${Math.round(runtime.host.usedMemMb / 1024)}/${Math.round(runtime.host.totalMemMb / 1024)} GB`
+              : "Checking"
+          }
+        />
+        <NocStat
+          label="Host Storage"
+          value={runtime?.host?.diskUsedPct != null ? `${runtime.host.diskUsedPct}%` : "—"}
+          tone={runtime?.host?.diskUsedPct != null && runtime.host.diskUsedPct > 85 ? "warn" : "good"}
+          sub={
+            runtime?.host?.diskTotalGb != null
+              ? `${runtime.host.diskUsedGb}/${runtime.host.diskTotalGb} GB used`
+              : "Checking"
+          }
+        />
+        <NocStat
           label="Postgres Latency"
           value={systemHealth ? `${systemHealth.database.latencyMs}ms` : "—"}
           tone={systemHealth?.database.status === "CONNECTED" ? "good" : "bad"}

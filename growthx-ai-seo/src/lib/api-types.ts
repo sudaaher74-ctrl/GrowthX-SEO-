@@ -2698,6 +2698,16 @@ export interface AdminCrawlRun {
 }
 
 export interface AdminSystemRuntime {
+  host?: {
+    cpuCount: number;
+    loadAvg1m: number;
+    totalMemMb: number;
+    usedMemMb: number;
+    memUsedPct: number;
+    diskTotalGb: number | null;
+    diskUsedGb: number | null;
+    diskUsedPct: number | null;
+  };
   process: {
     nodeVersion: string;
     platform: string;
