@@ -120,6 +120,25 @@ export default function BusinessGrowthSoftwareIndiaPage() {
             ))}
           </ul>
         </section>
+
+        <section className="mt-12 rounded-2xl border border-brand-200/80 bg-surface-1 p-8">
+          <h2 className="text-2xl font-bold text-brand-950">
+            Businesses Growing Visibility with Reigel
+          </h2>
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            {[
+              { name: "Brand Kettle", scope: "Pan-India · Interior Design" },
+              { name: "OS Interior", scope: "Pan-India · Interior & Turnkey" },
+              { name: "AIVA Enterprises", scope: "Global · Food Business" },
+              { name: "Drona Archery Academy", scope: "Navi Mumbai · Sports Academy" },
+            ].map((b) => (
+              <div key={b.name} className="rounded-xl border border-brand-200/70 bg-surface-0 p-4">
+                <div className="text-sm font-semibold text-brand-950">{b.name}</div>
+                <div className="mt-1 text-xs text-brand-600">{b.scope}</div>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
 
       <LandingFooter />

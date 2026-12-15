@@ -171,6 +171,11 @@ const RULES = [
         reason: 'Regional marketing landing page targeting Mumbai businesses, not fabricated client/demo data.',
       },
       {
+        file: 'app/(marketing)/business-growth-software-india/page.tsx',
+        line: 'Drona Archery Academy',
+        reason: 'Customer showcase on marketing landing page, with no fabricated figures or quotes.',
+      },
+      {
         file: 'app/login/page.tsx',
         line: '"Milquu Fresh"',
         reason: 'A customer name in the "trusted by" list, with no figures or quotes attached.',
