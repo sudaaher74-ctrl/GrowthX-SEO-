@@ -163,6 +163,14 @@ const RULES = [
         reason: 'Official registered company contact address in the footer.',
       },
       {
+        file: 'app/(marketing)/seo-software-navi-mumbai/page.tsx',
+        reason: 'Regional marketing landing page targeting Navi Mumbai businesses, not fabricated client/demo data.',
+      },
+      {
+        file: 'app/(marketing)/seo-software-mumbai/page.tsx',
+        reason: 'Regional marketing landing page targeting Mumbai businesses, not fabricated client/demo data.',
+      },
+      {
         file: 'app/login/page.tsx',
         line: '"Milquu Fresh"',
         reason: 'A customer name in the "trusted by" list, with no figures or quotes attached.',
