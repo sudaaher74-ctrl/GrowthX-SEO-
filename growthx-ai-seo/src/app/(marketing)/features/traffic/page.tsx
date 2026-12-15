@@ -29,13 +29,13 @@ const HIGHLIGHTS = [
   },
   {
     icon: Globe,
-    title: "City & Region Demand Across India",
-    desc: "Understand where your visitors actually come from using GA4 city/region data alongside Search Console query demand.",
+    title: "Target-Area Traffic Gap Planning",
+    desc: "Compare where your traffic comes from against your target business cities and neighborhoods. If a target area has no traffic yet, Reigel builds a step-by-step organic plan to capture it.",
   },
   {
     icon: Shield,
-    title: "Honest Conversion & Tracking States",
-    desc: "If GA4 key-event tracking is not configured yet, Reigel clearly labels conversion outcomes as unmeasured instead of falsely reporting zero sales.",
+    title: "Organic Growth That Lasts vs. Paid Ads",
+    desc: "With Meta or Google Ads, traffic stops the moment you stop paying. Reigel helps you build compounding organic traffic in your target areas on a minimum budget.",
   },
   {
     icon: FileText,
