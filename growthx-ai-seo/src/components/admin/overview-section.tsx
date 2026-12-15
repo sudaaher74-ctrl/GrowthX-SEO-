@@ -15,6 +15,7 @@ import {
   ComposedChart,
   Bar,
   Line,
+  Legend,
 } from "recharts";
 import {
   AlertCircle,
@@ -238,7 +239,7 @@ export function OverviewSection({
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold text-brand-950">Real-Time Server Trend</h3>
-              <p className="text-xs text-brand-500">Rolling RAM %, CPU %, and Node Heap % across live syncs</p>
+              <p className="text-xs text-brand-500">Live Server RAM % and CPU % over the last 24 syncs</p>
             </div>
             <span className="font-mono text-[11px] text-brand-500">{telemetryHistory.length} samples</span>
           </div>
@@ -249,9 +250,9 @@ export function OverviewSection({
                 <XAxis dataKey="time" tick={{ fontSize: 10, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
                 <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 10, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
                 <Tooltip />
-                <Area type="monotone" dataKey="ramPct" name="RAM %" stroke="var(--color-brand-900)" fill="var(--color-brand-200)" fillOpacity={0.5} strokeWidth={2} />
-                <Area type="monotone" dataKey="cpuPct" name="CPU %" stroke="var(--color-success-600)" fill="var(--color-success-100)" fillOpacity={0.4} strokeWidth={2} />
-                <Area type="monotone" dataKey="heapPct" name="Heap %" stroke="var(--color-warning-500)" fill="var(--color-warning-100)" fillOpacity={0.3} strokeWidth={2} />
+                <Legend wrapperStyle={{ fontSize: "11px" }} />
+                <Area type="monotone" dataKey="ramPct" name="RAM %" stroke="var(--color-brand-900)" fill="var(--color-brand-200)" fillOpacity={0.45} strokeWidth={2} />
+                <Area type="monotone" dataKey="cpuPct" name="CPU %" stroke="var(--color-success-600)" fill="var(--color-success-100)" fillOpacity={0.35} strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
