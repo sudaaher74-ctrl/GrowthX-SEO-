@@ -55,7 +55,7 @@ export function AivaPanel() {
                 type="button"
                 onClick={toggleOpen}
                 className="group relative flex h-12 w-12 items-center justify-center rounded-full bg-surface-1 shadow-xl ring-1 ring-brand-950/10 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-900 focus-visible:ring-offset-2 cursor-pointer"
-                aria-label="Open Nexa Voice Assistant"
+                aria-label="Open Reigel Voice Assistant"
               >
                 <div className="absolute inset-0 -m-1 rounded-full aiva-border-segment opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                 <div className="relative flex h-full w-full items-center justify-center rounded-full bg-surface-1">
@@ -348,7 +348,7 @@ export function AivaPanel() {
                       exit={{ opacity: 0, y: -10 }}
                       className="line-clamp-2 text-[15px] font-medium leading-snug text-brand-50"
                     >
-                      {state === "idle" ? 'Say "Hey Nexa" or tap to speak'
+                      {state === "idle" ? 'Say "Hey Reigel" or tap to speak'
                         : state === "listening" ? (transcript || "Listening...")
                         : state === "confirming" ? 'Say "Yes" to confirm or "No" to cancel'
                         : progressMessage ? (

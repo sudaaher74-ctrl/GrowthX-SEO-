@@ -160,7 +160,7 @@ test("voice recognition starts only after the user taps the voice control", asyn
   await page.waitForTimeout(500);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __speechStarts: number }).__speechStarts)).toBe(0);
 
-  await page.getByRole("button", { name: "Open Nexa Voice Assistant" }).click();
+  await page.getByRole("button", { name: "Open Reigel Voice Assistant" }).click();
   await page.getByRole("button", { name: "Start voice input" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __speechStarts: number }).__speechStarts)).toBe(1);
 });

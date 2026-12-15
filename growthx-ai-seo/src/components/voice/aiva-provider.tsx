@@ -189,10 +189,10 @@ export function AivaProvider({ children }: { children: ReactNode }) {
           const lower = currentTranscript.toLowerCase();
 
           if (stateRef.current === 'idle') {
-            if (lower.includes('hey nexa') || lower.includes('hi nexa')) {
+            if (lower.includes('hey reigel') || lower.includes('hi reigel')) {
               playWakeSound();
               setIsOpenRef.current(true);
-              setTranscript(currentTranscript.replace(/hey nexa|hi nexa/gi, '').trim());
+              setTranscript(currentTranscript.replace(/hey reigel|hi reigel/gi, '').trim());
               setState('listening');
               setAssistantMessage('Listening...');
               if (synthRef.current) synthRef.current.cancel();
@@ -204,11 +204,11 @@ export function AivaProvider({ children }: { children: ReactNode }) {
               cancelActionRef.current();
             }
           } else if (stateRef.current === 'speaking') {
-            if (lower.includes('hey nexa') || lower.includes('hi nexa') || lower.includes('nexa stop')) {
+            if (lower.includes('hey reigel') || lower.includes('hi reigel') || lower.includes('reigel stop')) {
               if (synthRef.current) synthRef.current.cancel();
               playWakeSound();
               setIsOpenRef.current(true);
-              setTranscript(currentTranscript.replace(/hey nexa|hi nexa|nexa stop/gi, '').trim());
+              setTranscript(currentTranscript.replace(/hey reigel|hi reigel|reigel stop/gi, '').trim());
               setState('listening');
               setAssistantMessage('Listening...');
             }
