@@ -47,8 +47,23 @@ const STEPS = [
 ];
 
 export default function HowReigelWorksPage() {
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Reigel",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    url: `${SITE_URL}/how-reigel-works`,
+    description:
+      "Closed-loop SEO, technical website audit, Search Console & GA4 intelligence, and AI visibility platform.",
+  };
+
   return (
     <div className="min-h-screen bg-surface-0 text-brand-950">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <LandingHeader />
 
       <main className="mx-auto max-w-5xl px-6 py-20">

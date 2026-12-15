@@ -52,8 +52,24 @@ const REASONS = [
 ];
 
 export default function BusinessGrowthSoftwareIndiaPage() {
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Reigel",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    url: `${SITE_URL}/business-growth-software-india`,
+    areaServed: "IN",
+    description:
+      "Evidence-backed business growth, technical SEO, and AI visibility platform built for Indian businesses, D2C brands, and agencies.",
+  };
+
   return (
     <div className="min-h-screen bg-surface-0 text-brand-950">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <LandingHeader />
 
       <main className="mx-auto max-w-5xl px-6 py-20">
