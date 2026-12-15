@@ -152,7 +152,7 @@ export function OverviewSection({
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={[
-                { name: "Active Jobs", count: systemHealth?.worker?.activeJobs ?? 0 },
+                { name: "Active Jobs", count: systemHealth?.workers?.activeJobs ?? 0 },
                 { name: "Redis Ops/s", count: runtime?.redis?.opsPerSec ?? 0 },
                 { name: "AI Calls (24h)", count: systemHealth?.aiRouter?.calls24h ?? 0 },
                 { name: "DB Conns", count: runtime?.database?.activeConnections ?? 0 },
