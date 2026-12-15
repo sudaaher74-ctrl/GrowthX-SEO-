@@ -137,34 +137,49 @@ export function OverviewSection({
           Operational Alert: {alerts.join(" · ")}
         </div>
       )}
-      {/* Live Activity & Crawl Pulse Chart */}
+      {/* Live Capacity & Resource Utilization Chart */}
       <div className="rounded-xl border border-brand-200 bg-surface-1 p-4">
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-brand-950">Live Activity &amp; Crawl Pulse</h3>
-            <p className="text-xs text-brand-500">Real-time snapshot of active crawls, queue depth, AI calls, and DB connections</p>
+            <h3 className="text-sm font-semibold text-brand-950">Live Capacity &amp; Resource Utilization (%)</h3>
+            <p className="text-xs text-brand-500">Side-by-side % occupied for Crawl Concurrency, Server RAM, Disk Storage, and DB Connections</p>
           </div>
           <span className="rounded-full bg-success-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-success-700">
             Live
           </span>
         </div>
-        <div className="h-44 w-full">
+        <div className="h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={[
-                { name: "Crawl Jobs", count: runtime?.database?.tableCounts?.crawlJobs ?? 0 },
-                { name: "Redis Ops/s", count: runtime?.redis?.opsPerSec ?? 0 },
-                { name: "AI Calls (24h)", count: systemHealth?.aiRouter?.calls24h ?? 0 },
-                { name: "DB Conns", count: runtime?.database?.activeConnections ?? 0 },
-                { name: "Redis Clients", count: runtime?.redis?.connectedClients ?? 0 },
+                {
+                  name: "Server RAM",
+                  usedPct: runtime?.host?.memUsedPct ?? 0,
+                  detail: runtime?.host ? `${Math.round(runtime.host.usedMemMb / 1024)}/${Math.round(runtime.host.totalMemMb / 1024)} GB` : "—",
+                },
+                {
+                  name: "Disk Storage",
+                  usedPct: runtime?.host?.diskUsedPct ?? 0,
+                  detail: runtime?.host?.diskTotalGb != null ? `${runtime.host.diskUsedGb}/${runtime.host.diskTotalGb} GB` : "—",
+                },
+                {
+                  name: "DB Conns",
+                  usedPct: Math.min(100, Math.round(((runtime?.database?.activeConnections ?? 0) / 100) * 100)),
+                  detail: `${runtime?.database?.activeConnections ?? 0}/100 conns`,
+                },
+                {
+                  name: "CPU Load",
+                  usedPct: runtime?.host ? Math.min(100, Math.round((runtime.host.loadAvg1m / Math.max(1, runtime.host.cpuCount)) * 100)) : 0,
+                  detail: runtime?.host ? `${runtime.host.loadAvg1m} / ${runtime.host.cpuCount} CPUs` : "—",
+                },
               ]}
               margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
             >
               <CartesianGrid strokeDasharray="3 3" stroke="var(--color-brand-200)" vertical={false} />
               <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--color-brand-600)" }} axisLine={false} tickLine={false} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
-              <Tooltip />
-              <Bar dataKey="count" fill="var(--color-brand-900)" radius={[6, 6, 0, 0]} />
+              <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
+              <Tooltip formatter={(val: unknown, _name: unknown, item: { payload?: { detail?: string } }) => [`${val}% (${item?.payload?.detail ?? ""})`, "Occupied"]} />
+              <Bar dataKey="usedPct" fill="var(--color-brand-900)" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
