@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
+import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from "recharts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -137,52 +137,64 @@ export function OverviewSection({
           Operational Alert: {alerts.join(" · ")}
         </div>
       )}
-      {/* Live Capacity & Resource Utilization Chart */}
-      <div className="rounded-xl border border-brand-200 bg-surface-1 p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-brand-950">Live Capacity &amp; Resource Utilization (%)</h3>
-            <p className="text-xs text-brand-500">Side-by-side % occupied for Crawl Concurrency, Server RAM, Disk Storage, and DB Connections</p>
+      {/* 3 Separate Resource Gauges: Memory, Storage, Server Health */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {[
+          {
+            title: "Memory (RAM)",
+            pct: runtime?.host?.memUsedPct ?? 0,
+            usedLabel: runtime?.host ? `${Math.round(runtime.host.usedMemMb / 1024)} GB used` : "—",
+            freeLabel: runtime?.host ? `${Math.max(0, Math.round((runtime.host.totalMemMb - runtime.host.usedMemMb) / 1024))} GB free` : "—",
+            color: (runtime?.host?.memUsedPct ?? 0) > 85 ? "#dc2626" : "#111827",
+          },
+          {
+            title: "Storage (Disk)",
+            pct: runtime?.host?.diskUsedPct ?? 0,
+            usedLabel: runtime?.host?.diskUsedGb != null ? `${runtime.host.diskUsedGb} GB used` : "—",
+            freeLabel: runtime?.host?.diskTotalGb != null && runtime?.host?.diskUsedGb != null ? `${Math.max(0, runtime.host.diskTotalGb - runtime.host.diskUsedGb)} GB free` : "—",
+            color: (runtime?.host?.diskUsedPct ?? 0) > 85 ? "#dc2626" : "#111827",
+          },
+          {
+            title: "Server Health (CPU)",
+            pct: runtime?.host ? Math.min(100, Math.round((runtime.host.loadAvg1m / Math.max(1, runtime.host.cpuCount)) * 100)) : 0,
+            usedLabel: runtime?.host ? `Load ${runtime.host.loadAvg1m}` : "—",
+            freeLabel: runtime?.host ? `${runtime.host.cpuCount} CPUs` : "—",
+            color: runtime?.host && runtime.host.loadAvg1m > runtime.host.cpuCount ? "#dc2626" : "#16a34a",
+          },
+        ].map((g) => (
+          <div key={g.title} className="rounded-xl border border-brand-200 bg-surface-1 p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-brand-950">{g.title}</h3>
+              <span className="font-mono text-xs font-semibold text-brand-700">{g.pct}%</span>
+            </div>
+            <div className="mt-2 h-36 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={[
+                      { name: "Used", value: g.pct },
+                      { name: "Free", value: Math.max(0, 100 - g.pct) },
+                    ]}
+                    dataKey="value"
+                    innerRadius={38}
+                    outerRadius={54}
+                    startAngle={90}
+                    endAngle={-270}
+                    stroke="none"
+                  >
+                    <Cell fill={g.color} />
+                    <Cell fill="var(--color-brand-200)" />
+                  </Pie>
+                  <Tooltip formatter={(val: unknown, name: unknown) => [`${val}%`, String(name)]} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="mt-1 flex items-center justify-between text-xs text-brand-600">
+              <span>{g.usedLabel}</span>
+              <span className="font-medium text-brand-900">{g.freeLabel}</span>
+            </div>
           </div>
-          <span className="rounded-full bg-success-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-success-700">
-            Live
-          </span>
-        </div>
-        <div className="h-48 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={[
-                {
-                  name: "Server RAM",
-                  usedPct: runtime?.host?.memUsedPct ?? 0,
-                  detail: runtime?.host ? `${Math.round(runtime.host.usedMemMb / 1024)}/${Math.round(runtime.host.totalMemMb / 1024)} GB` : "—",
-                },
-                {
-                  name: "Disk Storage",
-                  usedPct: runtime?.host?.diskUsedPct ?? 0,
-                  detail: runtime?.host?.diskTotalGb != null ? `${runtime.host.diskUsedGb}/${runtime.host.diskTotalGb} GB` : "—",
-                },
-                {
-                  name: "DB Conns",
-                  usedPct: Math.min(100, Math.round(((runtime?.database?.activeConnections ?? 0) / 100) * 100)),
-                  detail: `${runtime?.database?.activeConnections ?? 0}/100 conns`,
-                },
-                {
-                  name: "CPU Load",
-                  usedPct: runtime?.host ? Math.min(100, Math.round((runtime.host.loadAvg1m / Math.max(1, runtime.host.cpuCount)) * 100)) : 0,
-                  detail: runtime?.host ? `${runtime.host.loadAvg1m} / ${runtime.host.cpuCount} CPUs` : "—",
-                },
-              ]}
-              margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-brand-200)" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--color-brand-600)" }} axisLine={false} tickLine={false} />
-              <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: "var(--color-brand-500)" }} axisLine={false} tickLine={false} />
-              <Tooltip formatter={(val: unknown, _name: unknown, item: { payload?: { detail?: string } }) => [`${val}% (${item?.payload?.detail ?? ""})`, "Occupied"]} />
-              <Bar dataKey="usedPct" fill="var(--color-brand-900)" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        ))}
       </div>
 
       {/* High-density 6-tile Executive Telemetry Bar */}
