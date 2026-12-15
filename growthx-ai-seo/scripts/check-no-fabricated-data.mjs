@@ -172,7 +172,6 @@ const RULES = [
       },
       {
         file: 'app/(marketing)/business-growth-software-india/page.tsx',
-        line: 'Drona Archery Academy',
         reason: 'Customer showcase on marketing landing page, with no fabricated figures or quotes.',
       },
       {
