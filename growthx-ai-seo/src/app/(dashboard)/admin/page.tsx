@@ -72,7 +72,7 @@ function AdminConsole() {
   const [deniedMessage, setDeniedMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [livePolling, setLivePolling] = useState(false);
+  const [livePolling, setLivePolling] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [failedCalls, setFailedCalls] = useState<string[]>([]);
   const [aiWindowDays, setAiWindowDays] = useState(14);
@@ -253,7 +253,7 @@ function AdminConsole() {
       if (document.visibilityState === "visible") {
         void loadSectionData(activeSection, aiWindowDays, costWindow);
       }
-    }, 15_000);
+    }, 2_000);
     return () => clearInterval(interval);
   }, [accessState, livePolling, activeSection, aiWindowDays, costWindow, loadSectionData]);
 
@@ -368,7 +368,7 @@ function AdminConsole() {
             }`}
           >
             <Radio size={12} className={livePolling ? "animate-pulse" : ""} />
-            <span>{livePolling ? "Auto-sync: 15s" : "Auto-sync: Off"}</span>
+            <span>{livePolling ? "Auto-sync: 2s" : "Auto-sync: Off"}</span>
           </button>
 
           <NocButton
