@@ -31,14 +31,16 @@ export interface VoiceTool {
 }
 
 export const VOICE_TOOLS: Record<VoiceToolName, VoiceTool> = {
-  crawlWebsite: { name: 'crawlWebsite', requiresConfirmation: true },
+  // A spoken request to audit/crawl is explicit authorization to start that
+  // background job. Other tools keep their existing confirmation rules.
+  crawlWebsite: { name: 'crawlWebsite', requiresConfirmation: false },
   getCrawlStatus: { name: 'getCrawlStatus', requiresConfirmation: false },
   cancelCrawl: { name: 'cancelCrawl', requiresConfirmation: true },
   addCompetitor: { name: 'addCompetitor', requiresConfirmation: true },
   listCompetitors: { name: 'listCompetitors', requiresConfirmation: false },
   removeCompetitor: { name: 'removeCompetitor', requiresConfirmation: true },
   compareWebsites: { name: 'compareWebsites', requiresConfirmation: false },
-  runSeoAudit: { name: 'runSeoAudit', requiresConfirmation: true },
+  runSeoAudit: { name: 'runSeoAudit', requiresConfirmation: false },
   findContentGaps: { name: 'findContentGaps', requiresConfirmation: false },
   detectOpportunities: { name: 'detectOpportunities', requiresConfirmation: false },
   getTopRecommendations: { name: 'getTopRecommendations', requiresConfirmation: false },

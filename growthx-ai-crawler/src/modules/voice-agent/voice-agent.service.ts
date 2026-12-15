@@ -103,6 +103,17 @@ export function matchNavigation(
   return null;
 }
 
+/** Deterministically recognize explicit own-site audit commands. */
+function matchAuditCommand(text: string): VoiceIntent | null {
+  const normalized = text.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(how|what|when|where|why)\b/.test(normalized)) return null;
+  if (/\b(don't|do not|never|avoid)\b[\w\s-]{0,32}\b(run|start|do|perform|launch|execute)\b/.test(normalized)) return null;
+  const explicitRun = /\b(run|start|do|perform|launch|execute)\b[\w\s-]{0,48}\b(audit|crawl|scan)\b/.test(normalized);
+  const directAudit = /\b(audit|crawl|scan)\s+(my|our|the|this)\s+(website|site)\b/.test(normalized);
+  if (!explicitRun && !directAudit) return null;
+  return { tool: 'runSeoAudit', params: {}, confidence: 1 };
+}
+
 @Injectable()
 export class VoiceAgentService {
   private readonly logger = new Logger(VoiceAgentService.name);
@@ -204,7 +215,9 @@ export class VoiceAgentService {
         // "Open website audit and recrawl the website": the page is opened
         // and the rest is run as its own command, on that page.
         if (nav.rest) {
-          const followUp = await this.classifyIntent(nav.rest, req.projectId, nav.route, historyPrompt);
+          const followUp =
+            matchAuditCommand(nav.rest) ??
+            await this.classifyIntent(nav.rest, req.projectId, nav.route, historyPrompt);
           const isRealAction =
             followUp.tool !== 'navigate' &&
             !(followUp.tool === 'getTopRecommendations' && followUp.confidence < 0.5);
@@ -218,7 +231,9 @@ export class VoiceAgentService {
           }
         }
       } else {
-        const intent = await this.classifyIntent(req.text, req.projectId, req.context?.path, historyPrompt);
+        const intent =
+          matchAuditCommand(req.text) ??
+          await this.classifyIntent(req.text, req.projectId, req.context?.path, historyPrompt);
         result = await this.handleIntent(intent, req.projectId, userId, effectiveOrgId);
       }
     }
