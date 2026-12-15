@@ -1,20 +1,23 @@
 # Reigel
 
-> Reigel audits your website, tracks your rivals and how AI assistants describe you, and prepares the fixes as pull requests or CMS updates you approve. It is built for agencies and business owners in India.
+> Evidence-first Website Audit, Technical SEO, Search Console & GA4 Intelligence, and AI Search Visibility platform built for businesses in India and globally.
 
-## What it does
-- Website Audit: crawls every page the way Google does (JavaScript rendered) and ranks the issues found.
-- Competitor Intelligence: tracks up to 5 rival sites per website and checks their pages daily.
-- AI Visibility: asks ChatGPT, Claude, Gemini, Perplexity and Sarvam the questions buyers ask, and records who is cited. Google AI Overviews and Copilot cannot be measured (no public API) and are reported as not measured.
-- Google Search Console and Analytics 4 reports; Google Business Profile audit, reviews and map-grid rankings.
-- Fix Engine: prepares low-risk fixes and opens a pull request on your GitHub repository or stages updates via WordPress, Shopify, Webflow, and Manual CMS. Each applied fix is re-crawled to confirm it worked.
+## Core Platform
+- Home: https://reigel.in/
+- Pricing: https://reigel.in/pricing
+- Business Growth Software in India: https://reigel.in/business-growth-software-india
 
-## Pricing (per month, INR)
-- Starter: 2,999. One website.
-- Growth: 7,999. Up to 5 websites.
-- Agency: 14,999. Up to 20 websites, client-ready PDF reports.
-Yearly billing is 20% cheaper.
+## Features
+- Website Audit (Static HTML + Selective JS Rendering in INR, Before & After Fix Verification): https://reigel.in/features/website-audit
+- Organic Search (Search Console striking-distance queries, low-CTR, cannibalization): https://reigel.in/features/organic-search
+- Traffic Intelligence (GA4 + Search Console, target-area organic traffic planning vs paid ads): https://reigel.in/features/traffic
+- Competitor Intelligence (Side-by-side crawl comparison, content & schema gaps, Rival Radar): https://reigel.in/features/competitor-intelligence
+- AI Visibility / GEO (ChatGPT, Gemini, Claude, Perplexity mention, citation & recommendation tracking): https://reigel.in/features/ai-visibility
+- Fix Engine (Developer briefs, GitHub PR workflows, live HTML verification on re-crawl): https://reigel.in/features/fix-engine
 
-## Links
-- Home: https://www.reigel.in/
-- Pricing: https://www.reigel.in/pricing
+## Regional Pages (India)
+- Navi Mumbai: https://reigel.in/seo-software-navi-mumbai
+- Mumbai: https://reigel.in/seo-software-mumbai
+- Pune: https://reigel.in/seo-software-pune
+- Bangalore: https://reigel.in/seo-software-bangalore
+- Delhi NCR: https://reigel.in/seo-software-delhi-ncr
