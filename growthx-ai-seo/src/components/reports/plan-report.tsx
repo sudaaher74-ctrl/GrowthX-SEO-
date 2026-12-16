@@ -50,8 +50,8 @@ function Finding({ f }: { f: GrowthOpportunity }) {
           : "Detected finding."}
       </p>
       {(f.affectedPages ?? []).length > 0 && (
-        <p className="mt-1 truncate font-mono text-[10.5px] text-brand-400">
-          {f.affectedCount ?? f.affectedPages.length} pages: {f.affectedPages.slice(0, 3).join(", ")}
+        <p className="mt-1 break-all font-mono text-[10.5px] text-brand-400">
+          {f.affectedCount ?? f.affectedPages.length} pages: {f.affectedPages.join(", ")}
         </p>
       )}
     </li>

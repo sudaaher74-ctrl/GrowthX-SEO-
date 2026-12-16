@@ -52,7 +52,7 @@ export function buildPlanReportHtml(input: {
         ${f.recommendation ? `<p><strong>What to do:</strong> ${escHtml(f.recommendation)}</p>` : ''}
         ${
           Array.isArray(f.affectedPages) && f.affectedPages.length > 0
-            ? `<p class="meta">Affected (${f.affectedPages.length}): ${escHtml(f.affectedPages.slice(0, 5).join(', '))}${f.affectedPages.length > 5 ? ` (+${f.affectedPages.length - 5} more)` : ''}</p>`
+            ? `<p class="meta" style="word-break:break-all;">Affected (${f.affectedPages.length}): ${escHtml(f.affectedPages.join(', '))}</p>`
             : ''
         }
       </div>`,
