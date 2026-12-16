@@ -73,7 +73,6 @@ function WebsiteAuditClient() {
   const issueGroups = useIssueGroups(auditProjectId);
 
   const VALID_TABS: TabId[] = [
-    "technical-seo",
     "ai-readiness",
     "performance",
     "pages",
@@ -84,12 +83,12 @@ function WebsiteAuditClient() {
 
   const activeTab: TabId = tabParam && (VALID_TABS as string[]).includes(tabParam)
     ? (tabParam as TabId)
-    : "technical-seo";
+    : "pages";
 
   useEffect(() => {
-    if (tabParam === "overview") {
+    if (tabParam === "overview" || tabParam === "technical-seo") {
       const params = new URLSearchParams(searchParams.toString());
-      params.set("tab", "technical-seo");
+      params.set("tab", "pages");
       router.replace(`${pathname}?${params.toString()}`, { scroll: false });
     }
   }, [tabParam, pathname, router, searchParams]);
@@ -203,16 +202,6 @@ function WebsiteAuditClient() {
     badge?: string | number;
     badgeTone?: "danger" | "info" | "default";
   }[] = [
-    {
-      id: "technical-seo",
-      label: "Technical health",
-      // The number of distinct problems, labelled as such. A bare "100" beside
-      // a heading reads as a score out of 100, which it never was.
-      badge: counts && counts.openGroups > 0
-        ? `${counts.openGroups} problem type${counts.openGroups === 1 ? "" : "s"}`
-        : undefined,
-      badgeTone: "danger",
-    },
     { id: "ai-readiness", label: "AI & Link Equity", badge: "New", badgeTone: "info" },
     { id: "performance", label: "Speed" },
     {
