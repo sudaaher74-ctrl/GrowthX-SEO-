@@ -722,82 +722,24 @@ function AnalyzeOnboardingInner() {
           </div>
         </header>
 
-        {/* 2-Column Split-Screen Onboarding Layout */}
-        <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 items-center px-4 py-8 sm:px-6 lg:px-8">
-          <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
-            {/* Left Column: Clear 3-Step Flow */}
-            <div className="lg:col-span-5 space-y-6">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-1 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-600">
-                  Website Audit &amp; Page Counter
-                </span>
-                <h1 className="mt-4 text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-4xl sm:leading-[1.1]">
-                  Check your website size &amp;{" "}
-                  <span className="text-primary-600">start your free audit.</span>
-                </h1>
-                <p className="mt-3 text-sm leading-relaxed text-brand-500">
-                  We count your pages first without running a heavy crawl. Websites with up to{" "}
-                  <strong className="font-semibold text-brand-900">500 pages</strong> qualify for a{" "}
-                  <strong className="font-semibold text-brand-900">100% free full audit</strong>.
-                </p>
-              </div>
+        {/* Balanced Centered Onboarding Layout */}
+        <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-10">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-1 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-600">
+            Website Audit &amp; Page Counter
+          </span>
 
-              {/* 3-Step Visual Progress */}
-              <div className="space-y-3">
-                <div className={cn(
-                  "flex items-start gap-3 rounded-xl border p-3.5 transition",
-                  !preflight
-                    ? "border-primary-500/40 bg-surface-1 shadow-2xs"
-                    : "border-brand-200/70 bg-surface-1/60",
-                )}>
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-600 text-[11px] font-bold text-white">
-                    1
-                  </span>
-                  <div>
-                    <p className="text-xs font-bold text-brand-950">Count Pages First</p>
-                    <p className="mt-0.5 text-[11.5px] text-brand-500">
-                      Reads your sitemap &amp; homepage links in seconds — no full crawl yet.
-                    </p>
-                  </div>
-                </div>
+          <h1 className="mt-4 text-center text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-5xl sm:leading-[1.08]">
+            Check your website size &amp;{" "}
+            <span className="text-primary-600">start your free audit.</span>
+          </h1>
 
-                <div className={cn(
-                  "flex items-start gap-3 rounded-xl border p-3.5 transition",
-                  preflight
-                    ? "border-primary-500/40 bg-surface-1 shadow-2xs"
-                    : "border-brand-200/70 bg-surface-1/60",
-                )}>
-                  <span className={cn(
-                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
-                    preflight ? "bg-primary-600 text-white" : "bg-brand-200 text-brand-700",
-                  )}>
-                    2
-                  </span>
-                  <div>
-                    <p className="text-xs font-bold text-brand-950">Check Free Eligibility (≤ 500 pages)</p>
-                    <p className="mt-0.5 text-[11.5px] text-brand-500">
-                      Sites up to 500 pages audit free; larger sites can upgrade to unlock full coverage.
-                    </p>
-                  </div>
-                </div>
+          <p className="mt-3 max-w-xl text-center text-sm leading-relaxed text-brand-500 sm:text-base">
+            We count your pages first without running a heavy crawl. Websites with up to{" "}
+            <strong className="font-semibold text-brand-900">500 pages</strong> qualify for a{" "}
+            <strong className="font-semibold text-brand-900">100% free full audit</strong>.
+          </p>
 
-                <div className="flex items-start gap-3 rounded-xl border border-brand-200/70 bg-surface-1/60 p-3.5">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-200 text-[11px] font-bold text-brand-700">
-                    3
-                  </span>
-                  <div>
-                    <p className="text-xs font-bold text-brand-950">Full Audit &amp; Ready-Made Fixes</p>
-                    <p className="mt-0.5 text-[11.5px] text-brand-500">
-                      Opens your Website Audit with plain-English fixes prioritized by impact.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column: Interactive Audit Card */}
-            <div className="lg:col-span-7">
-              <div className="w-full rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-md sm:p-6">
+          <div className="mt-8 w-full rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-md sm:p-6">
             {preflight ? (
               <div className="space-y-4">
                 <div className="flex flex-col gap-3 rounded-xl border border-warning-200 bg-warning-50 p-4 sm:flex-row sm:items-start sm:justify-between">
@@ -964,7 +906,38 @@ function AnalyzeOnboardingInner() {
               </div>
             </form>
             )}
+          </div>
+
+          {/* Horizontal 3-Step Strip */}
+          <div className="mt-6 grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white">1</span>
+                <span>Count Pages First</span>
               </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
+                Reads your sitemap &amp; homepage links in seconds — no full crawl yet.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white">2</span>
+                <span>Free if ≤ 500 Pages</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
+                Sites up to 500 pages audit free; larger sites can upgrade anytime.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white">3</span>
+                <span>Full Audit &amp; Fixes</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
+                Opens your Website Audit with plain-English fixes prioritized by impact.
+              </p>
             </div>
           </div>
         </main>
