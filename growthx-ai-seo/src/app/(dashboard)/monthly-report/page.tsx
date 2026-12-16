@@ -808,34 +808,57 @@ export default function MonthlyReport() {
           </div>
         </div>
 
-        {/* Row 2: Full-width Business Scope line (never squeezed into a narrow column) */}
-        <p className="text-xs leading-relaxed text-brand-600">
-          {bpOfferings.length > 0 || bpAreas.length > 0 ? (
-            <>
-              {bpOfferings.length > 0 && (
-                <span>
-                  Offerings:{" "}
-                  <strong className="font-semibold text-brand-900">
-                    {bpOfferings.slice(0, 4).join(", ")}
-                    {bpOfferings.length > 4 ? ` +${bpOfferings.length - 4}` : ""}
-                  </strong>
-                </span>
-              )}
-              {bpOfferings.length > 0 && bpAreas.length > 0 ? " · " : ""}
-              {bpAreas.length > 0 && (
-                <span>
-                  Areas:{" "}
-                  <strong className="font-semibold text-brand-900">
-                    {bpAreas.slice(0, 4).join(", ")}
-                    {bpAreas.length > 4 ? ` +${bpAreas.length - 4}` : ""}
-                  </strong>
-                </span>
-              )}
-            </>
-          ) : (
-            `Measured search traffic, AI mentions, and verified improvements for ${project?.name ?? "your website"} in ${title}.`
-          )}
-        </p>
+        {/* Row 2: Structured Business Scope pills */}
+        {bpOfferings.length > 0 || bpAreas.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            {bpOfferings.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-brand-500 mr-1">Offerings</span>
+                {bpOfferings.slice(0, 4).map((item) => (
+                  <span
+                    key={item}
+                    className="inline-flex items-center rounded-md border border-brand-200/80 bg-brand-100/70 px-2 py-0.5 text-[11px] font-medium text-brand-800"
+                  >
+                    {item}
+                  </span>
+                ))}
+                {bpOfferings.length > 4 && (
+                  <span
+                    title={bpOfferings.slice(4).join(", ")}
+                    className="inline-flex items-center rounded-md border border-brand-200/60 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-500"
+                  >
+                    +{bpOfferings.length - 4} more
+                  </span>
+                )}
+              </div>
+            )}
+            {bpAreas.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-brand-500 mr-1">Areas</span>
+                {bpAreas.slice(0, 4).map((area) => (
+                  <span
+                    key={area}
+                    className="inline-flex items-center rounded-md border border-brand-200/80 bg-brand-100/70 px-2 py-0.5 text-[11px] font-medium text-brand-800"
+                  >
+                    {area}
+                  </span>
+                ))}
+                {bpAreas.length > 4 && (
+                  <span
+                    title={bpAreas.slice(4).join(", ")}
+                    className="inline-flex items-center rounded-md border border-brand-200/60 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-500"
+                  >
+                    +{bpAreas.length - 4} more
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs leading-relaxed text-brand-600">
+            {`Measured search traffic, AI mentions, and verified improvements for ${project?.name ?? "your website"} in ${title}.`}
+          </p>
+        )}
 
         {/* Quiet 1-line data freshness strip */}
         {projectId && (
