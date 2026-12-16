@@ -2156,7 +2156,17 @@ export default function MonthlyReport() {
                                 <p className="mt-1 font-semibold text-brand-900 truncate" title={beforeLabel}>
                                   {beforeLabel}
                                 </p>
-                                <p className="text-[11px] text-brand-500 truncate">{fix.affectedUrl}</p>
+                                {fix.affectedUrl ? (
+                                  <a
+                                    href={fix.affectedUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-0.5 block text-[11px] text-brand-500 hover:text-brand-900 hover:underline truncate"
+                                    title={`Open ${fix.affectedUrl}`}
+                                  >
+                                    {fix.affectedUrl}
+                                  </a>
+                                ) : null}
                               </div>
                               <div className="min-w-0 sm:border-l sm:border-brand-100 sm:pl-3">
                                 <span className="inline-block rounded bg-success-50 px-1.5 py-0.5 text-[10px] font-semibold text-success-700">
@@ -2165,9 +2175,21 @@ export default function MonthlyReport() {
                                 <p className="mt-1 font-semibold text-success-800 truncate" title={afterLabel}>
                                   {afterLabel}
                                 </p>
-                                <p className="text-[11px] text-brand-500 truncate">
-                                  {(fix.verifiedAt || fix.resolvedAt) ? new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString() : "Latest audit"}
-                                </p>
+                                <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-brand-500">
+                                  <span className="truncate">
+                                    {(fix.verifiedAt || fix.resolvedAt) ? new Date((fix.verifiedAt || fix.resolvedAt)!).toLocaleDateString() : "Latest audit"}
+                                  </span>
+                                  {fix.affectedUrl && (
+                                    <a
+                                      href={fix.affectedUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="shrink-0 font-semibold text-brand-700 hover:text-brand-950 hover:underline"
+                                    >
+                                      Verify live ↗
+                                    </a>
+                                  )}
+                                </div>
                               </div>
                             </div>
                             );
