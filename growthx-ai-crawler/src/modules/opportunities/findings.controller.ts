@@ -1,4 +1,8 @@
 import { classifyFindingExecution } from './finding-execution';
+import type { Response } from 'express';
+import { buildPlanReportHtml } from './plan-report-pdf';
+import { renderHtmlToPdfBuffer } from '../report-context/executive-pdf-chrome';
+import { Res } from '@nestjs/common';
 import {
   BadRequestException,
   Body,
@@ -196,5 +200,30 @@ export class FindingsController {
         note: body?.note,
       },
     );
+  }
+
+  @Post('plan/pdf')
+  async downloadPlanPdf(
+    @Req() req: any,
+    @Param('projectId') projectId: string,
+    @Res() res: Response,
+  ) {
+    await this.assertProjectAccess(req.organizationId, projectId);
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { name: true },
+    });
+    const findings = await this.prisma.growthOpportunity.findMany({
+      where: { projectId },
+    });
+    const domain = project?.name || 'website';
+    const html = buildPlanReportHtml({ domain, findings: findings as any[] });
+    const pdfBuffer = await renderHtmlToPdfBuffer(html, 'Reigel AI SEO', domain);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="complete-improvement-plan-${domain}.pdf"`,
+      'Content-Length': String(pdfBuffer.length),
+    });
+    res.end(pdfBuffer);
   }
 }

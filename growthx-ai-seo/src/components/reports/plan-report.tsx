@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { postPdf } from "@/lib/api-client";
 import {
   ReportGap,
   ReportKpis,
@@ -154,6 +155,16 @@ export function PlanReport() {
       intro="Master cross-module execution report combining Website Audit, Search Console & GA4, Competitors, AI Visibility, and Backlinks — ranked by impact with universal developer and content handoff briefs."
       onDownloadCsv={handleDownloadCsv}
       onDownloadMarkdown={specs.length > 0 ? handleDownloadMarkdown : undefined}
+      onDownloadPdf={async () => {
+        if (!projectId) return;
+        const { blob, filename } = await postPdf(`/projects/${projectId}/findings/plan/pdf`, {});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename || `complete-improvement-plan-${domain || "report"}.pdf`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }}
     >
       <ReportSection title="Executive Priority Scorecard">
         {findings.data.warnings?.map((warning) => (
