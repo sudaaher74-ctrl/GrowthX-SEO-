@@ -719,24 +719,73 @@ function AnalyzeOnboardingInner() {
           </div>
         </header>
 
-        {/* Balanced Centered Onboarding Layout */}
-        <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-10">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-surface-1 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary-600">
-            Website Audit &amp; Page Counter
-          </span>
+        {/* Minimal Split Layout: Technical Animation (Left) + URL Input (Right) */}
+        <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-8 sm:px-6">
+          <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+            {/* Left: Live Technical Crawler Animation */}
+            <div className="lg:col-span-6">
+              <div className="rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-md">
+                <div className="flex items-center justify-between border-b border-brand-200/70 pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full bg-success-500 animate-pulse" />
+                    <span className="font-mono text-xs font-bold text-brand-900">REIGEL CRAWLER · PREVIEW</span>
+                  </div>
+                  <span className="rounded-full bg-surface-2 border border-brand-200 px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-600">
+                    READ-ONLY
+                  </span>
+                </div>
 
-          <h1 className="mt-4 text-center text-3xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-5xl sm:leading-[1.08]">
-            Check your website size &amp;{" "}
-            <span className="text-primary-600">start your free audit.</span>
-          </h1>
+                {/* Animated Node Graph */}
+                <div className="py-6 flex flex-col items-center gap-3">
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-primary-500/40 bg-surface-2 px-4 py-2 shadow-2xs">
+                    <Globe size={14} className="text-primary-600" />
+                    <span className="font-mono text-xs font-bold text-brand-950">
+                      {domainInput.trim() || "yourwebsite.com"}
+                    </span>
+                    <span className="rounded bg-success-50 px-1.5 py-0.5 font-mono text-[9px] font-bold text-success-700">
+                      {countingPages ? "SCANNING" : "READY"}
+                    </span>
+                  </div>
 
-          <p className="mt-3 max-w-xl text-center text-sm leading-relaxed text-brand-500 sm:text-base">
-            We count your pages first without running a heavy crawl. Websites with up to{" "}
-            <strong className="font-semibold text-brand-900">500 pages</strong> qualify for a{" "}
-            <strong className="font-semibold text-brand-900">100% free full audit</strong>.
-          </p>
+                  <div className="h-5 w-px bg-brand-300" />
 
-          <div className="mt-8 w-full rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-md sm:p-6">
+                  <div className="grid grid-cols-3 gap-2.5 w-full">
+                    {[
+                      { label: "/sitemap.xml", status: "XML" },
+                      { label: "/ (Home)", status: "200 OK" },
+                      { label: "/pages", status: "LINKS" },
+                    ].map((node, idx) => (
+                      <div
+                        key={node.label}
+                        className={cn(
+                          "rounded-xl border border-brand-200/80 bg-surface-2/70 p-2.5 text-center transition-all",
+                          countingPages && "animate-pulse border-primary-500/40",
+                        )}
+                        style={{ animationDelay: `${idx * 150}ms` }}
+                      >
+                        <p className="font-mono text-[11px] font-semibold text-brand-900 truncate">{node.label}</p>
+                        <p className="mt-0.5 font-mono text-[9.5px] font-bold text-primary-600">{node.status}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-brand-200/70 pt-3 font-mono text-[10.5px] text-brand-500">
+                  <span>Free limit: 500 pages</span>
+                  <span>Instant page count</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Clean Website Input & Count Pages Button */}
+            <div className="lg:col-span-6">
+              <div className="w-full rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-md sm:p-6">
+                <h1 className="text-xl font-extrabold tracking-tight text-brand-950 sm:text-2xl">
+                  Enter your website
+                </h1>
+                <p className="mt-1 mb-4 text-xs text-brand-500">
+                  Count your pages first — free audit up to 500 pages.
+                </p>
             <form onSubmit={handleStartAudit} noValidate>
               {error && (
                 <div
@@ -827,41 +876,120 @@ function AnalyzeOnboardingInner() {
                 </span>
               </div>
             </form>
-          </div>
-
-          {/* Horizontal 3-Step Strip */}
-          <div className="mt-6 grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white">1</span>
-                <span>Count Pages First</span>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
-                Reads your sitemap &amp; homepage links in seconds — no full crawl yet.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white">2</span>
-                <span>Free if ≤ 500 Pages</span>
-              </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
-                Sites up to 500 pages audit free; larger sites can upgrade anytime.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-brand-950">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white">3</span>
-                <span>Full Audit &amp; Fixes</span>
-              </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-brand-500">
-                Opens your Website Audit with plain-English fixes prioritized by impact.
-              </p>
             </div>
           </div>
         </main>
+
+        {/* Page Count Result Modal Popup */}
+        {preflight && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="preflight-modal-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+          >
+            <div className="w-full max-w-lg rounded-2xl border border-brand-200 bg-surface-1 p-6 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span
+                    className={cn(
+                      "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-2xs",
+                      preflight.exceedsFreeLimit
+                        ? "bg-warning-50 text-warning-700 border border-warning-200"
+                        : "bg-success-50 text-success-700 border border-success-200",
+                    )}
+                  >
+                    {preflight.exceedsFreeLimit ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
+                  </span>
+                  <div>
+                    <p
+                      className={cn(
+                        "text-[11px] font-bold uppercase tracking-wider",
+                        preflight.exceedsFreeLimit ? "text-warning-700" : "text-success-700",
+                      )}
+                    >
+                      {preflight.exceedsFreeLimit ? "Upgrade Required" : "Eligible for Free Audit"} · {preflight.domain}
+                    </p>
+                    <h2 id="preflight-modal-title" className="mt-1 text-lg font-extrabold text-brand-950">
+                      {preflight.exceedsFreeLimit
+                        ? `Your website has ${preflight.estimatedPages.toLocaleString()} pages`
+                        : `Good news! ${preflight.estimatedPages.toLocaleString()} pages found`}
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-brand-600">
+                      {preflight.exceedsFreeLimit
+                        ? `Free audits cover up to ${preflight.freePageLimit.toLocaleString()} pages. Upgrade your plan to audit all ${preflight.estimatedPages.toLocaleString()} pages.`
+                        : `Your site is within our ${preflight.freePageLimit.toLocaleString()}-page free limit. Start your full website audit now!`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreflight(null)}
+                  aria-label="Close"
+                  className="rounded-lg p-1.5 text-brand-400 hover:bg-surface-2 hover:text-brand-800 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Pages Found</p>
+                  <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+                    {preflight.estimatedPages.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Free Limit</p>
+                  <p className="mt-0.5 font-mono text-lg font-extrabold text-success-700">
+                    {preflight.freePageLimit.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Sitemap</p>
+                  <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+                    {preflight.sitemapCount.toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                {preflight.exceedsFreeLimit ? (
+                  <Link
+                    href="/pricing"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
+                  >
+                    <span>Upgrade Plan to Audit All {preflight.estimatedPages.toLocaleString()} Pages</span>
+                    <ArrowRight size={15} />
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = preflight.domain;
+                      const limit = preflight.freePageLimit;
+                      setPreflight(null);
+                      void launchAudit(d, limit);
+                    }}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition cursor-pointer"
+                  >
+                    <span>Start Free Website Audit</span>
+                    <ArrowRight size={15} />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setPreflight(null)}
+                  className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer"
+                >
+                  Check another website
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Page Count Result Modal Popup */}
         {preflight && (
