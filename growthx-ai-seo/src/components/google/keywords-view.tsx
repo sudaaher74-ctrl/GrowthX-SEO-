@@ -475,6 +475,13 @@ export function KeywordsView() {
                 </Link>
               )}
               <Link
+                href="/reports/google"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200/80 bg-surface-1 px-3 py-1.5 text-[11.5px] font-semibold text-brand-800 hover:bg-brand-50 transition-colors shadow-2xs"
+              >
+                <span>Full Report</span>
+                <ArrowUpRight size={12} />
+              </Link>
+              <Link
                 href="/fix-engine"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-signal-400 px-3.5 py-1.5 text-[11.5px] font-bold text-signal-ink shadow-xs transition-all hover:bg-signal-500 active:scale-[0.98]"
               >
