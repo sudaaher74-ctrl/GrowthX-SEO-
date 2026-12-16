@@ -303,21 +303,50 @@ export default function SharedMonthlyReportPage() {
                 {payload.domain} · {monthLabel}
               </p>
               {payload.businessProfile && (payload.businessProfile.offerings.length > 0 || payload.businessProfile.serviceAreas.length > 0) && (
-                <p className="mt-1.5 text-xs text-brand-600">
+                <div className="mt-2.5 flex flex-col gap-1.5">
                   {payload.businessProfile.offerings.length > 0 && (
-                    <span>
-                      <strong className="font-semibold text-brand-800">Offerings:</strong>{" "}
-                      {payload.businessProfile.offerings.slice(0, 5).join(", ")}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-brand-500 mr-1">Offerings</span>
+                      {payload.businessProfile.offerings.slice(0, 4).map((item) => (
+                        <span
+                          key={item}
+                          className="inline-flex items-center rounded-md border border-brand-200/80 bg-brand-100/70 px-2 py-0.5 text-[11px] font-medium text-brand-800"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                      {payload.businessProfile.offerings.length > 4 && (
+                        <span
+                          title={payload.businessProfile.offerings.slice(4).join(", ")}
+                          className="inline-flex items-center rounded-md border border-brand-200/60 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-500"
+                        >
+                          +{payload.businessProfile.offerings.length - 4} more
+                        </span>
+                      )}
+                    </div>
                   )}
-                  {payload.businessProfile.offerings.length > 0 && payload.businessProfile.serviceAreas.length > 0 ? " · " : ""}
                   {payload.businessProfile.serviceAreas.length > 0 && (
-                    <span>
-                      <strong className="font-semibold text-brand-800">Areas:</strong>{" "}
-                      {payload.businessProfile.serviceAreas.slice(0, 5).join(", ")}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-brand-500 mr-1">Areas</span>
+                      {payload.businessProfile.serviceAreas.slice(0, 4).map((area) => (
+                        <span
+                          key={area}
+                          className="inline-flex items-center rounded-md border border-brand-200/80 bg-brand-100/70 px-2 py-0.5 text-[11px] font-medium text-brand-800"
+                        >
+                          {area}
+                        </span>
+                      ))}
+                      {payload.businessProfile.serviceAreas.length > 4 && (
+                        <span
+                          title={payload.businessProfile.serviceAreas.slice(4).join(", ")}
+                          className="inline-flex items-center rounded-md border border-brand-200/60 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-500"
+                        >
+                          +{payload.businessProfile.serviceAreas.length - 4} more
+                        </span>
+                      )}
+                    </div>
                   )}
-                </p>
+                </div>
               )}
             </div>
             {wl?.enabled && wl.contactLine && (
@@ -335,7 +364,7 @@ export default function SharedMonthlyReportPage() {
           {payload.executiveSummary && (
             <section className="report-section grid grid-cols-1 md:grid-cols-3 gap-3">
               {[
-                { title: "What Grew This Month", items: payload.executiveSummary.wins },
+                { title: "This Month's Performance", items: payload.executiveSummary.wins },
                 { title: "What Was Fixed", items: payload.executiveSummary.workCompleted },
                 { title: "Next Month's Priorities", items: payload.executiveSummary.nextMonthFocus },
               ].map((col) => (

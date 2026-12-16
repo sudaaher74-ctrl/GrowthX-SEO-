@@ -690,7 +690,7 @@ export function MonthlyReportExecutiveSummaryAndNotes({
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {[
-              { title: "What Grew This Month", items: summary.wins, empty: "Connect Google Search Console or Analytics, or run a website audit to see monthly highlights." },
+              { title: "This Month's Performance", items: summary.wins, empty: "Connect Google Search Console or Analytics, or run a website audit to see monthly highlights." },
               { title: "What Was Fixed", items: summary.workCompleted, empty: "No verified website updates recorded in this month yet." },
               { title: "Top Priorities for Next Month", items: summary.nextMonthFocus, empty: "All top website priorities are currently clear." },
             ].map((col) => (
