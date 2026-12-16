@@ -909,76 +909,82 @@ function AnalyzeOnboardingInner() {
             aria-labelledby="preflight-modal-title"
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
           >
-            <div className="w-full max-w-lg rounded-2xl border border-brand-200 bg-surface-1 p-6 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <span
-                    className={cn(
-                      "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-2xs",
-                      preflight.exceedsFreeLimit
-                        ? "bg-warning-50 text-warning-700 border border-warning-200"
-                        : "bg-success-50 text-success-700 border border-success-200",
-                    )}
-                  >
-                    {preflight.exceedsFreeLimit ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
-                  </span>
-                  <div>
-                    <p
-                      className={cn(
-                        "text-[11px] font-bold uppercase tracking-wider",
-                        preflight.exceedsFreeLimit ? "text-warning-700" : "text-success-700",
-                      )}
-                    >
-                      {preflight.exceedsFreeLimit ? "Upgrade Required" : "Eligible for Free Audit"} · {preflight.domain}
-                    </p>
-                    <h2 id="preflight-modal-title" className="mt-1 text-lg font-extrabold text-brand-950">
-                      {preflight.exceedsFreeLimit
-                        ? `Your website has ${preflight.estimatedPages.toLocaleString()} pages`
-                        : `Good news! ${preflight.estimatedPages.toLocaleString()} pages found`}
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-brand-600">
-                      {preflight.exceedsFreeLimit
-                        ? `Free audits cover up to ${preflight.freePageLimit.toLocaleString()} pages. Upgrade your plan to audit all ${preflight.estimatedPages.toLocaleString()} pages.`
-                        : `Your site is within our ${preflight.freePageLimit.toLocaleString()}-page free limit. Start your full website audit now!`}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPreflight(null)}
-                  aria-label="Close"
-                  className="rounded-lg p-1.5 text-brand-400 hover:bg-surface-2 hover:text-brand-800 cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
+            <div className="relative w-full max-w-md rounded-3xl border border-brand-200 bg-surface-1 p-6 shadow-xl text-center animate-in fade-in zoom-in-95 duration-200">
+              <button
+                type="button"
+                onClick={() => setPreflight(null)}
+                aria-label="Close"
+                className="absolute right-4 top-4 rounded-lg p-1.5 text-brand-400 hover:bg-surface-2 hover:text-brand-800 cursor-pointer"
+              >
+                ✕
+              </button>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Pages Found</p>
-                  <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider",
+                  preflight.exceedsFreeLimit
+                    ? "border-warning-200 bg-warning-50 text-warning-700"
+                    : "border-success-200 bg-success-50 text-success-700",
+                )}
+              >
+                {preflight.exceedsFreeLimit ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
+                <span>{preflight.exceedsFreeLimit ? "Upgrade Required" : "Eligible for Free Audit"}</span>
+              </span>
+
+              {/* Semi-Circular Gauge */}
+              <div className="mx-auto mt-4 relative w-52 h-28 flex items-end justify-center overflow-hidden">
+                <svg viewBox="0 0 220 120" className="w-full h-full">
+                  <defs>
+                    <linearGradient id="modalGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop
+                        offset="0%"
+                        stopColor={preflight.exceedsFreeLimit ? "var(--color-warning-500)" : "var(--color-success-500)"}
+                        stopOpacity="0.25"
+                      />
+                      <stop
+                        offset="85%"
+                        stopColor={preflight.exceedsFreeLimit ? "var(--color-warning-500)" : "var(--color-success-500)"}
+                        stopOpacity="0.95"
+                      />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M 20 110 A 90 90 0 0 1 200 110"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                    className="text-brand-200/60"
+                  />
+                  <path
+                    d="M 20 110 A 90 90 0 0 1 178 52"
+                    fill="none"
+                    stroke="url(#modalGaugeGrad)"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div className="absolute bottom-0 flex flex-col items-center">
+                  <span className="font-mono text-3xl font-extrabold tracking-tight text-brand-950">
                     {preflight.estimatedPages.toLocaleString()}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Free Limit</p>
-                  <p className="mt-0.5 font-mono text-lg font-extrabold text-success-700">
-                    {preflight.freePageLimit.toLocaleString()}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Sitemap</p>
-                  <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
-                    {preflight.sitemapCount.toLocaleString()}
-                  </p>
+                  </span>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+              <h2 id="preflight-modal-title" className="mt-2 text-lg font-extrabold text-brand-950">
+                {preflight.exceedsFreeLimit
+                  ? `${preflight.domain} exceeds 500 free pages`
+                  : `${preflight.domain} is ready for a free audit`}
+              </h2>
+              <p className="mt-1 text-xs text-brand-500">
+                {preflight.sitemapCount.toLocaleString()} from sitemap · {preflight.freePageLimit.toLocaleString()} free limit
+              </p>
+
+              <div className="mt-5 flex flex-col gap-2.5">
                 {preflight.exceedsFreeLimit ? (
                   <Link
                     href="/pricing"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
                   >
                     <span>Upgrade Plan to Audit All {preflight.estimatedPages.toLocaleString()} Pages</span>
                     <ArrowRight size={15} />
@@ -992,7 +998,7 @@ function AnalyzeOnboardingInner() {
                       setPreflight(null);
                       void launchAudit(d, limit);
                     }}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition cursor-pointer"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition cursor-pointer"
                   >
                     <span>Start Free Website Audit</span>
                     <ArrowRight size={15} />
@@ -1002,7 +1008,7 @@ function AnalyzeOnboardingInner() {
                 <button
                   type="button"
                   onClick={() => setPreflight(null)}
-                  className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer"
+                  className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer py-1"
                 >
                   Check another website
                 </button>
@@ -1019,76 +1025,82 @@ function AnalyzeOnboardingInner() {
             aria-labelledby="preflight-modal-title"
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
           >
-            <div className="w-full max-w-lg rounded-2xl border border-brand-200 bg-surface-1 p-6 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <span
-                    className={cn(
-                      "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-2xs",
-                      preflight.exceedsFreeLimit
-                        ? "bg-warning-50 text-warning-700 border border-warning-200"
-                        : "bg-success-50 text-success-700 border border-success-200",
-                    )}
-                  >
-                    {preflight.exceedsFreeLimit ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
-                  </span>
-                  <div>
-                    <p
-                      className={cn(
-                        "text-[11px] font-bold uppercase tracking-wider",
-                        preflight.exceedsFreeLimit ? "text-warning-700" : "text-success-700",
-                      )}
-                    >
-                      {preflight.exceedsFreeLimit ? "Upgrade Required" : "Eligible for Free Audit"} · {preflight.domain}
-                    </p>
-                    <h2 id="preflight-modal-title" className="mt-1 text-lg font-extrabold text-brand-950">
-                      {preflight.exceedsFreeLimit
-                        ? `Your website has ${preflight.estimatedPages.toLocaleString()} pages`
-                        : `Good news! ${preflight.estimatedPages.toLocaleString()} pages found`}
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-brand-600">
-                      {preflight.exceedsFreeLimit
-                        ? `Free audits cover up to ${preflight.freePageLimit.toLocaleString()} pages. Upgrade your plan to audit all ${preflight.estimatedPages.toLocaleString()} pages.`
-                        : `Your site is within our ${preflight.freePageLimit.toLocaleString()}-page free limit. Start your full website audit now!`}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPreflight(null)}
-                  aria-label="Close"
-                  className="rounded-lg p-1.5 text-brand-400 hover:bg-surface-2 hover:text-brand-800 cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
+            <div className="relative w-full max-w-md rounded-3xl border border-brand-200 bg-surface-1 p-6 shadow-xl text-center animate-in fade-in zoom-in-95 duration-200">
+              <button
+                type="button"
+                onClick={() => setPreflight(null)}
+                aria-label="Close"
+                className="absolute right-4 top-4 rounded-lg p-1.5 text-brand-400 hover:bg-surface-2 hover:text-brand-800 cursor-pointer"
+              >
+                ✕
+              </button>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Pages Found</p>
-                  <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider",
+                  preflight.exceedsFreeLimit
+                    ? "border-warning-200 bg-warning-50 text-warning-700"
+                    : "border-success-200 bg-success-50 text-success-700",
+                )}
+              >
+                {preflight.exceedsFreeLimit ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
+                <span>{preflight.exceedsFreeLimit ? "Upgrade Required" : "Eligible for Free Audit"}</span>
+              </span>
+
+              {/* Semi-Circular Gauge */}
+              <div className="mx-auto mt-4 relative w-52 h-28 flex items-end justify-center overflow-hidden">
+                <svg viewBox="0 0 220 120" className="w-full h-full">
+                  <defs>
+                    <linearGradient id="modalGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop
+                        offset="0%"
+                        stopColor={preflight.exceedsFreeLimit ? "var(--color-warning-500)" : "var(--color-success-500)"}
+                        stopOpacity="0.25"
+                      />
+                      <stop
+                        offset="85%"
+                        stopColor={preflight.exceedsFreeLimit ? "var(--color-warning-500)" : "var(--color-success-500)"}
+                        stopOpacity="0.95"
+                      />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M 20 110 A 90 90 0 0 1 200 110"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                    className="text-brand-200/60"
+                  />
+                  <path
+                    d="M 20 110 A 90 90 0 0 1 178 52"
+                    fill="none"
+                    stroke="url(#modalGaugeGrad)"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div className="absolute bottom-0 flex flex-col items-center">
+                  <span className="font-mono text-3xl font-extrabold tracking-tight text-brand-950">
                     {preflight.estimatedPages.toLocaleString()}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Free Limit</p>
-                  <p className="mt-0.5 font-mono text-lg font-extrabold text-success-700">
-                    {preflight.freePageLimit.toLocaleString()}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Sitemap</p>
-                  <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
-                    {preflight.sitemapCount.toLocaleString()}
-                  </p>
+                  </span>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+              <h2 id="preflight-modal-title" className="mt-2 text-lg font-extrabold text-brand-950">
+                {preflight.exceedsFreeLimit
+                  ? `${preflight.domain} exceeds 500 free pages`
+                  : `${preflight.domain} is ready for a free audit`}
+              </h2>
+              <p className="mt-1 text-xs text-brand-500">
+                {preflight.sitemapCount.toLocaleString()} from sitemap · {preflight.freePageLimit.toLocaleString()} free limit
+              </p>
+
+              <div className="mt-5 flex flex-col gap-2.5">
                 {preflight.exceedsFreeLimit ? (
                   <Link
                     href="/pricing"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
                   >
                     <span>Upgrade Plan to Audit All {preflight.estimatedPages.toLocaleString()} Pages</span>
                     <ArrowRight size={15} />
@@ -1102,7 +1114,7 @@ function AnalyzeOnboardingInner() {
                       setPreflight(null);
                       void launchAudit(d, limit);
                     }}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition cursor-pointer"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition cursor-pointer"
                   >
                     <span>Start Free Website Audit</span>
                     <ArrowRight size={15} />
@@ -1112,7 +1124,7 @@ function AnalyzeOnboardingInner() {
                 <button
                   type="button"
                   onClick={() => setPreflight(null)}
-                  className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer"
+                  className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer py-1"
                 >
                   Check another website
                 </button>
