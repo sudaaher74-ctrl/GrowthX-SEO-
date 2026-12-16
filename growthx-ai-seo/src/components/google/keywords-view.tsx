@@ -556,10 +556,10 @@ export function KeywordsView() {
           </div>
 
           <CrossSignalDiagnosis
-            clicks={totals.data?.clicks}
-            impressions={totals.data?.impressions}
-            strikingCount={striking.data?.rows?.length ?? 0}
-            lowCtrCount={ctr.data?.rows?.length ?? 0}
+            clicks={totals.query.data?.clicks}
+            impressions={totals.query.data?.impressions}
+            strikingCount={striking.query.data?.length ?? 0}
+            lowCtrCount={ctr.query.data?.length ?? 0}
           />
 
           {/* Intent Volume Cluster Radar Bar */}
