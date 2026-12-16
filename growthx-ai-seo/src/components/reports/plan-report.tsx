@@ -50,9 +50,18 @@ function Finding({ f }: { f: GrowthOpportunity }) {
           : "Detected finding."}
       </p>
       {(f.affectedPages ?? []).length > 0 && (
-        <p className="mt-1 break-all font-mono text-[10.5px] text-brand-400">
-          {f.affectedCount ?? f.affectedPages.length} pages: {f.affectedPages.join(", ")}
-        </p>
+        <details className="mt-2 rounded-lg border border-brand-200/70 bg-surface-1/60 px-3 py-2">
+          <summary className="cursor-pointer font-mono text-[11px] font-medium text-brand-700 select-none">
+            Affected URLs ({f.affectedCount ?? f.affectedPages.length}) — Click to view all
+          </summary>
+          <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto font-mono text-[10.5px] text-brand-600">
+            {f.affectedPages.map((url) => (
+              <li key={url} className="truncate">
+                {url}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </li>
   );
