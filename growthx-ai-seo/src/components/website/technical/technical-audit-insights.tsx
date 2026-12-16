@@ -60,7 +60,7 @@ export function TechnicalAuditInsights({
         </div>
 
         {/* Full labels without truncation */}
-        <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-brand-200/60 text-[11px]">
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-brand-200/60 text-[11px]">
           {donutData.map((d) => {
             const pct = issues.length > 0 ? ((d.value / issues.length) * 100).toFixed(1) : "0.0";
             return (
@@ -191,7 +191,9 @@ export function TechnicalAuditInsights({
               <Lightbulb size={15} className="text-signal-400" />
               <h3 className="text-[13px] font-bold text-brand-950">Top Opportunities</h3>
             </div>
-            <span className="text-[10px] font-mono text-brand-400">{topOpportunities.length} action items</span>
+            <span className="text-[10px] font-mono text-brand-400">
+              {topOpportunities.length} {topOpportunities.length === 1 ? "action item" : "action items"}
+            </span>
           </div>
 
           {topOpportunities.length === 0 ? (

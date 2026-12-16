@@ -113,24 +113,32 @@ export function CrawlDiffRibbon({
               : "No issue-count change"}
         </span>
 
-        {healthDelta != null && (
-          <span className="rounded-full bg-brand-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
-            {baselineReadable != null && currentReadable != null
-              ? `Readable 2xx ${baselineReadable} → ${currentReadable}`
-              : "Readable page coverage unavailable for this comparison"}
+        {healthDelta === 0 && issueDelta === 0 && baselineReadable === currentReadable && baselineRedirected === currentRedirected ? (
+          <span className="rounded-full bg-brand-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-600">
+            No changes — {currentReadable != null ? `${currentReadable} readable 2xx pages` : "metrics match previous audit"}
           </span>
-        )}
-        {healthDelta != null && (
-          <span className="rounded-full bg-brand-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
-            {baselineCoverage != null && currentCoverage != null
-              ? `2xx coverage ${baselineCoverage}% → ${currentCoverage}% · attempted ${baselineAttempted} → ${currentAttempted} of ${baselineDiscovered} → ${currentDiscovered} discovered`
-              : "Coverage comparison unavailable for a legacy crawl"}
-          </span>
-        )}
-        {healthDelta != null && baselineRedirected != null && currentRedirected != null && (
-          <span className="rounded-full bg-brand-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
-            Redirected {baselineRedirected} → {currentRedirected}
-          </span>
+        ) : (
+          <>
+            {healthDelta != null && baselineReadable !== currentReadable && (
+              <span className="rounded-full bg-brand-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
+                {baselineReadable != null && currentReadable != null
+                  ? `Readable 2xx ${baselineReadable} → ${currentReadable}`
+                  : "Readable page coverage unavailable for this comparison"}
+              </span>
+            )}
+            {healthDelta != null && (baselineCoverage !== currentCoverage || baselineAttempted !== currentAttempted || baselineDiscovered !== currentDiscovered) && (
+              <span className="rounded-full bg-brand-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
+                {baselineCoverage != null && currentCoverage != null
+                  ? `2xx coverage ${baselineCoverage}% → ${currentCoverage}% · attempted ${baselineAttempted} → ${currentAttempted} of ${baselineDiscovered} → ${currentDiscovered} discovered`
+                  : "Coverage comparison unavailable for a legacy crawl"}
+              </span>
+            )}
+            {healthDelta != null && baselineRedirected != null && currentRedirected != null && baselineRedirected !== currentRedirected && (
+              <span className="rounded-full bg-brand-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
+                Redirected {baselineRedirected} → {currentRedirected}
+              </span>
+            )}
+          </>
         )}
         {healthDelta != null && healthDelta > 0 && baselineReadable != null && currentReadable != null && currentReadable < baselineReadable && (
           <span className="rounded-full border border-warning-200 bg-warning-50 px-2.5 py-0.5 font-semibold text-warning-800">
