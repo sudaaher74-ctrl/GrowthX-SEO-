@@ -2142,7 +2142,7 @@ export default function MonthlyReport() {
                               ? `${fix.issueType.replace(/_/g, " ")} on "${fix.beforeValue}"`
                               : fix.beforeValue || fix.issueType.replace(/_/g, " ");
                             const afterLabel = sameText
-                              ? `Verified fixed — "${fix.afterValue}"`
+                              ? "No longer flagged on re-crawl"
                               : fix.afterValue || "Resolved on re-crawl";
                             return (
                             <div
