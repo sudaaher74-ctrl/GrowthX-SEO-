@@ -556,8 +556,8 @@ export function KeywordsView() {
           </div>
 
           <CrossSignalDiagnosis
-            clicks={totals.query.data?.clicks}
-            impressions={totals.query.data?.impressions}
+            clicks={totals.query.data?.clicks?.value}
+            impressions={totals.query.data?.impressions?.value}
             strikingCount={striking.query.data?.length ?? 0}
             lowCtrCount={ctr.query.data?.length ?? 0}
           />
