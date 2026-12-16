@@ -744,9 +744,9 @@ function AnalyzeOnboardingInner() {
                   <svg viewBox="0 0 220 120" className="w-full h-full">
                     <defs>
                       <linearGradient id="analyzeGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="var(--signal-400)" stopOpacity="0.25" />
-                        <stop offset="70%" stopColor="var(--signal-400)" stopOpacity="0.95" />
-                        <stop offset="100%" stopColor="var(--signal-400)" stopOpacity="0.15" />
+                        <stop offset="0%" stopColor="var(--color-primary-600)" stopOpacity="0.25" />
+                        <stop offset="70%" stopColor="var(--color-primary-600)" stopOpacity="0.95" />
+                        <stop offset="100%" stopColor="var(--color-primary-600)" stopOpacity="0.15" />
                       </linearGradient>
                     </defs>
                     {/* Background arc */}
