@@ -744,9 +744,9 @@ function AnalyzeOnboardingInner() {
                   <svg viewBox="0 0 220 120" className="w-full h-full">
                     <defs>
                       <linearGradient id="analyzeGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="currentColor" stopOpacity="0.25" />
-                        <stop offset="65%" stopColor="currentColor" stopOpacity="0.95" />
-                        <stop offset="100%" stopColor="currentColor" stopOpacity="0.15" />
+                        <stop offset="0%" stopColor="var(--signal-400)" stopOpacity="0.25" />
+                        <stop offset="70%" stopColor="var(--signal-400)" stopOpacity="0.95" />
+                        <stop offset="100%" stopColor="var(--signal-400)" stopOpacity="0.15" />
                       </linearGradient>
                     </defs>
                     {/* Background arc */}
@@ -765,16 +765,16 @@ function AnalyzeOnboardingInner() {
                       stroke="url(#analyzeGaugeGrad)"
                       strokeWidth="18"
                       strokeLinecap="round"
-                      className={cn("text-primary-500 transition-all duration-500", countingPages && "animate-pulse")}
+                      className={cn("transition-all duration-500", countingPages && "animate-pulse")}
                     />
-                    {/* Needle */}
+                    {/* Outer-rim indicator tick (never crosses the 500 text) */}
                     <line
-                      x1="110"
-                      y1="110"
-                      x2={countingPages ? "148" : "162"}
-                      y2={countingPages ? "38" : "46"}
+                      x1={countingPages ? "148" : "158"}
+                      y1={countingPages ? "54" : "58"}
+                      x2={countingPages ? "160" : "172"}
+                      y2={countingPages ? "38" : "42"}
                       stroke="currentColor"
-                      strokeWidth="3"
+                      strokeWidth="3.5"
                       strokeLinecap="round"
                       className="text-brand-900 transition-all duration-500"
                     />
@@ -806,96 +806,96 @@ function AnalyzeOnboardingInner() {
                 <p className="mt-1 mb-4 text-xs text-brand-500">
                   Instant sitemap &amp; page count — no full crawl until you confirm.
                 </p>
-            <form onSubmit={handleStartAudit} noValidate>
-              {error && (
-                <div
-                  id="onboarding-domain-error"
-                  role="alert"
-                  className="mb-3.5 flex items-center gap-2 rounded-xl border border-error-500/40 bg-error-50 px-4 py-2.5 text-xs font-semibold text-error-700"
-                >
-                  <AlertTriangle size={14} className="shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div
-                  className={cn(
-                    "flex flex-1 items-center gap-3 rounded-2xl border bg-surface-2 px-4 py-3.5 transition-all focus-within:ring-2 focus-within:ring-signal-400/60",
-                    error ? "border-error-500" : "border-brand-300 focus-within:border-brand-400",
+                <form onSubmit={handleStartAudit} noValidate>
+                  {error && (
+                    <div
+                      id="onboarding-domain-error"
+                      role="alert"
+                      className="mb-3.5 flex items-center gap-2 rounded-xl border border-error-500/40 bg-error-50 px-4 py-2.5 text-xs font-semibold text-error-700"
+                    >
+                      <AlertTriangle size={14} className="shrink-0" />
+                      <span>{error}</span>
+                    </div>
                   )}
-                >
-                  <label htmlFor="onboarding-domain" className="sr-only">
-                    Website domain
-                  </label>
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-1 text-signal-400">
-                    <Globe size={17} />
-                  </span>
-                  <span className="select-none font-mono text-sm font-bold text-brand-400">
-                    https://
-                  </span>
-                  <input
-                    id="onboarding-domain"
-                    name="domain"
-                    type="text"
-                    inputMode="url"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    enterKeyHint="go"
-                    required
-                    autoFocus
-                    aria-invalid={error ? "true" : "false"}
-                    aria-describedby={error ? "onboarding-domain-error" : undefined}
-                    value={domainInput}
-                    onChange={(e) => {
-                      setDomainInput(e.target.value);
-                      if (error) setError(null);
-                    }}
-                    placeholder="yourwebsite.com"
-                    className="w-full min-w-0 border-0 bg-transparent font-mono text-base font-bold text-brand-950 placeholder:text-brand-400 outline-none focus:outline-none focus:ring-0"
-                  />
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting || countingPages}
-                  className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 active:scale-[0.98] px-6 py-3.5 text-sm font-extrabold text-signal-ink shadow-xs transition-all disabled:opacity-60 cursor-pointer"
-                >
-                  {countingPages ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin text-signal-ink" />
-                      <span>Counting Pages…</span>
-                    </>
-                  ) : submitting ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin text-signal-ink" />
-                      <span>Starting Audit…</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Count pages</span>
-                      <ArrowRight size={16} />
-                    </>
-                  )}
-                </button>
-              </div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div
+                      className={cn(
+                        "flex flex-1 items-center gap-3 rounded-2xl border bg-surface-2 px-4 py-3.5 transition-all focus-within:ring-2 focus-within:ring-signal-400/60",
+                        error ? "border-error-500" : "border-brand-300 focus-within:border-brand-400",
+                      )}
+                    >
+                      <label htmlFor="onboarding-domain" className="sr-only">
+                        Website domain
+                      </label>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-1 text-signal-400">
+                        <Globe size={17} />
+                      </span>
+                      <span className="select-none font-mono text-sm font-bold text-brand-400">
+                        https://
+                      </span>
+                      <input
+                        id="onboarding-domain"
+                        name="domain"
+                        type="text"
+                        inputMode="url"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        enterKeyHint="go"
+                        required
+                        autoFocus
+                        aria-invalid={error ? "true" : "false"}
+                        aria-describedby={error ? "onboarding-domain-error" : undefined}
+                        value={domainInput}
+                        onChange={(e) => {
+                          setDomainInput(e.target.value);
+                          if (error) setError(null);
+                        }}
+                        placeholder="yourwebsite.com"
+                        className="w-full min-w-0 border-0 bg-transparent font-mono text-base font-bold text-brand-950 placeholder:text-brand-400 outline-none focus:outline-none focus:ring-0"
+                      />
+                    </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-brand-200/80 pt-3.5 text-xs text-brand-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 size={13} className="text-success-500" />
-                  500 pages free on 1st audit
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Zap size={13} className="text-primary-600" />
-                  Counts your sitemap &amp; pages first
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck size={13} className="text-success-500" />
-                  Read-only &amp; safe for your site
-                </span>
-              </div>
-            </form>
+                    <button
+                      type="submit"
+                      disabled={submitting || countingPages}
+                      className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 active:scale-[0.98] px-6 py-3.5 text-sm font-extrabold text-signal-ink shadow-xs transition-all disabled:opacity-60 cursor-pointer"
+                    >
+                      {countingPages ? (
+                        <>
+                          <Loader2 size={16} className="animate-spin text-signal-ink" />
+                          <span>Counting Pages…</span>
+                        </>
+                      ) : submitting ? (
+                        <>
+                          <Loader2 size={16} className="animate-spin text-signal-ink" />
+                          <span>Starting Audit…</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Count pages</span>
+                          <ArrowRight size={16} />
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-brand-200/80 pt-3.5 text-xs text-brand-500">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-success-500" />
+                      500 pages free on 1st audit
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Zap size={13} className="text-primary-600" />
+                      Counts your sitemap &amp; pages first
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck size={13} className="text-success-500" />
+                      Read-only &amp; safe for your site
+                    </span>
+                  </div>
+                </form>
               </div>
             </div>
           </div>
@@ -1011,6 +1011,115 @@ function AnalyzeOnboardingInner() {
           </div>
         )}
 
+        {/* Page Count Result Modal Popup */}
+        {preflight && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="preflight-modal-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+          >
+            <div className="w-full max-w-lg rounded-2xl border border-brand-200 bg-surface-1 p-6 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={cn(
+                        "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-2xs",
+                        preflight.exceedsFreeLimit
+                          ? "bg-warning-50 text-warning-700 border border-warning-200"
+                          : "bg-success-50 text-success-700 border border-success-200",
+                      )}
+                    >
+                      {preflight.exceedsFreeLimit ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
+                    </span>
+                    <div>
+                      <p
+                        className={cn(
+                          "text-[11px] font-bold uppercase tracking-wider",
+                          preflight.exceedsFreeLimit ? "text-warning-700" : "text-success-700",
+                        )}
+                      >
+                        {preflight.exceedsFreeLimit ? "Upgrade Required" : "Eligible for Free Audit"} · {preflight.domain}
+                      </p>
+                      <h2 id="preflight-modal-title" className="mt-1 text-lg font-extrabold text-brand-950">
+                        {preflight.exceedsFreeLimit
+                          ? `Your website has ${preflight.estimatedPages.toLocaleString()} pages`
+                          : `Good news! ${preflight.estimatedPages.toLocaleString()} pages found`}
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-brand-600">
+                        {preflight.exceedsFreeLimit
+                          ? `Free audits cover up to ${preflight.freePageLimit.toLocaleString()} pages. Upgrade your plan to audit all ${preflight.estimatedPages.toLocaleString()} pages.`
+                          : `Your site is within our ${preflight.freePageLimit.toLocaleString()}-page free limit. Start your full website audit now!`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreflight(null)}
+                    aria-label="Close"
+                    className="rounded-lg p-1.5 text-brand-400 hover:bg-surface-2 hover:text-brand-800 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Pages Found</p>
+                    <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+                      {preflight.estimatedPages.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Free Limit</p>
+                    <p className="mt-0.5 font-mono text-lg font-extrabold text-success-700">
+                      {preflight.freePageLimit.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">Sitemap</p>
+                    <p className="mt-0.5 font-mono text-lg font-extrabold text-brand-950">
+                      {preflight.sitemapCount.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                  {preflight.exceedsFreeLimit ? (
+                    <Link
+                      href="/pricing"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition"
+                    >
+                      <span>Upgrade Plan to Audit All {preflight.estimatedPages.toLocaleString()} Pages</span>
+                      <ArrowRight size={15} />
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const d = preflight.domain;
+                        const limit = preflight.freePageLimit;
+                        setPreflight(null);
+                        void launchAudit(d, limit);
+                      }}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-signal-400 hover:bg-signal-500 px-5 py-2.5 text-sm font-extrabold text-signal-ink shadow-xs transition cursor-pointer"
+                    >
+                      <span>Start Free Website Audit</span>
+                      <ArrowRight size={15} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setPreflight(null)}
+                    className="text-xs font-semibold text-brand-500 hover:text-brand-900 cursor-pointer"
+                  >
+                    Check another website
+                  </button>
+                </div>
+              </div>
+            </div>
+        )}
 
             <footer className="relative z-10 pb-4 text-center font-mono text-[11px] text-brand-400">
               Reigel Autonomous SEO &amp; AI Search Engine
