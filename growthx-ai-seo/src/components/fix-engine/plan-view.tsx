@@ -616,6 +616,18 @@ function FindingRow({
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5 text-[11.5px]">
+            <span className="hidden lg:inline-flex items-center rounded-full border border-brand-200/80 bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium text-brand-700">
+              {group?.id === "traffic"
+                ? "More Google clicks"
+                : group?.id === "ai"
+                  ? "Better AI visibility"
+                  : group?.id === "competitors"
+                    ? "Beat competitors"
+                    : group?.id === "backlinks"
+                      ? "Stronger authority"
+                      : "Faster indexing"}
+            </span>
+
             <span
               className={cn(
                 "hidden sm:inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium",

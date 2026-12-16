@@ -229,13 +229,21 @@ export function PagesKpis({
         </div>
 
         <div className="pt-3 border-t border-brand-200/60 flex items-center justify-between text-[11px] text-brand-600">
-          <span className="flex items-center gap-1">
+          <span
+            className="flex items-center gap-1 cursor-help"
+            title="Duplicate URLs (like trailing slashes or tracking parameters) that were merged into one page so you don't get double-counted."
+          >
             <span className="h-2 w-2 rounded-full bg-accent-500" />
             <b className="text-brand-950">{duplicatesCount}</b> Deduplicated
+            <span className="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-brand-300 text-[9px] font-bold text-brand-500">?</span>
           </span>
-          <span className="flex items-center gap-1">
+          <span
+            className="flex items-center gap-1 cursor-help"
+            title="Pages that point Google to a different preferred (canonical) URL, so Google indexes the main version instead."
+          >
             <span className="h-2 w-2 rounded-full bg-brand-400" />
             <b className="text-brand-950">{canonicalizedCount}</b> Canonicalized
+            <span className="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-brand-300 text-[9px] font-bold text-brand-500">?</span>
           </span>
         </div>
       </div>

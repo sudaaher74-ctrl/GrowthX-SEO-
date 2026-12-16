@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { ChevronDown, ChevronUp, Compass } from "lucide-react";
+import { ChevronDown, ChevronUp, Compass, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface DiscoveredNotCrawledItem {
@@ -22,7 +22,16 @@ export function DiscoveredNotCrawledPanel({
   notCrawledReasonCounts,
 }: DiscoveredNotCrawledPanelProps) {
   const [showNotCrawled, setShowNotCrawled] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [notCrawledReasonFilter, setNotCrawledReasonFilter] = useState("ALL");
+
+  const handleCopyUrl = (url: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(url).catch(() => {});
+      setCopiedUrl(url);
+      setTimeout(() => setCopiedUrl((prev) => (prev === url ? null : prev)), 1500);
+    }
+  };
 
   /** One pill per reason the crawl recorded, plus "ALL". */
   const notCrawledReasonPills = useMemo(() => {
@@ -111,8 +120,25 @@ export function DiscoveredNotCrawledPanel({
                 <tbody className="divide-y divide-brand-100">
                   {filteredNotCrawled.map((item, idx) => (
                     <tr key={idx} className="hover:bg-brand-50/60">
-                      <td className="p-2.5 pl-3 font-mono text-[11px] text-brand-700 truncate max-w-[400px]">
-                        {item.url}
+                      <td className="p-2.5 pl-3 font-mono text-[11px] text-brand-700 max-w-[400px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="truncate" title={item.url}>
+                            {item.url}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyUrl(item.url)}
+                            title="Copy full URL"
+                            aria-label="Copy full URL"
+                            className="shrink-0 rounded p-1 text-brand-400 hover:bg-brand-100 hover:text-brand-700 transition-colors cursor-pointer"
+                          >
+                            {copiedUrl === item.url ? (
+                              <Check size={12} className="text-success-600" />
+                            ) : (
+                              <Copy size={12} />
+                            )}
+                          </button>
+                        </div>
                       </td>
                       <td className="p-2.5 text-[11px] text-brand-500">
                         {item.sources && item.sources.length > 0
