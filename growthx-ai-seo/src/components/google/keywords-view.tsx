@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { CrossSignalDiagnosis } from "./cross-signal-diagnosis";
 import Link from "next/link";
 import { buildCsvRows } from "@/lib/report-csv";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -553,6 +554,13 @@ export function KeywordsView() {
               <span className="h-2.5 w-2.5 rounded-full bg-signal-400 shadow-2xs shrink-0" />
             </button>
           </div>
+
+          <CrossSignalDiagnosis
+            clicks={summary?.clicks}
+            impressions={summary?.impressions}
+            strikingCount={strikingRows?.length ?? 0}
+            lowCtrCount={ctrRows?.length ?? 0}
+          />
 
           {/* Intent Volume Cluster Radar Bar */}
           {totalKeywords > 0 && (
