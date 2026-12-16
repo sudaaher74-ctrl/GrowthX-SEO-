@@ -140,9 +140,9 @@ export function renderAiVisibilityExecutivePdfHtml(
   sections.push(
     renderKpiCards([
       {
-        label: 'AI Citation Share',
+        label: 'Weighted AI Citation Score',
         value: data.summary.checked > 0 ? `${Math.round(data.summary.citationSharePct * 10) / 10}%` : '—',
-        sub: `${data.summary.cited} cited of ${data.summary.checked} answers`,
+        sub: `${data.summary.cited} of ${data.summary.checked} answers (${data.summary.checked > 0 ? Math.round((data.summary.cited / data.summary.checked) * 100) : 0}% raw)`,
         alert: data.summary.checked > 0 && data.summary.cited === 0,
       },
       { label: 'AI Engines Audited', value: fmtNum(data.byAssistant.length), sub: data.byAssistant.map((a) => a.assistant).slice(0, 3).join(', ') || 'Pending' },

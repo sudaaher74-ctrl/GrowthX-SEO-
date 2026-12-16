@@ -132,9 +132,9 @@ export function renderAiVisibilityExecutivePrintHtml(opts: {
   sections.push(
     renderKpiCards([
       {
-        label: "AI Citation Share",
+        label: "Weighted AI Citation Score",
         value: checked > 0 ? `${Math.round(citationPct * 10) / 10}%` : "—",
-        sub: `${cited} cited of ${checked} answers`,
+        sub: `${cited} of ${checked} answers (${checked > 0 ? Math.round((cited / checked) * 100) : 0}% raw)`,
         alert: checked > 0 && cited === 0,
       },
       {
