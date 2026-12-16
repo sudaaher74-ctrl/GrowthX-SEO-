@@ -331,186 +331,261 @@ export function TechnicalSeoTab({
 
   return (
     <div className="space-y-4">
-      <TechnicalHealthPillars
-        crawl={crawl}
-        healthScore={healthScore}
-        summary={summary}
-        severityCounts={severityCounts}
-        crawlabilityDelta={crawlabilityDelta}
-        canonicalIssuesCount={canonicalIssues.length}
-        isHttps={isHttps}
-        hasSslIssue={hasSslIssue}
-        hasMixedContent={hasMixedContent}
-        hasMalware={hasMalware}
-        securityGood={securityGood}
-        onSwitchTab={onSwitchTab}
-      />
-
-      <TechnicalAuditInsights
-        issues={seoIssues}
-        donutData={donutData}
-        categoryCounts={categoryCounts}
-        selectedCategory={selectedCategory}
-        onSelectCategory={setSelectedCategory}
-        crawl={crawl}
-        pagesCount={totalPages}
-        qualityDiagnostics={qualityDiagnostics}
-        durationText={durationText}
-        avgLatency={avgLatency}
-        topOpportunities={topOpportunities}
-        onOpenLogs={onOpenLogs}
-        onOpenRecommendations={onOpenRecommendations}
-      />
-
-      {/* Crawl Diagnostics & HTTP Status Breakdown */}
-      <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
-        <div className="flex flex-col gap-3.5">
+      {/* 1. 4-Stage Diagnostic Pipeline */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Stage 1: Crawled */}
+        <button
+          type="button"
+          onClick={() => onSwitchTab("pages")}
+          className="text-left rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition cursor-pointer flex flex-col justify-between gap-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-brand-500">1 · Crawled</span>
+            <span className="rounded-full bg-success-50 border border-success-200/70 px-2 py-0.5 text-[10px] font-bold text-success-700">
+              {totalPages > 0 ? `${Math.round((count2xx / totalPages) * 100)}% OK` : "—"}
+            </span>
+          </div>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-brand-950">
-                HTTP Status Breakdown
-              </h3>
-              <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10.5px] font-mono font-semibold text-brand-700">
-                {totalPages.toLocaleString()} URLs
-              </span>
-              <span className="rounded-full bg-surface-2 border border-brand-200 px-2 py-0.5 text-[10.5px] font-mono text-brand-600">
-                Avg latency: {avgLatency}
+            <div className="text-2xl font-bold font-mono text-brand-950">
+              {totalPages.toLocaleString()}
+              <span className="text-sm font-normal text-brand-400">
+                {qualityDiagnostics?.urlsDiscovered ? ` / ${qualityDiagnostics.urlsDiscovered.toLocaleString()}` : " pages"}
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-brand-500">
-              Response codes across crawled pages.
+            <p className="mt-0.5 text-[11px] text-brand-500">
+              {summary.errored} errors · {summary.blocked} fetch-refused
             </p>
           </div>
+        </button>
 
-          {/* Status Code Telemetry Capsule Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-            {/* 2xx OK */}
-            <button
-              type="button"
-              onClick={() => onSwitchTab("pages")}
-              className="flex items-center justify-between rounded-xl border border-success-200/60 bg-success-50/40 p-2.5 text-left transition hover:bg-success-50/80 cursor-pointer"
-            >
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-success-700 font-mono block">2xx Success</span>
-                <span className="text-base font-extrabold text-brand-950 font-mono">{count2xx}</span>
-                <span className="text-[10px] text-success-700 block font-mono">{pct2xx}% of crawl</span>
-              </div>
-              <span className="h-2.5 w-2.5 rounded-full bg-success-500 shadow-2xs shrink-0" />
-            </button>
-
-            {/* 3xx Redirect */}
-            <button
-              type="button"
-              onClick={() => onSwitchTab("issues")}
-              className="flex items-center justify-between rounded-xl border border-warning-200/60 bg-warning-50/40 p-2.5 text-left transition hover:bg-warning-50/80 cursor-pointer"
-            >
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-warning-800 font-mono block">3xx Redirects</span>
-                <span className="text-base font-extrabold text-brand-950 font-mono">{count3xx}</span>
-                <span className="text-[10px] text-warning-800 block font-mono">{pct3xx}% of crawl</span>
-              </div>
-              <span className="h-2.5 w-2.5 rounded-full bg-signal-400 shadow-2xs shrink-0" />
-            </button>
-
-            {/* 4xx Not Found */}
-            <button
-              type="button"
-              onClick={() => onSwitchTab("issues")}
-              className="flex items-center justify-between rounded-xl border border-error-200/60 bg-error-50/40 p-2.5 text-left transition hover:bg-error-50/80 cursor-pointer"
-            >
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-error-700 font-mono block">4xx Client Errors</span>
-                <span className="text-base font-extrabold text-brand-950 font-mono">{count4xx}</span>
-                <span className="text-[10px] text-error-700 block font-mono">{count4xx > 0 ? "Needs 301 fix" : "Clean"}</span>
-              </div>
-              <span className="h-2.5 w-2.5 rounded-full bg-error-500 shadow-2xs shrink-0" />
-            </button>
-
-            {/* 5xx Server Error */}
-            <button
-              type="button"
-              onClick={() => onSwitchTab("issues")}
-              className="flex items-center justify-between rounded-xl border border-brand-200/80 bg-surface-2 p-2.5 text-left transition hover:bg-surface-3 cursor-pointer"
-            >
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 font-mono block">5xx Server Errors</span>
-                <span className="text-base font-extrabold text-brand-950 font-mono">{count5xx}</span>
-                <span className="text-[10px] text-brand-500 block font-mono">{count5xx > 0 ? "Critical review" : "None detected"}</span>
-              </div>
-              <span className={cn("h-2.5 w-2.5 rounded-full shadow-2xs shrink-0", count5xx > 0 ? "bg-error-600 animate-pulse" : "bg-brand-300")} />
-            </button>
+        {/* Stage 2: Indexable */}
+        <button
+          type="button"
+          onClick={() => onSwitchTab("pages")}
+          className="text-left rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition cursor-pointer flex flex-col justify-between gap-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-brand-500">2 · Indexable</span>
+            <span className="rounded-full bg-surface-2 border border-brand-200 px-2 py-0.5 text-[10px] font-bold text-brand-700">
+              {totalPages > 0 ? `${Math.round((summary.indexable / totalPages) * 100)}%` : "—"}
+            </span>
           </div>
+          <div>
+            <div className="text-2xl font-bold font-mono text-brand-950">
+              {summary.indexable.toLocaleString()}
+              <span className="text-sm font-normal text-brand-400"> / {totalPages.toLocaleString()}</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-brand-500">
+              {summary.nonIndexable} non-indexable · {canonicalIssues.length} canonicals
+            </p>
+          </div>
+        </button>
 
-          {/* Quick 1-Click Staging Action Tray */}
-          {(countErrors > 0 || count3xx > 0 || canonicalIssues.length > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200/60 bg-brand-50/40 p-2.5 text-xs">
-              <div className="flex items-center gap-2">
-                <Sparkles size={14} className="text-signal-400 shrink-0" />
-                <span className="font-semibold text-brand-950 text-[11.5px]">
-                  Autonomous Remediation Playbooks:
-                </span>
-                <span className="text-brand-500 text-[11px]">
-                  Stage targeted fixes directly into the Fix Engine queue.
-                </span>
+        {/* Stage 3: Speed & Safety */}
+        <button
+          type="button"
+          onClick={() => onSwitchTab("performance")}
+          className="text-left rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition cursor-pointer flex flex-col justify-between gap-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-brand-500">3 · Speed &amp; Safety</span>
+            <span className={cn(
+              "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+              securityGood
+                ? "bg-success-50 border-success-200/70 text-success-700"
+                : "bg-warning-50 border-warning-200/70 text-warning-700",
+            )}>
+              {securityGood ? "HTTPS Secure" : "Check SSL"}
+            </span>
+          </div>
+          <div>
+            <div className="text-2xl font-bold font-mono text-brand-950">
+              {avgLcpMs != null ? `${(avgLcpMs / 1000).toFixed(1)}s` : avgLatency}
+            </div>
+            <p className="mt-0.5 text-[11px] text-brand-500">
+              {avgLcpMs != null ? "Avg LCP · Click for Core Web Vitals" : "Avg server latency · Speed details →"}
+            </p>
+          </div>
+        </button>
+
+        {/* Stage 4: Site Health Score */}
+        <button
+          type="button"
+          onClick={() => onSwitchTab("issues")}
+          className="text-left rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs hover:border-brand-300 transition cursor-pointer flex flex-col justify-between gap-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-brand-500">4 · Site Health</span>
+            <span className={cn(
+              "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+              (healthScore ?? 0) >= 90
+                ? "bg-success-50 border-success-200/70 text-success-700"
+                : (healthScore ?? 0) >= 70
+                  ? "bg-warning-50 border-warning-200/70 text-warning-700"
+                  : "bg-error-50 border-error-200/70 text-error-700",
+            )}>
+              {(healthScore ?? 0) >= 90 ? "Healthy" : (healthScore ?? 0) >= 70 ? "Needs review" : "Critical"}
+            </span>
+          </div>
+          <div>
+            <div className="text-2xl font-bold font-mono text-brand-950">
+              {healthScore ?? "—"}
+              <span className="text-sm font-normal text-brand-400"> / 100</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-brand-500">
+              {severityCounts.CRITICAL} critical · {severityCounts.HIGH} high · {severityCounts.MEDIUM} med
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* 2. 2-Column Action & Telemetry Split */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Left: Unified Issues & Categories */}
+        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-brand-950">Issues &amp; Categories</h3>
+              <span className="text-[11px] font-mono text-brand-500">{seoIssues.length} total</span>
+            </div>
+
+            {/* Full-width Severity Bars (no truncation) */}
+            <div className="space-y-2">
+              {donutData.map((d) => {
+                const pct = seoIssues.length > 0 ? Math.round((d.value / seoIssues.length) * 100) : 0;
+                return (
+                  <div key={d.label} className="flex items-center gap-3 text-xs">
+                    <div className="flex items-center gap-2 w-24 shrink-0">
+                      <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
+                      <span className="font-medium text-brand-900">{d.label}</span>
+                    </div>
+                    <div className="flex-1 h-2 rounded-full bg-surface-2 overflow-hidden">
+                      <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: d.color }} />
+                    </div>
+                    <span className="w-20 text-right font-mono text-[11px] font-semibold text-brand-700 tabular-nums">
+                      {d.value} ({pct}%)
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Category Filter Pills */}
+            {categoryCounts.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-brand-200/60">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400 mb-2">
+                  By Category (click to filter)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {categoryCounts.map(([cat, count]) => {
+                    const active = selectedCategory.toLowerCase() === cat.toLowerCase();
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setSelectedCategory(cat === selectedCategory ? "ALL" : cat)}
+                        className={cn(
+                          "rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer",
+                          active
+                            ? "bg-signal-400 text-signal-ink border-signal-400"
+                            : "bg-surface-2 text-brand-800 border-brand-200/70 hover:bg-brand-100",
+                        )}
+                      >
+                        {cat} <span className="font-mono opacity-75">({count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+            )}
+          </div>
+        </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {countErrors > 0 && (
-                  stagedTasks.has("Consolidate Broken 4xx/5xx URLs via Automated 301 Redirects") ? (
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-success-200 bg-success-50 px-2.5 py-1 text-[11px] font-bold text-success-700 font-mono">
-                      <CheckCircle2 size={11} className="text-success-600" />
-                      <span>4xx/5xx Fix Staged</span>
-                    </span>
-                  ) : (
+        {/* Right: Top Opportunities + HTTP Status + Crawl Summary */}
+        <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-brand-950">Top Opportunities</h3>
+              <span className="text-[11px] font-mono text-brand-500">
+                {topOpportunities.length} {topOpportunities.length === 1 ? "action item" : "action items"}
+              </span>
+            </div>
+
+            {topOpportunities.length === 0 ? (
+              <p className="text-xs text-brand-400 py-3">No critical opportunities detected.</p>
+            ) : (
+              <div className="space-y-2">
+                {topOpportunities.slice(0, 3).map((opp, i) => (
+                  <div
+                    key={opp.title}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-brand-200/70 bg-surface-2 px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-950 text-[10px] font-bold text-white">
+                        {i + 1}
+                      </span>
+                      <span className="font-medium text-brand-900 truncate">{opp.title}</span>
+                    </div>
                     <button
                       type="button"
-                      onClick={handleStageBroken4xx5xx}
-                      className="inline-flex items-center gap-1 rounded-lg bg-error-600 hover:bg-error-700 text-white px-2.5 py-1 text-[11px] font-bold transition shadow-2xs cursor-pointer"
+                      onClick={onOpenRecommendations}
+                      className="shrink-0 text-[11px] font-bold text-brand-700 hover:text-brand-950 cursor-pointer"
                     >
-                      <Zap size={11} className="text-white fill-white" />
-                      <span>Stage Broken 4xx/5xx Fix ({countErrors})</span>
+                      View →
                     </button>
-                  )
-                )}
+                  </div>
+                ))}
+              </div>
+            )}
 
-                {count3xx > 0 && (
-                  stagedTasks.has("Resolve 3xx Redirect Chains & Trailing Slash Normalization") ? (
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-success-200 bg-success-50 px-2.5 py-1 text-[11px] font-bold text-success-700 font-mono">
-                      <CheckCircle2 size={11} className="text-success-600" />
-                      <span>3xx Fix Staged</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleStageRedirectChains}
-                      className="inline-flex items-center gap-1 rounded-lg border border-brand-200/80 bg-surface-1 hover:bg-surface-2 px-2.5 py-1 text-[11px] font-bold text-brand-950 transition shadow-2xs cursor-pointer"
-                    >
-                      <Zap size={11} className="text-signal-400" />
-                      <span>Stage 3xx Consolidation ({count3xx})</span>
-                    </button>
-                  )
+            {/* Compact Segmented HTTP Status Bar */}
+            <div className="mt-4 pt-3 border-t border-brand-200/60">
+              <div className="flex items-center justify-between text-[11px] mb-1.5">
+                <span className="font-bold text-brand-900">HTTP Status ({totalPages.toLocaleString()} URLs)</span>
+                <span className="font-mono text-brand-500">Avg latency: {avgLatency}</span>
+              </div>
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2">
+                {totalPages > 0 && (
+                  <>
+                    <div className="bg-success-500" style={{ width: `${(count2xx / totalPages) * 100}%` }} />
+                    <div className="bg-accent-500" style={{ width: `${(count3xx / totalPages) * 100}%` }} />
+                    <div className="bg-warning-500" style={{ width: `${(count4xx / totalPages) * 100}%` }} />
+                    <div className="bg-error-500" style={{ width: `${(count5xx / totalPages) * 100}%` }} />
+                  </>
                 )}
-
-                {canonicalIssues.length > 0 && (
-                  stagedTasks.has("Standardize Canonical Tags & Enforce Primary Indexing URLs") ? (
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-success-200 bg-success-50 px-2.5 py-1 text-[11px] font-bold text-success-700 font-mono">
-                      <CheckCircle2 size={11} className="text-success-600" />
-                      <span>Canonical Fix Staged</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleStageCanonicalPlaybook}
-                      className="inline-flex items-center gap-1 rounded-lg border border-brand-200/80 bg-surface-1 hover:bg-surface-2 px-2.5 py-1 text-[11px] font-bold text-brand-950 transition shadow-2xs cursor-pointer"
-                    >
-                      <Zap size={11} className="text-signal-400" />
-                      <span>Stage Canonical Tag Fix ({canonicalIssues.length})</span>
-                    </button>
-                  )
-                )}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-brand-600">
+                <span><strong className="text-success-700 font-mono">{count2xx}</strong> 2xx OK</span>
+                <span><strong className="text-brand-800 font-mono">{count3xx}</strong> 3xx Redirects</span>
+                <span><strong className="text-warning-700 font-mono">{count4xx}</strong> 4xx Client</span>
+                <span><strong className="text-error-700 font-mono">{count5xx}</strong> 5xx Server</span>
               </div>
             </div>
-          )}
+          </div>
+
+          <div className="pt-2 border-t border-brand-200/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-brand-500">
+            <span>Duration: <strong className="text-brand-800 font-mono">{durationText}</strong></span>
+            <div className="flex items-center gap-2">
+              {canonicalIssues.length > 0 && !stagedTasks.has("Standardize Canonical Tags & Enforce Primary Indexing URLs") && (
+                <button
+                  type="button"
+                  onClick={handleStageCanonicalPlaybook}
+                  className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-surface-2 hover:bg-brand-100 px-2.5 py-1 font-bold text-brand-900 cursor-pointer"
+                >
+                  <Zap size={11} className="text-signal-400" />
+                  <span>Stage Canonical Fix ({canonicalIssues.length})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenLogs}
+                className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-surface-2 hover:bg-brand-100 px-2.5 py-1 font-bold text-brand-900 cursor-pointer"
+              >
+                <span>Crawl Logs</span>
+                <ArrowRight size={11} />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
