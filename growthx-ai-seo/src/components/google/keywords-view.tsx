@@ -1,6 +1,5 @@
 "use client";
 import { useMemo, useState } from "react";
-import { CrossSignalDiagnosis } from "./cross-signal-diagnosis";
 import Link from "next/link";
 import { buildCsvRows } from "@/lib/report-csv";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -555,17 +554,6 @@ export function KeywordsView() {
             </button>
           </div>
 
-          <CrossSignalDiagnosis
-            clicks={totals.query.data?.clicks?.current}
-            impressions={totals.query.data?.impressions?.current}
-            strikingCount={striking.query.data?.length ?? 0}
-            lowCtrCount={ctr.query.data?.length ?? 0}
-            ga4Connected={Boolean(
-              googleConnections.data?.providers.find(
-                (p) => p.id === "analytics" && p.status === "CONNECTED",
-              ),
-            )}
-          />
 
           {/* Intent Volume Cluster Radar Bar */}
           {totalKeywords > 0 && (
