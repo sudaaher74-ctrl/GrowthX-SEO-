@@ -562,7 +562,7 @@ export function KeywordsView() {
             lowCtrCount={ctr.query.data?.length ?? 0}
             ga4Connected={Boolean(
               googleConnections.data?.providers.find(
-                (p) => p.id === "ga4" && p.status === "CONNECTED",
+                (p) => p.id === "analytics" && p.status === "CONNECTED",
               ),
             )}
           />
