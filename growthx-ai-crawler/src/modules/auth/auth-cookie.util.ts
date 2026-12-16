@@ -27,12 +27,21 @@ export function getCookieBaseOptions(): CookieOptions {
   };
 }
 
+// Cookies issued before COOKIE_DOMAIN was configured remain host-only.
+// A domain cookie with the same name does not overwrite them.
+function clearHostOnlyCookie(res: Response, name: string, path: string, base: CookieOptions): void {
+  if (!base.domain) return;
+  res.clearCookie(name, { secure: base.secure, sameSite: base.sameSite, path });
+}
+
 export function setCsrfCookie(
   res: Response,
   csrfToken = crypto.randomBytes(24).toString('hex'),
 ): string {
+  const base = getCookieBaseOptions();
+  clearHostOnlyCookie(res, 'csrf_token', '/', base);
   res.cookie('csrf_token', csrfToken, {
-    ...getCookieBaseOptions(),
+    ...base,
     httpOnly: false,
     path: '/',
     maxAge: 15 * 60 * 1000,
@@ -51,6 +60,12 @@ export interface AuthTokens {
 export function setAuthCookies(res: Response, tokens: AuthTokens): void {
   const base = getCookieBaseOptions();
   const days = refreshLifetimeDays();
+  // Remove pre-domain cookies before issuing the shared cookies. Otherwise
+  // cookie parsers may select an expired host-only token ahead of the new one.
+  clearHostOnlyCookie(res, 'access_token', '/', base);
+  clearHostOnlyCookie(res, 'refresh_token', '/auth', base);
+  clearHostOnlyCookie(res, 'refresh_token', '/auth/refresh', base);
+  clearHostOnlyCookie(res, 'logged_in', '/', base);
   // A narrower legacy cookie wins cookie-parser's selection over /auth.
   res.clearCookie('refresh_token', { ...base, httpOnly: true, path: '/auth/refresh' });
 
@@ -90,6 +105,11 @@ export function setAuthCookies(res: Response, tokens: AuthTokens): void {
  */
 export function clearAuthCookies(res: Response): void {
   const base = getCookieBaseOptions();
+  clearHostOnlyCookie(res, 'access_token', '/', base);
+  clearHostOnlyCookie(res, 'refresh_token', '/auth', base);
+  clearHostOnlyCookie(res, 'refresh_token', '/auth/refresh', base);
+  clearHostOnlyCookie(res, 'csrf_token', '/', base);
+  clearHostOnlyCookie(res, 'logged_in', '/', base);
 
   res.clearCookie('access_token', {
     ...base,

@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, BadRequestException, UnauthorizedException, Logger } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -23,6 +23,8 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest('hex
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
@@ -140,7 +142,13 @@ export class AuthService {
     const fresh = await this.prisma.refreshSession.findUnique({ where: { id: session.id } });
     // Expiry is not evidence of theft. Only an old, explicitly rotated token
     // causes replay protection to revoke other sessions.
-    if (fresh?.revokedAt && Date.now() - fresh.revokedAt.getTime() > ROTATION_GRACE_MS) await this.revokeAllSessions(session.userId);
+    if (fresh?.revokedAt && Date.now() - fresh.revokedAt.getTime() > ROTATION_GRACE_MS) {
+      // Never log tokens, cookie headers, or account identifiers.
+      this.logger.warn('AUTH_REFRESH_REJECTED reason=rotated_token_replay');
+      await this.revokeAllSessions(session.userId);
+    } else {
+      this.logger.warn('AUTH_REFRESH_REJECTED reason=session_unavailable');
+    }
     throw new UnauthorizedException('That session has ended. Please sign in again.');
   }
 
