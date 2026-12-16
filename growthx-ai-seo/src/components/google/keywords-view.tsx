@@ -560,6 +560,11 @@ export function KeywordsView() {
             impressions={totals.query.data?.impressions?.current}
             strikingCount={striking.query.data?.length ?? 0}
             lowCtrCount={ctr.query.data?.length ?? 0}
+            ga4Connected={Boolean(
+              googleConnections.data?.providers.find(
+                (p) => p.id === "ga4" && p.status === "CONNECTED",
+              ),
+            )}
           />
 
           {/* Intent Volume Cluster Radar Bar */}
