@@ -56,6 +56,25 @@ describe('auth-cookie.util', () => {
     expect(mockRes.clearCookie).toHaveBeenCalledWith('refresh_token', expect.objectContaining({ path: '/auth/refresh' }));
   });
 
+  it('expires host-only cookies when migrating to a shared domain', () => {
+    process.env.COOKIE_DOMAIN = '.reigel.in';
+    process.env.NODE_ENV = 'production';
+    const mockRes = { clearCookie: jest.fn(), cookie: jest.fn() } as unknown as Response;
+    setAuthCookies(mockRes, { access_token: 'access', refresh_token: 'refresh' });
+    for (const [name, path] of [
+      ['access_token', '/'], ['refresh_token', '/auth'],
+      ['refresh_token', '/auth/refresh'], ['csrf_token', '/'], ['logged_in', '/'],
+    ]) {
+      expect(mockRes.clearCookie).toHaveBeenCalledWith(name, expect.objectContaining({ path }));
+      const calls = (mockRes.clearCookie as jest.Mock).mock.calls;
+      expect(calls.some(([n, options]) => n === name && options.path === path && !options.domain)).toBe(true);
+    }
+    (mockRes.clearCookie as jest.Mock).mockClear();
+    clearAuthCookies(mockRes);
+    expect(mockRes.clearCookie).toHaveBeenCalledTimes(10);
+    expect(mockRes.clearCookie).toHaveBeenCalledWith('access_token', expect.objectContaining({ domain: '.reigel.in' }));
+  });
+
   it('clears auth cookies on logout', () => {
     const cleared: Record<string, any>[] = [];
     const mockRes = {
