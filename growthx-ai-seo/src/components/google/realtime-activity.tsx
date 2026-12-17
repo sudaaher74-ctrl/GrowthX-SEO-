@@ -27,9 +27,10 @@ export function RealtimeActivity({
     refetchIntervalInBackground: false,
   });
   const live = !report.isError && report.data?.state === "READY" ? report.data.data : null;
-  if (compact && !expanded) {
+  if (compact) {
     const unavailable = report.isError || report.data?.state !== "READY" || !live || !Number.isFinite(live.activeUsers);
     return (
+      <>
       <div className="platform-data-card flex flex-col justify-between overflow-hidden rounded-2xl border border-brand-200/60 bg-brand-50/70 p-5 shadow-card" data-kpi="health" aria-live="polite">
         <div>
           <div className="flex items-center justify-between gap-2">
@@ -79,6 +80,53 @@ export function RealtimeActivity({
           </div>
         </div>
       </div>
+      {expanded && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setExpanded(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl shadow-xl">
+            <Panel padded title="Realtime activity" subtitle="Active users in the last 30 minutes · refreshes every 5 minutes while this page is visible"
+              actions={
+                <>
+                  <ActionButton onClick={() => setExpanded(false)}>Close details</ActionButton>
+                  <ActionButton disabled={report.isFetching || !projectId} onClick={() => report.refetch()}>Refresh realtime</ActionButton>
+                </>
+              }>
+              <div aria-live="polite">
+                {report.isPending ? <p className="text-sm text-brand-500">Loading realtime activity…</p> : report.isError ? (
+                  <p role="alert" className="text-sm text-error-700">Realtime activity is unavailable. {report.error.message} Use Refresh realtime to retry.</p>
+                ) : live ? (
+                  <>
+                    <p className="font-mono text-3xl font-bold text-brand-950" aria-label="Active users in last 30 minutes">{count(live.activeUsers)}</p>
+                    <p className="mt-2 text-xs text-brand-500">GA4 property: {report.data?.propertyName ?? "Selected property"} · Fetched {new Date(live.fetchedAt).toLocaleTimeString()}</p>
+                    <p className="mt-2 text-xs text-brand-500">Realtime activity is separate from the historical report ending yesterday. Counts can change between refreshes.</p>
+                    {live.countries.length > 0 && (
+                      <div className="mt-4 overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead><tr className="border-b border-brand-200 text-brand-500"><th className="py-1.5 pr-4 font-semibold">Country</th><th className="py-1.5 text-right font-semibold">Active users</th></tr></thead>
+                          <tbody>
+                            {live.countries.slice(0, 10).map((row) => (
+                              <tr key={row.country} className="border-b border-brand-100"><td className="py-1.5 pr-4 text-brand-800">{row.country}</td><td className="py-1.5 text-right font-mono text-brand-900">{count(row.activeUsers)}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-brand-500">{report.data?.message ?? "Realtime activity is unavailable."}</p>
+                )}
+              </div>
+            </Panel>
+          </div>
+        </div>
+      )}
+      </>
     );
   }
 
