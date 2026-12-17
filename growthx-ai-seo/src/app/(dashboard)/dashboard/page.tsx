@@ -663,11 +663,6 @@ export default function UnifiedDashboardPage() {
                 <span className="font-mono text-[28px] font-bold leading-none tracking-tight text-brand-950 tabular-nums">
                   {visitsDisplay != null ? visitsDisplay.toLocaleString() : "—"}
                 </span>
-                {engagementPct != null && (
-                  <span className="rounded-md bg-brand-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-600 tabular-nums whitespace-nowrap">
-                    {engagementPct}% eng
-                  </span>
-                )}
               </div>
               <KpiSparkline values={visitsSparkValues} tone="accent" />
             </div>
