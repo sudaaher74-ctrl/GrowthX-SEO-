@@ -239,7 +239,11 @@ export function ResultsTrajectoryChart({
             {
               id: "AI_VISIBILITY" as const,
               label: "AI Visibility",
-              badge: visibility?.summary?.citationSharePct == null ? "Not measured" : `${visibility.summary.citationSharePct}%`,
+              badge: (visibility?.summary?.checked ?? 0) > 0
+                ? `${Math.round(((visibility?.summary?.cited ?? 0) / visibility!.summary!.checked) * 100)}%`
+                : visibility?.summary?.citationSharePct == null
+                  ? "Not measured"
+                  : `${visibility.summary.citationSharePct}%`,
               tone: "neutral",
             },
             {
@@ -566,7 +570,11 @@ export function ResultsTrajectoryChart({
             <div className="rounded-xl border border-brand-200/80 bg-surface-2/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-500">AI Citation Share</p>
               <p className="mt-0.5 text-[16px] font-bold text-brand-950">
-                {visibility?.summary?.citationSharePct != null ? `${visibility.summary.citationSharePct}%` : "Not measured"}
+                {(visibility?.summary?.checked ?? 0) > 0
+                  ? `${Math.round(((visibility?.summary?.cited ?? 0) / visibility!.summary!.checked) * 100)}%`
+                  : visibility?.summary?.citationSharePct != null
+                    ? `${visibility.summary.citationSharePct}%`
+                    : "Not measured"}
               </p>
               <p className="text-[10.5px] text-brand-500">Citations across evaluated prompts</p>
             </div>
