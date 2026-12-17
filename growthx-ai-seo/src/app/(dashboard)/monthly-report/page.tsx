@@ -2037,7 +2037,8 @@ export default function MonthlyReport() {
                         <div className="space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="text-xs font-semibold text-brand-800">
-                              {beforeAfterAudit.verifiedExternalFixesCount} verified external fix(es) on re-crawl
+                              {beforeAfterAudit.verifiedExternalFixesCount} external issue(s) resolved on re-crawl
+                              <span className="ml-1.5 font-normal text-brand-500">(outside Fix Engine)</span>
                             </p>
                             {beforeAfterAudit.startHealthScore != null && beforeAfterAudit.endHealthScore != null && (
                               <div className="flex items-center gap-2 text-[11px] font-semibold">

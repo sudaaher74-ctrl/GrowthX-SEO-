@@ -439,7 +439,9 @@ export default function UnifiedDashboardPage() {
   const aiCited = visibility.data?.summary?.cited ?? 0;
   const aiChecked = visibility.data?.summary?.checked ?? 0;
   const aiPromptsCount = visibility.data?.summary?.promptsCount ?? null;
-  const aiSharePct = visibility.data?.summary?.citationSharePct ?? null;
+  const aiSharePct = aiChecked > 0
+    ? Math.round((aiCited / aiChecked) * 100)
+    : (visibility.data?.summary?.citationSharePct ?? null);
   const aiSessions = aiReferralsQuery.data?.connected ? aiReferralsQuery.data.totalAiSessions : null;
   const hasShippedFixes = (fixChangesQuery.data?.length ?? 0) > 0;
   const localRating = localSeo.data?.rating ?? null;
