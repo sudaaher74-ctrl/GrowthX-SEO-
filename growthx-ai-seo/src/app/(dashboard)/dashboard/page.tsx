@@ -460,7 +460,7 @@ export default function UnifiedDashboardPage() {
           </span>
           <div>
             <h1 className="text-2xl font-extrabold leading-tight tracking-[-0.025em] text-brand-950">
-              Dashboard
+              {currentDomain || "Website Overview"}
             </h1>
             <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-brand-400">
               {currentDomain ? (
@@ -612,9 +612,9 @@ export default function UnifiedDashboardPage() {
             </span>
             <ArrowUpRight size={13} className="text-brand-400 transition group-hover:text-brand-950" />
           </div>
-          <div className="mt-3 flex items-end justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-baseline gap-2">
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2 min-w-0">
                 <span className="font-mono text-[28px] font-bold leading-none tracking-tight text-brand-950 tabular-nums">
                   {clicksDisplay != null ? clicksDisplay.toLocaleString() : "—"}
                 </span>
@@ -623,7 +623,7 @@ export default function UnifiedDashboardPage() {
                   Number.isFinite(clicksMeasure.changePct) && (
                     <span
                       className={cn(
-                        "font-mono text-[11px] font-semibold",
+                        "font-mono text-[11px] font-semibold whitespace-nowrap",
                         clicksMeasure.changePct >= 0 ? "text-success-700" : "text-error-700",
                       )}
                     >
@@ -632,15 +632,15 @@ export default function UnifiedDashboardPage() {
                     </span>
                   )}
               </div>
-              <p className="mt-2 truncate text-[11.5px] text-brand-400">
-                {gscNeedsAttention
-                  ? "Reconnect Search Console"
-                  : hasGsc
-                    ? `Search Console · ${rangeDays}d`
-                    : "Connect Search Console"}
-              </p>
+              <KpiSparkline values={clicksSparkValues} tone="success" />
             </div>
-            <KpiSparkline values={clicksSparkValues} tone="success" />
+            <p className="truncate text-[11.5px] text-brand-400">
+              {gscNeedsAttention
+                ? "Reconnect Search Console"
+                : hasGsc
+                  ? `Search Console · ${rangeDays}d`
+                  : "Connect Search Console"}
+            </p>
           </div>
         </Link>
 
@@ -657,27 +657,27 @@ export default function UnifiedDashboardPage() {
             </span>
             <ArrowUpRight size={13} className="text-brand-400 transition group-hover:text-brand-950" />
           </div>
-          <div className="mt-3 flex items-end justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-baseline gap-2">
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2 min-w-0">
                 <span className="font-mono text-[28px] font-bold leading-none tracking-tight text-brand-950 tabular-nums">
                   {visitsDisplay != null ? visitsDisplay.toLocaleString() : "—"}
                 </span>
                 {engagementPct != null && (
-                  <span className="rounded-md bg-brand-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-600 tabular-nums">
+                  <span className="rounded-md bg-brand-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-600 tabular-nums whitespace-nowrap">
                     {engagementPct}% eng
                   </span>
                 )}
               </div>
-              <p className="mt-2 truncate text-[11.5px] text-brand-400">
-                {ga4Countries.length > 0
-                  ? `GA4 · ${ga4Countries.length} ${ga4Countries.length === 1 ? "country" : "countries"} · ${ga4Cities.length} cities`
-                  : hasGa
-                    ? "Raw GA4 sessions"
-                    : "Connect Google Analytics"}
-              </p>
+              <KpiSparkline values={visitsSparkValues} tone="accent" />
             </div>
-            <KpiSparkline values={visitsSparkValues} tone="accent" />
+            <p className="truncate text-[11.5px] text-brand-400">
+              {ga4Countries.length > 0
+                ? `GA4 · ${ga4Countries.length} ${ga4Countries.length === 1 ? "country" : "countries"} · ${ga4Cities.length} cities`
+                : hasGa
+                  ? "Raw GA4 sessions"
+                  : "Connect Google Analytics"}
+            </p>
           </div>
         </Link>
 
