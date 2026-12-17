@@ -636,7 +636,7 @@ export default function UnifiedDashboardPage() {
                 {gscNeedsAttention
                   ? "Reconnect Search Console"
                   : hasGsc
-                    ? `Last ${rangeDays}d · Search Console`
+                    ? `Search Console · ${rangeDays}d`
                     : "Connect Search Console"}
               </p>
             </div>
@@ -671,9 +671,9 @@ export default function UnifiedDashboardPage() {
               </div>
               <p className="mt-2 truncate text-[11.5px] text-brand-400">
                 {ga4Countries.length > 0
-                  ? `Raw GA4 sessions · ${ga4Countries.length} ${ga4Countries.length === 1 ? "country" : "countries"} · ${ga4Cities.length} cities`
+                  ? `GA4 · ${ga4Countries.length} ${ga4Countries.length === 1 ? "country" : "countries"} · ${ga4Cities.length} cities`
                   : hasGa
-                    ? "Raw GA4 sessions · Open 3D Global Map"
+                    ? "Raw GA4 sessions"
                     : "Connect Google Analytics"}
               </p>
             </div>
@@ -700,8 +700,8 @@ export default function UnifiedDashboardPage() {
                 {aiSharePct != null ? `${Math.round(aiSharePct)}%` : aiSessions != null ? aiSessions.toLocaleString() : "—"}
               </span>
               {aiChecked > 0 ? (
-                <span className="font-mono text-[11px] text-brand-400" title="Weighted citation share vs. total brand-mentioned/cited checks">
-                  {aiSharePct != null ? "citation share · " : ""}{aiCited}/{aiChecked} checks{aiPromptsCount ? ` (${aiPromptsCount} prompts)` : ""}
+                <span className="rounded-md bg-brand-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-600 tabular-nums" title="Cited answers out of total AI checks">
+                  {aiCited}/{aiChecked} cited
                 </span>
               ) : aiSessions != null ? (
                 <span className="rounded-md bg-success-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-success-700">
