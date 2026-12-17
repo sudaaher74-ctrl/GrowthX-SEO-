@@ -1269,10 +1269,10 @@ function PromptsSection({
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           {[
             { id: "ALL", label: `All Roles (${draft.questions.length})` },
-            { id: "CTO", label: `Enterprise CTO (${ctoCount})` },
-            { id: "CMO", label: `Growth CMO (${cmoCount})` },
-            { id: "DEV", label: `Product Engineer (${devCount})` },
-            { id: "BUYER", label: `Procurement Lead (${buyerCount})` },
+            { id: "CTO", label: `Quality & Specs (${ctoCount})` },
+            { id: "CMO", label: `Brand & Value (${cmoCount})` },
+            { id: "DEV", label: `Product & Delivery (${devCount})` },
+            { id: "BUYER", label: `Direct Buyer (${buyerCount})` },
           ].map((persona) => {
             const isSelected = filterPersona === persona.id;
             return (
