@@ -67,5 +67,29 @@ describe('DiagnosisService', () => {
     const res = await service.investigate('proj-1', 'Why did traffic drop?', {});
     expect(res.unknowns.length).toBeGreaterThan(0);
     expect(res.evidence.length).toBe(0);
+    expect(res.sourceStatuses.some((s) => s.source === 'GSC' && s.state === 'DISCONNECTED')).toBe(true);
+  });
+
+  it('distinguishes available GA4 sessions from missing conversion key events', async () => {
+    const res = await service.investigate(
+      'proj-1',
+      'Which landing pages bring visitors but no leads or purchases?',
+      {
+        ga4Connected: true,
+        ga4Summary: { sessions: 250, keyEvents: null },
+      },
+    );
+    expect(res.sourceStatuses.some((s) => s.source === 'GA4' && s.state === 'CONNECTED_WITH_DATA')).toBe(true);
+    expect(res.evidence.some((e) => e.source === 'GA4' && e.value.includes('250 sessions'))).toBe(true);
+    expect(res.unknowns.some((u) => u.includes('conversion rate cannot be calculated'))).toBe(true);
+  });
+
+  it('acknowledges recorded clicks on /milk-delivery-panvel instead of calling it invisible', async () => {
+    const res = await service.investigate('proj-1', 'Why is my Panvel page not appearing on Google?', {
+      gscConnected: true,
+      gscSummary: { clicks: 62, impressions: 3111 },
+      gscPages: [{ key: 'https://milquufresh.in/milk-delivery-panvel', clicks: 7, impressions: 140, position: 8.4 }],
+    });
+    expect(res.evidence.some((e) => e.id === 'ev-gsc-page-match' && e.value.includes('7 clicks'))).toBe(true);
   });
 });

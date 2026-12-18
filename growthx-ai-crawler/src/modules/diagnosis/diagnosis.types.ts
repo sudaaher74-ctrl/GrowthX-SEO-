@@ -16,6 +16,23 @@ export interface ParsedQuestion {
   rawQuestion: string;
 }
 
+export type SourceConnectionState =
+  | 'CONNECTED_WITH_DATA'
+  | 'CONNECTED_ZERO_RESULTS'
+  | 'CONNECTED_LOADING'
+  | 'DISCONNECTED'
+  | 'ERROR'
+  | 'NOT_MEASURED'
+  | 'STALE_OR_PARTIAL';
+
+export interface SourceStatus {
+  source: 'WEBSITE_AUDIT' | 'GSC' | 'GA4' | 'COMPETITOR' | 'AI_VISIBILITY' | 'MAPS';
+  state: SourceConnectionState;
+  dateRange?: string;
+  collectedAt?: string;
+  note?: string;
+}
+
 export interface EvidenceRecord {
   id: string;
   source: 'WEBSITE_AUDIT' | 'GSC' | 'GA4' | 'COMPETITOR' | 'AI_VISIBILITY' | 'BUSINESS_PROFILE' | 'ACTION_PLAN';
@@ -43,6 +60,8 @@ export interface DiagnosisResult {
   question: string;
   category: QuestionCategory;
   directAnswer: string;
+  sourceStatuses: SourceStatus[];
+  investigationSteps: string[];
   evidence: EvidenceRecord[];
   diagnosis: {
     measured: string[];

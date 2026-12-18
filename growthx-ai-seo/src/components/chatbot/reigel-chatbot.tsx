@@ -318,6 +318,21 @@ export function ReigelChatbot() {
                     >
                       {m.text}
                     </div>
+                    {m.role === "assistant" && m.diagnosis && (
+                      <details className="rounded-xl border border-brand-200 bg-surface-1 px-3.5 py-2 text-xs">
+                        <summary className="cursor-pointer font-semibold text-brand-700 hover:text-brand-950">
+                          View diagnosis ({m.diagnosis.evidence.length} evidence records)
+                        </summary>
+                        <div className="mt-2.5 space-y-2 border-t border-brand-200/60 pt-2.5 text-[11.5px] text-brand-700">
+                          {m.diagnosis.evidence.map((ev) => (
+                            <div key={ev.id} className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-brand-900">[{ev.source}] {ev.metricLabel}</span>
+                              <span className="font-mono text-brand-600">{ev.value} ({ev.dateRange})</span>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
                     {m.role === "assistant" && idx === messages.length - 1 && !loading && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <Link

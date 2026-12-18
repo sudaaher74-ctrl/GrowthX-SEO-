@@ -7,6 +7,7 @@ import {
   EvidenceRecord,
   ParsedQuestion,
   QuestionCategory,
+  SourceStatus,
 } from './diagnosis.types';
 
 @Injectable()
@@ -75,14 +76,22 @@ export class DiagnosisService {
 
     const evidence: EvidenceRecord[] = [];
     const unknowns: string[] = [];
+    const sourceStatuses: SourceStatus[] = [];
+    const investigationSteps: string[] = [];
 
     const ctx = (clientContext ?? {}) as Record<string, any>;
     const healthScore = typeof ctx.healthScore === 'number' ? ctx.healthScore : null;
-    const gscConnected = Boolean(ctx.gscConnected || (ctx.gscSummary?.clicks != null));
+    const gscConnected = Boolean(ctx.gscConnected || ctx.gscSummary?.clicks != null || (Array.isArray(ctx.topQueries) && ctx.topQueries.length > 0));
     const clicks = typeof ctx.gscSummary?.clicks === 'number' ? ctx.gscSummary.clicks : null;
     const impressions = typeof ctx.gscSummary?.impressions === 'number' ? ctx.gscSummary.impressions : null;
+    const ga4Sessions = typeof ctx.ga4Summary?.sessions === 'number' ? ctx.ga4Summary.sessions : null;
+    const ga4KeyEvents = typeof ctx.ga4Summary?.keyEvents === 'number' ? ctx.ga4Summary.keyEvents : null;
+    const ga4Connected = Boolean(ctx.ga4Connected || ga4Sessions !== null);
+
+    investigationSteps.push(`1. Classified question as "${parsed.category.replace(/_/g, ' ')}" for ${project.name}.`);
 
     if (healthScore !== null) {
+      sourceStatuses.push({ source: 'WEBSITE_AUDIT', state: 'CONNECTED_WITH_DATA', dateRange: 'Latest completed crawl' });
       evidence.push({
         id: 'ev-audit-score',
         source: 'WEBSITE_AUDIT',
@@ -93,10 +102,12 @@ export class DiagnosisService {
         status: 'MEASURED',
       });
     } else {
+      sourceStatuses.push({ source: 'WEBSITE_AUDIT', state: 'NOT_MEASURED' });
       unknowns.push('No completed Website Audit score is available yet.');
     }
 
     if (gscConnected && clicks !== null) {
+      sourceStatuses.push({ source: 'GSC', state: 'CONNECTED_WITH_DATA', dateRange: 'Last 28 days' });
       evidence.push({
         id: 'ev-gsc-summary',
         source: 'GSC',
@@ -106,8 +117,53 @@ export class DiagnosisService {
         dateRange: 'Last 28 days',
         status: 'MEASURED',
       });
+    } else if (gscConnected) {
+      sourceStatuses.push({ source: 'GSC', state: 'CONNECTED_ZERO_RESULTS', dateRange: 'Last 28 days' });
+      unknowns.push('Google Search Console is connected, but no clicks/impressions were returned for this period.');
     } else {
-      unknowns.push('Google Search Console metrics are currently unavailable.');
+      sourceStatuses.push({ source: 'GSC', state: 'DISCONNECTED' });
+      unknowns.push('Google Search Console is not connected.');
+    }
+
+    if (ga4Connected && ga4Sessions !== null) {
+      sourceStatuses.push({ source: 'GA4', state: 'CONNECTED_WITH_DATA', dateRange: 'Last 28 days' });
+      evidence.push({
+        id: 'ev-ga4-sessions',
+        source: 'GA4',
+        entity: project.name,
+        metricLabel: 'GA4 Website Visits (28d)',
+        value: `${ga4Sessions} sessions${ga4KeyEvents === null ? ' (key events not configured)' : ` · ${ga4KeyEvents} key events`}`,
+        dateRange: 'Last 28 days',
+        status: 'MEASURED',
+      });
+      if (ga4KeyEvents === null || ga4KeyEvents === 0) {
+        unknowns.push('GA4 conversion key events (leads/purchases) are not configured or zero; conversion rate cannot be calculated.');
+      }
+    } else {
+      sourceStatuses.push({ source: 'GA4', state: 'DISCONNECTED' });
+      if (parsed.category === 'conversion') {
+        unknowns.push('Google Analytics 4 traffic data is not connected.');
+      }
+    }
+
+    // Check specific page or query mentioned in question (e.g., Panvel page)
+    if (Array.isArray(ctx.gscPages)) {
+      const matchedPage = ctx.gscPages.find((p: any) =>
+        parsed.keywords.some((kw) => String(p.key || '').toLowerCase().includes(kw)),
+      );
+      if (matchedPage) {
+        investigationSteps.push(`2. Matched GSC page record: ${matchedPage.key} (${matchedPage.clicks ?? 0} clicks, ${matchedPage.impressions ?? 0} impressions).`);
+        evidence.push({
+          id: 'ev-gsc-page-match',
+          source: 'GSC',
+          entity: String(matchedPage.key),
+          url: String(matchedPage.key),
+          metricLabel: 'Page Search Performance',
+          value: `${matchedPage.clicks ?? 0} clicks · ${matchedPage.impressions ?? 0} impr · pos ${matchedPage.position ?? '—'}`,
+          dateRange: 'Last 28 days',
+          status: 'MEASURED',
+        });
+      }
     }
 
     if (Array.isArray(ctx.topQueries) && ctx.topQueries.length > 0) {
@@ -202,6 +258,8 @@ export class DiagnosisService {
       question,
       category: parsed.category,
       directAnswer,
+      sourceStatuses,
+      investigationSteps,
       evidence,
       diagnosis: {
         measured,
