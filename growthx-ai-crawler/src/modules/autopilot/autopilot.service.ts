@@ -514,9 +514,14 @@ export class AutopilotService {
       take: 40,
     });
     const titles = [...new Set(pages.map((p) => (p.title ?? '').trim()).filter(Boolean))];
+    const profile = await this.prisma.projectBusinessProfile.findUnique({
+      where: { projectId },
+    });
+    const rawAreas = (profile as Record<string, unknown> | null)?.serviceAreas;
+    const serviceAreas = Array.isArray(rawAreas) ? rawAreas.map(String) : [];
 
     const { raw, model } = await this.askForCompetitors({
-      prompt: buildFinderPrompt(domain, site, titles),
+      prompt: buildFinderPrompt(domain, site, titles, serviceAreas),
       systemInstruction: 'You identify real business competitors. Reply with valid JSON only.',
       task: AiTask.COMPETITOR_ANALYSIS,
       organizationId,

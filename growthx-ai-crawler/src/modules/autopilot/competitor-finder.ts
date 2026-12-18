@@ -117,7 +117,12 @@ export function filterCandidates(raw: unknown, ownDomain: string): CompetitorSug
   return out;
 }
 
-export function buildFinderPrompt(domain: string, site: SiteSummary | null, pageTitles: string[]): string {
+export function buildFinderPrompt(
+  domain: string,
+  site: SiteSummary | null,
+  pageTitles: string[],
+  serviceAreas: string[] = [],
+): string {
   const about = site
     ? [
         `Title: ${site.title ?? 'none'}`,
@@ -127,13 +132,16 @@ export function buildFinderPrompt(domain: string, site: SiteSummary | null, page
         `Text: ${site.text || 'none'}`,
       ].join('\n')
     : 'The homepage could not be read.';
+  const areaHint = serviceAreas.length
+    ? `\nTarget service areas / cities where this business operates: ${serviceAreas.join(', ')}.`
+    : '';
   return `A business owns the website ${domain}. This is what their homepage says:
 ${about}
-${pageTitles.length ? `\nOther pages on their site: ${pageTitles.slice(0, 25).join(' | ')}` : ''}
+${pageTitles.length ? `\nOther pages on their site: ${pageTitles.slice(0, 25).join(' | ')}` : ''}${areaHint}
 
 Work out what they sell and where (country, and city if it is a local business). Then name up to 8 real,
-direct competitors: other businesses selling the same thing to the same customers, with their own website.
-Prefer competitors in the same country. Do not list marketplaces, directories or social media sites.
+direct competitors: other businesses selling the same thing to the same customers in those exact target cities/areas, with their own website.
+Include both local/regional competitors operating in those target cities and relevant national brands. Do not list marketplaces, directories or social media sites.
 Only give websites you are confident exist.
 
 Reply with JSON only:
