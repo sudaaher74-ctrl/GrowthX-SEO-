@@ -61,11 +61,25 @@ test('concurrent tabs share one rotation under a browser-wide lock', async () =>
 
 test('silent renewal retries a temporary failure without losing the session', async () => {
   let attempts = 0;
-  const { client, location } = browser(async url => url.endsWith('/auth/csrf') ? new Response('{"csrf_token":"nonce"}') : response(++attempts === 1 ? 503 : 200));
+  const { client, location } = browser(async url => url.endsWith('/auth/me') ? response(401) : url.endsWith('/auth/csrf') ? new Response('{"csrf_token":"nonce"}') : response(++attempts === 1 ? 503 : 200));
   assert.equal(await client.renewSession(), 'refreshed');
   assert.equal(attempts, 2);
   assert.equal(client.auth.isAuthenticated(), true);
   assert.equal(location.href, '/dashboard');
+});
+
+test('silent renewal keeps a valid access cookie without rotating', async () => {
+  const requests = [];
+  const { client } = browser(async url => { requests.push(url); return response(200); });
+  assert.equal(await client.renewSession(), 'refreshed');
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].endsWith('/auth/me'));
+});
+
+test('silent renewal preserves the session during an access check outage', async () => {
+  const { client } = browser(async () => { throw new Error('offline'); });
+  assert.equal(await client.renewSession(), 'temporary-error');
+  assert.equal(client.auth.isAuthenticated(), true);
 });
 
 test('manual logout stops silent renewal', async () => {

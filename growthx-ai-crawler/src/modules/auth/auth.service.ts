@@ -3,7 +3,7 @@ import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { OrganizationsService } from '../organizations/organizations.service';
 import * as bcrypt from 'bcrypt';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { refreshLifetimeDays } from './session-lifetime';
 
@@ -59,10 +59,11 @@ export class AuthService {
    * `jti`, so it can be rotated and revoked. Without that row a stolen token
    * worked for its whole 30 days with no way to end it.
    */
-  private async issueTokens(user: { id: string; email: string }, db = this.prisma, id?: string) {
+  private async issueTokens(user: { id: string; email: string }, db = this.prisma, id?: string, familyId?: string) {
+    const sessionId = id ?? randomUUID();
     const days = refreshLifetimeDays();
     const session = await db.refreshSession.create({
-      data: { ...(id ? { id } : {}), userId: user.id, expiresAt: new Date(Date.now() + days * 86_400_000) },
+      data: { id: sessionId, familyId: familyId ?? sessionId, userId: user.id, expiresAt: new Date(Date.now() + days * 86_400_000) },
     });
     // Housekeeping only; a failure here must not fail a sign-in.
     if (db === this.prisma) void db.refreshSession
@@ -94,7 +95,7 @@ export class AuthService {
    * The user is re-read on every refresh so an account deleted or disabled
    * since sign-in cannot keep minting access tokens for a month. A token that
    * was already rotated and comes back after the grace period has been copied,
-   * so every session of that user is revoked.
+   * so the affected session family is revoked.
    */
   async refresh(refreshToken: string) {
     let payload: { sub?: string; email?: string; type?: string; jti?: string };
@@ -127,9 +128,9 @@ export class AuthService {
     const result = await this.prisma.$transaction(async tx => {
       const claimed = await tx.refreshSession.updateMany({
         where: { id: session.id, revokedAt: null, expiresAt: { gt: new Date() } },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: new Date(), familyId: session.familyId ?? session.id },
       });
-      if (claimed.count === 1) return this.issueTokens(user, tx as PrismaService, replacementId);
+      if (claimed.count === 1) return this.issueTokens(user, tx as PrismaService, replacementId, session.familyId ?? session.id);
       const original = await tx.refreshSession.findUnique({ where: { id: session.id } });
       const replacement = await tx.refreshSession.findUnique({ where: { id: replacementId } });
       const withinGrace = original?.revokedAt && Date.now() - original.revokedAt.getTime() <= ROTATION_GRACE_MS;
@@ -145,7 +146,15 @@ export class AuthService {
     if (fresh?.revokedAt && Date.now() - fresh.revokedAt.getTime() > ROTATION_GRACE_MS) {
       // Never log tokens, cookie headers, or account identifiers.
       this.logger.warn('AUTH_REFRESH_REJECTED reason=rotated_token_replay');
-      await this.revokeAllSessions(session.userId);
+      if (fresh.familyId) {
+        await this.prisma.refreshSession.updateMany({
+          where: { userId: session.userId, familyId: fresh.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      } else {
+        // Sessions created before family tracking cannot be safely associated.
+        await this.revokeAllSessions(session.userId);
+      }
     } else {
       this.logger.warn('AUTH_REFRESH_REJECTED reason=session_unavailable');
     }
@@ -183,6 +192,14 @@ export class AuthService {
     if (all) {
       await this.revokeAllSessions(payload.sub);
     } else if (payload.jti) {
+      const session = await this.prisma.refreshSession.findUnique({ where: { id: payload.jti } });
+      if (session?.userId === payload.sub && session.familyId) {
+        await this.prisma.refreshSession.updateMany({
+          where: { userId: payload.sub, familyId: session.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        return payload.sub;
+      }
       await this.prisma.refreshSession.updateMany({
         where: { id: payload.jti, userId: payload.sub, revokedAt: null },
         data: { revokedAt: new Date() },

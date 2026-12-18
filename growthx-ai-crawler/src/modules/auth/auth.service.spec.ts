@@ -258,7 +258,19 @@ describe('AuthService', () => {
       // After it: treated as a copied token.
       first.revokedAt = new Date(Date.now() - 180_000);
       await expect(service.refresh('t')).rejects.toThrow(UnauthorizedException);
-      expect(second.revokedAt).toBeInstanceOf(Date);
+      expect(second.revokedAt).toBeNull();
+      expect(prisma.refreshSession.rows[2].revokedAt).toBeInstanceOf(Date);
+    });
+
+    it('tracks an existing session when it first rotates after migration', async () => {
+      await service.login({ id: 'u1', email: 'a@b.com' });
+      const first = prisma.refreshSession.rows[0];
+      first.familyId = null;
+      jwt.verify.mockReturnValue({ sub: 'u1', type: 'refresh', jti: first.id });
+      users.findById.mockResolvedValue({ id: 'u1', email: 'a@b.com' });
+      await service.refresh('t');
+      expect(first.familyId).toBe(first.id);
+      expect(prisma.refreshSession.rows[1].familyId).toBe(first.id);
     });
 
     it('refuses an expired session', async () => {

@@ -406,10 +406,23 @@ const refreshSession = createSessionRefresh({
   },
 });
 
-/** Renew before access expiry; retry temporary failures without leaving the page. */
+/** Check the current access cookie before rotating the refresh token. */
 export async function renewSession(): Promise<RefreshResult> {
   if (!auth.isAuthenticated()) return 'expired';
-  return refreshWithRetry(refreshVersion());
+  const observedVersion = refreshVersion();
+  try {
+    const response = await fetch(`${getApiBase()}/auth/me`, {
+      credentials: 'include',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.ok) return 'refreshed';
+    if (response.status !== 401) return 'temporary-error';
+  } catch {
+    return 'temporary-error';
+  }
+  if (!auth.isAuthenticated()) return 'expired';
+  return refreshWithRetry(observedVersion);
 }
 
 /**

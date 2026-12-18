@@ -467,6 +467,7 @@ model IdentityRecoveryChallenge {
 /// the row and issues a new one; logging out revokes them all.
 model RefreshSession {
   id        String    @id @default(uuid())
+  familyId  String?
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
@@ -474,6 +475,7 @@ model RefreshSession {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+  @@index([userId, familyId])
   @@index([expiresAt])
 }
 
