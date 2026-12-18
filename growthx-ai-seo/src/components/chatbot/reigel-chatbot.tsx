@@ -162,6 +162,17 @@ export function ReigelChatbot() {
 
     setLoading(true);
     try {
+      const topQueriesList = (gscQueries.query.data ?? []).slice(0, 10).map((q) => ({
+        query: q.key,
+        clicks: q.clicks,
+        impressions: q.impressions,
+        position: q.position,
+      }));
+      const totalClicksFromQueries = topQueriesList.reduce((acc, q) => acc + (q.clicks ?? 0), 0);
+      const totalImprFromQueries = topQueriesList.reduce((acc, q) => acc + (q.impressions ?? 0), 0);
+      const clicksVal = gscSummary.query.data?.clicks?.current ?? (topQueriesList.length > 0 ? totalClicksFromQueries : null);
+      const imprVal = gscSummary.query.data?.impressions?.current ?? (topQueriesList.length > 0 ? totalImprFromQueries : null);
+
       const context = {
         healthScore: crawl.data?.healthScore ?? null,
         topIssues: (issues.data?.groups ?? []).slice(0, 8).map((g) => ({
@@ -169,16 +180,12 @@ export function ReigelChatbot() {
           severity: g.severity,
           affectedCount: g.affectedCount,
         })),
+        gscConnected: clicksVal != null || topQueriesList.length > 0,
         gscSummary: {
-          clicks: gscSummary.query.data?.clicks?.current ?? null,
-          impressions: gscSummary.query.data?.impressions?.current ?? null,
+          clicks: clicksVal,
+          impressions: imprVal,
         },
-        topQueries: (gscQueries.query.data ?? []).slice(0, 10).map((q) => ({
-          query: q.key,
-          clicks: q.clicks,
-          impressions: q.impressions,
-          position: q.position,
-        })),
+        topQueries: topQueriesList,
         aiVisibility: {
           cited: visibility.data?.summary?.cited ?? 0,
           checked: visibility.data?.summary?.checked ?? 0,
