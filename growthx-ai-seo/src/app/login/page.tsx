@@ -836,11 +836,11 @@ export default function LoginPage() {
             </p>
             <div className="flex items-center gap-2.5 pt-2 border-t border-brand-200">
               <div className="w-8 h-8 rounded-full bg-signal-400 text-signal-ink font-black text-xs flex items-center justify-center shadow-2xs">
-                SA
+                AI
               </div>
               <div>
                 <h5 className="text-xs font-bold text-brand-950 leading-tight">
-                  Sudarshan Aher
+                  Aishwarya Ingale
                 </h5>
                 <p className="text-[10px] text-brand-500 font-medium">
                   Founder &amp; CEO, Reigel
