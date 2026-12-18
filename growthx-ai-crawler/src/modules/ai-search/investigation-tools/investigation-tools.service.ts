@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../../database/prisma.service';
 import { GoogleIntegrationStateService } from '../../integrations/google/google-integration-state.service';
 import { SearchConsoleInsightsService } from '../../integrations/google/search-console-insights.service';
@@ -14,7 +15,18 @@ export class InvestigationToolsService {
     @Optional() private readonly googleState?: GoogleIntegrationStateService,
     @Optional() private readonly gscInsights?: SearchConsoleInsightsService,
     @Optional() private readonly ga4Reports?: AnalyticsReportService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
+
+  private resolveOptional<T>(injected: T | undefined, token: new (...args: any[]) => T): T | undefined {
+    if (injected) return injected;
+    if (!this.moduleRef) return undefined;
+    try {
+      return this.moduleRef.get(token, { strict: false });
+    } catch {
+      return undefined;
+    }
+  }
 
   /**
    * Tool: Queries the SEO Knowledge Graph (open issues from the latest completed crawl).
@@ -65,7 +77,11 @@ export class InvestigationToolsService {
    * "not connected" claim when integrations are connected or when a read fails.
    */
   async getTrafficMetrics(projectId: string): Promise<string> {
-    if (!this.googleState && !this.gscInsights && !this.ga4Reports) {
+    const googleState = this.resolveOptional(this.googleState, GoogleIntegrationStateService);
+    const gscInsights = this.resolveOptional(this.gscInsights, SearchConsoleInsightsService);
+    const ga4Reports = this.resolveOptional(this.ga4Reports, AnalyticsReportService);
+
+    if (!googleState && !gscInsights && !ga4Reports) {
       return JSON.stringify({
         available: false,
         state: 'NOT_MEASURED',
@@ -76,17 +92,17 @@ export class InvestigationToolsService {
     try {
       let hadError = false;
       const [snapshot, gscSummary, ga4Report] = await Promise.all([
-        this.googleState?.getProjectSnapshot(projectId).catch((err) => {
+        googleState?.getProjectSnapshot(projectId).catch((err) => {
           hadError = true;
           this.logger.warn(`googleState failed in getTrafficMetrics: ${err?.message}`);
           return null;
         }) ?? Promise.resolve(null),
-        this.gscInsights?.summary(projectId, 28).catch((err) => {
+        gscInsights?.summary(projectId, 28).catch((err) => {
           hadError = true;
           this.logger.warn(`gscInsights.summary failed in getTrafficMetrics: ${err?.message}`);
           return null;
         }) ?? Promise.resolve(null),
-        this.ga4Reports?.read(projectId, '28d').catch((err) => {
+        ga4Reports?.read(projectId, '28d').catch((err) => {
           hadError = true;
           this.logger.warn(`ga4Reports.read failed in getTrafficMetrics: ${err?.message}`);
           return null;
