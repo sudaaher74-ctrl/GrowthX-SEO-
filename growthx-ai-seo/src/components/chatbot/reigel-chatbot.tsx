@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useMemo, useRef, useEffect } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, MessageSquare, Sparkles, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Loader2, MessageSquare, Sparkles, X } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useWorkspace, useLatestCrawl, useVisibility, useIssueGroups } from "@/hooks/use-growthx";
 import { useGscSummary, useGscQueries } from "@/hooks/use-google";
@@ -266,19 +267,48 @@ export function ReigelChatbot() {
                   </div>
                 </div>
               ) : (
-                messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={cn(
-                      "rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line",
-                      m.role === "user"
-                        ? "ml-auto max-w-[80%] bg-brand-950 text-white font-medium"
-                        : "mr-auto max-w-[90%] border border-brand-200 bg-surface-2/70 text-brand-900",
+                messages.map((m, idx) => (
+                  <div key={m.id} className="space-y-2">
+                    <div
+                      className={cn(
+                        "rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line",
+                        m.role === "user"
+                          ? "ml-auto max-w-[80%] bg-brand-950 text-white font-medium"
+                          : "mr-auto max-w-[90%] border border-brand-200 bg-surface-2/70 text-brand-900",
+                      )}
+                    >
+                      {m.text}
+                    </div>
+                    {m.role === "assistant" && idx === messages.length - 1 && !loading && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <Link
+                          href="/fix-engine"
+                          onClick={() => setOpen(false)}
+                          className="inline-flex items-center gap-1 rounded-full bg-brand-950 px-3 py-1 text-[11px] font-bold text-white hover:bg-brand-800 transition"
+                        >
+                          <span>Stage in Action Plan</span>
+                          <ArrowRight size={11} />
+                        </Link>
+                        {starters.slice(0, 2).map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => handleSend(s)}
+                            className="rounded-full border border-brand-200 bg-surface-2 px-3 py-1 text-[11px] font-medium text-brand-700 hover:bg-brand-100 transition cursor-pointer"
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
                     )}
-                  >
-                    {m.text}
                   </div>
                 ))
+              )}
+              {loading && (
+                <div className="mr-auto inline-flex items-center gap-2 rounded-2xl border border-brand-200 bg-surface-2/70 px-4 py-3 text-xs font-medium text-brand-600">
+                  <Loader2 size={14} className="animate-spin text-primary-600" />
+                  <span>Analyzing {domain} workspace data…</span>
+                </div>
               )}
               <div ref={endRef} />
             </div>
