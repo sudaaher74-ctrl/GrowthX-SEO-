@@ -2,36 +2,47 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ArrowUp, Loader2, MessageSquare, Sparkles, X } from "lucide-react";
-import { api } from "@/lib/api-client";
-import { useWorkspace, useLatestCrawl, useVisibility, useIssueGroups } from "@/hooks/use-growthx";
-import { useGscSummary, useGscQueries } from "@/hooks/use-google";
-import { useGa4Report } from "@/hooks/use-ga4-report";
+import { ArrowRight, ArrowUp, Check, ExternalLink, Loader2, MessageSquare, Sparkles, X } from "lucide-react";
+import {
+  api,
+  ApiError,
+  type WorkspaceDiagnosisAction,
+  type WorkspaceDiagnosisResponse,
+} from "@/lib/api-client";
+import { stagingEngine } from "@/lib/staging-engine";
+import { useWorkspace, usePeriodDays } from "@/hooks/use-growthx";
 import { cn } from "@/lib/utils";
-
-type TabScope = "all" | "audit" | "search" | "traffic" | "competitors" | "ai";
 
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
-  diagnosis?: {
-    evidence: Array<{ id: string; source: string; entity: string; metricLabel: string; value: string; dateRange: string; status: string }>;
-    diagnosis: { measured: string[]; likelyExplanations: string[]; needsVerification: string[] };
-    actions: Array<{ title: string; target: string; reason: string; metricToMonitor: string; priority: string; effort: string }>;
-    unknowns: string[];
-  };
+  isError?: boolean;
+  diagnosis?: WorkspaceDiagnosisResponse;
 }
 
-const TABS: { id: TabScope; label: string }[] = [
-  { id: "all", label: "All Tabs" },
-  { id: "audit", label: "Website Audit" },
-  { id: "search", label: "Organic Search" },
-  { id: "traffic", label: "Traffic" },
-  { id: "competitors", label: "Competitors" },
-  { id: "ai", label: "AI Visibility" },
-];
+const SOURCE_LABELS: Record<string, string> = {
+  GSC: "Search Console",
+  GA4: "GA4",
+  WEBSITE_AUDIT: "Audit",
+  COMPETITOR: "Competitors",
+  AI_VISIBILITY: "AI Visibility",
+  BUSINESS_PROFILE: "Profile",
+  ACTION_PLAN: "Action Plan",
+  MAPS: "Maps",
+};
+
+const STATE_LABELS: Record<string, string> = {
+  CONNECTED_WITH_DATA: "Connected",
+  CONNECTED_ZERO_RESULTS: "0 rows",
+  CONNECTED_REPORT_EMPTY: "Report empty",
+  CONNECTED_LOADING: "Syncing",
+  DISCONNECTED: "Disconnected",
+  ERROR: "Read error",
+  NOT_CONFIGURED: "Needs setup",
+  NOT_MEASURED: "Not checked",
+  STALE_OR_PARTIAL: "Partial / stale",
+};
 
 function formatChatText(raw: string): string {
   return raw
@@ -42,15 +53,68 @@ function formatChatText(raw: string): string {
     .trim();
 }
 
+function effortToHours(effort: WorkspaceDiagnosisAction["effort"]): number {
+  if (effort === "LOW") return 1;
+  if (effort === "HIGH") return 4;
+  return 2;
+}
+
+function fallbackFormatDiagnosis(diag: WorkspaceDiagnosisResponse): string {
+  const sections = [
+    diag.directAnswer,
+    diag.diagnosis.measured.length > 0
+      ? `What the data shows:\n${diag.diagnosis.measured.map((m) => `• ${m}`).join("\n")}`
+      : "",
+    diag.diagnosis.likelyExplanations.length > 0
+      ? `Most likely explanations:\n${diag.diagnosis.likelyExplanations.map((l) => `• ${l}`).join("\n")}`
+      : "",
+    diag.actions.length > 0
+      ? `Top prioritized actions:\n${diag.actions
+          .map((a, i) => `${i + 1}. [${a.priority}] ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`)
+          .join("\n")}`
+      : "",
+    diag.unknowns.length > 0
+      ? `Important missing evidence:\n${diag.unknowns.map((u) => `• ${u}`).join("\n")}`
+      : "",
+  ].filter(Boolean);
+  return sections.join("\n\n");
+}
+
+function extractErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    const body = err.body as { message?: string | string[] } | null | undefined;
+    if (Array.isArray(body?.message) && body.message.length > 0) {
+      return String(body.message[0]);
+    }
+    if (typeof body?.message === "string" && body.message.trim().length > 0) {
+      return body.message.trim();
+    }
+    if (err.status === 401) {
+      return "Your session expired. Please refresh and sign in again to inspect workspace data.";
+    }
+    if (err.status === 403) {
+      return "You do not have permission to inspect this workspace.";
+    }
+    if (err.message) return err.message;
+  }
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message.trim();
+  }
+  return "Reigel could not complete the workspace diagnosis right now. Please try again.";
+}
+
 export function ReigelChatbot() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
-  const [scope, setScope] = useState<TabScope>("all");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [stagedKeys, setStagedKeys] = useState<Record<string, boolean>>({});
   const endRef = useRef<HTMLDivElement>(null);
 
   const { projectId, projects } = useWorkspace();
+  const periodDays = usePeriodDays();
+  const activeRange: 7 | 28 | 90 = periodDays === 7 || periodDays === 90 ? periodDays : 28;
+
   const project = useMemo(
     () => projects.find((p) => p.id === projectId) ?? projects[0] ?? null,
     [projects, projectId],
@@ -58,211 +122,94 @@ export function ReigelChatbot() {
   const domain = project?.name || "your business";
   const brandName = domain.replace(/^www\./, "").split(".")[0] || "there";
 
-  const crawl = useLatestCrawl(project?.name ?? null);
-  const issues = useIssueGroups(crawl.data?.id ?? null);
-  const gscSummary = useGscSummary(projectId);
-  const gscQueries = useGscQueries(projectId);
-  const visibility = useVisibility(projectId);
-  const competitors = useQuery({
-    queryKey: ["chatbot-competitors", projectId],
-    queryFn: () => api.listCompetitors(projectId!),
-    enabled: open && Boolean(projectId),
-    retry: false,
-  });
-
-  const profileQuery = useQuery({
-    queryKey: ["chatbot-profile", projectId],
-    queryFn: () => api.getBusinessProfile(projectId!),
-    enabled: open && Boolean(projectId),
-    retry: false,
-  });
-
-  const googleConnectionsQuery = useQuery({
-    queryKey: ["google-connections", projectId],
-    queryFn: () => api.googleConnections(projectId!),
-    enabled: open && Boolean(projectId),
-    retry: false,
-  });
-
-  const gscPagesQuery = useQuery({
-    queryKey: ["chatbot-gsc-pages", projectId],
-    queryFn: () => api.gscPages(projectId!, 28, 50),
-    enabled: open && Boolean(projectId),
-    retry: false,
-  });
-
-  const ga4OverviewQuery = useGa4Report(projectId);
+  // Clear conversation context when switching workspaces so one site's answers
+  // and history can never bleed into another site's diagnosis.
+  useEffect(() => {
+    setMessages([]);
+    setStagedKeys({});
+  }, [projectId]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, open]);
+  }, [messages, open, loading]);
 
-  const buildAnswer = (question: string): string => {
-    const q = question.toLowerCase();
-    const health = crawl.data?.healthScore ?? null;
-    const issueGroups = issues.data?.groups ?? [];
-    const issueCount = issueGroups.length;
-    const clicks = gscSummary.query.data?.clicks?.current ?? null;
-    const impressions = gscSummary.query.data?.impressions?.current ?? null;
-    const cited = visibility.data?.summary?.cited ?? 0;
-    const checked = visibility.data?.summary?.checked ?? 0;
-    const aiPct = checked > 0 ? Math.round((cited / checked) * 100) : null;
-    const compNames = (competitors.data ?? []).map((c) => c.domain).filter(Boolean);
-    const areas = profileQuery.data?.serviceAreas ?? [];
-    const topQuery = gscQueries.query.data?.[0];
+  const handleStageAction = (msgId: string, action: WorkspaceDiagnosisAction, idx: number, diag: WorkspaceDiagnosisResponse) => {
+    if (!projectId) return;
+    const key = `${msgId}-${idx}`;
+    const evidenceSummary = diag.evidence
+      .slice(0, 4)
+      .map((e) => `${e.source}: ${e.metricLabel} = ${e.value} (${e.dateRange})`)
+      .join(" | ");
 
-    const parts: string[] = [];
-
-    if (scope === "audit" || q.includes("audit") || q.includes("health") || q.includes("fix") || q.includes("issue")) {
-      parts.push(
-        health != null
-          ? `**Website Audit:** ${domain} has a **${health}/100** health score with **${issueCount} open issue groups**.`
-          : `**Website Audit:** Run a Website Audit to measure ${domain}'s technical health.`,
-      );
-      if (issueGroups.length > 0) {
-        const top = issueGroups.slice(0, 3).map((i) => `• ${i.title} (${i.affectedCount ?? 0} pages)`);
-        parts.push(`Top priorities:\n${top.join("\n")}`);
-      }
-    }
-
-    if (scope === "search" || q.includes("click") || q.includes("impression") || q.includes("keyword") || q.includes("search") || q.includes("rank")) {
-      parts.push(
-        clicks != null && impressions != null
-          ? `**Organic Search (28d):** **${clicks.toLocaleString()} clicks** and **${impressions.toLocaleString()} impressions**.${topQuery ? ` Top query: "${topQuery.key}" (${topQuery.clicks} clicks, pos ${topQuery.position?.toFixed(1) ?? "—"}).` : ""}`
-          : "**Organic Search:** Connect Google Search Console to see live clicks and impressions.",
-      );
-    }
-
-    if (scope === "ai" || q.includes("ai") || q.includes("chatgpt") || q.includes("perplexity") || q.includes("gemini") || q.includes("cit")) {
-      parts.push(
-        aiPct != null
-          ? `**AI Visibility:** **${aiPct}% citation rate** (${cited}/${checked} checks across AI assistants).`
-          : "**AI Visibility:** Run an AI Visibility scan to measure how often AI assistants recommend your business.",
-      );
-    }
-
-    if (scope === "competitors" || q.includes("competitor") || q.includes("rival")) {
-      parts.push(
-        compNames.length > 0
-          ? `**Competitors:** Tracking **${compNames.join(", ")}**. Check Competitor Intelligence for content and location gaps.`
-          : "**Competitors:** No competitors tracked yet. Add 1–3 rivals in Competitor Intelligence to benchmark gaps.",
-      );
-    }
-
-    if (q.includes("location") || q.includes("area") || q.includes("city") || areas.length > 0) {
-      if (areas.length > 0) {
-        parts.push(`**Target Areas:** ${areas.slice(0, 6).join(", ")}.`);
-      }
-    }
-
-    if (parts.length === 0) {
-      parts.push(
-        `Here is your live snapshot for **${domain}**:\n` +
-          `• **Site Health:** ${health != null ? `${health}/100` : "Not audited"} (${issueCount} issue groups)\n` +
-          `• **Google Search (28d):** ${clicks != null ? `${clicks} clicks · ${impressions ?? 0} impressions` : "Not connected"}\n` +
-          `• **AI Visibility:** ${aiPct != null ? `${aiPct}% (${cited}/${checked} cited)` : "Not scanned"}\n` +
-          `• **Competitors:** ${compNames.length > 0 ? compNames.join(", ") : "None added"}`,
-      );
-    }
-
-    return parts.join("\n\n");
+    stagingEngine.stage(projectId, {
+      title: action.title,
+      category: diag.category.replace(/_/g, " "),
+      source: "BUSINESS_MARKETING_SIGNAL",
+      priority: action.priority,
+      impact: action.metricToMonitor,
+      effortHours: effortToHours(action.effort),
+      deliverable: `${action.reason} Target: ${action.target}. Monitor: ${action.metricToMonitor}.`,
+      evidence: evidenceSummary || undefined,
+      affectedUrl: action.target.startsWith("/") || action.target.startsWith("http") ? action.target : undefined,
+    });
+    setStagedKeys((prev) => ({ ...prev, [key]: true }));
   };
 
   const handleSend = async (text?: string) => {
     const query = (text ?? input).trim();
     if (!query || loading) return;
+
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", text: query };
+    const recentHistory = messages
+      .filter((m) => !m.isError)
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: m.text.slice(0, 1200) }));
+
     setMessages((prev) => [...prev, userMsg]);
     if (!text) setInput("");
 
     if (!projectId) {
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now() + 1}`, role: "assistant", text: buildAnswer(query).replace(/\*\*/g, "") },
+        {
+          id: `a-${Date.now() + 1}`,
+          role: "assistant",
+          isError: true,
+          text: "Select a website workspace first so Reigel can read its live Search Console, GA4, audit, competitor, and AI visibility data.",
+        },
       ]);
       return;
     }
 
     setLoading(true);
     try {
-      const topQueriesList = (gscQueries.query.data ?? []).slice(0, 10).map((q) => ({
-        query: q.key,
-        clicks: q.clicks,
-        impressions: q.impressions,
-        position: q.position,
-      }));
-      const totalClicksFromQueries = topQueriesList.reduce((acc, q) => acc + (q.clicks ?? 0), 0);
-      const totalImprFromQueries = topQueriesList.reduce((acc, q) => acc + (q.impressions ?? 0), 0);
-      const clicksVal = gscSummary.query.data?.clicks?.current ?? (topQueriesList.length > 0 ? totalClicksFromQueries : null);
-      const imprVal = gscSummary.query.data?.impressions?.current ?? (topQueriesList.length > 0 ? totalImprFromQueries : null);
+      // Server reads authoritative workspace-scoped connection states and reports directly.
+      // Never fall back silently to legacy audit-only chat or client-side approximations.
+      const diag = await api.runDiagnosis(projectId, {
+        question: query,
+        rangeDays: activeRange,
+        history: recentHistory.length > 0 ? recentHistory : undefined,
+      });
 
-      const gscProvider = googleConnectionsQuery.data?.providers?.find((p) => p.id === "search_console");
-      const ga4Provider = googleConnectionsQuery.data?.providers?.find((p) => p.id === "analytics");
-      const ga4Data = ga4OverviewQuery.report.data?.state === "READY" ? ga4OverviewQuery.report.data.data : null;
-      const ga4SessionsVal = ga4Data?.totals?.sessions ?? null;
-      const ga4KeyEventsVal = ga4Data?.totals?.keyEvents ?? null;
-      const ga4LandingPages = (ga4Data?.landingPages ?? []).slice(0, 20).map((lp) => ({
-        page: lp.page,
-        sessions: lp.sessions,
-        keyEvents: lp.keyEvents ?? 0,
-      }));
-
-      const context = {
-        healthScore: crawl.data?.healthScore ?? null,
-        topIssues: (issues.data?.groups ?? []).slice(0, 8).map((g) => ({
-          title: g.title,
-          severity: g.severity,
-          affectedCount: g.affectedCount,
-        })),
-        gscConnected: Boolean(gscProvider?.status === "CONNECTED" || clicksVal != null || topQueriesList.length > 0),
-        gscProperty: gscProvider?.selectedResourceId ?? null,
-        gscSummary: {
-          clicks: clicksVal,
-          impressions: imprVal,
-        },
-        topQueries: topQueriesList,
-        gscPages: (gscPagesQuery.data ?? []).slice(0, 25),
-        ga4Connected: Boolean(ga4Provider?.status === "CONNECTED" || ga4SessionsVal != null),
-        ga4Property: ga4Provider?.selectedResourceName ?? ga4Provider?.selectedResourceId ?? null,
-        ga4Summary: {
-          sessions: ga4SessionsVal,
-          keyEvents: ga4KeyEventsVal,
-        },
-        ga4LandingPages,
-        aiVisibility: {
-          cited: visibility.data?.summary?.cited ?? 0,
-          checked: visibility.data?.summary?.checked ?? 0,
-        },
-        competitors: (competitors.data ?? []).map((c) => c.domain),
-        serviceAreas: profileQuery.data?.serviceAreas ?? [],
-        offerings: profileQuery.data?.offerings ?? [],
-      };
-      try {
-        const diag = await api.runDiagnosis(projectId, { question: query, context });
-        const formatted = [
-          diag.directAnswer,
-          diag.diagnosis.measured.length ? `Measured Evidence:\n${diag.diagnosis.measured.map((m) => `• ${m}`).join("\n")}` : "",
-          diag.diagnosis.likelyExplanations.length ? `Likely Explanations:\n${diag.diagnosis.likelyExplanations.map((l) => `• ${l}`).join("\n")}` : "",
-          diag.actions.length ? `Recommended Actions:\n${diag.actions.map((a, i) => `${i + 1}. ${a.title} (${a.target}) — Monitor: ${a.metricToMonitor}`).join("\n")}` : "",
-          diag.unknowns.length ? `Still Unknown:\n${diag.unknowns.map((u) => `• ${u}`).join("\n")}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-        setMessages((prev) => [
-          ...prev,
-          { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(formatted), diagnosis: diag },
-        ]);
-      } catch {
-        const res = await api.chatWithProject(projectId, { question: query, scope, context });
-        setMessages((prev) => [
-          ...prev,
-          { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(res.answer) },
-        ]);
-      }
-    } catch {
+      const bodyText = diag.formattedText?.trim() || fallbackFormatDiagnosis(diag);
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(buildAnswer(query)) },
+        {
+          id: `a-${Date.now() + 1}`,
+          role: "assistant",
+          text: formatChatText(bodyText),
+          diagnosis: diag,
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now() + 1}`,
+          role: "assistant",
+          isError: true,
+          text: extractErrorMessage(err),
+        },
       ]);
     } finally {
       setLoading(false);
@@ -270,15 +217,14 @@ export function ReigelChatbot() {
   };
 
   const starters = [
-    `What should ${brandName} fix first this week?`,
-    "How are my Google clicks and impressions?",
-    "How is my AI Visibility citation rate?",
-    "Which competitors am I tracking?",
+    `What is holding ${domain}'s growth back right now?`,
+    "Which landing pages have visits but no recorded key events?",
+    "Why do I have impressions but few clicks?",
+    "How is my AI Visibility performing against competitors?",
   ];
 
   return (
     <>
-      {/* Floating Chatbot Launcher (replaces Voice button) */}
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -289,14 +235,13 @@ export function ReigelChatbot() {
         <span>Ask Reigel</span>
       </button>
 
-      {/* Dia-style Full-Screen Chatbot UI */}
       {open && (
         <div
           role="dialog"
           aria-modal="true"
+          aria-label="Reigel AI Business Diagnosis Assistant"
           className="fixed inset-0 z-50 flex flex-col bg-surface-1 animate-in fade-in duration-150"
         >
-          {/* Top Bar */}
           <div className="flex items-center justify-between border-b border-brand-200/70 px-6 py-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-950 text-white">
@@ -305,6 +250,9 @@ export function ReigelChatbot() {
               <span className="text-sm font-bold text-brand-950">Reigel AI</span>
               <span className="rounded-full bg-surface-2 border border-brand-200 px-2.5 py-0.5 font-mono text-[11px] text-brand-600">
                 {domain}
+              </span>
+              <span className="hidden sm:inline-flex rounded-full bg-surface-2 border border-brand-200 px-2 py-0.5 font-mono text-[10px] text-brand-500">
+                {activeRange}d
               </span>
             </div>
             <button
@@ -318,7 +266,6 @@ export function ReigelChatbot() {
             </button>
           </div>
 
-          {/* Centered Full-Screen Conversation Area */}
           <div className="flex-1 overflow-y-auto px-4 py-8">
             <div className="mx-auto w-full max-w-3xl space-y-4">
               {messages.length === 0 ? (
@@ -327,7 +274,7 @@ export function ReigelChatbot() {
                     Hi {brandName}, how can I help you?
                   </h2>
                   <p className="text-sm text-brand-500 max-w-lg mx-auto">
-                    Ask anything about your Website Audit, Organic Search, Traffic, Competitors, or AI Visibility.
+                    Ask anything about your search visibility, traffic, conversions, competitors, AI visibility, or website audit.
                   </p>
                   <div className="flex flex-wrap justify-center gap-2.5 pt-2">
                     {starters.map((s) => (
@@ -350,34 +297,142 @@ export function ReigelChatbot() {
                         "rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line",
                         m.role === "user"
                           ? "ml-auto max-w-[80%] bg-brand-950 text-white font-medium"
-                          : "mr-auto max-w-[90%] border border-brand-200 bg-surface-2/70 text-brand-900",
+                          : "mr-auto max-w-[92%] border border-brand-200 bg-surface-2/70 text-brand-900",
                       )}
                     >
                       {m.text}
                     </div>
+
                     {m.role === "assistant" && m.diagnosis && (
-                      <details className="rounded-xl border border-brand-200 bg-surface-1 px-3.5 py-2 text-xs">
+                      <details className="mr-auto max-w-[92%] rounded-xl border border-brand-200 bg-surface-1 px-3.5 py-2.5 text-xs">
                         <summary className="cursor-pointer font-semibold text-brand-700 hover:text-brand-950">
-                          View diagnosis ({m.diagnosis.evidence.length} evidence records)
+                          View diagnosis ({m.diagnosis.evidence.length} evidence records · {m.diagnosis.rangeDays}d)
                         </summary>
-                        <div className="mt-2.5 space-y-2 border-t border-brand-200/60 pt-2.5 text-[11.5px] text-brand-700">
-                          {m.diagnosis.evidence.map((ev) => (
-                            <div key={ev.id} className="flex items-center justify-between gap-2">
-                              <span className="font-medium text-brand-900">[{ev.source}] {ev.metricLabel}</span>
-                              <span className="font-mono text-brand-600">{ev.value} ({ev.dateRange})</span>
+                        <div className="mt-3 space-y-3 border-t border-brand-200/60 pt-3 text-[11.5px] text-brand-700">
+                          {m.diagnosis.sourceStatuses && m.diagnosis.sourceStatuses.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Sources checked
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {m.diagnosis.sourceStatuses.map((ss) => (
+                                  <span
+                                    key={ss.source}
+                                    title={ss.note ?? ss.state}
+                                    className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-brand-800"
+                                  >
+                                    <span>{SOURCE_LABELS[ss.source] || ss.source}</span>
+                                    <span className="text-brand-400">·</span>
+                                    <span className="text-brand-600">{STATE_LABELS[ss.state] || ss.state}</span>
+                                  </span>
+                                ))}
+                              </div>
                             </div>
-                          ))}
+                          )}
+
+                          {m.diagnosis.investigationSteps && m.diagnosis.investigationSteps.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Investigation steps
+                              </div>
+                              <ul className="space-y-0.5 text-brand-600">
+                                {m.diagnosis.investigationSteps.map((step, sIdx) => (
+                                  <li key={sIdx}>• {step}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {m.diagnosis.evidence.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Supporting evidence
+                              </div>
+                              <div className="space-y-1">
+                                {m.diagnosis.evidence.map((ev) => (
+                                  <div
+                                    key={ev.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200/60 bg-surface-2/40 px-2.5 py-1.5"
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="font-semibold text-brand-900 truncate">
+                                        {SOURCE_LABELS[ev.source] || ev.source}: {ev.metricLabel}
+                                      </span>
+                                      {ev.reportPath && (
+                                        <Link
+                                          href={ev.reportPath}
+                                          onClick={() => setOpen(false)}
+                                          className="inline-flex shrink-0 items-center text-brand-500 hover:text-brand-950"
+                                          title={`Open ${ev.reportPath}`}
+                                        >
+                                          <ExternalLink size={11} />
+                                        </Link>
+                                      )}
+                                    </div>
+                                    <span className="font-mono text-[11px] text-brand-600">
+                                      {ev.value} ({ev.dateRange})
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {m.diagnosis.actions.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Recommended actions
+                              </div>
+                              <div className="space-y-1.5">
+                                {m.diagnosis.actions.map((action, aIdx) => {
+                                  const key = `${m.id}-${aIdx}`;
+                                  const isStaged = Boolean(stagedKeys[key]);
+                                  return (
+                                    <div
+                                      key={key}
+                                      className="flex items-start justify-between gap-3 rounded-lg border border-brand-200/60 bg-surface-2/40 px-2.5 py-2"
+                                    >
+                                      <div className="space-y-0.5 min-w-0">
+                                        <div className="font-semibold text-brand-900">
+                                          [{action.priority}] {action.title}
+                                        </div>
+                                        <div className="text-brand-600">
+                                          Target: {action.target} · Monitor: {action.metricToMonitor}
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={isStaged}
+                                        onClick={() => handleStageAction(m.id, action, aIdx, m.diagnosis!)}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-200 bg-surface-1 px-2.5 py-1 text-[10.5px] font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-60 cursor-pointer"
+                                      >
+                                        {isStaged ? (
+                                          <>
+                                            <Check size={11} />
+                                            <span>Staged</span>
+                                          </>
+                                        ) : (
+                                          <span>Stage</span>
+                                        )}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </details>
                     )}
-                    {m.role === "assistant" && idx === messages.length - 1 && !loading && (
+
+                    {m.role === "assistant" && !m.isError && idx === messages.length - 1 && !loading && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <Link
                           href="/fix-engine"
                           onClick={() => setOpen(false)}
                           className="inline-flex items-center gap-1 rounded-full bg-brand-950 px-3 py-1 text-[11px] font-bold text-white hover:bg-brand-800 transition"
                         >
-                          <span>Stage in Action Plan</span>
+                          <span>Open Action Plan</span>
                           <ArrowRight size={11} />
                         </Link>
                         {starters.slice(0, 2).map((s) => (
@@ -395,17 +450,17 @@ export function ReigelChatbot() {
                   </div>
                 ))
               )}
+
               {loading && (
                 <div className="mr-auto inline-flex items-center gap-2 rounded-2xl border border-brand-200 bg-surface-2/70 px-4 py-3 text-xs font-medium text-brand-600">
                   <Loader2 size={14} className="animate-spin text-primary-600" />
-                  <span>Analyzing {domain} workspace data…</span>
+                  <span>Inspecting live {domain} data ({activeRange}d)…</span>
                 </div>
               )}
               <div ref={endRef} />
             </div>
           </div>
 
-          {/* Dia-style Bottom Input Box */}
           <div className="border-t border-brand-200/70 bg-surface-1 px-4 py-4">
             <div className="mx-auto w-full max-w-3xl">
               <form
@@ -425,7 +480,7 @@ export function ReigelChatbot() {
                 />
                 <button
                   type="submit"
-                  disabled={!input.trim()}
+                  disabled={!input.trim() || loading}
                   aria-label="Send message"
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-950 text-white disabled:opacity-40 hover:bg-brand-800 transition cursor-pointer"
                 >

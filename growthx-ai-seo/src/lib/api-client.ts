@@ -38,6 +38,64 @@ import type {
  * client data. Failing loudly on a misconfigured deploy is far cheaper than
  * discovering it in production records afterwards.
  */
+export interface WorkspaceDiagnosisSourceStatus {
+  source: string;
+  state: string;
+  propertyId?: string | null;
+  propertyName?: string | null;
+  dateRange?: string | null;
+  collectedAt?: string | null;
+  note?: string | null;
+}
+
+export interface WorkspaceDiagnosisEvidence {
+  id: string;
+  source: string;
+  entity: string;
+  url?: string;
+  reportPath?: string;
+  metricLabel: string;
+  value: string;
+  dateRange: string;
+  collectedAt?: string | null;
+  status: string;
+}
+
+export interface WorkspaceDiagnosisAction {
+  title: string;
+  target: string;
+  reason: string;
+  metricToMonitor: string;
+  priority: "HIGH" | "MEDIUM" | "LOW";
+  effort: "LOW" | "MEDIUM" | "HIGH";
+  reportPath?: string;
+}
+
+export interface WorkspaceDiagnosisResponse {
+  id: string;
+  projectId: string;
+  domain: string;
+  question: string;
+  category: string;
+  rangeDays: 7 | 28 | 90;
+  directAnswer: string;
+  formattedText: string;
+  sourceStatuses: WorkspaceDiagnosisSourceStatus[];
+  investigationSteps: string[];
+  evidence: WorkspaceDiagnosisEvidence[];
+  diagnosis: {
+    measured: string[];
+    likelyExplanations: string[];
+    needsVerification: string[];
+  };
+  actions: WorkspaceDiagnosisAction[];
+  unknowns: string[];
+  validationIssues?: string[];
+  usedDeterministicAnswer?: boolean;
+  createdAt: string;
+  model?: { provider: string; name: string } | null;
+}
+
 export function getApiBase(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (configured) return configured.replace(/\/+$/, "");
@@ -1612,21 +1670,17 @@ export const api = {
     get<GscSummary | null>(`/api/projects/${projectId}/search-console/summary?days=${days}`),
   gscTimeseries: (projectId: string, days: number) =>
     get<GscPoint[]>(`/api/projects/${projectId}/search-console/timeseries?days=${days}`),
-  chatWithProject: (projectId: string, body: { question: string; scope?: string; context?: Record<string, unknown> }) =>
+  chatWithProject: (projectId: string, body: { question: string }) =>
     post<{ answer: string }>(`/api/projects/${projectId}/chat`, body),
-  runDiagnosis: (projectId: string, body: { question: string; context?: Record<string, unknown> }) =>
-    post<{
-      id: string;
-      domain: string;
+  runDiagnosis: (
+    projectId: string,
+    body: {
       question: string;
-      category: string;
-      directAnswer: string;
-      evidence: Array<{ id: string; source: string; entity: string; metricLabel: string; value: string; dateRange: string; status: string }>;
-      diagnosis: { measured: string[]; likelyExplanations: string[]; needsVerification: string[] };
-      actions: Array<{ title: string; target: string; reason: string; metricToMonitor: string; priority: string; effort: string }>;
-      unknowns: string[];
-      createdAt: string;
-    }>(`/api/projects/${projectId}/diagnosis`, body),
+      rangeDays?: 7 | 28 | 90;
+      history?: Array<{ role: "user" | "assistant"; text: string }>;
+    },
+  ) =>
+    post<WorkspaceDiagnosisResponse>(`/api/projects/${projectId}/diagnosis`, body),
   gscQueries: (projectId: string, days: number, limit = 50) =>
     get<GscRow[]>(`/api/projects/${projectId}/search-console/queries?days=${days}&limit=${limit}`),
   gscPages: (projectId: string, days: number, limit = 50) =>
