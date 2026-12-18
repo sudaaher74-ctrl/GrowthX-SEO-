@@ -28,6 +28,7 @@ export interface EnrichedChannelRow {
 
 interface TrafficAcquisitionBentoProps {
   channels: EnrichedChannelRow[];
+  gscConnected?: boolean;
   sources: EnrichedChannelRow[];
   aiReferrals: AiReferralsReport | null | undefined;
   aiLoading: boolean;
@@ -60,6 +61,7 @@ function formatDeviceLabel(key: string): string {
 
 export function TrafficAcquisitionBento({
   channels,
+  gscConnected = false,
   sources,
   aiReferrals,
   aiLoading,
@@ -377,7 +379,9 @@ export function TrafficAcquisitionBento({
             </div>
           ) : (
             <div className="mt-5 rounded-xl border border-brand-200/70 bg-brand-50/70 p-3.5 text-xs text-brand-400">
-              Connect Search Console to compare Mobile, Desktop, and Tablet search performance.
+              {gscConnected
+                ? "Search Console is connected, but the device breakdown returned zero rows for this date range."
+                : "Connect Search Console to compare Mobile, Desktop, and Tablet search performance."}
             </div>
           )}
         </div>

@@ -908,6 +908,7 @@ function TrafficViewClient() {
             aiLoading={aiReferralsQuery.isPending}
             deviceRows={deviceRows}
             periodDays={periodDays}
+            gscConnected={Boolean(searchConsoleConnected || queries.length > 0 || (gscSummary.query.data?.clicks?.current ?? 0) > 0)}
           />
 
           {/* ── ZONE 6: 5-TAB ACTIONABLE SEO GROWTH CONSOLE + PAGE INSPECTOR ── */}

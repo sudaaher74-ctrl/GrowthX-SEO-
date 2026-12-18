@@ -7,6 +7,7 @@ import { ArrowRight, ArrowUp, Loader2, MessageSquare, Sparkles, X } from "lucide
 import { api } from "@/lib/api-client";
 import { useWorkspace, useLatestCrawl, useVisibility, useIssueGroups } from "@/hooks/use-growthx";
 import { useGscSummary, useGscQueries } from "@/hooks/use-google";
+import { useGa4Report } from "@/hooks/use-ga4-report";
 import { cn } from "@/lib/utils";
 
 type TabScope = "all" | "audit" | "search" | "traffic" | "competitors" | "ai";
@@ -75,6 +76,22 @@ export function ReigelChatbot() {
     enabled: open && Boolean(projectId),
     retry: false,
   });
+
+  const googleConnectionsQuery = useQuery({
+    queryKey: ["google-connections", projectId],
+    queryFn: () => api.googleConnections(projectId!),
+    enabled: open && Boolean(projectId),
+    retry: false,
+  });
+
+  const gscPagesQuery = useQuery({
+    queryKey: ["chatbot-gsc-pages", projectId],
+    queryFn: () => api.gscPages(projectId!, 28, 50),
+    enabled: open && Boolean(projectId),
+    retry: false,
+  });
+
+  const ga4OverviewQuery = useGa4Report(projectId);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -179,6 +196,12 @@ export function ReigelChatbot() {
       const clicksVal = gscSummary.query.data?.clicks?.current ?? (topQueriesList.length > 0 ? totalClicksFromQueries : null);
       const imprVal = gscSummary.query.data?.impressions?.current ?? (topQueriesList.length > 0 ? totalImprFromQueries : null);
 
+      const gscProvider = googleConnectionsQuery.data?.providers?.find((p) => p.id === "search_console");
+      const ga4Provider = googleConnectionsQuery.data?.providers?.find((p) => p.id === "analytics");
+      const ga4Data = ga4OverviewQuery.report.data?.state === "READY" ? ga4OverviewQuery.report.data.data : null;
+      const ga4SessionsVal = ga4Data?.totals?.sessions ?? null;
+      const ga4KeyEventsVal = ga4Data?.totals?.keyEvents ?? null;
+
       const context = {
         healthScore: crawl.data?.healthScore ?? null,
         topIssues: (issues.data?.groups ?? []).slice(0, 8).map((g) => ({
@@ -186,12 +209,20 @@ export function ReigelChatbot() {
           severity: g.severity,
           affectedCount: g.affectedCount,
         })),
-        gscConnected: clicksVal != null || topQueriesList.length > 0,
+        gscConnected: Boolean(gscProvider?.status === "CONNECTED" || clicksVal != null || topQueriesList.length > 0),
+        gscProperty: gscProvider?.selectedResourceId ?? null,
         gscSummary: {
           clicks: clicksVal,
           impressions: imprVal,
         },
         topQueries: topQueriesList,
+        gscPages: (gscPagesQuery.data ?? []).slice(0, 25),
+        ga4Connected: Boolean(ga4Provider?.status === "CONNECTED" || ga4SessionsVal != null),
+        ga4Property: ga4Provider?.selectedResourceName ?? ga4Provider?.selectedResourceId ?? null,
+        ga4Summary: {
+          sessions: ga4SessionsVal,
+          keyEvents: ga4KeyEventsVal,
+        },
         aiVisibility: {
           cited: visibility.data?.summary?.cited ?? 0,
           checked: visibility.data?.summary?.checked ?? 0,
