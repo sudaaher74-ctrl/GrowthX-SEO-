@@ -268,7 +268,7 @@ export function ReigelChatbot() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder={`Ask about ${brandName}...`}
-                  className="flex-1 bg-transparent text-sm text-brand-950 placeholder:text-brand-400 focus:outline-none"
+                  className="flex-1 bg-transparent text-sm text-brand-950 placeholder:text-brand-400 outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
                 />
                 <button
                   type="submit"
