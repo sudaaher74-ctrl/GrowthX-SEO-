@@ -269,6 +269,9 @@ describe('DiagnosisService', () => {
           createdAt: new Date('2026-12-11T11:00:00.000Z'),
         }),
       },
+      aiVisibilityMetrics: {
+        findFirst: jest.fn().mockResolvedValue({ visibilityScore: 1.33 }),
+      },
       aiVisibilityResponse: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -740,7 +743,9 @@ describe('DiagnosisService', () => {
       const localRes = await service.investigate('proj-1', 'How is our Google Maps listing performing?');
       expect(localRes.category).toBe('local_seo');
       expect(localRes.sourceStatuses.find((s) => s.source === 'LOCAL_SEO')?.state).toBe('NOT_CONFIGURED');
-      expect(localRes.unknowns.some((u) => u.includes('GOOGLE_PLACES_API_KEY'))).toBe(true);
+      // Must NOT leak internal env var name to customer-facing text
+      expect(localRes.unknowns.some((u) => u.includes('GOOGLE_PLACES_API_KEY'))).toBe(false);
+      expect(localRes.unknowns.some((u) => /Google Maps listing integration is not configured/i.test(u))).toBe(true);
 
       const blRes = await service.investigate('proj-1', 'How many backlinks do we have?');
       expect(blRes.category).toBe('backlinks');
@@ -753,5 +758,360 @@ describe('DiagnosisService', () => {
     } finally {
       if (prevKey !== undefined) process.env.GOOGLE_PLACES_API_KEY = prevKey;
     }
+  });
+
+  describe('Five required regression tests + typed evidence & guardrails', () => {
+    it('R1: duplicate title tags count, occurrences vs pages, single-vs-multi severity, 3 URLs, audit date, NO recommendations', async () => {
+      // Exact mirror of 16 MULTIPLE_TITLE_TAGS (8 HIGH + 8 MEDIUM across 16 distinct pages)
+      const titleIssues = Array.from({ length: 16 }, (_, i) => ({
+        id: `iss-${i + 1}`,
+        issueType: 'MULTIPLE_TITLE_TAGS',
+        severity: i < 8 ? 'HIGH' : 'MEDIUM',
+        affectedUrl: `https://milquufresh.in/page-${String(i + 1).padStart(2, '0')}`,
+      }));
+      prisma.issue.findMany.mockResolvedValueOnce(titleIssues);
+
+      const res = await service.investigate(
+        'proj-1',
+        'In the latest Website Audit, how many pages have more than one title tag? Distinguish affected pages from individual findings. Name three URLs and the audit date. Do not give recommendations.',
+      );
+      expect(res.category).toBe('audit_issue_lookup');
+      expect(res.usedDeterministicAnswer).toBe(true);
+      expect(aiRouter.generate).not.toHaveBeenCalled();
+      expect(res.constraints.noRecommendations).toBe(true);
+      expect(res.constraints.maxUrls).toBe(3);
+      expect(res.actions).toEqual([]);
+      expect(res.claimMap.length).toBeGreaterThan(0);
+
+      const text = formatDiagnosisAsText(res);
+      expect(text).toContain('16 unique pages');
+      expect(text).toContain('16 individual open findings');
+      expect(text).toContain('2026-12-15');
+      expect(text).toContain('Important');
+      expect(text).toContain('8 Important (HIGH) and 8 Moderate (MEDIUM)');
+      expect(text).not.toMatch(/Recommended actions/i);
+      const urlMatches = text.match(/https:\/\/milquufresh\.in\/page-\d{2}/g) ?? [];
+      expect(urlMatches.length).toBe(3);
+
+      // Single-severity case: must NOT emit a HIGH/MEDIUM split when all rows are HIGH
+      prisma.issue.findMany.mockResolvedValueOnce(
+        titleIssues.map((t) => ({ ...t, severity: 'HIGH' })),
+      );
+      const singleSev = await service.investigate(
+        'proj-1',
+        'In the latest Website Audit, how many pages have more than one title tag? Name three URLs and the audit date. Do not give recommendations.',
+      );
+      const singleText = formatDiagnosisAsText(singleSev);
+      expect(singleText).toContain('Stored severity: Important (HIGH)');
+      expect(singleText).not.toContain('MEDIUM');
+    });
+
+    it('R2: cow milk priority question hydrates 304 pages, enforces EXACTLY ONE priority, and attaches GSC provenance', async () => {
+      prisma.page.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.statusCode === 200 && where?.crawlJobId?.not === 'crawl-1') {
+          return [
+            {
+              url: 'https://milquufresh.in/product/farm-fresh-cow-milk',
+              crawlJobId: 'crawl-prev-200',
+              title: 'A2 Gir Cow Milk Delivery | MilQuuFresh',
+              metaDescription: 'A2 Gir cow milk',
+              h1: ['A2 Gir Cow Milk'],
+              h2: [],
+              wordCount: 379,
+              crawlJob: { finishedAt: new Date('2026-12-15T10:39:05.000Z') },
+            },
+            {
+              url: 'https://milquufresh.in/product/cow-milk-pouch',
+              crawlJobId: 'crawl-prev-200',
+              title: 'Fresh Cow Milk Delivery | MilQuuFresh',
+              metaDescription: 'Fresh cow milk pouch',
+              h1: ['Fresh Cow Milk (Pouch)'],
+              h2: [],
+              wordCount: 298,
+              crawlJob: { finishedAt: new Date('2026-12-15T10:39:05.000Z') },
+            },
+          ];
+        }
+        if (where?.crawlJobId === 'crawl-comp-1') {
+          return [
+            {
+              id: 'cd-cow',
+              url: 'https://countrydelight.in/products/milk-coconut-water/cow-milk',
+              statusCode: 200,
+              pageType: 'PRODUCT',
+              title: 'Cow Milk Online – Country Delight',
+              h1: ['Cow Milk'],
+              h2: [],
+              wordCount: 3767,
+              indexability: 'INDEXABLE',
+              jsRequired: false,
+              blockedSuspected: false,
+            },
+          ];
+        }
+        return [
+          {
+            id: 'op-cow-1',
+            url: 'https://milquufresh.in/product/farm-fresh-cow-milk',
+            statusCode: 304,
+            pageType: 'PRODUCT',
+            title: null,
+            h1: [],
+            h2: [],
+            wordCount: 0,
+            indexability: 'UNKNOWN',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+          {
+            id: 'op-cow-2',
+            url: 'https://milquufresh.in/product/cow-milk-pouch',
+            statusCode: 304,
+            pageType: 'PRODUCT',
+            title: null,
+            h1: [],
+            h2: [],
+            wordCount: 0,
+            indexability: 'UNKNOWN',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+        ];
+      });
+      gscInsights.top.mockImplementation(async (_pid: string, grain: string) => {
+        if (grain === 'PAGE') {
+          return [
+            { key: 'https://milquufresh.in/product/farm-fresh-cow-milk', clicks: 4, impressions: 152, ctr: 0.0263, position: 13.7 },
+            { key: 'https://milquufresh.in/product/cow-milk-pouch', clicks: 0, impressions: 31, ctr: 0, position: 21.0 },
+          ];
+        }
+        return [{ key: 'cow milk', clicks: 0, impressions: 24, ctr: 0, position: 41.0 }];
+      });
+
+      // Attempt 1 returns 3 actions -> validator must reject; Attempt 2 returns 1 action -> passes
+      aiRouter.generate
+        .mockResolvedValueOnce({
+          provider: 'GEMINI',
+          model: 'gemini-3.1-flash-lite',
+          text: JSON.stringify({
+            directAnswer: 'Improve the existing cow milk page.',
+            measured: ['https://milquufresh.in/product/farm-fresh-cow-milk has 4 clicks and 152 impressions (GSC page-level, 2026-11-20 to 2026-12-17).'],
+            likelyExplanations: [],
+            needsVerification: [],
+            actions: [
+              { title: 'A1', target: '/product/farm-fresh-cow-milk', reason: 'r1', metricToMonitor: 'm1', priority: 'HIGH', effort: 'LOW' },
+              { title: 'A2', target: '/product/cow-milk-pouch', reason: 'r2', metricToMonitor: 'm2', priority: 'MEDIUM', effort: 'LOW' },
+              { title: 'A3', target: '/', reason: 'r3', metricToMonitor: 'm3', priority: 'LOW', effort: 'LOW' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          provider: 'GEMINI',
+          model: 'gemini-3.1-flash-lite',
+          text: JSON.stringify({
+            directAnswer:
+              'Do not create a new cow milk product page; two already exist (https://milquufresh.in/product/farm-fresh-cow-milk and https://milquufresh.in/product/cow-milk-pouch). Prioritize improving https://milquufresh.in/product/farm-fresh-cow-milk.',
+            measured: [
+              'GSC page-level (2026-11-20 to 2026-12-17): https://milquufresh.in/product/farm-fresh-cow-milk — 4 clicks, 152 impressions, avg pos 13.7.',
+              'GSC page-level (2026-11-20 to 2026-12-17): https://milquufresh.in/product/cow-milk-pouch — 0 clicks, 31 impressions, avg pos 21.0.',
+            ],
+            likelyExplanations: ['HTTP 304 Not Modified in latest crawl; content carried from 2026-12-15 prior HTTP 200 crawl (379 words).'],
+            needsVerification: ['0 displayed GA4 key events; confirm conversion tracking configuration.'],
+            actions: [
+              {
+                title: 'Improve the existing A2 Gir Cow Milk page copy and offer clarity',
+                target: 'https://milquufresh.in/product/farm-fresh-cow-milk',
+                reason: 'Already earns 4 clicks and 152 page-level impressions (pos 13.7) in 2026-11-20 to 2026-12-17.',
+                metricToMonitor: 'GSC clicks, CTR, and position for /product/farm-fresh-cow-milk',
+                priority: 'HIGH',
+                effort: 'MEDIUM',
+              },
+            ],
+          }),
+        });
+
+      const res = await service.investigate(
+        'proj-1',
+        'Should we create a new cow milk product page, improve the existing page, or first fix something else? Give one priority.',
+      );
+      expect(res.constraints.maxActions).toBe(1);
+      expect(aiRouter.generate).toHaveBeenCalledTimes(2);
+      expect(res.actions).toHaveLength(1);
+      expect(res.evidence.some((e) => e.source_record_id.includes('farm-fresh-cow-milk') && e.metric_scope === 'page')).toBe(true);
+
+      // Verify 304 hydration reached prompt and was NOT counted as redirect
+      const prompt = aiRouter.generate.mock.calls[0][0].prompt as string;
+      expect(prompt).toContain('notModifiedPages304');
+      expect(prompt).toContain('A2 Gir Cow Milk Delivery');
+      expect(prompt).toContain('379');
+      expect(prompt).toContain('https://countrydelight.in/products/milk-coconut-water/cow-milk');
+
+      const text = formatDiagnosisAsText(res);
+      expect(text).toContain('Single priority:');
+      expect(text).not.toContain('Recommended actions:');
+    });
+
+    it('R3: AI Visibility metric definitions distinguish mentions, own-domain citations, and explicit recommendations', async () => {
+      prisma.aiVisibilityResponse.findMany.mockResolvedValueOnce([
+        {
+          id: 'r1',
+          provider: 'PERPLEXITY',
+          model: 'perplexity/sonar',
+          location: 'India',
+          promptText: 'Best milk delivery Navi Mumbai',
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [
+            { domain: 'milquufresh.in', url: 'https://milquufresh.in/product/pure-buffalo-milk', brandMentioned: true },
+          ],
+          mentions: [{ brandName: 'milquufresh.in', isCustomer: true, recommended: false }],
+        },
+        {
+          id: 'r2',
+          provider: 'PERPLEXITY',
+          model: 'perplexity/sonar',
+          location: 'India',
+          promptText: 'Fresh cow milk Panvel',
+          // Mentioned WITHOUT a direct citation link!
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [{ domain: 'countrydelight.in', url: 'https://countrydelight.in/', brandMentioned: false }],
+          mentions: [
+            { brandName: 'milquufresh.in', isCustomer: true, recommended: false },
+            { brandName: 'Country Delight', isCustomer: false, recommended: false },
+          ],
+        },
+        {
+          id: 'r3',
+          provider: 'GEMINI',
+          model: 'gemini-3.1-flash-lite',
+          location: 'India',
+          promptText: 'Best milk delivery Navi Mumbai',
+          analysis: { brandMentioned: false, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [],
+          mentions: [],
+        },
+      ]);
+
+      const res = await service.investigate(
+        'proj-1',
+        'Explain the difference between our AI brand mentions, citations, and recommendations, with the provider breakdown.',
+      );
+      expect(res.category).toBe('ai_metrics_lookup');
+      expect(res.usedDeterministicAnswer).toBe(true);
+      expect(aiRouter.generate).not.toHaveBeenCalled();
+
+      const text = formatDiagnosisAsText(res);
+      expect(text).toContain('2/3 brand mentions');
+      expect(text).toContain('1/3 responses with a direct milquufresh.in citation link');
+      expect(text).toContain('0/3 explicit recommendations');
+      expect(text).toContain('PERPLEXITY (perplexity/sonar)');
+      expect(text).toContain('GEMINI (gemini-3.1-flash-lite)');
+      expect(text).toContain('ChatGPT (OpenAI)');
+      expect(text).toContain('https://milquufresh.in/product/pure-buffalo-milk');
+      // Must not claim backlinks/schema caused the lack of recommendation
+      expect(text).toMatch(/do not attribute it to backlinks/i);
+    });
+
+    it('R4: Country Delight cow milk delivery app question retrieves rival dossier and blocks app/DA/invented-number claims', () => {
+      const bundle = {
+        gsc: {
+          connected: true,
+          hasData: true,
+          summary: { clicks: 62, impressions: 3111, ctrPct: 2, position: 12.6, priorClicks: 15, priorImpressions: 781 },
+          topPages: [],
+          topQueries: [],
+          matchedQueries: [],
+          matchedPages: [],
+          strikingQueries: [],
+          serpSnapshots: [],
+          status: { source: 'GSC', state: 'CONNECTED_WITH_DATA' },
+        },
+        ga4: {
+          connected: true,
+          hasData: true,
+          totals: { sessions: 250, activeUsers: 158, engagementRatePct: 92.8, views: 2851, keyEvents: 0 },
+          keyEventsConfigState: 'ZERO_OR_UNCONFIGURED_UNKNOWN',
+          landingPages: [],
+          matchedLandingPages: [],
+          channels: [],
+          status: { source: 'GA4', state: 'CONNECTED_WITH_DATA' },
+        },
+        audit: {
+          issueGroups: [
+            { issueType: 'MULTIPLE_TITLE_TAGS', displayTitle: 'Conflicting Double Page Titles', occurrenceCount: 16, uniqueAffectedPageCount: 16, highestSeverity: 'HIGH', priorityLabel: 'Important', severityBreakdown: { HIGH: 8, MEDIUM: 8 }, affectedUrls: [], sampleUrls: [], sampleIssues: [] },
+          ],
+          matchedOwnPages: [],
+        },
+        competitors: { competitors: [] },
+        aiVisibility: { measuredResponses: 0, domainCitedResponses: 0, byProvider: [], brandMentionsByEntity: [], topCitedDomains: [], citedOwnUrls: [] },
+        backlinks: { ownSnapshot: null, competitorSnapshots: [], verifiedBacklinksCount: 0, unverifiedBacklinksCount: 0 },
+        sourceStatuses: [],
+        evidence: [],
+      } as unknown as InvestigationBundle;
+
+      const parsed = parseQuestion('Why does Country Delight appear for cow milk delivery app searches while we do not?');
+      expect(parsed.category).toBe('competitor');
+
+      const bad = validateAnswerAgainstBundle(
+        {
+          directAnswer:
+            'Country Delight ranks higher because of its mobile app and stronger domain authority. Set GOOGLE_PLACES_API_KEY. We saw 987 impressions and 12 HIGH title errors.',
+          measured: [],
+          likelyExplanations: [],
+          needsVerification: [],
+          actions: [],
+        },
+        bundle,
+        parsed,
+      );
+      expect(bad.some((i) => i.includes('GOOGLE_PLACES_API_KEY'))).toBe(true);
+      expect(bad.some((i) => i.includes('app presence'))).toBe(true);
+      expect(bad.some((i) => i.includes('domain authority'))).toBe(true);
+      expect(bad.some((i) => i.includes('987 impressions'))).toBe(true);
+      expect(bad.some((i) => i.includes('12 HIGH'))).toBe(true);
+    });
+
+    it('R5: broad growth question loads all 8 modules with typed evidence contract and no internal leaks', async () => {
+      const prevKey = process.env.GOOGLE_PLACES_API_KEY;
+      delete process.env.GOOGLE_PLACES_API_KEY;
+      try {
+        aiRouter.generate.mockResolvedValueOnce({
+          provider: 'GEMINI',
+          model: 'gemini-3.1-flash-lite',
+          text: JSON.stringify({
+            directAnswer:
+              'Across 2026-11-20 to 2026-12-17, milquufresh.in recorded 62 GSC clicks and 3,111 impressions, and 250 GA4 sessions with 0 displayed key events (configuration unverified).',
+            measured: ['GSC: 62 clicks, 3,111 impressions', 'GA4: 250 sessions, 0 displayed key events'],
+            likelyExplanations: ['Unverified conversion tracking prevents measuring which pages convert.'],
+            needsVerification: ['No backlink snapshot is stored; authority cannot be compared.'],
+            actions: [
+              {
+                title: 'Verify GA4 key-event tracking',
+                target: 'milquufresh GA4 property',
+                reason: '0 displayed key events cannot distinguish tracking gaps from zero conversions.',
+                metricToMonitor: 'GA4 keyEvents',
+                priority: 'HIGH',
+                effort: 'LOW',
+              },
+            ],
+          }),
+        });
+
+        const res = await service.investigate('proj-1', "What is holding milquufresh.in's growth back right now?");
+        expect(res.sourceStatuses).toHaveLength(8);
+        expect(res.claimMap.length).toBeGreaterThan(0);
+        for (const ev of res.evidence) {
+          expect(ev.source_module).toBeTruthy();
+          expect(ev.source_record_id).toBeTruthy();
+          expect(ev.workspace_id).toBe('proj-1');
+          expect(ev.metric_scope).toBeTruthy();
+          expect(ev.record_status).toBeTruthy();
+          expect(ev.source_link).toBeTruthy();
+        }
+        const text = formatDiagnosisAsText(res);
+        expect(text).not.toMatch(/GOOGLE_PLACES_API_KEY|GscDailyMetric|Ga4ReportSnapshot/);
+      } finally {
+        if (prevKey !== undefined) process.env.GOOGLE_PLACES_API_KEY = prevKey;
+      }
+    });
   });
 });

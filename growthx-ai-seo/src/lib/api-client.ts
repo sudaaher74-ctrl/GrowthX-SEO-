@@ -59,6 +59,10 @@ export interface WorkspaceDiagnosisEvidence {
   dateRange: string;
   collectedAt?: string | null;
   status: string;
+  source_record_id?: string;
+  metric_scope?: string;
+  record_status?: string;
+  caveat?: string | null;
 }
 
 export interface WorkspaceDiagnosisAction {
@@ -71,6 +75,15 @@ export interface WorkspaceDiagnosisAction {
   reportPath?: string;
 }
 
+export interface WorkspaceDiagnosisClaimLink {
+  claim: string;
+  source_record_ids: string[];
+  scope: string;
+  date: string;
+  kind: "measured" | "inferred";
+  validation: "verified" | "unverified_hypothesis";
+}
+
 export interface WorkspaceDiagnosisResponse {
   id: string;
   projectId: string;
@@ -78,11 +91,18 @@ export interface WorkspaceDiagnosisResponse {
   question: string;
   category: string;
   rangeDays: 7 | 28 | 90;
+  constraints?: {
+    maxActions: number | null;
+    noRecommendations: boolean;
+    maxUrls: number | null;
+    numbersOnly: boolean;
+  };
   directAnswer: string;
   formattedText: string;
   sourceStatuses: WorkspaceDiagnosisSourceStatus[];
   investigationSteps: string[];
   evidence: WorkspaceDiagnosisEvidence[];
+  claimMap?: WorkspaceDiagnosisClaimLink[];
   diagnosis: {
     measured: string[];
     likelyExplanations: string[];

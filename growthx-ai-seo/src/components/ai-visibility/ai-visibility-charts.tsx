@@ -273,10 +273,10 @@ export function AiVisibilityCharts({
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-[14px] font-semibold tracking-tight text-brand-950">
-              Citation Rate by AI Engine
+              Brand Mention Rate by AI Engine
             </h3>
             <p className="mt-0.5 text-[11.5px] text-brand-500">
-              Share of measured buyer prompts where each model cited or recommended you
+              Share of measured buyer prompts where each model mentioned or recommended your brand
             </p>
           </div>
           {totalChecked > 0 && (
@@ -285,7 +285,7 @@ export function AiVisibilityCharts({
                 {overallRate}%
               </p>
               <p className="mt-0.5 font-mono text-[10.5px] text-brand-400 tabular-nums">
-                {totalCited}/{totalChecked} cited
+                {totalCited}/{totalChecked} mentioned
               </p>
             </div>
           )}
@@ -338,13 +338,13 @@ export function AiVisibilityCharts({
                         title={row.name}
                         rows={[
                           {
-                            label: "Citation share",
+                            label: "Mention rate",
                             value: `${row.roundedPct}%`,
                             color: barColor,
                             shape: "bar",
                           },
                           {
-                            label: "Cited answers",
+                            label: "Mentioned / recommended",
                             value: `${row.cited} / ${row.checked}`,
                             color: "var(--color-brand-400)",
                             shape: "dot",

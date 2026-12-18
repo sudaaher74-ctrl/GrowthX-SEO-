@@ -2,6 +2,8 @@ import { AiTask } from '../ai-search/multi-ai-router/multi-ai-router.types';
 
 export type QuestionCategory =
   | 'exact_metrics'
+  | 'audit_issue_lookup'
+  | 'ai_metrics_lookup'
   | 'search_visibility'
   | 'conversion'
   | 'competitor'
@@ -26,6 +28,39 @@ export type DiagnosisSource =
   | 'ACTION_PLAN'
   | 'MAPS';
 
+export type MetricScope =
+  | 'site'
+  | 'page'
+  | 'query'
+  | 'query+page'
+  | 'issue_type'
+  | 'issue_occurrence'
+  | 'affected_page'
+  | 'ai_prompt'
+  | 'ai_provider'
+  | 'competitor_page'
+  | 'scan'
+  | 'workspace';
+
+export type EvidenceRecordStatus =
+  | 'measured'
+  | 'zero_measured'
+  | 'unavailable'
+  | 'stale'
+  | 'partial'
+  | 'retrieval_failed';
+
+export interface AnswerConstraints {
+  maxActions: number | null;
+  noRecommendations: boolean;
+  maxUrls: number | null;
+  numbersOnly: boolean;
+  compareTwoPages: boolean;
+  requestedIssueType: string | null;
+  asksForAuditDate: boolean;
+  asksForDefinitions: boolean;
+}
+
 export interface ParsedQuestion {
   category: QuestionCategory;
   categories: QuestionCategory[];
@@ -34,6 +69,7 @@ export interface ParsedQuestion {
   mentionedPaths: string[];
   rangeDays: 7 | 28 | 90;
   isBroadDiagnosis: boolean;
+  constraints: AnswerConstraints;
   rawQuestion: string;
 }
 
@@ -58,6 +94,11 @@ export interface SourceStatus {
   note?: string | null;
 }
 
+/**
+ * Typed evidence contract supplied to the answer generator and validator.
+ * Retains short display aliases (`source`, `entity`, `metricLabel`, `value`, `dateRange`, `status`, `reportPath`)
+ * alongside the strict provenance fields required by the diagnosis contract.
+ */
 export interface EvidenceRecord {
   id: string;
   source: DiagnosisSource;
@@ -69,6 +110,29 @@ export interface EvidenceRecord {
   dateRange: string;
   collectedAt?: string | null;
   status: 'MEASURED' | 'UNAVAILABLE' | 'STALE';
+
+  // Strict provenance contract fields
+  source_module: DiagnosisSource;
+  source_record_id: string;
+  workspace_id: string;
+  entity_id: string;
+  metric_name: string;
+  metric_value: number | string | null;
+  unit: string;
+  metric_scope: MetricScope;
+  date_range: string;
+  record_status: EvidenceRecordStatus;
+  source_link: string;
+  caveat?: string | null;
+}
+
+export interface ClaimEvidenceLink {
+  claim: string;
+  source_record_ids: string[];
+  scope: string;
+  date: string;
+  kind: 'measured' | 'inferred';
+  validation: 'verified' | 'unverified_hypothesis';
 }
 
 export interface DiagnosisAction {
@@ -93,10 +157,12 @@ export interface DiagnosisResult {
   question: string;
   category: QuestionCategory;
   rangeDays: 7 | 28 | 90;
+  constraints: AnswerConstraints;
   directAnswer: string;
   sourceStatuses: SourceStatus[];
   investigationSteps: string[];
   evidence: EvidenceRecord[];
+  claimMap: ClaimEvidenceLink[];
   diagnosis: {
     measured: string[];
     likelyExplanations: string[];
@@ -128,6 +194,25 @@ export interface CrawledPageSummary {
   blockedSuspected: boolean;
   schemaTypes: string[];
   openIssueTypes: string[];
+  /** When statusCode === 304 (Not Modified), title/headings/wordCount may be hydrated from the latest prior HTTP 200 crawl. */
+  isNotModified304?: boolean;
+  contentCarriedFromCrawlId?: string | null;
+  contentCarriedFromDate?: string | null;
+}
+
+export interface AuditIssueGroup {
+  issueType: string;
+  displayTitle: string;
+  occurrenceCount: number;
+  uniqueAffectedPageCount: number;
+  highestSeverity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  /** Plain-language label matching Website Audit UI (`Urgent`, `Important`, `Moderate`, `Minor`). */
+  priorityLabel: string;
+  /** Exact stored counts by raw `Issue.severity` in the audit crawl; never derived from page counts. */
+  severityBreakdown: Record<string, number>;
+  affectedUrls: string[];
+  sampleUrls: string[];
+  sampleIssues: Array<{ id: string; url: string; severity: string }>;
 }
 
 export interface InvestigationGscFacts {
@@ -159,6 +244,7 @@ export interface InvestigationGscFacts {
   decliningQueries: Array<{ query: string; clicksBefore: number; clicksAfter: number; positionBefore: number; positionAfter: number }>;
   strikingQueries: Array<{ query: string; clicks: number; impressions: number; position: number }>;
   indexInspections: Array<{
+    id?: string;
     url: string;
     path: string;
     verdict: string | null;
@@ -168,6 +254,7 @@ export interface InvestigationGscFacts {
     error: string | null;
   }>;
   serpSnapshots: Array<{
+    id?: string;
     keyword: string;
     checkedAt: string;
     country: string;
@@ -206,13 +293,28 @@ export interface InvestigationAuditFacts {
   pagesCrawled: number;
   pagesDiscovered: number;
   readablePages: number;
+  notModifiedPages: number;
   redirectPages: number;
   errorOrBlockedPages: number;
+  totalOpenIssueOccurrences: number;
+  totalOpenIssueTypes: number;
   pageTypeCounts: Record<string, number>;
   finishedAt: string | null;
+  /** Issues grouped by `issueType` (matching Website Audit UI), keeping occurrences, unique pages, and stored row severities separate. */
+  issueGroups: AuditIssueGroup[];
+  /** Specific issue group matched when the user asks about a named audit finding (e.g. duplicate title tags). */
+  matchedIssueGroup: AuditIssueGroup | null;
+  /** Legacy alias kept compact for summary compatibility. */
   topIssueGroups: Array<{ issueType: string; severity: string; count: number; sampleUrls: string[] }>;
   /** Full available crawled page inventory (path, type, status, title) so Reigel never falsely calls an existing page missing. */
-  inventory: Array<{ path: string; url: string; pageType: string; statusCode: number; title: string | null }>;
+  inventory: Array<{
+    path: string;
+    url: string;
+    pageType: string;
+    statusCode: number;
+    title: string | null;
+    isNotModified304?: boolean;
+  }>;
   /** Closest real own-site pages matching paths or keywords, with full technical & content properties. */
   matchedOwnPages: CrawledPageSummary[];
 }
@@ -222,6 +324,7 @@ export interface InvestigationCompetitorFacts {
   competitors: Array<{
     domain: string;
     label: string | null;
+    crawlId: string | null;
     crawlStatus: string | null;
     healthScore: number | null;
     pagesCrawled: number;
@@ -232,9 +335,10 @@ export interface InvestigationCompetitorFacts {
     partial: boolean;
     finishedAt: string | null;
     matchedPages: CrawledPageSummary[];
-    samplePages: Array<{ url: string; title: string | null; pageType?: string }>;
+    samplePages: Array<{ url: string; title: string | null; pageType?: string; wordCount?: number }>;
   }>;
   findings: Array<{
+    id?: string;
     category: string;
     summary: string;
     detail: string;
@@ -245,24 +349,52 @@ export interface InvestigationCompetitorFacts {
   }>;
 }
 
+export interface AiProviderBreakdown {
+  provider: string;
+  model: string | null;
+  measuredResponses: number;
+  /** Responses where `AiVisibilityResponseAnalysis.brandMentioned === true`. */
+  brandMentions: number;
+  /** Responses containing >=1 `AiVisibilityCitation` linking to the workspace domain (or `citation.brandMentioned === true`). */
+  domainCitedResponses: number;
+  /** Total own-domain citation links across those responses. */
+  totalOwnCitationLinks: number;
+  /** Responses where `AiVisibilityResponseAnalysis.recommended === true`. */
+  explicitRecommendations: number;
+  shortlisted: number;
+  finalChoice: number;
+}
+
 export interface InvestigationAiVisibilityFacts {
   status: SourceStatus;
   scanId: string | null;
   scanDate: string | null;
   scanStatus: string | null;
-  checked: number;
-  cited: number;
-  citationRatePct: number | null;
-  byProvider: Array<{ provider: string; model: string | null; checked: number; cited: number; recommended: number }>;
-  topCitedCompetitors: Array<{ domain: string; count: number }>;
-  brandMentions: Array<{ brandName: string; isCustomer: boolean; count: number; recommended: number }>;
+  measuredResponses: number;
+  brandMentions: number;
+  brandMentionRatePct: number | null;
+  domainCitedResponses: number;
+  domainCitationRatePct: number | null;
+  totalOwnCitationLinks: number;
+  citedOwnUrls: Array<{ url: string; count: number; provider: string }>;
+  explicitRecommendations: number;
+  recommendationRatePct: number | null;
+  shortlisted: number;
+  finalChoice: number;
+  visibilityScore: number | null;
+  byProvider: AiProviderBreakdown[];
+  providersNotMeasured: string[];
+  topCitedDomains: Array<{ domain: string; totalLinks: number; citedResponses: number; sampleUrls: string[] }>;
+  brandMentionsByEntity: Array<{ brandName: string; isCustomer: boolean; mentions: number; recommended: number }>;
   locationsTested: string[];
   sampleResponses: Array<{
+    id?: string;
     provider: string;
     model: string;
     prompt: string;
     location: string | null;
     brandMentioned: boolean;
+    domainCited: boolean;
     recommended: boolean;
     citedDomains: string[];
     citedUrls: string[];
@@ -271,6 +403,7 @@ export interface InvestigationAiVisibilityFacts {
 }
 
 export interface BacklinkSnapshotSummary {
+  id?: string;
   domain: string;
   targetKind: string;
   provider: string;
@@ -300,7 +433,7 @@ export interface InvestigationBacklinksFacts {
 
 export interface InvestigationLocalSeoFacts {
   status: SourceStatus;
-  placesApiConfigured: boolean;
+  listingIntegrationConfigured: boolean;
   gbpConnected: boolean;
   gbpProfiles: Array<{
     title: string | null;
@@ -333,6 +466,7 @@ export interface InvestigationActionPlanFacts {
   openCount: number;
   executedCount: number;
   plans: Array<{
+    id?: string;
     title: string;
     category: string;
     source: string;

@@ -96,9 +96,9 @@ function fallbackFormatDiagnosis(diag: WorkspaceDiagnosisResponse): string {
     diag.diagnosis.likelyExplanations.length > 0
       ? `Supported hypotheses:\n${diag.diagnosis.likelyExplanations.map((l) => `• ${l}`).join("\n")}`
       : "",
-    diag.actions.length > 0
-      ? `Recommended actions:\n${diag.actions
-          .map((a, i) => `${i + 1}. [${a.priority}] ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`)
+    !diag.constraints?.noRecommendations && !diag.constraints?.numbersOnly && diag.actions.length > 0
+      ? `${diag.constraints?.maxActions === 1 && diag.actions.length === 1 ? "Single priority" : "Recommended actions"}:\n${diag.actions
+          .map((a, i) => `${diag.actions.length === 1 ? "•" : `${i + 1}.`} [${a.priority}] ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`)
           .join("\n")}`
       : "",
     diag.unknowns.length > 0
@@ -380,26 +380,36 @@ export function ReigelChatbot() {
                                 {m.diagnosis.evidence.map((ev) => (
                                   <div
                                     key={ev.id}
-                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200/60 bg-surface-2/40 px-2.5 py-1.5"
+                                    className="rounded-lg border border-brand-200/60 bg-surface-2/40 px-2.5 py-1.5 space-y-0.5"
                                   >
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <span className="font-semibold text-brand-900 truncate">
-                                        {SOURCE_LABELS[ev.source] || ev.source}: {ev.metricLabel}
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="font-semibold text-brand-900 truncate">
+                                          {SOURCE_LABELS[ev.source] || ev.source}: {ev.metricLabel}
+                                        </span>
+                                        {ev.metric_scope && (
+                                          <span className="rounded bg-surface-1 border border-brand-200/80 px-1.5 py-0.25 text-[9.5px] font-mono text-brand-500">
+                                            {ev.metric_scope}
+                                          </span>
+                                        )}
+                                        {ev.reportPath && (
+                                          <Link
+                                            href={ev.reportPath}
+                                            onClick={() => setOpen(false)}
+                                            className="inline-flex shrink-0 items-center text-brand-500 hover:text-brand-950"
+                                            title={`Open ${ev.reportPath}`}
+                                          >
+                                            <ExternalLink size={11} />
+                                          </Link>
+                                        )}
+                                      </div>
+                                      <span className="font-mono text-[11px] text-brand-600">
+                                        {ev.value} ({ev.dateRange})
                                       </span>
-                                      {ev.reportPath && (
-                                        <Link
-                                          href={ev.reportPath}
-                                          onClick={() => setOpen(false)}
-                                          className="inline-flex shrink-0 items-center text-brand-500 hover:text-brand-950"
-                                          title={`Open ${ev.reportPath}`}
-                                        >
-                                          <ExternalLink size={11} />
-                                        </Link>
-                                      )}
                                     </div>
-                                    <span className="font-mono text-[11px] text-brand-600">
-                                      {ev.value} ({ev.dateRange})
-                                    </span>
+                                    {ev.caveat && (
+                                      <div className="text-[10.5px] text-brand-500">{ev.caveat}</div>
+                                    )}
                                   </div>
                                 ))}
                               </div>
@@ -409,7 +419,7 @@ export function ReigelChatbot() {
                           {m.diagnosis.actions.length > 0 && (
                             <div className="space-y-1.5">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
-                                Recommended actions
+                                {m.diagnosis.constraints?.maxActions === 1 ? "Single priority" : "Recommended actions"}
                               </div>
                               <div className="space-y-1.5">
                                 {m.diagnosis.actions.map((action, aIdx) => {
@@ -453,16 +463,18 @@ export function ReigelChatbot() {
                       </details>
                     )}
 
-                    {m.role === "assistant" && !m.isError && idx === messages.length - 1 && !loading && (
+                    {m.role === "assistant" && !m.isError && idx === messages.length - 1 && !loading && !m.diagnosis?.constraints?.noRecommendations && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <Link
-                          href="/fix-engine"
-                          onClick={() => setOpen(false)}
-                          className="inline-flex items-center gap-1 rounded-full bg-brand-950 px-3 py-1 text-[11px] font-bold text-white hover:bg-brand-800 transition"
-                        >
-                          <span>Open Action Plan</span>
-                          <ArrowRight size={11} />
-                        </Link>
+                        {m.diagnosis && m.diagnosis.actions.length > 0 && (
+                          <Link
+                            href="/fix-engine"
+                            onClick={() => setOpen(false)}
+                            className="inline-flex items-center gap-1 rounded-full bg-brand-950 px-3 py-1 text-[11px] font-bold text-white hover:bg-brand-800 transition"
+                          >
+                            <span>Open Action Plan</span>
+                            <ArrowRight size={11} />
+                          </Link>
+                        )}
                         {starters.slice(0, 2).map((s) => (
                           <button
                             key={s}

@@ -239,7 +239,7 @@ function Journey({ projectId }: { projectId: string }) {
                 {chatGptPct != null ? `${chatGptPct}%` : "—"}
               </span>
               <span className="text-[10px] text-brand-500 block truncate font-mono">
-                {chatGptAnswers.length ? `${chatGptRec}/${chatGptAnswers.length} cited` : connectedBrands.has("ChatGPT") ? "No results yet" : "Not configured"}
+                {chatGptAnswers.length ? `${chatGptRec}/${chatGptAnswers.length} recommended` : connectedBrands.has("ChatGPT") ? "No results yet" : "Not configured"}
               </span>
             </div>
             <div className="h-6 w-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0">
@@ -255,7 +255,7 @@ function Journey({ projectId }: { projectId: string }) {
                 {googleAiPct != null ? `${googleAiPct}%` : "—"}
               </span>
               <span className="text-[10px] text-brand-500 block truncate font-mono">
-                {googleAiAnswers.length ? `${googleAiRec}/${googleAiAnswers.length} cited` : connectedBrands.has("Gemini") ? "No results yet" : "Not configured"}
+                {googleAiAnswers.length ? `${googleAiRec}/${googleAiAnswers.length} recommended` : connectedBrands.has("Gemini") ? "No results yet" : "Not configured"}
               </span>
             </div>
             <div className="h-6 w-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0">
@@ -271,7 +271,7 @@ function Journey({ projectId }: { projectId: string }) {
                 {perplexityPct != null ? `${perplexityPct}%` : "—"}
               </span>
               <span className="text-[10px] text-brand-500 block truncate font-mono">
-                {perplexityAnswers.length ? `${perplexityRec}/${perplexityAnswers.length} cited` : connectedBrands.has("Perplexity") ? "No results yet" : "Not configured"}
+                {perplexityAnswers.length ? `${perplexityRec}/${perplexityAnswers.length} recommended` : connectedBrands.has("Perplexity") ? "No results yet" : "Not configured"}
               </span>
             </div>
             <div className="h-6 w-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0">
@@ -287,7 +287,7 @@ function Journey({ projectId }: { projectId: string }) {
                 {claudePct != null ? `${claudePct}%` : "—"}
               </span>
               <span className="text-[10px] text-brand-500 block truncate font-mono">
-                {claudeAnswers.length ? `${claudeRec}/${claudeAnswers.length} cited` : connectedBrands.has("Claude") ? "No results yet" : "Not configured"}
+                {claudeAnswers.length ? `${claudeRec}/${claudeAnswers.length} recommended` : connectedBrands.has("Claude") ? "No results yet" : "Not configured"}
               </span>
             </div>
             <div className="h-6 w-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0">

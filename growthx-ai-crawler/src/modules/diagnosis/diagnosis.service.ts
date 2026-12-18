@@ -12,12 +12,17 @@ import { AnalyticsReportService, Ga4Range } from '../integrations/google/analyti
 import { UnifiedReportContextService } from '../report-context/unified-report-context.service';
 import { OWN_OR_CLAIM_SCOPE_WHERE, competitorScope } from '../crawler/website-scope';
 import {
+  AiProviderBreakdown,
+  AnswerConstraints,
+  AuditIssueGroup,
   BacklinkSnapshotSummary,
   CrawledPageSummary,
   DiagnosisAction,
   DiagnosisHistoryTurn,
   DiagnosisResult,
+  DiagnosisSource,
   EvidenceRecord,
+  EvidenceRecordStatus,
   InvestigationActionPlanFacts,
   InvestigationAiVisibilityFacts,
   InvestigationAuditFacts,
@@ -27,16 +32,22 @@ import {
   InvestigationGa4Facts,
   InvestigationGscFacts,
   InvestigationLocalSeoFacts,
+  MetricScope,
   ParsedQuestion,
   SourceConnectionState,
   SourceStatus,
 } from './diagnosis.types';
 import {
   ModelDiagnosisPayload,
+  SEVERITY_PLAIN_LABELS,
+  SEVERITY_RANK,
+  buildClaimEvidenceMap,
   buildDeterministicDiagnosis,
   normalizeDomain,
   normalizeUrlPath,
   parseQuestion,
+  plainIssueTitle,
+  sanitizeCustomerText,
   validateAnswerAgainstBundle,
 } from './diagnosis.logic';
 
@@ -46,9 +57,9 @@ Your job is to answer the user's actual business question using relevant, curren
 
 KNOW THE REIGEL PLATFORM
 
-Website Audit contains the user's crawled pages, page content, page types, technical findings, structured data, and crawl coverage. A crawled page is not necessarily an indexed page.
+Website Audit contains the user's crawled pages, page content, page types, technical findings, structured data, and crawl coverage. A crawled page is not necessarily an indexed page. An HTTP 304 (Not Modified) response is a conditional cache check showing the page was unchanged since a prior crawl — it is NOT a redirect and NOT a 0-word empty page. For audit issues, keep issue type count, occurrence count, unique affected-page count, UI priority label, and stored per-row severity counts separate.
 
-Organic Search contains Google Search Console data. Keep site, page, query, and query + page metrics separate. GSC clicks are not GA4 sessions.
+Organic Search contains Google Search Console data. Keep site, page, query, and query + page metrics separate. GSC clicks are not GA4 sessions. Always cite the exact source scope and date range for any GSC figure (e.g., GSC page-level record, 2026-11-20 to 2026-12-17, for that exact URL).
 
 Traffic contains GA4 sessions, landing pages, channels, engagement, and displayed key events. Zero displayed key events does not establish zero customers when event configuration is unverified.
 
@@ -58,7 +69,7 @@ Backlink Intelligence contains observed link evidence. Do not claim one site has
 
 Local & Maps SEO contains connected listing and local visibility data. Do not assume a business has a connected listing.
 
-AI Visibility contains dated, sampled checks by AI assistant and prompt. A sample result is not a measurement of all AI searches. Do not compare a competitor's AI visibility unless that competitor was included in the scan.
+AI Visibility contains dated, sampled checks by AI assistant and prompt. Keep brand mentions (brandMentioned = true), domain citations (saved response contains a linked source URL for the workspace domain), and explicit recommendations (recommended = true) strictly separate. A sample result is not a measurement of all AI searches. Do not compare a competitor's AI visibility unless that competitor was included in the scan.
 
 Action Plan contains proposed fixes. Treat them as proposals to verify against current source data, not as proof that a problem still exists.
 
@@ -70,28 +81,30 @@ FOR EVERY QUESTION
 4. For a competitor comparison, find the closest real pages on both sites. Name and link the URLs, then compare their actual content and technical properties.
 5. Check each number against its source, date, and metric scope. Resolve contradictions before writing.
 6. Separate measured facts, supported hypotheses, and unknowns.
-7. Answer the question directly. Recommend only actions supported by a verified gap, with a target page and success metric.
+7. Answer the question directly. Recommend only actions supported by a verified gap, with a target page, expected benefit separated from proven outcome, and a metric to monitor.
 8. Link important claims to their source records. Put decisive facts in the main answer, not only in "View diagnosis."
 
 NEVER
 
-- Invent a ranking cause, domain authority difference, app advantage, conversion outcome, or competitor performance.
+- Invent a ranking cause, domain authority difference, app advantage, conversion outcome, severity split, or competitor performance.
+- State a number without a matching record in the verified evidence.
 - Present page-level impressions as impressions for one exact query.
 - Treat "no matching row" as zero demand or proof of no ranking.
 - Treat crawled pages as indexed pages.
-- Claim a product page is missing when the site already has one.
+- Claim a product page is missing when the site already has one (including HTTP 304 Not Modified pages).
 - Present a partial competitor crawl as a complete site inventory.
 - Give generic SEO or GA4 advice unrelated to the question.
 - Say a connected module has no data when retrieval failed; report the retrieval failure instead.
+- Include internal configuration names, environment variable names, API key identifiers, or database table names in a customer-facing answer.
+- Violate the user's requested answer shape (e.g., if they ask for ONE priority, return exactly ONE action; if they ask for NO recommendations, return an empty actions array and do not recommend fixes; if they ask for THREE URLs, name three).
 
 If the evidence is insufficient, explain precisely which record is missing and what can still be concluded from the available data.
 
 OUTPUT FORMAT REQUIREMENTS
 - Reply with valid JSON matching the required schema only.
 - Use clean plain text inside JSON strings: NO markdown asterisks (**), NO ### headings, and NO backticks. Full https:// URLs are encouraged so the UI can link directly to source records.
-- Put decisive facts, dates, metric scopes, and key URLs in "directAnswer" and "measured" (not only inside hidden panels).
-- If gsc.connected is true or ga4.connected is true, never say that integration is disconnected.
-- If ga4.keyEventsConfigState is ZERO_OR_UNCONFIGURED_UNKNOWN, explicitly note that 0 displayed key events does not establish whether conversion events are configured or zero completions occurred.`;
+- Put decisive facts, exact dates, metric scopes, and key URLs in "directAnswer" and "measured".
+- Respect "requestedConstraints" strictly: when noRecommendations is true, set "actions": []; when maxActions is N, return at most N items in "actions" (if N=1, return exactly 1 clear priority).`;
 
 const DIAGNOSIS_JSON_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -154,15 +167,71 @@ function round1(n: number): number {
 }
 
 function stripMarkdown(s: string): string {
-  return String(s || '')
-    .replace(/\*\*/g, '')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/`([^`]+)`/g, '$1')
-    .trim();
+  return sanitizeCustomerText(
+    String(s || '')
+      .replace(/\*\*/g, '')
+      .replace(/^#{1,6}\s*/gm, '')
+      .replace(/`([^`]+)`/g, '$1')
+      .trim(),
+  );
+}
+
+function makeEvidence(input: {
+  id: string;
+  source_module: DiagnosisSource;
+  source_record_id: string;
+  workspace_id: string;
+  entity_id: string;
+  url?: string;
+  metric_name: string;
+  metric_value: number | string | null;
+  unit: string;
+  metric_scope: MetricScope;
+  date_range: string;
+  collected_at?: string | null;
+  record_status: EvidenceRecordStatus;
+  source_link: string;
+  caveat?: string | null;
+  displayLabel?: string;
+  displayValue?: string;
+}): EvidenceRecord {
+  const legacyStatus: EvidenceRecord['status'] =
+    input.record_status === 'measured' || input.record_status === 'zero_measured'
+      ? 'MEASURED'
+      : input.record_status === 'stale' || input.record_status === 'partial'
+        ? 'STALE'
+        : 'UNAVAILABLE';
+  const displayValue =
+    input.displayValue ??
+    (input.metric_value === null ? 'unavailable' : `${input.metric_value}${input.unit ? ` ${input.unit}` : ''}`);
+  return {
+    id: input.id,
+    source: input.source_module,
+    entity: input.entity_id,
+    url: input.url,
+    reportPath: input.source_link.startsWith('/') ? input.source_link : undefined,
+    metricLabel: input.displayLabel ?? input.metric_name,
+    value: displayValue,
+    dateRange: input.date_range,
+    collectedAt: input.collected_at ?? null,
+    status: legacyStatus,
+    source_module: input.source_module,
+    source_record_id: input.source_record_id,
+    workspace_id: input.workspace_id,
+    entity_id: input.entity_id,
+    metric_name: input.metric_name,
+    metric_value: input.metric_value,
+    unit: input.unit,
+    metric_scope: input.metric_scope,
+    date_range: input.date_range,
+    record_status: input.record_status,
+    source_link: input.source_link,
+    caveat: input.caveat ?? null,
+  };
 }
 
 function scorePageMatch(
-  p: { url: string; statusCode?: number; title?: string | null; h1?: string[]; pageType?: string },
+  p: { url: string; statusCode?: number; title?: string | null; h1?: string[]; pageType?: string; wordCount?: number },
   parsed: ParsedQuestion,
 ): number {
   const path = normalizeUrlPath(p.url);
@@ -176,8 +245,11 @@ function scorePageMatch(
     if (titleLower.includes(kw)) score += 12;
     if (h1Lower.includes(kw)) score += 8;
   }
-  if (score > 0 && typeof p.statusCode === 'number' && p.statusCode >= 200 && p.statusCode < 300) {
-    score += 5;
+  if (score > 0) {
+    const sc = Number(p.statusCode ?? 0);
+    if ((sc >= 200 && sc < 300) || sc === 304) score += 5;
+    if (p.title && Number(p.wordCount ?? 0) > 0) score += 6;
+    if (p.pageType === 'PRODUCT') score += 3;
   }
   return score;
 }
@@ -186,17 +258,22 @@ function toCrawledPageSummary(
   p: any,
   schemaTypes: string[],
   openIssueTypes: string[],
+  hydrated?: { title?: string | null; metaDescription?: string | null; h1?: string[]; h2?: string[]; wordCount?: number; crawlId?: string; finishedAt?: string | null },
 ): CrawledPageSummary {
+  const sc = Number(p.statusCode ?? 0);
+  const is304 = sc === 304;
   return {
     url: p.url,
     path: normalizeUrlPath(p.url),
-    statusCode: Number(p.statusCode ?? 0),
+    statusCode: sc,
     pageType: String(p.pageType || 'OTHER'),
-    title: p.title ?? null,
-    metaDescription: p.metaDescription ? String(p.metaDescription).slice(0, 220) : null,
-    h1: Array.isArray(p.h1) ? p.h1.slice(0, 3).map(String) : [],
-    h2: Array.isArray(p.h2) ? p.h2.slice(0, 6).map(String) : [],
-    wordCount: Number(p.wordCount ?? 0),
+    title: p.title || hydrated?.title || null,
+    metaDescription: (p.metaDescription || hydrated?.metaDescription)
+      ? String(p.metaDescription || hydrated?.metaDescription).slice(0, 220)
+      : null,
+    h1: Array.isArray(p.h1) && p.h1.length > 0 ? p.h1.slice(0, 3).map(String) : (hydrated?.h1 ?? []).slice(0, 3).map(String),
+    h2: Array.isArray(p.h2) && p.h2.length > 0 ? p.h2.slice(0, 6).map(String) : (hydrated?.h2 ?? []).slice(0, 6).map(String),
+    wordCount: Number(p.wordCount || hydrated?.wordCount || 0),
     canonicalUrl: p.canonicalUrl ?? null,
     robotsMeta: p.robotsMeta ?? null,
     indexability: String(p.indexability || 'UNKNOWN'),
@@ -204,43 +281,69 @@ function toCrawledPageSummary(
     blockedSuspected: Boolean(p.blockedSuspected),
     schemaTypes,
     openIssueTypes,
+    ...(is304
+      ? {
+          isNotModified304: true,
+          contentCarriedFromCrawlId: hydrated?.crawlId ?? null,
+          contentCarriedFromDate: hydrated?.finishedAt ?? null,
+        }
+      : {}),
   };
 }
 
 export function formatDiagnosisAsText(result: DiagnosisResult): string {
+  const c = result.constraints;
   const sections: string[] = [stripMarkdown(result.directAnswer)];
 
   if (result.diagnosis.measured.length > 0) {
-    sections.push(
-      `Measured facts:\n${result.diagnosis.measured.map((m) => `• ${stripMarkdown(m)}`).join('\n')}`,
-    );
+    const label =
+      c?.numbersOnly
+        ? ''
+        : result.category === 'audit_issue_lookup' || result.category === 'ai_metrics_lookup'
+          ? 'Details:\n'
+          : 'Measured facts:\n';
+    sections.push(`${label}${result.diagnosis.measured.map((m) => `• ${stripMarkdown(m)}`).join('\n')}`);
   }
-  if (result.diagnosis.likelyExplanations.length > 0) {
+
+  if (!c?.numbersOnly && result.diagnosis.likelyExplanations.length > 0) {
     sections.push(
       `Supported hypotheses:\n${result.diagnosis.likelyExplanations.map((l) => `• ${stripMarkdown(l)}`).join('\n')}`,
     );
   }
-  if (result.actions.length > 0) {
+
+  if (!c?.noRecommendations && !c?.numbersOnly && result.actions.length > 0) {
+    const heading =
+      c?.maxActions === 1 && result.actions.length === 1 ? 'Single priority:' : 'Recommended actions:';
     sections.push(
-      `Recommended actions:\n${result.actions
+      `${heading}\n${result.actions
         .map(
           (a, i) =>
-            `${i + 1}. [${a.priority}] ${stripMarkdown(a.title)} (${stripMarkdown(a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
+            `${result.actions.length === 1 ? '•' : `${i + 1}.`} [${a.priority}] ${stripMarkdown(a.title)} (${stripMarkdown(a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
         )
         .join('\n')}`,
     );
   }
+
   const combinedUnknowns = [
     ...new Set([...(result.diagnosis.needsVerification ?? []), ...(result.unknowns ?? [])]),
   ].filter(Boolean);
-  if (combinedUnknowns.length > 0) {
-    sections.push(
-      `Unknowns & missing records:\n${combinedUnknowns.map((u) => `• ${stripMarkdown(u)}`).join('\n')}`,
-    );
+  if (!c?.numbersOnly && combinedUnknowns.length > 0) {
+    const label =
+      result.category === 'audit_issue_lookup' || result.category === 'ai_metrics_lookup'
+        ? 'Notes & limits:\n'
+        : 'Unknowns & missing records:\n';
+    sections.push(`${label}${combinedUnknowns.map((u) => `• ${stripMarkdown(u)}`).join('\n')}`);
   }
 
   return sections.join('\n\n');
 }
+
+const KNOWN_AI_PROVIDERS: Array<{ key: string; label: string }> = [
+  { key: 'OPENAI', label: 'ChatGPT (OpenAI)' },
+  { key: 'GEMINI', label: 'Gemini' },
+  { key: 'ANTHROPIC', label: 'Claude (Anthropic)' },
+  { key: 'PERPLEXITY', label: 'Perplexity' },
+];
 
 @Injectable()
 export class DiagnosisService {
@@ -299,7 +402,6 @@ export class DiagnosisService {
       );
     }
 
-    // Build authoritative server-side bundle directly from DB/services (never trusting client-supplied counters)
     const bundle = await this.gatherBundle(
       projectId,
       project.organizationId,
@@ -310,6 +412,14 @@ export class DiagnosisService {
     );
 
     const modelPayload = await this.synthesizeAndValidate(bundle, parsed, options?.history);
+    const cleanedPayload: ModelDiagnosisPayload = {
+      directAnswer: stripMarkdown(modelPayload.payload.directAnswer),
+      measured: modelPayload.payload.measured.map(stripMarkdown).filter(Boolean),
+      likelyExplanations: modelPayload.payload.likelyExplanations.map(stripMarkdown).filter(Boolean),
+      needsVerification: modelPayload.payload.needsVerification.map(stripMarkdown).filter(Boolean),
+      actions: this.normalizeActions(modelPayload.payload.actions, parsed.constraints),
+    };
+    const claimMap = buildClaimEvidenceMap(cleanedPayload, bundle);
 
     const result: DiagnosisResult = {
       id: `diag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -318,17 +428,19 @@ export class DiagnosisService {
       question,
       category: parsed.category,
       rangeDays: parsed.rangeDays,
-      directAnswer: stripMarkdown(modelPayload.payload.directAnswer),
+      constraints: parsed.constraints,
+      directAnswer: cleanedPayload.directAnswer,
       sourceStatuses: bundle.sourceStatuses,
       investigationSteps: bundle.investigationSteps,
       evidence: bundle.evidence,
+      claimMap,
       diagnosis: {
-        measured: modelPayload.payload.measured.map(stripMarkdown).filter(Boolean),
-        likelyExplanations: modelPayload.payload.likelyExplanations.map(stripMarkdown).filter(Boolean),
-        needsVerification: modelPayload.payload.needsVerification.map(stripMarkdown).filter(Boolean),
+        measured: cleanedPayload.measured,
+        likelyExplanations: cleanedPayload.likelyExplanations,
+        needsVerification: cleanedPayload.needsVerification,
       },
-      actions: this.normalizeActions(modelPayload.payload.actions),
-      unknowns: bundle.unknowns,
+      actions: cleanedPayload.actions,
+      unknowns: bundle.unknowns.map(sanitizeCustomerText),
       validationIssues: modelPayload.validationIssues.length > 0 ? modelPayload.validationIssues : undefined,
       usedDeterministicAnswer: modelPayload.usedDeterministic,
       createdAt: new Date().toISOString(),
@@ -345,12 +457,15 @@ export class DiagnosisService {
     return this.history.get(projectId) ?? [];
   }
 
-  private normalizeActions(raw: DiagnosisAction[] | undefined): DiagnosisAction[] {
+  private normalizeActions(raw: DiagnosisAction[] | undefined, constraints: AnswerConstraints): DiagnosisAction[] {
+    if (constraints.noRecommendations || constraints.numbersOnly) return [];
     if (!Array.isArray(raw)) return [];
+    const limit = constraints.maxActions !== null ? Math.max(0, constraints.maxActions) : 6;
+    if (limit === 0) return [];
     const allowedPrio = new Set(['HIGH', 'MEDIUM', 'LOW']);
     return raw
       .filter((a) => a && typeof a.title === 'string' && a.title.trim().length > 0)
-      .slice(0, 6)
+      .slice(0, limit)
       .map((a) => ({
         title: stripMarkdown(a.title),
         target: stripMarkdown(a.target || 'Workspace'),
@@ -371,6 +486,7 @@ export class DiagnosisService {
     parsed: ParsedQuestion,
   ): Promise<InvestigationBundle> {
     const qLower = parsed.rawQuestion.toLowerCase();
+    const qCompact = qLower.replace(/[\s-]+/g, '');
     const rangeDays = parsed.rangeDays;
     const ga4Range = `${rangeDays}d` as Ga4Range;
     const investigationSteps: string[] = [
@@ -380,72 +496,96 @@ export class DiagnosisService {
     const unknowns: string[] = [];
 
     const isExactOnly = parsed.category === 'exact_metrics';
+    const isAuditIssueOnly = parsed.category === 'audit_issue_lookup';
+    const isAiMetricsOnly = parsed.category === 'ai_metrics_lookup';
+    const isFocusedLookup = isExactOnly || isAuditIssueOnly || isAiMetricsOnly;
     const isPureConversion = parsed.category === 'conversion' && !parsed.isBroadDiagnosis;
+
     const mentionsTrackedComp = competitorRows.some((c) => {
       const label = (c.label || '').toLowerCase();
+      const labelCompact = label.replace(/[\s-]+/g, '');
       const dom = normalizeDomain(c.domain);
-      return (label.length >= 3 && qLower.includes(label)) || (dom.length >= 3 && qLower.includes(dom));
+      const domStem = dom.split('.')[0] || '';
+      return (
+        (label.length >= 3 && qLower.includes(label)) ||
+        (labelCompact.length >= 4 && qCompact.includes(labelCompact)) ||
+        (dom.length >= 3 && qLower.includes(dom)) ||
+        (domStem.length >= 4 && qCompact.includes(domStem))
+      );
     });
     const asksAboutInventory =
-      /missing (a )?(product |service |location )?page|do (i|we) have|page inventory|which products|which services|what pages/.test(
+      /missing (a )?(product |service |location )?page|do (i|we) have|create a new .* page|improve the existing|page inventory|which products|which services|what pages/.test(
         qLower,
       );
 
     const needsGsc =
-      parsed.isBroadDiagnosis ||
-      isExactOnly ||
-      parsed.categories.some((c) =>
-        ['search_visibility', 'competitor', 'change_investigation', 'business_opportunity', 'general'].includes(c),
-      ) ||
-      parsed.mentionedPaths.length > 0;
-    const needsGa4 =
-      parsed.isBroadDiagnosis ||
-      isExactOnly ||
-      parsed.categories.some((c) =>
-        ['conversion', 'change_investigation', 'business_opportunity', 'general'].includes(c),
-      ) ||
-      parsed.mentionedPaths.length > 0;
-    // Always fetch full own-site crawl inventory on audit, search visibility, competitor comparison, or inventory questions;
-    // deliberately omit on exact_metrics and pure GA4 conversion questions so they stay focused.
-    const needsAudit =
-      !isExactOnly &&
-      !isPureConversion &&
+      !isAuditIssueOnly &&
+      !isAiMetricsOnly &&
       (parsed.isBroadDiagnosis ||
-        parsed.categories.some((c) =>
-          ['website_audit', 'business_opportunity', 'search_visibility', 'competitor', 'change_investigation', 'action_plan'].includes(
-            c,
-          ),
-        ) ||
-        mentionsTrackedComp ||
+        isExactOnly ||
         asksAboutInventory ||
-        parsed.mentionedPaths.length > 0 ||
-        /audit|technical|health|issue|tag|title|meta|h1|js|javascript|schema|crawl|index/.test(qLower));
-    const needsCompetitors =
-      !isExactOnly &&
-      (parsed.isBroadDiagnosis || parsed.categories.includes('competitor') || mentionsTrackedComp);
-    const needsAi =
-      !isExactOnly &&
+        parsed.categories.some((c) =>
+          ['search_visibility', 'competitor', 'change_investigation', 'business_opportunity', 'general'].includes(c),
+        ) ||
+        parsed.mentionedPaths.length > 0);
+    const needsGa4 =
+      !isAuditIssueOnly &&
+      !isAiMetricsOnly &&
       (parsed.isBroadDiagnosis ||
-        parsed.categories.includes('ai_visibility') ||
-        parsed.categories.includes('competitor'));
+        isExactOnly ||
+        asksAboutInventory ||
+        parsed.categories.some((c) =>
+          ['conversion', 'change_investigation', 'business_opportunity', 'general'].includes(c),
+        ) ||
+        parsed.mentionedPaths.length > 0);
+    const needsAudit =
+      isAuditIssueOnly ||
+      (!isExactOnly &&
+        !isAiMetricsOnly &&
+        !isPureConversion &&
+        (parsed.isBroadDiagnosis ||
+          parsed.categories.some((c) =>
+            ['website_audit', 'business_opportunity', 'search_visibility', 'competitor', 'change_investigation', 'action_plan'].includes(
+              c,
+            ),
+          ) ||
+          mentionsTrackedComp ||
+          asksAboutInventory ||
+          parsed.mentionedPaths.length > 0 ||
+          /audit|technical|health|issue|tag|title|meta|h1|js|javascript|schema|crawl|index/.test(qLower)));
+    const needsCompetitors =
+      !isFocusedLookup &&
+      (parsed.isBroadDiagnosis ||
+        parsed.categories.includes('competitor') ||
+        mentionsTrackedComp ||
+        asksAboutInventory);
+    const needsAi =
+      isAiMetricsOnly ||
+      (!isExactOnly &&
+        !isAuditIssueOnly &&
+        (parsed.isBroadDiagnosis ||
+          parsed.categories.includes('ai_visibility') ||
+          parsed.categories.includes('competitor')));
     const needsBacklinks =
-      !isExactOnly &&
+      !isFocusedLookup &&
       (parsed.isBroadDiagnosis ||
         parsed.categories.includes('backlinks') ||
         (parsed.categories.includes('competitor') && /authority|\bda\b|\bdr\b|link/.test(qLower)));
     const needsLocalSeo =
-      !isExactOnly &&
-      (parsed.isBroadDiagnosis || parsed.categories.includes('local_seo'));
+      !isFocusedLookup && (parsed.isBroadDiagnosis || parsed.categories.includes('local_seo'));
     const needsActionPlan =
-      !isExactOnly &&
-      (parsed.isBroadDiagnosis || parsed.categories.includes('action_plan'));
+      !isFocusedLookup && (parsed.isBroadDiagnosis || parsed.categories.includes('action_plan'));
 
     const [googleSnapshot, businessCtx] = await Promise.all([
-      this.googleState.getProjectSnapshot(projectId).catch((err) => {
-        this.logger.warn(`GoogleIntegrationStateService failed for ${projectId}: ${err?.message}`);
-        return null;
-      }),
-      this.reportContext?.buildForProject(projectId).catch(() => null) ?? Promise.resolve(null),
+      needsGsc || needsGa4
+        ? this.googleState.getProjectSnapshot(projectId).catch((err) => {
+            this.logger.warn(`GoogleIntegrationStateService failed for ${projectId}: ${err?.message}`);
+            return null;
+          })
+        : Promise.resolve(null),
+      !isFocusedLookup
+        ? (this.reportContext?.buildForProject(projectId).catch(() => null) ?? Promise.resolve(null))
+        : Promise.resolve(null),
     ]);
 
     const businessProfile = businessCtx
@@ -465,7 +605,7 @@ export class DiagnosisService {
       this.fetchGa4(projectId, ga4Range, googleSnapshot?.analytics ?? null, parsed, needsGa4),
       this.fetchAudit(websiteId, domain, parsed, needsAudit),
       this.fetchCompetitors(projectId, competitorRows, parsed, needsCompetitors),
-      this.fetchAiVisibility(projectId, parsed, needsAi),
+      this.fetchAiVisibility(projectId, domain, parsed, needsAi),
       this.fetchBacklinks(projectId, needsBacklinks),
       this.fetchLocalSeo(projectId, needsLocalSeo),
       this.fetchActionPlan(projectId, needsActionPlan),
@@ -482,77 +622,123 @@ export class DiagnosisService {
       actionPlan.status,
     ];
 
+    // --- Typed evidence emission ---
     if (needsGsc) {
       investigationSteps.push(
         `Checked Google Search Console: ${gsc.status.state}${gsc.propertyId ? ` (${gsc.propertyId})` : ''}${gsc.dateRange ? `, ${gsc.dateRange}` : ''}.`,
       );
+      const gscDate = gsc.dateRange || `Last ${rangeDays} days`;
       if (gsc.summary) {
-        evidence.push({
-          id: 'ev-gsc-summary',
-          source: 'GSC',
-          entity: gsc.propertyId || domain,
-          reportPath: '/organic-search',
-          metricLabel: `Search Console Site Totals (${rangeDays}d)`,
-          value: `${gsc.summary.clicks.toLocaleString('en-US')} clicks · ${gsc.summary.impressions.toLocaleString('en-US')} impressions · ${gsc.summary.ctrPct}% CTR · pos ${gsc.summary.position}`,
-          dateRange: gsc.dateRange || `Last ${rangeDays} days`,
-          collectedAt: gsc.status.collectedAt,
-          status: 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: 'ev-gsc-summary',
+            source_module: 'GSC',
+            source_record_id: `gsc:total:${gsc.propertyId || domain}:${gscDate}`,
+            workspace_id: projectId,
+            entity_id: gsc.propertyId || domain,
+            metric_name: 'search_console_site_totals',
+            metric_value: gsc.summary.clicks,
+            unit: 'clicks',
+            metric_scope: 'site',
+            date_range: gscDate,
+            collected_at: gsc.status.collectedAt,
+            record_status: gsc.summary.clicks === 0 && gsc.summary.impressions === 0 ? 'zero_measured' : 'measured',
+            source_link: '/organic-search',
+            displayLabel: `GSC Site Totals (${rangeDays}d)`,
+            displayValue: `${gsc.summary.clicks.toLocaleString('en-US')} clicks · ${gsc.summary.impressions.toLocaleString('en-US')} impressions · ${gsc.summary.ctrPct}% CTR · pos ${gsc.summary.position}`,
+            caveat: 'Site-level GSC totals; clicks are not GA4 sessions.',
+          }),
+        );
       }
       for (const mp of gsc.matchedPages) {
         investigationSteps.push(
-          `Matched GSC page ${mp.path}: ${mp.clicks} clicks, ${mp.impressions} impressions, avg pos ${mp.position}.`,
+          `Matched GSC page ${mp.path}: ${mp.clicks} clicks, ${mp.impressions} impressions, avg pos ${mp.position} (${gscDate}).`,
         );
-        evidence.push({
-          id: `ev-gsc-page-${mp.path}`,
-          source: 'GSC',
-          entity: mp.path,
-          url: mp.url,
-          reportPath: '/organic-search',
-          metricLabel: `GSC Page (${mp.path})`,
-          value: `${mp.clicks} clicks · ${mp.impressions} impressions · ${mp.ctrPct}% CTR · pos ${mp.position}`,
-          dateRange: gsc.dateRange || `Last ${rangeDays} days`,
-          collectedAt: gsc.status.collectedAt,
-          status: 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: `ev-gsc-page-${mp.path}`,
+            source_module: 'GSC',
+            source_record_id: `gsc:page:${gsc.propertyId || domain}:${mp.url}:${gscDate}`,
+            workspace_id: projectId,
+            entity_id: mp.url,
+            url: mp.url,
+            metric_name: 'gsc_page_impressions_and_clicks',
+            metric_value: mp.impressions,
+            unit: 'impressions',
+            metric_scope: 'page',
+            date_range: gscDate,
+            collected_at: gsc.status.collectedAt,
+            record_status: mp.clicks === 0 && mp.impressions === 0 ? 'zero_measured' : 'measured',
+            source_link: '/organic-search',
+            displayLabel: `GSC Page (${mp.path})`,
+            displayValue: `${mp.clicks} clicks · ${mp.impressions} impressions · ${mp.ctrPct}% CTR · pos ${mp.position}`,
+            caveat: 'Page-level aggregate across all queries (including anonymized queries); not impressions for one exact query.',
+          }),
+        );
         for (const q of mp.queries.slice(0, 5)) {
-          evidence.push({
-            id: `ev-gsc-pq-${mp.path}-${q.query}`,
-            source: 'GSC',
-            entity: `${mp.path} ← "${q.query}"`,
-            reportPath: '/organic-search',
-            metricLabel: `Query + Page (${mp.path})`,
-            value: `${q.clicks} clicks · ${q.impressions} impr · pos ${q.position}`,
-            dateRange: gsc.dateRange || `Last ${rangeDays} days`,
-            status: 'MEASURED',
-          });
+          evidence.push(
+            makeEvidence({
+              id: `ev-gsc-pq-${mp.path}-${q.query}`,
+              source_module: 'GSC',
+              source_record_id: `gsc:query_page:${mp.url}:${q.query}:${gscDate}`,
+              workspace_id: projectId,
+              entity_id: `${mp.path} ← "${q.query}"`,
+              url: mp.url,
+              metric_name: 'gsc_query_page_impressions_and_clicks',
+              metric_value: q.impressions,
+              unit: 'impressions',
+              metric_scope: 'query+page',
+              date_range: gscDate,
+              collected_at: gsc.status.collectedAt,
+              record_status: 'measured',
+              source_link: '/organic-search',
+              displayLabel: `Query + Page (${mp.path})`,
+              displayValue: `${q.clicks} clicks · ${q.impressions} impr · pos ${q.position}`,
+            }),
+          );
         }
       }
       for (const mq of gsc.matchedQueries.slice(0, 4)) {
-        evidence.push({
-          id: `ev-gsc-q-${mq.query}`,
-          source: 'GSC',
-          entity: mq.query,
-          reportPath: '/organic-search',
-          metricLabel: `GSC Query ("${mq.query}")`,
-          value: `${mq.clicks} clicks · ${mq.impressions} impr · pos ${mq.position}`,
-          dateRange: gsc.dateRange || `Last ${rangeDays} days`,
-          status: 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: `ev-gsc-q-${mq.query}`,
+            source_module: 'GSC',
+            source_record_id: `gsc:query:${mq.query}:${gscDate}`,
+            workspace_id: projectId,
+            entity_id: mq.query,
+            metric_name: 'gsc_query_impressions_and_clicks',
+            metric_value: mq.impressions,
+            unit: 'impressions',
+            metric_scope: 'query',
+            date_range: gscDate,
+            record_status: 'measured',
+            source_link: '/organic-search',
+            displayLabel: `GSC Query ("${mq.query}")`,
+            displayValue: `${mq.clicks} clicks · ${mq.impressions} impr · pos ${mq.position}`,
+          }),
+        );
       }
       for (const insp of gsc.indexInspections.slice(0, 3)) {
-        evidence.push({
-          id: `ev-gsc-insp-${insp.path}`,
-          source: 'GSC',
-          entity: insp.path,
-          url: insp.url,
-          reportPath: '/organic-search',
-          metricLabel: `URL Inspection (${insp.path})`,
-          value: insp.error ? `Error: ${insp.error}` : `${insp.verdict || 'UNKNOWN'} — ${insp.coverageState || 'no coverage state'}`,
-          dateRange: `Inspected ${insp.inspectedAt.slice(0, 10)}`,
-          collectedAt: insp.inspectedAt,
-          status: insp.error ? 'UNAVAILABLE' : 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: `ev-gsc-insp-${insp.path}`,
+            source_module: 'GSC',
+            source_record_id: insp.id || `gsc:inspect:${insp.url}:${insp.inspectedAt.slice(0, 10)}`,
+            workspace_id: projectId,
+            entity_id: insp.url,
+            url: insp.url,
+            metric_name: 'url_index_inspection',
+            metric_value: insp.error ? 'error' : insp.verdict || 'UNKNOWN',
+            unit: '',
+            metric_scope: 'page',
+            date_range: `Inspected ${insp.inspectedAt.slice(0, 10)}`,
+            collected_at: insp.inspectedAt,
+            record_status: insp.error ? 'retrieval_failed' : 'measured',
+            source_link: '/organic-search',
+            displayLabel: `URL Inspection (${insp.path})`,
+            displayValue: insp.error ? `Error: ${insp.error}` : `${insp.verdict || 'UNKNOWN'} — ${insp.coverageState || 'no coverage state'}`,
+          }),
+        );
       }
       if (gsc.status.state === 'ERROR') {
         unknowns.push(`Google Search Console retrieval failed: ${gsc.status.note || 'read error'}.`);
@@ -565,20 +751,33 @@ export class DiagnosisService {
       investigationSteps.push(
         `Checked Google Analytics 4: ${ga4.status.state}${ga4.propertyName ? ` (${ga4.propertyName})` : ''}${ga4.dateRange ? `, ${ga4.dateRange}` : ''}.`,
       );
+      const ga4Date = ga4.dateRange || `Last ${rangeDays} days`;
       if (ga4.totals) {
         const keLabel =
           ga4.totals.keyEvents === null ? 'key events not measured' : `${ga4.totals.keyEvents} displayed key events`;
-        evidence.push({
-          id: 'ev-ga4-totals',
-          source: 'GA4',
-          entity: ga4.propertyName || domain,
-          reportPath: '/traffic',
-          metricLabel: `GA4 Totals (${rangeDays}d)`,
-          value: `${ga4.totals.sessions.toLocaleString('en-US')} sessions · ${ga4.totals.activeUsers.toLocaleString('en-US')} users · ${ga4.totals.engagementRatePct}% eng · ${keLabel}`,
-          dateRange: ga4.dateRange || `Last ${rangeDays} days`,
-          collectedAt: ga4.syncedAt,
-          status: 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: 'ev-ga4-totals',
+            source_module: 'GA4',
+            source_record_id: `ga4:totals:${ga4.propertyId || domain}:${ga4Date}`,
+            workspace_id: projectId,
+            entity_id: ga4.propertyName || domain,
+            metric_name: 'ga4_sessions',
+            metric_value: ga4.totals.sessions,
+            unit: 'sessions',
+            metric_scope: 'site',
+            date_range: ga4Date,
+            collected_at: ga4.syncedAt,
+            record_status: ga4.totals.sessions === 0 ? 'zero_measured' : 'measured',
+            source_link: '/traffic',
+            displayLabel: `GA4 Totals (${rangeDays}d)`,
+            displayValue: `${ga4.totals.sessions.toLocaleString('en-US')} sessions · ${ga4.totals.activeUsers.toLocaleString('en-US')} users · ${ga4.totals.engagementRatePct}% eng · ${keLabel}`,
+            caveat:
+              ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN'
+                ? '0 displayed key events does not prove whether conversion events are unconfigured or zero occurred.'
+                : null,
+          }),
+        );
       }
       const lpToInclude =
         parsed.category === 'exact_metrics' && ga4.matchedLandingPages.length > 0
@@ -590,17 +789,25 @@ export class DiagnosisService {
               : ga4.landingPages.slice(0, 5);
       for (const lp of lpToInclude) {
         const keLabel = lp.keyEvents === null ? 'key events not measured' : `${lp.keyEvents} displayed key events`;
-        evidence.push({
-          id: `ev-ga4-lp-${lp.page}`,
-          source: 'GA4',
-          entity: lp.page,
-          reportPath: '/traffic',
-          metricLabel: `GA4 Landing Page (${lp.page})`,
-          value: `${lp.sessions} sessions · ${keLabel} · ${lp.engagementRatePct}% eng`,
-          dateRange: ga4.dateRange || `Last ${rangeDays} days`,
-          collectedAt: ga4.syncedAt,
-          status: 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: `ev-ga4-lp-${lp.page}`,
+            source_module: 'GA4',
+            source_record_id: `ga4:landing_page:${lp.page}:${ga4Date}`,
+            workspace_id: projectId,
+            entity_id: lp.page,
+            metric_name: 'ga4_landing_page_sessions',
+            metric_value: lp.sessions,
+            unit: 'sessions',
+            metric_scope: 'page',
+            date_range: ga4Date,
+            collected_at: ga4.syncedAt,
+            record_status: lp.sessions === 0 ? 'zero_measured' : 'measured',
+            source_link: '/traffic',
+            displayLabel: `GA4 Landing Page (${lp.page})`,
+            displayValue: `${lp.sessions} sessions · ${keLabel} · ${lp.engagementRatePct}% eng`,
+          }),
+        );
       }
       if (ga4.status.state === 'ERROR') {
         unknowns.push(`Google Analytics 4 retrieval failed: ${ga4.status.note || 'read error'}.`);
@@ -615,34 +822,80 @@ export class DiagnosisService {
 
     if (needsAudit) {
       investigationSteps.push(
-        `Checked Website Audit: ${audit.status.state}${audit.healthScore != null ? ` (score ${audit.healthScore}/100, ${audit.pagesCrawled}/${audit.pagesDiscovered} crawled, ${audit.inventory.length} pages in inventory)` : ''}.`,
+        `Checked Website Audit: ${audit.status.state}${audit.healthScore != null ? ` (score ${audit.healthScore}/100, ${audit.pagesCrawled}/${audit.pagesDiscovered} crawled, ${audit.readablePages} HTTP 200, ${audit.notModifiedPages} HTTP 304)` : ''}.`,
       );
-      if (audit.healthScore !== null) {
-        evidence.push({
-          id: 'ev-audit-health',
-          source: 'WEBSITE_AUDIT',
-          entity: domain,
-          reportPath: '/website',
-          metricLabel: 'Website Audit Coverage (crawled ≠ indexed)',
-          value: `${audit.healthScore}/100 · ${audit.pagesCrawled}/${audit.pagesDiscovered} crawled (${audit.readablePages} readable 2xx, ${audit.redirectPages} redirect, ${audit.errorOrBlockedPages} error/blocked)`,
-          dateRange: audit.finishedAt ? `Crawled ${audit.finishedAt.slice(0, 10)}` : 'Latest crawl',
-          collectedAt: audit.finishedAt,
-          status: 'MEASURED',
-        });
+      const crawlDate = audit.finishedAt ? `Crawled ${audit.finishedAt.slice(0, 10)}` : 'Latest crawl';
+      if (audit.crawlId) {
+        evidence.push(
+          makeEvidence({
+            id: 'ev-audit-health',
+            source_module: 'WEBSITE_AUDIT',
+            source_record_id: `crawl:${audit.crawlId}`,
+            workspace_id: projectId,
+            entity_id: domain,
+            metric_name: 'audit_health_and_coverage',
+            metric_value: audit.healthScore,
+            unit: 'score',
+            metric_scope: 'site',
+            date_range: crawlDate,
+            collected_at: audit.finishedAt,
+            record_status: 'measured',
+            source_link: '/website',
+            displayLabel: 'Website Audit Coverage',
+            displayValue: `${audit.healthScore ?? '—'}/100 · ${audit.pagesCrawled}/${audit.pagesDiscovered} crawled (${audit.readablePages} HTTP 200, ${audit.notModifiedPages} HTTP 304, ${audit.redirectPages} redirect, ${audit.errorOrBlockedPages} error/blocked)`,
+            caveat: 'Crawled pages are not necessarily indexed by Google. HTTP 304 means Not Modified since a prior crawl, not a redirect.',
+          }),
+        );
       }
-      for (const mp of audit.matchedOwnPages.slice(0, 3)) {
-        evidence.push({
-          id: `ev-audit-page-${mp.path}`,
-          source: 'WEBSITE_AUDIT',
-          entity: mp.path,
-          url: mp.url,
-          reportPath: '/website',
-          metricLabel: `Own Page (${mp.path})`,
-          value: `HTTP ${mp.statusCode} · ${mp.pageType} · ${mp.wordCount} words · schema: ${mp.schemaTypes.join(', ') || 'none'} · jsReq=${mp.jsRequired}`,
-          dateRange: audit.finishedAt ? `Crawled ${audit.finishedAt.slice(0, 10)}` : 'Latest crawl',
-          collectedAt: audit.finishedAt,
-          status: 'MEASURED',
-        });
+      if (audit.matchedIssueGroup) {
+        const g = audit.matchedIssueGroup;
+        evidence.push(
+          makeEvidence({
+            id: `ev-audit-issue-${g.issueType}`,
+            source_module: 'WEBSITE_AUDIT',
+            source_record_id: `issue_group:${audit.crawlId}:${g.issueType}`,
+            workspace_id: projectId,
+            entity_id: g.displayTitle,
+            metric_name: 'issue_affected_pages_and_occurrences',
+            metric_value: g.uniqueAffectedPageCount,
+            unit: 'pages',
+            metric_scope: 'issue_type',
+            date_range: crawlDate,
+            collected_at: audit.finishedAt,
+            record_status: g.occurrenceCount === 0 ? 'zero_measured' : 'measured',
+            source_link: '/website',
+            displayLabel: `${g.displayTitle} (${g.priorityLabel})`,
+            displayValue: `${g.uniqueAffectedPageCount} unique pages · ${g.occurrenceCount} occurrences · breakdown: ${Object.entries(g.severityBreakdown).map(([k, v]) => `${v} ${k}`).join(', ')}`,
+            caveat: `UI group badge shows highest severity (${g.priorityLabel}). Sample issue IDs: ${g.sampleIssues.slice(0, 4).map((s) => `${s.id.slice(0, 8)} (${s.severity})`).join(', ')}.`,
+          }),
+        );
+      }
+      for (const mp of audit.matchedOwnPages.slice(0, 4)) {
+        evidence.push(
+          makeEvidence({
+            id: `ev-audit-page-${mp.path}`,
+            source_module: 'WEBSITE_AUDIT',
+            source_record_id: `page:${audit.crawlId}:${mp.url}`,
+            workspace_id: projectId,
+            entity_id: mp.url,
+            url: mp.url,
+            metric_name: 'crawled_page_summary',
+            metric_value: mp.wordCount,
+            unit: 'words',
+            metric_scope: 'page',
+            date_range: crawlDate,
+            collected_at: audit.finishedAt,
+            record_status: mp.isNotModified304 && !mp.contentCarriedFromCrawlId ? 'partial' : 'measured',
+            source_link: '/website',
+            displayLabel: `Own Page (${mp.path})`,
+            displayValue: `HTTP ${mp.statusCode}${mp.isNotModified304 ? ' Not Modified' : ''} · ${mp.pageType} · ${mp.wordCount} words · schema: ${mp.schemaTypes.join(', ') || 'none'}`,
+            caveat: mp.contentCarriedFromDate
+              ? `Latest crawl returned HTTP 304 Not Modified; title/word count carried from prior HTTP 200 crawl on ${mp.contentCarriedFromDate.slice(0, 10)}.`
+              : mp.isNotModified304
+                ? 'Latest crawl returned HTTP 304 Not Modified; body was not re-downloaded.'
+                : null,
+          }),
+        );
       }
       if (audit.status.state === 'ERROR') {
         unknowns.push(`Website Audit retrieval failed: ${audit.status.note || 'read error'}.`);
@@ -654,17 +907,49 @@ export class DiagnosisService {
         `Checked Competitor Intelligence: ${competitors.competitors.length} tracked competitor(s), ${competitors.findings.length} stored finding(s).`,
       );
       for (const c of competitors.competitors) {
-        evidence.push({
-          id: `ev-comp-${c.domain}`,
-          source: 'COMPETITOR',
-          entity: c.domain,
-          reportPath: '/competitor-intelligence',
-          metricLabel: `Competitor (${c.label || c.domain})`,
-          value: `${c.pagesCrawled}/${c.pagesDiscovered} crawled (${c.readablePages} readable, ${c.blockedOrErrorPages} blocked/error)${c.healthScore != null ? ` · score ${c.healthScore}/100` : ''}${c.partial ? ' (partial)' : ''}`,
-          dateRange: c.finishedAt ? `Crawled ${c.finishedAt.slice(0, 10)}` : 'Not yet crawled',
-          collectedAt: c.finishedAt,
-          status: c.pagesCrawled > 0 ? 'MEASURED' : 'UNAVAILABLE',
-        });
+        const compDate = c.finishedAt ? `Crawled ${c.finishedAt.slice(0, 10)}` : 'Not yet crawled';
+        evidence.push(
+          makeEvidence({
+            id: `ev-comp-${c.domain}`,
+            source_module: 'COMPETITOR',
+            source_record_id: c.crawlId ? `comp_crawl:${c.crawlId}` : `comp:${c.domain}`,
+            workspace_id: projectId,
+            entity_id: c.domain,
+            metric_name: 'competitor_crawl_coverage',
+            metric_value: c.readablePages,
+            unit: 'readable pages',
+            metric_scope: 'site',
+            date_range: compDate,
+            collected_at: c.finishedAt,
+            record_status: c.pagesCrawled === 0 ? 'unavailable' : c.partial ? 'partial' : 'measured',
+            source_link: '/competitor-intelligence',
+            displayLabel: `Competitor (${c.label || c.domain})`,
+            displayValue: `${c.pagesCrawled}/${c.pagesDiscovered} crawled (${c.readablePages} readable, ${c.blockedOrErrorPages} blocked/error)${c.healthScore != null ? ` · score ${c.healthScore}/100` : ''}${c.partial ? ' (partial)' : ''}`,
+            caveat: 'A competitor crawl does not prove it ranks for a specific Google query.',
+          }),
+        );
+        for (const mp of c.matchedPages.slice(0, 3)) {
+          evidence.push(
+            makeEvidence({
+              id: `ev-comp-page-${c.domain}-${mp.path}`,
+              source_module: 'COMPETITOR',
+              source_record_id: `comp_page:${c.crawlId || c.domain}:${mp.url}`,
+              workspace_id: projectId,
+              entity_id: mp.url,
+              url: mp.url,
+              metric_name: 'competitor_page_summary',
+              metric_value: mp.wordCount,
+              unit: 'words',
+              metric_scope: 'competitor_page',
+              date_range: compDate,
+              collected_at: c.finishedAt,
+              record_status: 'measured',
+              source_link: '/competitor-intelligence',
+              displayLabel: `Rival Page (${c.domain}${mp.path})`,
+              displayValue: `HTTP ${mp.statusCode} · ${mp.wordCount} words · schema: ${mp.schemaTypes.join(', ') || 'none'}`,
+            }),
+          );
+        }
         if (c.partial || c.blockedOrErrorPages > 0) {
           unknowns.push(
             `${c.domain} crawl is partial (${c.pagesCrawled}/${c.pagesDiscovered} crawled, ${c.readablePages} readable, ${c.blockedOrErrorPages} blocked/error); do not treat it as a complete site inventory.`,
@@ -680,20 +965,51 @@ export class DiagnosisService {
 
     if (needsAi) {
       investigationSteps.push(
-        `Checked AI Visibility: ${aiVisibility.checked} valid sampled checks (${aiVisibility.cited} mentions).`,
+        `Checked AI Visibility: ${aiVisibility.measuredResponses} measured responses (${aiVisibility.brandMentions} mentions, ${aiVisibility.domainCitedResponses} domain-cited, ${aiVisibility.explicitRecommendations} recommended).`,
       );
-      if (aiVisibility.checked > 0) {
-        evidence.push({
-          id: 'ev-ai-vis',
-          source: 'AI_VISIBILITY',
-          entity: domain,
-          reportPath: '/ai-visibility',
-          metricLabel: 'AI Visibility (dated sample)',
-          value: `${aiVisibility.cited}/${aiVisibility.checked} (${aiVisibility.citationRatePct}%) — ${aiVisibility.byProvider.map((p) => `${p.provider} ${p.cited}/${p.checked}`).join(', ')}`,
-          dateRange: aiVisibility.scanDate ? `Scan ${aiVisibility.scanDate.slice(0, 10)}` : 'Latest scan',
-          collectedAt: aiVisibility.scanDate,
-          status: aiVisibility.scanStatus === 'PARTIAL' ? 'STALE' : 'MEASURED',
-        });
+      if (aiVisibility.scanId && aiVisibility.measuredResponses > 0) {
+        const scanDate = aiVisibility.scanDate ? `Scan ${aiVisibility.scanDate.slice(0, 10)}` : 'Latest scan';
+        evidence.push(
+          makeEvidence({
+            id: 'ev-ai-vis',
+            source_module: 'AI_VISIBILITY',
+            source_record_id: `ai_scan:${aiVisibility.scanId}`,
+            workspace_id: projectId,
+            entity_id: domain,
+            metric_name: 'ai_visibility_scan_summary',
+            metric_value: aiVisibility.brandMentions,
+            unit: 'mentions',
+            metric_scope: 'scan',
+            date_range: scanDate,
+            collected_at: aiVisibility.scanDate,
+            record_status: aiVisibility.scanStatus === 'PARTIAL' ? 'partial' : 'measured',
+            source_link: '/ai-visibility',
+            displayLabel: 'AI Visibility Scan (sample)',
+            displayValue: `${aiVisibility.brandMentions}/${aiVisibility.measuredResponses} brand mentions · ${aiVisibility.domainCitedResponses}/${aiVisibility.measuredResponses} domain-cited (${aiVisibility.totalOwnCitationLinks} links) · ${aiVisibility.explicitRecommendations}/${aiVisibility.measuredResponses} recommended`,
+            caveat: 'Dated sample scan — not overall AI market visibility.',
+          }),
+        );
+        for (const p of aiVisibility.byProvider) {
+          evidence.push(
+            makeEvidence({
+              id: `ev-ai-prov-${p.provider}`,
+              source_module: 'AI_VISIBILITY',
+              source_record_id: `ai_provider:${aiVisibility.scanId}:${p.provider}`,
+              workspace_id: projectId,
+              entity_id: `${p.provider}${p.model ? ` (${p.model})` : ''}`,
+              metric_name: 'ai_provider_breakdown',
+              metric_value: p.brandMentions,
+              unit: 'mentions',
+              metric_scope: 'ai_provider',
+              date_range: scanDate,
+              collected_at: aiVisibility.scanDate,
+              record_status: p.brandMentions === 0 && p.domainCitedResponses === 0 ? 'zero_measured' : 'measured',
+              source_link: '/ai-visibility',
+              displayLabel: `AI Provider (${p.provider})`,
+              displayValue: `${p.brandMentions}/${p.measuredResponses} mentions · ${p.domainCitedResponses}/${p.measuredResponses} domain-cited (${p.totalOwnCitationLinks} links) · ${p.explicitRecommendations}/${p.measuredResponses} recommended`,
+            }),
+          );
+        }
       } else if (aiVisibility.status.state === 'ERROR') {
         unknowns.push(`AI Visibility retrieval failed: ${aiVisibility.status.note || 'read error'}.`);
       } else {
@@ -705,17 +1021,25 @@ export class DiagnosisService {
       investigationSteps.push(`Checked Backlink Intelligence: ${backlinks.status.state}.`);
       if (backlinks.ownSnapshot) {
         const s = backlinks.ownSnapshot;
-        evidence.push({
-          id: 'ev-bl-own',
-          source: 'BACKLINKS',
-          entity: s.domain,
-          reportPath: '/backlinks',
-          metricLabel: `Backlinks (${s.provider})`,
-          value: `${s.backlinks} backlinks · ${s.referringDomains} referring domains · rank ${s.rank} · ${backlinks.verifiedBacklinksCount} verified`,
-          dateRange: `Checked ${s.checkedAt.slice(0, 10)}`,
-          collectedAt: s.checkedAt,
-          status: s.error ? 'UNAVAILABLE' : 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: 'ev-bl-own',
+            source_module: 'BACKLINKS',
+            source_record_id: s.id || `backlink_snapshot:${s.domain}:${s.checkedAt.slice(0, 10)}`,
+            workspace_id: projectId,
+            entity_id: s.domain,
+            metric_name: 'backlink_profile_summary',
+            metric_value: s.referringDomains,
+            unit: 'referring domains',
+            metric_scope: 'site',
+            date_range: `Checked ${s.checkedAt.slice(0, 10)}`,
+            collected_at: s.checkedAt,
+            record_status: s.error ? 'retrieval_failed' : 'measured',
+            source_link: '/backlinks',
+            displayLabel: `Backlinks (${s.provider})`,
+            displayValue: `${s.backlinks} backlinks · ${s.referringDomains} referring domains · rank ${s.rank} · ${backlinks.verifiedBacklinksCount} verified`,
+          }),
+        );
       }
       if (backlinks.status.state === 'ERROR') {
         unknowns.push(`Backlink Intelligence retrieval failed: ${backlinks.status.note || 'read error'}.`);
@@ -727,24 +1051,32 @@ export class DiagnosisService {
     if (needsLocalSeo) {
       investigationSteps.push(`Checked Local & Maps SEO: ${localSeo.status.state}.`);
       if (localSeo.gbpProfiles.length > 0 || localSeo.locations.length > 0) {
-        evidence.push({
-          id: 'ev-local-summary',
-          source: 'LOCAL_SEO',
-          entity: domain,
-          reportPath: '/local-seo',
-          metricLabel: 'Local & Maps Listings',
-          value: `${localSeo.gbpProfiles.length} GBP profile(s) · ${localSeo.locations.length} local location(s)`,
-          dateRange: 'Latest stored',
-          status: 'MEASURED',
-        });
+        evidence.push(
+          makeEvidence({
+            id: 'ev-local-summary',
+            source_module: 'LOCAL_SEO',
+            source_record_id: `local_seo:${projectId}`,
+            workspace_id: projectId,
+            entity_id: domain,
+            metric_name: 'local_listings_count',
+            metric_value: localSeo.gbpProfiles.length + localSeo.locations.length,
+            unit: 'listings',
+            metric_scope: 'workspace',
+            date_range: 'Latest stored',
+            record_status: 'measured',
+            source_link: '/local-seo',
+            displayLabel: 'Local & Maps Listings',
+            displayValue: `${localSeo.gbpProfiles.length} GBP profile(s) · ${localSeo.locations.length} local location(s)`,
+          }),
+        );
       }
       if (localSeo.status.state === 'ERROR') {
         unknowns.push(`Local & Maps SEO retrieval failed: ${localSeo.status.note || 'read error'}.`);
       } else if (!localSeo.gbpConnected && localSeo.locations.length === 0) {
         unknowns.push(
-          localSeo.placesApiConfigured
+          localSeo.listingIntegrationConfigured
             ? 'No Google Business Profile or Maps listing is connected for this workspace.'
-            : 'No Maps listing is connected and GOOGLE_PLACES_API_KEY is not configured on the server.',
+            : 'Google Maps listing integration is not configured or connected for this workspace.',
         );
       }
     }
@@ -836,6 +1168,7 @@ export class DiagnosisService {
                   where: { projectId },
                   orderBy: { inspectedAt: 'desc' },
                   select: {
+                    id: true,
                     url: true,
                     verdict: true,
                     coverageState: true,
@@ -856,6 +1189,7 @@ export class DiagnosisService {
                   where: { projectId, error: null },
                   orderBy: { checkedAt: 'desc' },
                   select: {
+                    id: true,
                     keyword: true,
                     checkedAt: true,
                     country: true,
@@ -918,7 +1252,7 @@ export class DiagnosisService {
 
       const matchedPagesList = [...matchedPageMap.values()]
         .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions)
-        .slice(0, 5);
+        .slice(0, 6);
 
       const matchedPages = await Promise.all(
         matchedPagesList.map(async (mp) => {
@@ -938,13 +1272,13 @@ export class DiagnosisService {
         }),
       );
 
-      // Deduplicate URL inspections by path (latest first) and filter to relevant ones when keywords/paths exist
       const latestInspByPath = new Map<string, any>();
       for (const row of inspectionsRaw ?? []) {
         const p = normalizeUrlPath(row.url);
         if (!latestInspByPath.has(p)) latestInspByPath.set(p, row);
       }
       const allInsp = [...latestInspByPath.entries()].map(([path, r]) => ({
+        id: r.id,
         url: r.url,
         path,
         verdict: r.verdict ?? null,
@@ -963,13 +1297,13 @@ export class DiagnosisService {
           : allInsp;
       const indexInspections = (relevantInsp.length > 0 ? relevantInsp : allInsp).slice(0, 8);
 
-      // Deduplicate SERP snapshots by keyword (latest first)
       const latestSerpByKw = new Map<string, any>();
       for (const row of serpRaw ?? []) {
         const k = String(row.keyword).toLowerCase();
         if (!latestSerpByKw.has(k)) latestSerpByKw.set(k, row);
       }
       const allSerp = [...latestSerpByKw.values()].map((r) => ({
+        id: r.id,
         keyword: r.keyword,
         checkedAt: r.checkedAt instanceof Date ? r.checkedAt.toISOString() : String(r.checkedAt),
         country: r.country,
@@ -1231,6 +1565,80 @@ export class DiagnosisService {
     return map;
   }
 
+  /**
+   * For URLs that returned HTTP 304 (Not Modified) in the latest crawl, hydrate
+   * title/headings/wordCount from the most recent prior HTTP 200 crawl row with content.
+   */
+  private async hydrateNotModifiedPages(
+    websiteId: string,
+    latestCrawlId: string,
+    urls304: string[],
+  ): Promise<
+    Map<
+      string,
+      {
+        title: string | null;
+        metaDescription: string | null;
+        h1: string[];
+        h2: string[];
+        wordCount: number;
+        crawlId: string;
+        finishedAt: string | null;
+      }
+    >
+  > {
+    const map = new Map();
+    if (urls304.length === 0 || typeof this.prisma.page?.findMany !== 'function') return map;
+    const rows = await this.prisma.page
+      .findMany({
+        where: {
+          url: { in: urls304.slice(0, 100) },
+          statusCode: 200,
+          crawlJobId: { not: latestCrawlId },
+          crawlJob: { websiteId, status: 'COMPLETED' },
+        },
+        orderBy: { crawlJob: { finishedAt: 'desc' } },
+        select: {
+          url: true,
+          crawlJobId: true,
+          title: true,
+          metaDescription: true,
+          h1: true,
+          h2: true,
+          wordCount: true,
+          crawlJob: { select: { finishedAt: true } },
+        },
+        take: 300,
+      })
+      .catch(() => []);
+
+    for (const r of rows) {
+      const existing = map.get(r.url);
+      // Prefer the newest row that actually has wordCount > 0 (or fill missing title/wordCount)
+      if (!existing) {
+        map.set(r.url, {
+          title: r.title ?? null,
+          metaDescription: r.metaDescription ?? null,
+          h1: Array.isArray(r.h1) ? r.h1 : [],
+          h2: Array.isArray(r.h2) ? r.h2 : [],
+          wordCount: Number(r.wordCount ?? 0),
+          crawlId: r.crawlJobId,
+          finishedAt: r.crawlJob?.finishedAt instanceof Date ? r.crawlJob.finishedAt.toISOString() : null,
+        });
+      } else if (existing.wordCount === 0 && Number(r.wordCount ?? 0) > 0) {
+        map.set(r.url, {
+          ...existing,
+          wordCount: Number(r.wordCount),
+          title: existing.title || r.title || null,
+          metaDescription: existing.metaDescription || r.metaDescription || null,
+          crawlId: r.crawlJobId,
+          finishedAt: r.crawlJob?.finishedAt instanceof Date ? r.crawlJob.finishedAt.toISOString() : existing.finishedAt,
+        });
+      }
+    }
+    return map;
+  }
+
   private async fetchAudit(
     websiteId: string | null,
     domain: string,
@@ -1244,10 +1652,15 @@ export class DiagnosisService {
       pagesCrawled: 0,
       pagesDiscovered: 0,
       readablePages: 0,
+      notModifiedPages: 0,
       redirectPages: 0,
       errorOrBlockedPages: 0,
+      totalOpenIssueOccurrences: 0,
+      totalOpenIssueTypes: 0,
       pageTypeCounts: {},
       finishedAt: null,
+      issueGroups: [],
+      matchedIssueGroup: null,
       topIssueGroups: [],
       inventory: [],
       matchedOwnPages: [],
@@ -1265,8 +1678,8 @@ export class DiagnosisService {
       const [issues, pages] = await Promise.all([
         this.prisma.issue.findMany({
           where: { crawlJobId: latestCrawl.id, status: { not: 'RESOLVED' } },
-          select: { issueType: true, severity: true, affectedUrl: true },
-          take: 400,
+          select: { id: true, issueType: true, severity: true, affectedUrl: true },
+          take: 1000,
         }),
         typeof this.prisma.page?.findMany === 'function'
           ? this.prisma.page.findMany({
@@ -1292,63 +1705,157 @@ export class DiagnosisService {
           : Promise.resolve([]),
       ]);
 
-      const grouped = new Map<string, { issueType: string; severity: string; count: number; sampleUrls: string[] }>();
+      // Group issues by issueType (matching Website Audit UI), tracking occurrences, unique affected URLs, and stored row severities separately.
+      const byType = new Map<
+        string,
+        {
+          occurrenceCount: number;
+          urlSet: Set<string>;
+          severityBreakdown: Record<string, number>;
+          highestSeverity: string;
+          sampleIssues: Array<{ id: string; url: string; severity: string }>;
+          seenSampleSevs: Set<string>;
+        }
+      >();
       const issuesByPath = new Map<string, string[]>();
+
       for (const i of issues) {
-        const key = `${i.issueType}|${i.severity}`;
-        const cur = grouped.get(key) ?? { issueType: i.issueType, severity: i.severity, count: 0, sampleUrls: [] };
-        cur.count += 1;
-        if (i.affectedUrl) {
-          const p = normalizeUrlPath(i.affectedUrl);
-          if (cur.sampleUrls.length < 3) cur.sampleUrls.push(p);
+        const type = String(i.issueType);
+        const sev = String(i.severity || 'LOW').toUpperCase();
+        const url = i.affectedUrl ? String(i.affectedUrl) : '';
+        const cur = byType.get(type) ?? {
+          occurrenceCount: 0,
+          urlSet: new Set<string>(),
+          severityBreakdown: {},
+          highestSeverity: sev,
+          sampleIssues: [],
+          seenSampleSevs: new Set<string>(),
+        };
+        cur.occurrenceCount += 1;
+        cur.severityBreakdown[sev] = (cur.severityBreakdown[sev] ?? 0) + 1;
+        if ((SEVERITY_RANK[sev] ?? 9) < (SEVERITY_RANK[cur.highestSeverity] ?? 9)) {
+          cur.highestSeverity = sev;
+        }
+        if (url) {
+          cur.urlSet.add(url);
+          const p = normalizeUrlPath(url);
           const list = issuesByPath.get(p) ?? [];
-          if (!list.includes(i.issueType)) list.push(i.issueType);
+          if (!list.includes(type)) list.push(type);
           issuesByPath.set(p, list);
         }
-        grouped.set(key, cur);
+        if (cur.sampleIssues.length < 10 && (!cur.seenSampleSevs.has(sev) || cur.sampleIssues.length < 6)) {
+          cur.sampleIssues.push({ id: String(i.id || ''), url, severity: sev });
+          cur.seenSampleSevs.add(sev);
+        }
+        byType.set(type, cur);
       }
 
-      const sevOrder: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
-      const topIssueGroups = [...grouped.values()]
-        .sort((a, b) => (sevOrder[a.severity] ?? 9) - (sevOrder[b.severity] ?? 9) || b.count - a.count)
-        .slice(0, 10);
+      const issueGroups: AuditIssueGroup[] = [...byType.entries()]
+        .map(([issueType, g]) => {
+          const affectedUrls = [...g.urlSet].sort((a, b) => a.localeCompare(b));
+          const highest = (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(g.highestSeverity)
+            ? g.highestSeverity
+            : 'LOW') as AuditIssueGroup['highestSeverity'];
+          return {
+            issueType,
+            displayTitle: plainIssueTitle(issueType),
+            occurrenceCount: g.occurrenceCount,
+            uniqueAffectedPageCount: affectedUrls.length,
+            highestSeverity: highest,
+            priorityLabel: SEVERITY_PLAIN_LABELS[highest] || highest,
+            severityBreakdown: g.severityBreakdown,
+            affectedUrls: affectedUrls.slice(0, 50),
+            sampleUrls: affectedUrls.slice(0, 5).map(normalizeUrlPath),
+            sampleIssues: g.sampleIssues,
+          };
+        })
+        .sort(
+          (a, b) =>
+            (SEVERITY_RANK[a.highestSeverity] ?? 9) - (SEVERITY_RANK[b.highestSeverity] ?? 9) ||
+            b.occurrenceCount - a.occurrenceCount,
+        );
+
+      const reqType = parsed.constraints.requestedIssueType;
+      const matchedIssueGroup = reqType ? issueGroups.find((g) => g.issueType === reqType) ?? null : null;
+      const topIssueGroups = issueGroups.slice(0, 10).map((g) => ({
+        issueType: g.issueType,
+        severity: g.highestSeverity,
+        count: g.occurrenceCount,
+        sampleUrls: g.sampleUrls,
+      }));
 
       let readablePages = 0;
+      let notModifiedPages = 0;
       let redirectPages = 0;
       let errorOrBlockedPages = 0;
       const pageTypeCounts: Record<string, number> = {};
+      const urls304: string[] = [];
+
       for (const p of pages) {
         const sc = Number(p.statusCode ?? 0);
         if (p.blockedSuspected || sc >= 400 || sc === 0) errorOrBlockedPages += 1;
-        else if (sc >= 300) redirectPages += 1;
+        else if (sc === 304) {
+          notModifiedPages += 1;
+          urls304.push(p.url);
+        } else if (sc >= 300) redirectPages += 1;
         else readablePages += 1;
-        if (sc >= 200 && sc < 300 && !p.blockedSuspected) {
+        if (((sc >= 200 && sc < 300) || sc === 304) && !p.blockedSuspected) {
           const pt = String(p.pageType || 'OTHER');
           pageTypeCounts[pt] = (pageTypeCounts[pt] ?? 0) + 1;
         }
       }
 
-      const inventory = pages
-        .map((p: any) => ({
+      const hydrated304Map =
+        parsed.category === 'audit_issue_lookup'
+          ? new Map()
+          : await this.hydrateNotModifiedPages(websiteId, latestCrawl.id, urls304);
+
+      const enrichedPages = pages.map((p: any) => {
+        const hyd = p.statusCode === 304 ? hydrated304Map.get(p.url) : undefined;
+        return { raw: p, hyd, mergedTitle: p.title || hyd?.title || null, mergedWordCount: Number(p.wordCount || hyd?.wordCount || 0) };
+      });
+
+      const inventory = enrichedPages
+        .map(({ raw: p, mergedTitle }) => ({
           path: normalizeUrlPath(p.url),
           url: p.url,
           pageType: String(p.pageType || 'OTHER'),
           statusCode: Number(p.statusCode ?? 0),
-          title: p.title ? String(p.title).slice(0, 120) : null,
+          title: mergedTitle ? String(mergedTitle).slice(0, 120) : null,
+          ...(Number(p.statusCode) === 304 ? { isNotModified304: true } : {}),
         }))
         .sort((a, b) => a.path.localeCompare(b.path))
         .slice(0, 500);
 
-      const scoredOwn = pages
-        .map((p: any) => ({ p, score: scorePageMatch(p, parsed) }))
+      const scoredOwn = enrichedPages
+        .map((ep) => ({
+          ep,
+          score: scorePageMatch(
+            {
+              url: ep.raw.url,
+              statusCode: ep.raw.statusCode,
+              title: ep.mergedTitle,
+              h1: ep.raw.h1?.length ? ep.raw.h1 : ep.hyd?.h1,
+              pageType: ep.raw.pageType,
+              wordCount: ep.mergedWordCount,
+            },
+            parsed,
+          ),
+        }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, 6);
+
       const schemaMap = await this.fetchSchemasForPageIds(
-        scoredOwn.map((x) => x.p.id).filter(Boolean),
+        scoredOwn.map((x) => x.ep.raw.id).filter(Boolean),
       );
-      const matchedOwnPages = scoredOwn.map(({ p }) =>
-        toCrawledPageSummary(p, schemaMap.get(p.id) ?? [], (issuesByPath.get(normalizeUrlPath(p.url)) ?? []).slice(0, 6)),
+      const matchedOwnPages = scoredOwn.map(({ ep }) =>
+        toCrawledPageSummary(
+          ep.raw,
+          schemaMap.get(ep.raw.id) ?? [],
+          (issuesByPath.get(normalizeUrlPath(ep.raw.url)) ?? []).slice(0, 8),
+          ep.hyd,
+        ),
       );
 
       const finishedAt = latestCrawl.finishedAt ? latestCrawl.finishedAt.toISOString() : null;
@@ -1358,17 +1865,22 @@ export class DiagnosisService {
           state: 'CONNECTED_WITH_DATA',
           dateRange: finishedAt ? `Crawled ${finishedAt.slice(0, 10)}` : domain,
           collectedAt: finishedAt,
-          note: 'Crawled pages are not necessarily indexed by Google.',
+          note: 'Crawled pages are not necessarily indexed by Google. HTTP 304 is Not Modified (unchanged since prior crawl).',
         },
         crawlId: latestCrawl.id,
         healthScore: latestCrawl.healthScore,
         pagesCrawled: latestCrawl.pagesCrawled,
         pagesDiscovered: latestCrawl.pagesDiscovered,
         readablePages,
+        notModifiedPages,
         redirectPages,
         errorOrBlockedPages,
+        totalOpenIssueOccurrences: issues.length,
+        totalOpenIssueTypes: issueGroups.length,
         pageTypeCounts,
         finishedAt,
+        issueGroups,
+        matchedIssueGroup,
         topIssueGroups,
         inventory,
         matchedOwnPages,
@@ -1410,6 +1922,7 @@ export class DiagnosisService {
                 where: { projectId },
                 orderBy: { observedAt: 'desc' },
                 select: {
+                  id: true,
                   category: true,
                   summary: true,
                   detail: true,
@@ -1432,6 +1945,7 @@ export class DiagnosisService {
             return {
               domain: c.domain,
               label: c.label,
+              crawlId: null,
               crawlStatus: 'NOT_CRAWLED',
               healthScore: null,
               pagesCrawled: 0,
@@ -1454,6 +1968,7 @@ export class DiagnosisService {
             return {
               domain: c.domain,
               label: c.label,
+              crawlId: null,
               crawlStatus: 'NOT_CRAWLED',
               healthScore: null,
               pagesCrawled: 0,
@@ -1496,7 +2011,7 @@ export class DiagnosisService {
             const sc = Number(p.statusCode ?? 200);
             if (p.blockedSuspected || sc >= 400 || sc === 0) {
               blockedOrErrorPages += 1;
-            } else if (sc >= 200 && sc < 300) {
+            } else if ((sc >= 200 && sc < 300) || sc === 304) {
               readablePages += 1;
               readableList.push(p);
               const pt = String(p.pageType || 'OTHER');
@@ -1508,21 +2023,25 @@ export class DiagnosisService {
             .map((p) => ({ p, score: scorePageMatch(p, parsed) }))
             .filter((x) => x.score > 0)
             .sort((a, b) => b.score - a.score)
-            .slice(0, 4);
+            .slice(0, 5);
           const schemaMap = await this.fetchSchemasForPageIds(
             scored.map((x) => x.p.id).filter(Boolean),
           );
-          const matchedPages = scored.map(({ p }) =>
-            toCrawledPageSummary(p, schemaMap.get(p.id) ?? [], []),
-          );
+          const matchedPages = scored.map(({ p }) => toCrawledPageSummary(p, schemaMap.get(p.id) ?? [], []));
 
           const samplePages = (scored.length > 0 ? scored.map((x) => x.p) : readableList)
             .slice(0, 8)
-            .map((p: any) => ({ url: p.url, title: p.title ?? null, pageType: p.pageType ?? undefined }));
+            .map((p: any) => ({
+              url: p.url,
+              title: p.title ?? null,
+              pageType: p.pageType ?? undefined,
+              wordCount: Number(p.wordCount ?? 0),
+            }));
 
           return {
             domain: c.domain,
             label: c.label,
+            crawlId: job.id,
             crawlStatus: job.status,
             healthScore: job.healthScore,
             pagesCrawled: job.pagesCrawled,
@@ -1539,6 +2058,7 @@ export class DiagnosisService {
       );
 
       const formattedFindings = (rawFindings ?? []).map((f: any) => ({
+        id: f.id,
         category: String(f.category),
         summary: String(f.summary),
         detail: String(f.detail).slice(0, 260),
@@ -1577,6 +2097,7 @@ export class DiagnosisService {
 
   private async fetchAiVisibility(
     projectId: string,
+    ownDomain: string,
     parsed: ParsedQuestion,
     needed: boolean,
   ): Promise<InvestigationAiVisibilityFacts> {
@@ -1585,12 +2106,22 @@ export class DiagnosisService {
       scanId: null,
       scanDate: null,
       scanStatus: null,
-      checked: 0,
-      cited: 0,
-      citationRatePct: null,
+      measuredResponses: 0,
+      brandMentions: 0,
+      brandMentionRatePct: null,
+      domainCitedResponses: 0,
+      domainCitationRatePct: null,
+      totalOwnCitationLinks: 0,
+      citedOwnUrls: [],
+      explicitRecommendations: 0,
+      recommendationRatePct: null,
+      shortlisted: 0,
+      finalChoice: 0,
+      visibilityScore: null,
       byProvider: [],
-      topCitedCompetitors: [],
-      brandMentions: [],
+      providersNotMeasured: [],
+      topCitedDomains: [],
+      brandMentionsByEntity: [],
       locationsTested: [],
       sampleResponses: [],
     };
@@ -1604,69 +2135,145 @@ export class DiagnosisService {
       });
       if (!scan) return base;
 
-      const responses = await this.prisma.aiVisibilityResponse.findMany({
-        where: { scanRun: { scanId: scan.id }, errorMessage: null, rawResponse: { not: null } },
-        select: {
-          provider: true,
-          model: true,
-          location: true,
-          promptText: true,
-          analysis: { select: { brandMentioned: true, recommended: true } },
-          citations: { select: { domain: true, url: true } },
-          mentions: { select: { brandName: true, isCustomer: true, recommended: true } },
-        },
-        take: 100,
-      });
+      const [responses, metricsRow] = await Promise.all([
+        this.prisma.aiVisibilityResponse.findMany({
+          where: { scanRun: { scanId: scan.id }, errorMessage: null, rawResponse: { not: null } },
+          select: {
+            id: true,
+            provider: true,
+            model: true,
+            location: true,
+            promptText: true,
+            analysis: { select: { brandMentioned: true, recommended: true, shortlisted: true, finalChoice: true } },
+            citations: { select: { domain: true, url: true, brandMentioned: true } },
+            mentions: { select: { brandName: true, isCustomer: true, recommended: true } },
+          },
+          take: 150,
+        }),
+        typeof this.prisma.aiVisibilityMetrics?.findFirst === 'function'
+          ? this.prisma.aiVisibilityMetrics
+              .findFirst({
+                where: { scanId: scan.id },
+                select: { visibilityScore: true },
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
 
-      const byProvMap = new Map<string, { model: string | null; checked: number; cited: number; recommended: number }>();
-      const citedDomainCounts = new Map<string, number>();
-      const brandMentionMap = new Map<string, { brandName: string; isCustomer: boolean; count: number; recommended: number }>();
+      const ownNorm = normalizeDomain(ownDomain);
+      const byProvMap = new Map<string, AiProviderBreakdown>();
+      const domainStats = new Map<string, { totalLinks: number; citedRespIds: Set<string>; sampleUrls: Set<string> }>();
+      const ownUrlCounts = new Map<string, { url: string; count: number; provider: string }>();
+      const brandMentionMap = new Map<string, { brandName: string; isCustomer: boolean; mentions: number; recommended: number }>();
       const locationsSet = new Set<string>();
-      let cited = 0;
+
+      let brandMentions = 0;
+      let domainCitedResponses = 0;
+      let totalOwnCitationLinks = 0;
+      let explicitRecommendations = 0;
+      let shortlisted = 0;
+      let finalChoice = 0;
 
       for (const r of responses) {
         const prov = byProvMap.get(r.provider) ?? {
+          provider: r.provider,
           model: r.model ?? null,
-          checked: 0,
-          cited: 0,
-          recommended: 0,
+          measuredResponses: 0,
+          brandMentions: 0,
+          domainCitedResponses: 0,
+          totalOwnCitationLinks: 0,
+          explicitRecommendations: 0,
+          shortlisted: 0,
+          finalChoice: 0,
         };
-        prov.checked += 1;
-        if (r.analysis?.brandMentioned) {
-          prov.cited += 1;
-          cited += 1;
+        prov.measuredResponses += 1;
+
+        const isMentioned = Boolean(r.analysis?.brandMentioned);
+        const isRecommended = Boolean(r.analysis?.recommended);
+        const isShortlisted = Boolean(r.analysis?.shortlisted);
+        const isFinal = Boolean(r.analysis?.finalChoice);
+
+        if (isMentioned) {
+          prov.brandMentions += 1;
+          brandMentions += 1;
         }
-        if (r.analysis?.recommended) prov.recommended += 1;
+        if (isRecommended) {
+          prov.explicitRecommendations += 1;
+          explicitRecommendations += 1;
+        }
+        if (isShortlisted) {
+          prov.shortlisted += 1;
+          shortlisted += 1;
+        }
+        if (isFinal) {
+          prov.finalChoice += 1;
+          finalChoice += 1;
+        }
+
+        let responseHasOwnCitation = false;
+        for (const c of r.citations ?? []) {
+          const d = normalizeDomain(c.domain);
+          if (d) {
+            const ds = domainStats.get(d) ?? { totalLinks: 0, citedRespIds: new Set(), sampleUrls: new Set() };
+            ds.totalLinks += 1;
+            if (r.id) ds.citedRespIds.add(r.id);
+            if (c.url && ds.sampleUrls.size < 4) ds.sampleUrls.add(c.url);
+            domainStats.set(d, ds);
+          }
+          const isOwnCit = (d && ownNorm && d === ownNorm) || Boolean((c as any).brandMentioned);
+          if (isOwnCit) {
+            responseHasOwnCitation = true;
+            prov.totalOwnCitationLinks += 1;
+            totalOwnCitationLinks += 1;
+            if (c.url) {
+              const key = `${r.provider}|${c.url}`;
+              const prev = ownUrlCounts.get(key) ?? { url: c.url, count: 0, provider: r.provider };
+              prev.count += 1;
+              ownUrlCounts.set(key, prev);
+            }
+          }
+        }
+        if (responseHasOwnCitation) {
+          prov.domainCitedResponses += 1;
+          domainCitedResponses += 1;
+        }
+
         byProvMap.set(r.provider, prov);
         if (r.location) locationsSet.add(r.location);
 
-        for (const c of r.citations ?? []) {
-          const d = normalizeDomain(c.domain);
-          if (d) citedDomainCounts.set(d, (citedDomainCounts.get(d) ?? 0) + 1);
-        }
         for (const m of r.mentions ?? []) {
           const key = `${m.isCustomer ? '1' : '0'}|${String(m.brandName).toLowerCase()}`;
           const cur = brandMentionMap.get(key) ?? {
             brandName: m.brandName,
             isCustomer: Boolean(m.isCustomer),
-            count: 0,
+            mentions: 0,
             recommended: 0,
           };
-          cur.count += 1;
+          cur.mentions += 1;
           if (m.recommended) cur.recommended += 1;
           brandMentionMap.set(key, cur);
         }
       }
 
-      const checked = responses.length;
+      const measuredResponses = responses.length;
       const scanDate = (scan.completedAt ?? scan.createdAt).toISOString();
-      const topCitedCompetitors = [...citedDomainCounts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([domain, count]) => ({ domain, count }));
-      const brandMentions = [...brandMentionMap.values()]
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 12);
+      const byProvider = [...byProvMap.values()].sort((a, b) => a.provider.localeCompare(b.provider));
+      const measuredProvKeys = new Set(byProvider.map((p) => p.provider.toUpperCase()));
+      const providersNotMeasured = KNOWN_AI_PROVIDERS.filter((kp) => !measuredProvKeys.has(kp.key)).map((kp) => kp.label);
+
+      const topCitedDomains = [...domainStats.entries()]
+        .map(([domain, ds]) => ({
+          domain,
+          totalLinks: ds.totalLinks,
+          citedResponses: ds.citedRespIds.size || ds.totalLinks,
+          sampleUrls: [...ds.sampleUrls],
+        }))
+        .sort((a, b) => b.totalLinks - a.totalLinks)
+        .slice(0, 10);
+
+      const brandMentionsByEntity = [...brandMentionMap.values()]
+        .sort((a, b) => b.mentions - a.mentions)
+        .slice(0, 15);
 
       const relevantResponses =
         parsed.keywords.length > 0
@@ -1675,21 +2282,32 @@ export class DiagnosisService {
       const sampleResponses = (relevantResponses.length > 0 ? relevantResponses : responses)
         .slice(0, 8)
         .map((r) => ({
+          id: r.id,
           provider: r.provider,
           model: r.model ?? '',
           prompt: r.promptText,
           location: r.location ?? null,
           brandMentioned: Boolean(r.analysis?.brandMentioned),
+          domainCited: (r.citations ?? []).some(
+            (c) => (ownNorm && normalizeDomain(c.domain) === ownNorm) || Boolean((c as any).brandMentioned),
+          ),
           recommended: Boolean(r.analysis?.recommended),
           citedDomains: [...new Set((r.citations ?? []).map((c) => normalizeDomain(c.domain)).filter(Boolean))].slice(0, 5),
           citedUrls: [...new Set((r.citations ?? []).map((c) => c.url).filter(Boolean))].slice(0, 5),
           mentionedBrands: [...new Set((r.mentions ?? []).map((m) => m.brandName).filter(Boolean))].slice(0, 6),
         }));
 
+      const pct = (num: number) => (measuredResponses > 0 ? Math.round((num / measuredResponses) * 100) : null);
+
       return {
         status: {
           source: 'AI_VISIBILITY',
-          state: checked > 0 ? (scan.status === 'PARTIAL' ? 'STALE_OR_PARTIAL' : 'CONNECTED_WITH_DATA') : 'CONNECTED_ZERO_RESULTS',
+          state:
+            measuredResponses > 0
+              ? scan.status === 'PARTIAL'
+                ? 'STALE_OR_PARTIAL'
+                : 'CONNECTED_WITH_DATA'
+              : 'CONNECTED_ZERO_RESULTS',
           dateRange: `Scan ${scanDate.slice(0, 10)}`,
           collectedAt: scanDate,
           note: 'Dated sample scan — not a measurement of all AI searches.',
@@ -1697,12 +2315,22 @@ export class DiagnosisService {
         scanId: scan.id,
         scanDate,
         scanStatus: scan.status,
-        checked,
-        cited,
-        citationRatePct: checked > 0 ? Math.round((cited / checked) * 100) : null,
-        byProvider: [...byProvMap.entries()].map(([provider, v]) => ({ provider, ...v })),
-        topCitedCompetitors,
+        measuredResponses,
         brandMentions,
+        brandMentionRatePct: pct(brandMentions),
+        domainCitedResponses,
+        domainCitationRatePct: pct(domainCitedResponses),
+        totalOwnCitationLinks,
+        citedOwnUrls: [...ownUrlCounts.values()].sort((a, b) => b.count - a.count),
+        explicitRecommendations,
+        recommendationRatePct: pct(explicitRecommendations),
+        shortlisted,
+        finalChoice,
+        visibilityScore: metricsRow?.visibilityScore ?? null,
+        byProvider,
+        providersNotMeasured,
+        topCitedDomains,
+        brandMentionsByEntity,
         locationsTested: [...locationsSet],
         sampleResponses,
       };
@@ -1730,6 +2358,7 @@ export class DiagnosisService {
               where: { projectId },
               orderBy: { checkedAt: 'desc' },
               select: {
+                id: true,
                 domain: true,
                 targetKind: true,
                 provider: true,
@@ -1776,6 +2405,7 @@ export class DiagnosisService {
         const key = `${s.targetKind}|${normalizeDomain(s.domain)}`;
         if (latestByKey.has(key)) continue;
         latestByKey.set(key, {
+          id: s.id,
           domain: s.domain,
           targetKind: s.targetKind,
           provider: s.provider,
@@ -1825,10 +2455,10 @@ export class DiagnosisService {
   }
 
   private async fetchLocalSeo(projectId: string, needed: boolean): Promise<InvestigationLocalSeoFacts> {
-    const placesApiConfigured = Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim());
+    const listingIntegrationConfigured = Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim());
     const base: InvestigationLocalSeoFacts = {
       status: { source: 'LOCAL_SEO', state: 'NOT_MEASURED' },
-      placesApiConfigured,
+      listingIntegrationConfigured,
       gbpConnected: false,
       gbpProfiles: [],
       locations: [],
@@ -1886,17 +2516,23 @@ export class DiagnosisService {
         return {
           placeId: s.placeId,
           fetchedAt: s.fetchedAt instanceof Date ? s.fetchedAt.toISOString() : s.fetchedAt ? String(s.fetchedAt) : null,
-          lastError: s.lastError ?? null,
+          lastError: s.lastError ? sanitizeCustomerText(s.lastError) : null,
           name: typeof d?.name === 'string' ? d.name : typeof d?.displayName === 'string' ? d.displayName : null,
           rating: typeof d?.rating === 'number' ? d.rating : null,
-          reviewCount: typeof d?.userRatingCount === 'number' ? d.userRatingCount : typeof d?.reviewCount === 'number' ? d.reviewCount : null,
+          reviewCount:
+            typeof d?.userRatingCount === 'number'
+              ? d.userRatingCount
+              : typeof d?.reviewCount === 'number'
+                ? d.reviewCount
+                : null,
         };
       });
 
-      const hasData = gbpProfiles.length > 0 || locations.length > 0 || formattedSnapshots.some((s) => s.name || s.rating !== null);
+      const hasData =
+        gbpProfiles.length > 0 || locations.length > 0 || formattedSnapshots.some((s) => s.name || s.rating !== null);
       const state: SourceConnectionState = hasData
         ? 'CONNECTED_WITH_DATA'
-        : placesApiConfigured
+        : listingIntegrationConfigured
           ? 'DISCONNECTED'
           : 'NOT_CONFIGURED';
 
@@ -1906,11 +2542,11 @@ export class DiagnosisService {
           state,
           note: hasData
             ? null
-            : placesApiConfigured
+            : listingIntegrationConfigured
               ? 'No Google Business Profile or Maps listing is connected for this workspace.'
-              : 'GOOGLE_PLACES_API_KEY is not configured on the server and no Maps listing is connected.',
+              : 'Google Maps listing integration is not configured or connected for this workspace.',
         },
-        placesApiConfigured,
+        listingIntegrationConfigured,
         gbpConnected,
         gbpProfiles: gbpProfiles.map((p: any) => ({
           title: p.title ?? null,
@@ -1955,6 +2591,7 @@ export class DiagnosisService {
               where: { projectId },
               orderBy: { stagedAt: 'desc' },
               select: {
+                id: true,
                 title: true,
                 category: true,
                 source: true,
@@ -1979,6 +2616,7 @@ export class DiagnosisService {
         openCount,
         executedCount,
         plans: rows.slice(0, 15).map((r: any) => ({
+          id: r.id,
           title: r.title,
           category: r.category,
           source: r.source,
@@ -2001,19 +2639,37 @@ export class DiagnosisService {
   private buildCompactAuditPayload(audit: InvestigationAuditFacts, includeFullInventory: boolean) {
     const maxInv = 200;
     const invLines = includeFullInventory
-      ? audit.inventory.slice(0, maxInv).map((p) => `${p.path} [${p.pageType}] ${p.statusCode}${p.title ? ` — ${p.title}` : ''}`)
+      ? audit.inventory
+          .slice(0, maxInv)
+          .map(
+            (p) =>
+              `${p.path} [${p.pageType}] HTTP ${p.statusCode}${p.isNotModified304 ? ' NotModified' : ''}${p.title ? ` — ${p.title}` : ''}`,
+          )
       : undefined;
     return {
       status: audit.status,
+      crawlId: audit.crawlId,
       healthScore: audit.healthScore,
       finishedAt: audit.finishedAt,
       pagesCrawled: audit.pagesCrawled,
       pagesDiscovered: audit.pagesDiscovered,
-      readablePages: audit.readablePages,
-      redirectPages: audit.redirectPages,
+      readablePages2xx: audit.readablePages,
+      notModifiedPages304: audit.notModifiedPages,
+      redirectPages3xx: audit.redirectPages,
       errorOrBlockedPages: audit.errorOrBlockedPages,
+      totalOpenIssueOccurrences: audit.totalOpenIssueOccurrences,
+      totalOpenIssueTypes: audit.totalOpenIssueTypes,
       pageTypeCounts: audit.pageTypeCounts,
-      topIssueGroups: audit.topIssueGroups.slice(0, 8),
+      issueGroups: audit.issueGroups.slice(0, 12).map((g) => ({
+        issueType: g.issueType,
+        displayTitle: g.displayTitle,
+        occurrenceCount: g.occurrenceCount,
+        uniqueAffectedPageCount: g.uniqueAffectedPageCount,
+        priorityLabel: g.priorityLabel,
+        highestSeverity: g.highestSeverity,
+        severityBreakdown: g.severityBreakdown,
+        sampleUrls: g.affectedUrls.slice(0, 5),
+      })),
       matchedOwnPages: audit.matchedOwnPages,
       ...(includeFullInventory
         ? {
@@ -2032,11 +2688,12 @@ export class DiagnosisService {
 
     const out: Record<string, unknown> = {
       workspace: { projectId: bundle.projectId, domain: bundle.domain, rangeDays: bundle.rangeDays },
+      requestedConstraints: parsed.constraints,
       sourceStatuses: bundle.sourceStatuses,
       ...(retrievalFailures.length > 0 ? { retrievalFailures } : {}),
     };
 
-    if (bundle.businessProfile && parsed.category !== 'exact_metrics') {
+    if (bundle.businessProfile) {
       out.businessProfile = bundle.businessProfile;
     }
 
@@ -2051,7 +2708,6 @@ export class DiagnosisService {
         landingPages: bundle.ga4.landingPages.slice(0, 15),
         channels: bundle.ga4.channels,
       };
-      // Deliberately omit generic technical SEO audit issues on pure conversion questions
       return out;
     }
 
@@ -2079,7 +2735,6 @@ export class DiagnosisService {
       return out;
     }
 
-    // Competitor, website_audit, backlinks, local_seo, action_plan, ai_visibility, broad, general
     if (bundle.gsc.status.state !== 'NOT_MEASURED') {
       out.gsc = {
         status: bundle.gsc.status,
@@ -2105,6 +2760,7 @@ export class DiagnosisService {
         dateRange: bundle.ga4.dateRange,
         totals: bundle.ga4.totals,
         keyEventsConfigState: bundle.ga4.keyEventsConfigState,
+        matchedLandingPages: bundle.ga4.matchedLandingPages,
         landingPages: bundle.ga4.landingPages.slice(0, 10),
         channels: bundle.ga4.channels,
       };
@@ -2140,7 +2796,11 @@ export class DiagnosisService {
     usedDeterministic: boolean;
     model: { provider: string; name: string } | null;
   }> {
-    if (parsed.category === 'exact_metrics') {
+    if (
+      parsed.category === 'exact_metrics' ||
+      parsed.category === 'audit_issue_lookup' ||
+      parsed.category === 'ai_metrics_lookup'
+    ) {
       return {
         payload: buildDeterministicDiagnosis(bundle, parsed),
         validationIssues: [],
@@ -2167,7 +2827,7 @@ export class DiagnosisService {
       try {
         const retryNote =
           attempt === 1 && lastIssues.length > 0
-            ? `\n\nYour previous draft violated these factual rules — fix every one strictly:\n${lastIssues.map((i) => `- ${i}`).join('\n')}`
+            ? `\n\nYour previous draft violated these factual/format rules — fix every one strictly:\n${lastIssues.map((i) => `- ${i}`).join('\n')}`
             : '';
 
         const completion = await this.aiRouter.generate({
