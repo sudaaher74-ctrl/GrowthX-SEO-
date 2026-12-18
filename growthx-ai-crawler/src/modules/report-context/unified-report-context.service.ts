@@ -488,7 +488,11 @@ export class UnifiedReportContextService {
         .slice(0, 8)
         .map((c) => ({
           name: c.name!.trim(),
-          price: formatMinorPrice(c.priceMinorUnits, c.currency),
+          // Catalog extraction may contain schema placeholders (for example $1
+          // on a quote-only exporter). Never present those as confirmed prices.
+          price: /b2b|quote|export|manufactur/i.test(profile?.businessModel ?? '')
+            ? null
+            : formatMinorPrice(c.priceMinorUnits, c.currency),
           stock: c.stockStatus && c.stockStatus !== 'NOT_YET_CRAWLED' ? String(c.stockStatus) : null,
           url: c.url,
         }));

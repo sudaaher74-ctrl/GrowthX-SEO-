@@ -614,7 +614,10 @@ export class AuditReportService {
               .internalLinks.filter(link => link.location === 'navigation' || link.location === 'header').map(link => link.absoluteUrl)
           : [];
         const discoveredUrls = [...rows.map(p => p.url), ...(inventory?.discoveredNotCrawled ?? storedSummary?.discoveredNotCrawled ?? []).map((p: { url: string }) => p.url)];
-        const analysedFinalUrls = readableRows.map(p => p.finalUrl || p.url);
+        // The persisted page URL is the identity of the record whose 2xx body was
+        // analysed. A stale or differently normalized finalUrl must not erase that
+        // evidence (and falsely suppress a fully readable 35/35 crawl).
+        const analysedFinalUrls = readableRows.flatMap(p => [p.url, p.finalUrl].filter((u): u is string => Boolean(u)));
         const redirects = rows.filter(p => p.finalUrl && p.finalUrl !== p.url).map(p => ({ sourceUrl: p.url, finalUrl: p.finalUrl }));
         const publication = auditPublicationGate({
           crawlStatus: crawlStatus || 'UNKNOWN', discoveredUrls, analysedFinalUrls, redirects,
@@ -1806,6 +1809,12 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
   const scrubUnsupportedPrices = (value: unknown): unknown => {
     if (typeof value === 'string') {
       let safeGooglebot = sanitizeConnectedIntegrationClaims(sanitizeGooglebotBlockClaim(value));
+      // Apply editorial safeguards to every narrative field, including quick
+      // wins and weekly plans, not only the main fix cards.
+      if (/\b(?:title|description)\b/i.test(safeGooglebot) &&
+          /(?:under|between|to|for|of)\s+\d+(?:\s*[-–]\s*\d+)?\s*characters/i.test(safeGooglebot)) {
+        safeGooglebot = 'Review the page title or description for clarity and accuracy. Change wording only when useful; no fixed character count is required.';
+      }
       const scope = facts.scope;
       if (scope?.searchConsoleConnected && /\bconnect\s+(?:your\s+)?(?:google\s+)?search console\b/i.test(safeGooglebot)) {
         safeGooglebot = safeGooglebot.replace(
@@ -1903,5 +1912,8 @@ export function groundAuditAnalysis(analysis: AuditAnalysis, facts: AuditFacts):
     quickWins,
     whatIsGood,
     dataGaps,
+    // Audit-specific generated scenarios, copy-paste claims and arbitrary KPIs
+    // have no per-sentence evidence contract yet. Withhold until verified.
+    playbook: undefined,
   }) as AuditAnalysis;
 }

@@ -43,11 +43,11 @@ const ISSUE_DICTIONARY: Record<string, PlainIssueMeta> = {
   // Titles, snippets & headings
   MISSING_TITLE: { title: "Missing Google Search Title", impactTag: "Weak clicks in Google results", area: "Search Rankings" },
   SHORT_TITLE: { title: "Search Headline Too Short", impactTag: "Missing key search terms", area: "Search Rankings" },
-  LONG_TITLE: { title: "Search Headline Gets Cut Off", impactTag: "Truncated in Google results", area: "Search Rankings" },
+  LONG_TITLE: { title: "Review Search Title Width", impactTag: "Search appearance not measured", area: "Search Rankings" },
   DUPLICATE_TITLE: { title: "Duplicate Page Titles", impactTag: "Pages compete against each other", area: "Search Rankings" },
   MULTIPLE_TITLE_TAGS: { title: "Conflicting Double Page Titles", impactTag: "Google picks the wrong headline", area: "Search Rankings" },
   MISSING_META_DESCRIPTION: { title: "Missing Search Preview Description", impactTag: "Google guesses snippet text", area: "Search Rankings" },
-  LONG_META_DESCRIPTION: { title: "Search Description Gets Cut Off", impactTag: "Key pitch cut short on Google", area: "Search Rankings" },
+  LONG_META_DESCRIPTION: { title: "Review Search Description Length", impactTag: "Search appearance not measured", area: "Search Rankings" },
   DUPLICATE_META_DESCRIPTION: { title: "Duplicate Search Descriptions", impactTag: "Pages look identical on Google", area: "Search Rankings" },
   MULTIPLE_META_DESCRIPTIONS: { title: "Conflicting Double Descriptions", impactTag: "Google shows wrong preview copy", area: "Search Rankings" },
   MISSING_H1: { title: "Missing Main Page Headline (H1)", impactTag: "Unclear page topic for Google", area: "Search Rankings" },

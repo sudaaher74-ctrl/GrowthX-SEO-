@@ -1,6 +1,12 @@
 import { auditPublicationGate } from './audit-publication-gate';
 const base = { crawlStatus: 'COMPLETED', discoveredUrls: ['https://example.test/', 'https://example.test/about'], analysedFinalUrls: ['https://example.test/', 'https://example.test/about'], homepageAnalysed: true, failedNavigationUrls: [] };
 describe('publication evidence', () => {
+  it('publishes the AIVA 35 discovered / 35 attempted / 35 analysed case', () => {
+    const urls = ['https://aiva.test/', ...Array.from({length: 34}, (_, i) => `https://aiva.test/page-${i}`)];
+    expect(auditPublicationGate({ ...base, discoveredUrls: urls, analysedFinalUrls: urls, homepageAnalysed: true })).toMatchObject({
+      canPublishScore: true, coverage: 1, missingUrls: [],
+    });
+  });
   it('allows completed coverage', () => expect(auditPublicationGate(base).canPublishScore).toBe(true));
   it.each(['RUNNING','FAILED','PENDING'])('rejects %s', crawlStatus => expect(auditPublicationGate({...base,crawlStatus}).canPublishScore).toBe(false));
   it('names missing pages and rejects insufficient coverage', () => expect(auditPublicationGate({...base,analysedFinalUrls:['https://example.test/']})).toMatchObject({canPublishScore:false,missingUrls:['https://example.test/about']}));

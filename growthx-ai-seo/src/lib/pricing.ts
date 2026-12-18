@@ -32,12 +32,13 @@ export const PLANS: readonly Plan[] = [
     id: "starter",
     name: "Starter",
     audience: "One business",
-    blurb: "Audit your site, track rivals & AI visibility, and follow plain-English step-by-step fix guides.",
+    blurb:
+      "Audit your site, track rivals & AI visibility, and follow plain-English step-by-step fix guides.",
     monthly: { INR: 2999, USD: 39 },
     features: [
       "1 monitored website",
       "5,000 crawl pages per audit",
-      "Up to 5 competitors tracked",
+      `Up to ${COMPETITORS_PER_SITE} competitors tracked`,
       "2 monthly AI Visibility cycles",
       "Google Search Console & Analytics 4 reports",
       "Plain-English Action Plan & 5-platform step-by-step fix guides",
@@ -49,7 +50,8 @@ export const PLANS: readonly Plan[] = [
     id: "growth",
     name: "Growth",
     audience: "Growing brands",
-    blurb: "Multi-site audits, Local & Maps rank tracking, AI Content Writer, and verified proof.",
+    blurb:
+      "Multi-site audits, Local & Maps rank tracking, AI Content Writer, and verified proof.",
     monthly: { INR: 7999, USD: 99 },
     popular: true,
     features: [
@@ -68,7 +70,8 @@ export const PLANS: readonly Plan[] = [
     id: "agency",
     name: "Agency",
     audience: "Agencies & multi-site teams",
-    blurb: "Automated Fix Engine for GitHub & CMS, up to 20 client sites, and white-label client portals.",
+    blurb:
+      "Automated Fix Engine for GitHub & CMS, up to 20 client sites, and white-label client portals.",
     monthly: { INR: 14999, USD: 189 },
     features: [
       "Up to 20 monitored websites",
@@ -86,16 +89,32 @@ export const PLANS: readonly Plan[] = [
 
 function priceFor(plan: Plan, currency: Currency, cycle: BillingCycle): number {
   const monthly = plan.monthly[currency];
-  return cycle === "yearly" ? Math.round(monthly * (1 - YEARLY_DISCOUNT)) : monthly;
+  return cycle === "yearly"
+    ? Math.round(monthly * (1 - YEARLY_DISCOUNT))
+    : monthly;
 }
 
 function formatPrice(amount: number, currency: Currency): string {
-  return currency === "INR" ? `₹${amount.toLocaleString("en-IN")}` : `$${amount.toLocaleString("en-US")}`;
+  return currency === "INR"
+    ? `₹${amount.toLocaleString("en-IN")}`
+    : `$${amount.toLocaleString("en-US")}`;
 }
 
-export function planPrice(id: PlanId, currency: Currency, cycle: BillingCycle): string {
+export function planPrice(
+  id: PlanId,
+  currency: Currency,
+  cycle: BillingCycle,
+): string {
   const plan = PLANS.find((p) => p.id === id)!;
   return formatPrice(priceFor(plan, currency, cycle), currency);
+}
+
+export function annualSavings(id: PlanId, currency: Currency): string {
+  const plan = PLANS.find((p) => p.id === id)!;
+  return formatPrice(
+    (plan.monthly[currency] - priceFor(plan, currency, "yearly")) * 12,
+    currency,
+  );
 }
 
 /** The cheapest plan, for "from ₹X" copy and structured data. */

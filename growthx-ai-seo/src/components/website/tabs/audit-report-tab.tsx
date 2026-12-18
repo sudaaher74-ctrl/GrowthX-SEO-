@@ -11,7 +11,7 @@ import { renderAuditExecutivePrintHtml } from "@/lib/audit-executive-pdf";
 import { openPrintHtmlWindow, triggerBlobDownload } from "@/lib/executive-pdf-chrome";
 import { ContentIdeasPanels } from "@/components/content/content-ideas-panels";
 import { ImplementationHandoffPanel } from "@/components/reports/implementation-handoff-panel";
-import { BusinessContextStrip, ReportPlaybookSections } from "@/components/reports/report-playbook-sections";
+import { BusinessContextStrip } from "@/components/reports/report-playbook-sections";
 import { AuditV2Panel } from "@/components/website/audit-v2-panel";
 import { buildAuditImplementationSpecs } from "@/lib/implementation-specs";
 import { useWorkspace, useWhiteLabel } from "@/hooks/use-growthx";
@@ -440,7 +440,6 @@ export function AuditReportTab({ projectId }: { projectId: string }) {
             </Panel>
           )}
 
-          {data.analysis.playbook && <ReportPlaybookSections playbook={data.analysis.playbook} />}
         </>
       )}
 

@@ -1,3 +1,4 @@
+import "./home.css";
 import type { Metadata } from "next";
 import { LandingHeader } from "@/components/marketing/landing-header";
 import { HeroSection } from "@/components/marketing/hero-section";
@@ -66,7 +67,7 @@ const STRUCTURED_DATA = {
 
 export default function LandingPage() {
   return (
-    <>
+    <div className="reigel-home">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c") }}
@@ -81,6 +82,6 @@ export default function LandingPage() {
         <FinalCTA />
       </main>
       <LandingFooter />
-    </>
+    </div>
   );
 }

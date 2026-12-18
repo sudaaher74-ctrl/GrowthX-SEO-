@@ -24,6 +24,18 @@ const input = {
 };
 
 describe('IssueWorkflowService targeted fix verification', () => {
+  it('does not claim a fix when the second crawl used incompatible settings', () => {
+    const { service } = setup(null);
+    const result = service.compareHistoricalCrawls({
+      baselineCrawl: { id: 'before', depthLimit: 3, pagesCrawled: 1, pagesDiscovered: 1,
+        issues: [{ fingerprint: 'fp', issueType: 'MISSING_TITLE', affectedUrl: 'https://example.com/a', severity: 'HIGH' }] },
+      currentCrawl: { id: 'after', depthLimit: 1, pagesCrawled: 1, pagesDiscovered: 1,
+        crawledUrls: ['https://example.com/a'], issues: [],
+        evaluatedChecks: [{ issueType: 'MISSING_TITLE', affectedUrl: 'https://example.com/a' }] },
+    });
+    expect(result.resolved).toHaveLength(0);
+    expect(result.unableToVerify).toHaveLength(1);
+  });
   it('marks a fix verified only for the exact normalized URL and stores before/after provenance', async () => {
     const { service, upsert, engine } = setup({
       issueType: 'MISSING_TITLE',

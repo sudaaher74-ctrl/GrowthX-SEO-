@@ -7,6 +7,15 @@ export function validateWebsiteAuditReport(report: WebsiteAuditReport) {
   if (!facts || !Array.isArray(facts.problems) || !facts.problemsBySeverity) {
     return { passed: false, status: 'FAILED_VALIDATION' as const, violations: [{ checkId: 'MISSING_REPORT_FACTS', severity: 'ERROR' as const, message: 'Stored report lacks required deterministic facts.' }] };
   }
+  const observed = facts.reconciliation;
+  if (facts.health?.status === 'INSUFFICIENT_DATA' &&
+      /less than 90% of discovered pages were analysed/i.test(facts.health.insufficientDataReason ?? '') &&
+      observed && observed.discovered > 0 && observed.successful / observed.discovered >= 0.9) {
+    return { passed: false, status: 'FAILED_VALIDATION' as const, violations: [{
+      checkId: 'CONTRADICTORY_COVERAGE_SUPPRESSION', severity: 'ERROR' as const,
+      message: `${observed.successful} readable of ${observed.discovered} discovered URLs contradicts the stated below-90% coverage reason.`,
+    }] };
+  }
   const findings = facts.problems.flatMap(problem => Object.entries(
     problem.severityCounts ?? { [problem.severity]: problem.findingOccurrences ?? problem.pages },
   ).map(([severity, count]) => ({

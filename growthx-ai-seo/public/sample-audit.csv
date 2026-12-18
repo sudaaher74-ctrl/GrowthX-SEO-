@@ -1,0 +1,4 @@
+Report type,URL,Finding,Recommended action,Verification
+Illustrative sample,https://example.com/collections/coffee,Missing page title,Add a descriptive product collection title,Confirm the approved title appears in the HTML
+Illustrative sample,https://example.com/shop,Broken internal link,Replace /beans with /collections/coffee,Check that the destination loads
+Illustrative sample,https://example.com/,Large hero image,Resize and compress the hero image,Compare mobile load time with the first crawl

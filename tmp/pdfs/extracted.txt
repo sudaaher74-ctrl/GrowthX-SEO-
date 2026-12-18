@@ -1,0 +1,397 @@
+GROWTHX AI SEO
+Codebase Learning Guide
+From first repository read to advanced crawler and workflow logic
+A practical learning document built from the application source code. Follow how a dashboard action becomes a
+queued crawl, how pages become evidence and findings, and how the result returns to the user.
+What you will learn
+ How the frontend, API, workers, database, and queues fit together
+ How URL discovery, crawl frontier, safe fetching, browser rendering, and extraction work
+ How evidence becomes indexability decisions, findings, summaries, and scores
+ How to trace an actual dashboard-to-backend workflow and debug it
+ A staged roadmap for learning the code without reading every file at once
+Repository: GrowthX AI SEO monorepo | Source guide: docs/learning/codebase-learning-guide.md
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 2
+This guide teaches the repository by following real code paths. It is written for someone learning to read and change
+the application, from basic repository navigation through the crawler, backend API, dashboard, data model, and
+operational concerns.
+The repository changes over time. Treat source code as the current behavior and use the line-linked file references
+below as starting points. Existing deep-dive documents are linked throughout rather than copied wholesale.
+1. What this product does
+GrowthX AI SEO is a web application that gathers evidence about a business website and its market, then turns that
+evidence into reports and work queues.
+The repository has three main runtime parts:
+Part Location Responsibility
+Dashboard growthx-ai-seo/ Next.js application: screens, user actions, API client, query state
+API and workers growthx-ai-crawler/ NestJS application: authentication, APIs, crawl jobs, analysis, integrations,
+reports
+Data and infrastructure root prisma lives in crawler;
+docker-compose.yml,
+render.yaml
+PostgreSQL data, Redis queues, storage, deployment configuration
+The name growthx-ai-crawler is historic: it contains much more than a crawler. It is the API/backend for the
+whole product. The crawler itself is one backend module.
+At a high level:
+User → Next.js dashboard → NestJS API → PostgreSQL / Redis
+Redis → worker → customer website
+worker → evidence in PostgreSQL → API → dashboard
+2. Start reading without getting lost
+Repository orientation
+Start at the root README, then inspect one package at a time. Avoid reading every file alphabetically: the system is
+organized by features and a feature usually has a controller, service, module, data types, and tests.
+Useful commands from the repository root:
+rg --files growthx-ai-crawler/src/modules/crawler
+rg -n "startCrawlJob|processCrawlJob|processPageFetch" growthx-ai-crawler/src/modules/crawler
+rg -n "startCrawl|getLatestCrawl" growthx-ai-seo/src/lib/api-client.ts
+rg --files answers “what files exist?”; rg -n answers “where is this symbol used?” Open a small region around a
+match with sed -n '120,200p' path/to/file.ts.
+A practical reading order
+1. Root README: products, local setup, deployment.
+2. Crawler README: backend-specific development notes.
+3. Prisma schema: persisted concepts and relations.
+4. growthx-ai-crawler/src/app.module.ts: which backend feature modules are assembled.
+5. growthx-ai-crawler/src/modules/crawler/crawl.controller.ts: HTTP entry point and access
+checks.
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 3
+6. growthx-ai-crawler/src/modules/crawler/crawler.service.ts: production crawl orchestration and
+persistence.
+7. growthx-ai-crawler/src/modules/crawler/crawler.processor.ts: BullMQ workers.
+8. growthx-ai-seo/src/lib/api-client.ts, then the route/page and hook that call it.
+How to read a backend feature
+NestJS uses dependency injection. A module registers providers and controllers; a controller translates HTTP
+requests to calls; a service contains the feature logic; Prisma reads and writes data.
+For a request, trace this chain:
+HTTP route -> controller method -> guard/authorization -> service method -> Prisma/provider/queue -> response DTO
+Do not assume a method named getSomething owns the calculation. It may orchestrate another service or read a
+projection. Follow imports and method calls until you reach the source of the value.
+How to read a dashboard feature
+The dashboard uses the Next.js App Router. A folder under src/app maps to a route; route groups such as
+(dashboard) organize layouts without adding a URL segment. Pages often compose feature components. A
+component marked "use client" can use React state, browser APIs, effects, and query hooks. The installed
+Next.js guide is in growthx-ai-seo/node_modules/next/dist/docs/01-app/; read the route, layout, and
+server/client-boundary guides before changing Next-specific behavior.
+Typical data flow:
+route page -> feature component/hook -> api-client function -> HTTP endpoint -> backend controller
+           <- React Query cache/refetch <- JSON response <--------------------- service/Prisma
+3. Core programming ideas used here
+TypeScript and JavaScript essentials
+ A type or interface describes the shape of data. For example, PageFetchPayload is a contract passed to a
+worker. It does not create a database table.
+ A function transforms inputs into outputs. Pure utilities such as URL normalizers are easier to reason about because
+they avoid network and database side effects.
+ async functions return promises. await pauses that function until a promise settles, without blocking the whole
+Node.js process.
+ try/catch/finally separates failure handling and cleanup. Crawl task accounting must run in finally,
+otherwise a thrown error can leave a job permanently active.
+ Map and Set store keyed state efficiently. They are useful within one process, but vanish on restart; durable crawl
+state belongs in Redis or PostgreSQL.
+ Promise.all runs independent asynchronous work concurrently and waits for all results. Use it only when the
+concurrency and memory cost are understood.
+ A database transaction makes a group of writes succeed or fail together. A unique constraint is often a stronger
+concurrency guard than “read, then write.”
+A small real example: filtering crawled URLs
+CrawlEngine.enqueue() in crawl-engine.ts follows a common pattern:
+1. Normalize the URL so alternate spellings share one identity.
+2. Reject parameter variants that are configured as crawl traps.
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 4
+3. Record the discovery even when it will not be fetched, so the inventory can explain the exclusion.
+4. Reject URLs outside the site's scope or not representing crawlable pages.
+5. Reject URLs already queued, claimed, or crawled.
+6. Enforce the depth ceiling.
+7. Add the accepted item to the queue.
+The order matters. If an item is discarded before it is recorded, later reports cannot explain why a discovered URL was
+not crawled.
+Errors are data too
+The fetch system distinguishes an HTTP response from a transport failure. A real HTTP 403 is an origin response. A
+DNS error means no HTTP response existed. The fetch model carries a typed error and keeps statusCode optional,
+rather than inventing an HTTP status. This lets reports say what happened without claiming that the website returned
+something it did not.
+4. The crawler in detail
+The cast of files
+File Role
+crawler.service.ts Production job creation, seed discovery, task dispatch, page persistence, job completion
+crawler.processor.ts BullMQ consumers for crawl jobs, page fetches, and optional render lane
+queue/queue.service.ts Queue connection, queue payloads, enqueue helpers, and fallback behavior
+discovery/discovery.service.t
+s
+Reads robots.txt and sitemap trees and returns URL seeds with provenance
+fetch/fetch.service.ts Static HTTP fetch, retries, redirect observations, rendering escalation, browser pool
+frontier/frontier.service.ts
+and inventory/url-inventory.se
+rvice.ts
+Durable URL frontier and URL accounting
+page-extract.ts Parses HTML into titles, headings, links, images, schemas, and text evidence
+analyzer/ and extractor/ Focused content, link, image, schema, and performance analysis
+issues/issue-engine.service.t
+s and crawler/issue-rules.ts
+Detects and records findings (the latter is the focused v2 rule engine)
+crawl-summary.ts Shared accounting for success, failure, indexability, coverage, and related totals
+prisma/schema.prisma Stores sites, crawl jobs, pages, findings, frontier, and supporting records
+There are several related crawling abstractions. CrawlEngine is a relatively isolated in-memory end-to-end engine:
+fetch, discovery, extraction, rules, summary. The main CrawlerService is the production orchestration path: it also
+handles persistence, queue distribution, retries, cancellation, history, and compatibility with established analyzers.
+FrontierService is the database-backed URL frontier used by FairCrawlDispatcher when fair scheduling is
+enabled. The Redis page queue also carries tasks; it is not itself the complete crawl inventory. These pieces are
+related but not one class calling another in every deployment mode.
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 5
+Full crawl workflow
+DASHBOARD → API + authorization → PostgreSQL job
+→ Redis/BullMQ → crawler worker
+→ discover URLs → fetch / render → extract evidence
+→ persist pages + findings → summary returns to dashboard
+Step 1: a crawl job is reserved
+The dashboard's Website Audit calls api.startCrawl() in growthx-ai-seo/src/lib/api-client.ts, which
+posts to /api/crawls/start. The backend route lives in CrawlController. That controller checks the user and
+workspace access before delegating.
+CrawlerService.startCrawlJob() loads the Website record, validates verification/scope rules, avoids duplicate
+active jobs, clamps requested limits, creates a CrawlJob with PENDING, and sends a CrawlJobPayload to the
+queue. The response is a job ID: it means “accepted/queued,” not “crawl is finished.”
+Step 2: discover candidate URLs
+processCrawlJob() starts with the site's URL and calls DiscoveryService.discoverSeeds(). Discovery
+reads robots.txt, follows declared sitemap locations and conventional sitemap paths, parses nested sitemap
+indexes, and keeps the source of each URL (for example sitemap, robots, or seed). Invalid or foreign-domain
+sitemap entries can be recorded as findings instead of silently treated as crawlable pages.
+This phase discovers candidates; it does not assert that every candidate can be fetched or should be indexed.
+Discovery and fetch outcomes are separate facts.
+Step 3: maintain a frontier
+The frontier is the set of URLs still to process, with state such as PENDING, IN_PROGRESS, DONE, SKIPPED, or
+FAILED. URLs are normalized before deduplication. This is necessary because
+https://example.com/a?utm_source=x and https://example.com/a/ may represent the same page under
+the project's normalization policy.
+The CrawlFrontier model and FrontierService provide a persisted frontier, and FairCrawlDispatcher uses
+it to feed a bounded window of tasks to BullMQ when CRAWL_FAIR_SCHEDULING=true. In the default dispatch path,
+the crawl service also tracks task/frontier state through CrawlJobState and UrlInventoryService while
+Redis/BullMQ carries executable tasks. The queue is not the complete crawl inventory. The CrawlFrontier model
+records discovery source, depth, attempt count, response observations, indexability, and exclusion reason.
+The crawler works breadth-first (shallower URLs first). This helps prevent a deep pagination/calendar trap from
+consuming the whole page budget before important shallow pages are reached. Limits include depth, page count,
+duration, render budget, host rate, and global worker capacity.
+Step 4: fetch politely and safely
+FetchService.fetch() first attempts a static HTTP request. It classifies DNS, TLS, timeout, proxy, and HTTP
+outcomes separately, records redirect hops, uses conditional ETag/Last-Modified headers when a prior good page
+exists, and retries selected transient errors with backoff.
+When the HTML looks like a JavaScript shell or has other render-escalation fingerprints, the page can be escalated to
+Playwright/Chromium if the crawl has render budget. Raw HTML and rendered HTML are distinct evidence. The
+returned HTML used for extraction is the rendered DOM when rendering succeeded. Browser rendering costs much
+more memory and time, so the system limits it and can route it through a dedicated render queue.
+HostPacer and related rate limiting enforce a delay between requests to the same site. The crawler also has SSRF
+protections: a user-provided URL must not let the server fetch loopback, private network, or otherwise prohibited hosts.
+Read src/modules/security/ssrf.ts before changing URL-fetch behavior.
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 6
+Robots policy should be kept conceptually distinct from whether the crawler can fetch a URL. The inventory can record
+a URL as discovered but excluded by robots. Robots permission is not a guarantee that search engines index a page.
+Step 5: extract facts from the page
+page-extract.ts parses the chosen HTML DOM. It collects title, description, canonical tags, robots directives,
+headings, links, pagination, images, JSON-LD, language, and visible/main text. It filters boilerplate elements such as
+navigation and footer when computing main-content word counts.
+The focused analyzers add specialized observations:
+ LinkAnalyzerService classifies internal/external links, placement, nofollow, malformed anchors, and
+JavaScript-only controls.
+ ImageAnalyzerService reads image alt text, dimensions, and lazy-loading hints. isBroken is not proven by
+parsing markup alone; network verification is separate.
+ SchemaValidatorService validates structured data.
+ ContentAnalyzerService computes page-level content measures.
+ PerformanceService owns performance measurements; do not substitute crawler request duration for browser
+Core Web Vitals.
+Step 6: calculate indexability and findings
+Indexability is a derived answer based on available signals: HTTP status, robots.txt, meta robots, X-Robots-Tag, and
+canonical evidence. It has three values: INDEXABLE, NOT_INDEXABLE, and UNKNOWN. Unknown is useful: failure to
+read a signal is not proof of the opposite. HTTP 404 can be a broken page, but that alone is not the same rule as
+“noindex.”
+evaluatePage() illustrates a safe rule order:
+1. If fetch failed, report the fetch failure and stop content checks.
+2. If access was refused or suspected blocked, report that uncertainty and stop content checks.
+3. If the origin returned a 5xx or 4xx, report the status and stop content checks.
+4. Only when usable HTML exists, evaluate titles, headings, content, links, metadata, and other signals.
+That ordering prevents one fetch problem from generating a pile of false “missing title/H1/content” findings.
+evaluateSite() handles cross-page/site checks such as broken sitemap declarations and duplicate-content
+clusters. The production path also uses IssueEngineService and stores typed issue labels with evidence,
+confidence, severity, and deduplication identity.
+Severity is not the same as certainty. A high-severity issue can be uncertain; confidence communicates evidence
+quality. Stable issue fingerprints allow the system to tell whether a finding is new, recurring, or resolved across crawls.
+Step 7: persist evidence and finish accurately
+Page is a per-crawl snapshot, not the website itself. It stores requested/final URL, HTTP result, content fields, page
+type, raw/rendered HTML snapshots (subject to caps and retention), indexability, JavaScript dependency, and
+evidence metadata. Related tables store images, links, schemas, performance, and issues. The frontier stores URLs
+that were not fetched as well as those that were.
+computeCrawlSummary() partitions attempted URLs into mutually exclusive outcomes and checks reconciliations
+such as:
+successful + redirected + blocked + errored + unreachable = attempted URLs
+crawled + discovered-but-not-crawled = discovered URLs
+indexable + not-indexable + unknown = attempted URLs
+This is why “pages discovered” and “pages crawled” must not be used interchangeably. A crawl can complete with
+partial coverage. Use health-score.util.ts for the deterministic health-score formula; it weights severity and
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 7
+confidence, limits per-URL damage, normalizes by pages, and returns a bounded 0–100 score. It is a product score,
+not a direct ranking or traffic forecast.
+Crawler pseudocode
+This sketch captures the mental model. Production code adds persistence, queues, cancellation, authorization, retries,
+recovery, and telemetry.
+const seeds = await discoverRobotsAndSitemaps(siteUrl)
+const frontier = normalizeAndDeduplicate(seeds)
+while (frontier.hasWork() && withinLimits()) {
+  const urls = frontier.takeShallowestBatch()
+  await Promise.all(urls.map(async (url) => {
+    const outcome = await fetchStaticThenMaybeRender(url)
+    const page = extractEvidence(outcome)
+    const indexability = assessIndexability(outcome, page)
+    const findings = evaluatePage(page, outcome, indexability)
+    await persistPageAndFindings(page, findings)
+    frontier.add(internalLinksFrom(page))
+  }))
+}
+await persistFinalSummary(frontier, pages, findings)
+5. From dashboard click to displayed result
+The Website Audit route is growthx-ai-seo/src/app/(dashboard)/website/page.tsx. It is a client
+component because it uses React state, URL search params, React Query, and user event handlers. Its
+handleReCrawl() calls api.startCrawl({ domain, ... }).
+useLatestCrawl() in src/hooks/use-growthx.ts reads the latest job and polls while status is PENDING or
+RUNNING. Once the crawl finishes, it invalidates related query keys so the audit, issue counts, history, portfolio, and
+reports can refresh. The page separately fetches paginated issue and page lists. A page of 200 records is not the total
+count; the API metadata carries totals.
+The api object in src/lib/api-client.ts centralizes route construction and request typing. Look at its underlying
+get/post helpers when debugging authentication, credentials, base URL, and error conversion. The backend's
+CrawlController handles requests; the crawler service persists the job and work; the UI observes via polling and
+the socket gateway where wired.
+When a number looks wrong, trace it in this order:
+1. Which component displays it?
+2. Is it computed locally or from an API field?
+3. What API function and URL supplied the data?
+4. What controller endpoint serves that URL?
+5. Is the result a DB count, a derived summary, or only the current page of a paginated response?
+6. What filters/scope (organization, project, crawl ID, own site vs competitor) apply?
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 8
+6. How the backend is assembled
+NestJS modules and providers
+src/app.module.ts imports feature modules: crawler, auth, projects, integrations, backlinks, AI visibility, and
+others. Each feature module declares its controllers and injectable services. Constructor parameters with Nest
+decorators are provided by dependency injection, which keeps services testable and lets modules share providers
+intentionally.
+The API entry point is src/main.ts. It configures HTTP middleware, validation, CORS, security headers, Swagger
+availability, and starts the server. src/main-worker.ts is a separate worker entry point used in split deployments.
+CrawlerProcessor starts BullMQ workers unless worker-mode environment flags disable them. An API can accept
+a request and enqueue work; a worker process can consume it. Read deployment files to see which processes are
+actually started in each environment.
+Database and Prisma
+prisma/schema.prisma is the data model source. A Prisma model becomes a relational table and relation fields
+become joins/foreign keys. The central crawl chain is:
+Website -> CrawlJob -> Page -> Issue / Image / Link / Schema / Performance
+                   -> CrawlFrontier
+Website identifies a monitored site and its project/scope. CrawlJob is one run with status, limits, counts, timing, and
+diagnostics. Page is the evidence captured for one URL in one crawl. Issue is an interpretation of evidence.
+CrawlFrontier explains URL discovery and processing state.
+When changing schema, inspect migrations as well as the schema; production databases advance through migrations.
+A schema edit alone does not update an already deployed database.
+Queues and multiple processes
+BullMQ uses Redis so work survives API request completion and can be distributed across workers. The crawl-job
+queue handles job setup; page-fetch work handles individual URLs; an optional page-render lane isolates costly
+browser work. The in-process fallback is useful in constrained local operation but is not equivalent to durable
+distributed queues.
+Asynchronous code creates races. Good defenses in this code include database uniqueness, atomic claims,
+transaction locks, pre-incremented task counts before bulk dispatch, idempotent handlers, and stale-job checks. When
+a counter or status seems surprising, inspect enqueue and finally/settlement logic together.
+7. Reading and changing code safely
+Follow evidence before editing
+For a bug, reproduce the screen or API symptom, search the text/field/symbol, then trace backward from the output
+and forward from the request. Check existing tests and docs before creating a new abstraction. A useful hypothesis
+should predict a specific observed value or state transition.
+Tests in this repository
+Backend unit and integration specs live beside code as *.spec.ts; Playwright end-to-end specs live in
+growthx-ai-seo/e2e/. The crawler test fixtures can serve real HTTP responses from a local fixture server, which is
+important for redirect, robots, sitemap, and JavaScript rendering behavior.
+Common commands:
+cd growthx-ai-crawler
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 9
+npm test -- --runInBand src/modules/crawler/crawl-engine.spec.ts
+npx tsc --noEmit
+cd ../growthx-ai-seo
+npm run typecheck
+npm run lint
+Run the narrowest relevant check first, then broader checks when appropriate. Do not use live customer websites or
+production records as an unplanned test fixture.
+Common change patterns
+Add a crawl observation: find its source in fetch/extraction, define its typed shape, keep evidence and uncertainty
+explicit, persist it, expose it through a DTO, then make the UI display “unknown/unavailable” distinctly from a negative
+observation.
+Add an issue rule: define its input evidence, applicability conditions, severity/confidence rationale, stable identity,
+recommendation, and regression test. Ensure failed/unreadable pages do not trigger content rules.
+Add an API field: update the service projection and DTO/type, controller serialization, frontend API type, and
+consumer. Consider workspace authorization and whether paginated metadata is needed.
+Add a UI feature: follow growthx-ai-seo/AGENTS.md and docs/design-system.md; use the shared query
+hooks and API client where practical. The installed Next.js 16 docs live under the frontend package's
+node_modules/next/dist/docs/; do not rely on older Next.js conventions.
+Security and operational habits
+ Treat every public URL fetch as a security boundary: validate destinations and redirects against SSRF rules.
+ Check organization/project authorization, not only that a caller has a valid JWT.
+ Never return secret columns from Prisma models by serializing a whole row blindly.
+ Keep API keys, database passwords, encryption keys, OAuth secrets, and tunnel credentials outside Git.
+ Make application and server configuration changes in this repository first, then test, commit, and deploy the resulting
+revision.
+ For server replacement, follow the operations move guide so database, snapshots, queues, secrets, and stable
+hostname are handled together.
+8. Learning roadmap
+Level 1 — Read a screen
+Follow Website Audit from route to api-client.ts. Identify state, query keys, loading/error states, mutation, and
+refresh behavior. Learn to distinguish display components from data-fetching hooks.
+Level 2 — Read a backend request
+Follow POST /api/crawls/start through the controller, access checks, service, Prisma create, queue payload,
+processor, and response. Make a small local-only change to a validation or display message and trace its tests.
+Level 3 — Understand one page crawl
+Read FetchService.fetch(), page-extract.ts, indexability.ts, issue-rules.ts, and the persistence
+section of processPageFetch(). Draw the input/output type at each boundary. Explain what happens when fetch
+fails, HTML is returned, rendering is required, or the page is blocked.
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 10
+Level 4 — Understand distributed crawl state
+Study CrawlerProcessor, QueueService, FrontierService, task accounting, cancellation, stalled-job
+recovery, and idempotency. Ask: what survives process restart, what is at-least-once, and how do duplicate deliveries
+avoid duplicate work?
+Level 5 — Understand product workflows
+Pick a single feature such as Google Search, backlinks, AI Visibility, Fix Engine, or local SEO. Trace its route, hook,
+API client, controller, service, Prisma models, provider calls, and tests. Existing guides are indexed in
+docs/README.md when available; feature documents also include operational limits and evidence requirements.
+Level 6 — Design a safe cross-cutting change
+Before implementation, write down the data source, authorization boundary, failure states, evidence model,
+persistence change, migration needs, API contract, UI consumer, and regression case. This reduces “it compiled, but
+the workflow is wrong” changes.
+9. Glossary
+Term Meaning in this project
+Crawl One bounded run that discovers and fetches candidate site URLs
+Discovery Finding candidate URLs from seeds, robots, sitemaps, page links, or other data
+Frontier The per-crawl inventory/queue of discovered URLs and their states
+Fetch Requesting a URL and recording origin response or transport failure
+Render Executing page JavaScript in Chromium to inspect the resulting DOM
+Extraction Reading structured SEO/content signals from HTML
+Finding/issue A rule-backed interpretation of evidence, with severity and confidence
+Indexability Whether observed signals say a page may be indexed; can be unknown
+Prisma Type-safe database client generated from the Prisma schema
+DTO Data Transfer Object: the validated/serialized API request or response shape
+BullMQ Redis-backed job queue used to move long-running work outside HTTP requests
+Idempotency Repeating the same operation does not create duplicate effects
+React Query Frontend library that caches API data and controls refetch/invalidation
+Server Component Next.js component rendered on the server by default
+Client Component Next.js component marked with "use client" for interaction/browser APIs
+10. Further reading
+ Repository architecture map and inventory
+ Crawler reliability
+ Crawler v2 architecture report
+ Distributed crawler scaling
+GROWTHX AI SEO  /  CODEBASE LEARNING GUIDE
+Learn the system by following evidence through the code 11
+ Unlimited crawl pages
+ Crawl evidence integrity release notes
+ Website Audit report rules
+ Feature guide
+ Deployment and server move runbook
+ Frontend design system
+A note about generated and AI-assisted code
+Read every function as a claim about behavior, not as proof the behavior is correct. Ask which input values the code
+assumes, what evidence supports an output, how missing data is represented, and what test would fail if the behavior
+changed. That habit works whether a line was written by a person, a code generator, or an AI assistant.

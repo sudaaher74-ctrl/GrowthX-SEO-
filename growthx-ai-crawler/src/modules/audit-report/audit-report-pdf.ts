@@ -13,7 +13,6 @@ import {
   renderBusinessContextHtml,
   renderFourWeekPlanHtml,
   renderKpiCards,
-  renderPlaybookHtml,
   wrapExecutiveDocument,
 } from '../report-context/executive-pdf-chrome';
 
@@ -21,18 +20,10 @@ function auditGrade(
   score: number | null,
   status?: 'SCORED' | 'INSUFFICIENT_DATA',
   criticalCount = 0,
-  opts?: { coveragePct?: number | null; homepageFailed?: boolean; nonIndexablePct?: number | null },
+  opts?: { nonIndexablePct?: number | null },
 ): { letter: string; label: string } {
   if (status === 'INSUFFICIENT_DATA' || score == null) {
     return { letter: 'N/A', label: 'Insufficient Data' };
-  }
-  if (opts?.homepageFailed || (opts?.coveragePct != null && opts.coveragePct < 90)) {
-    return {
-      letter: 'Incomplete',
-      label: opts?.homepageFailed
-        ? 'Incomplete Crawl (Homepage Unreachable) — Grade Withheld'
-        : `Incomplete Crawl (${opts.coveragePct}% coverage) — Grade Withheld`,
-    };
   }
   const highNonIndexable = opts?.nonIndexablePct != null && opts.nonIndexablePct > 0.1;
   if (score >= 90 && !highNonIndexable) return { letter: 'A+', label: `${score}/100 · Excellent` };
@@ -128,7 +119,7 @@ function renderAuditScopeHtml(report: WebsiteAuditReport): string {
             <tr><td>Fetch Refused / Rate-Limited (Unconfirmed Cause)</td><td class="num">${fmtNum(r.blocked)}</td><td>HTTP 401/403/429 or challenge response to Reigel Crawler; excluded from SEO score. Cause not confirmed as firewall or Googlebot block.</td></tr>
             <tr><td>Confirmed HTTP Errors (4xx/5xx)</td><td class="num">${fmtNum(r.errored)}</td><td>Non-refusal HTTP 4xx/5xx errors (e.g., 404 Not Found, 410 Gone, 500/502/503).</td></tr>
             <tr><td>Unreachable (No HTTP Response)</td><td class="num">${fmtNum(r.unreachable)}</td><td>DNS, TLS, timeout, or transport errors; excluded from SEO score.</td></tr>
-            <tr><td>Indexability Signals (Assessed vs Unknown)</td><td class="num">${fmtNum(r.indexable)} / ${fmtNum(r.indexableAssessed)}</td><td>${fmtNum(r.indexable)} indexable + ${fmtNum(r.nonIndexable)} non-indexable + ${fmtNum(r.indexabilityUnknown)} unknown = ${fmtNum(r.attempted)} attempted. Verify Google indexing in Search Console.</td></tr>
+            <tr><td>Indexability Signals Assessed / Attempted</td><td class="num">${fmtNum(r.indexableAssessed)} / ${fmtNum(r.attempted)}</td><td>${fmtNum(r.indexable)} crawl-indexable + ${fmtNum(r.nonIndexable)} non-indexable + ${fmtNum(r.indexabilityUnknown)} unknown = ${fmtNum(r.attempted)} attempted. Verify actual Google indexing in Search Console.</td></tr>
             <tr><td>Deduplicated / Canonicalized / Excluded Files</td><td class="num">${fmtNum(r.deduplicated)} / ${fmtNum(r.canonicalized)} / ${fmtNum(r.excludedFiles)}</td><td>Duplicate URL references collapsed (${fmtNum(r.deduplicated)}), crawled pages canonicalized elsewhere (${fmtNum(r.canonicalized)}), linked non-HTML files excluded (${fmtNum(r.excludedFiles)}).</td></tr>
           </tbody>
         </table>
@@ -284,7 +275,7 @@ function renderOnPageReadinessSvg(pages: WebsiteAuditReport['facts']['pages']): 
     { label: `Has Meta Description (of ${fmtNum(metaDenom)} primary)`, pct: pctOk(pages.missingDescription, metaDenom) },
     { label: `Has Main H1 Headline (of ${fmtNum(metaDenom)} primary)`, pct: pctOk(pages.missingHeadline, metaDenom) },
     { label: `Substantial Copy 250+w (of ${fmtNum(metaDenom)} primary)`, pct: pctOk(pages.thin, metaDenom) },
-    { label: 'Structured Data (JSON-LD)', pct: Math.min(100, Math.round((pages.withGoogleDetails / total) * 100)) },
+    { label: 'JSON-LD Present (not validated)', pct: Math.min(100, Math.round((pages.withGoogleDetails / total) * 100)) },
   ];
   const rowH = 25;
   const h = metrics.length * rowH + 8;
@@ -375,31 +366,23 @@ export function renderAuditExecutivePdfHtml(
   const criticalCount = Number(facts.problemsBySeverity['CRITICAL'] ?? 0);
   const p = facts.pages;
   const r = facts.reconciliation;
-  const coveragePct =
-    r && r.attempted > 0
-      ? Math.round(((r.successful + r.redirected + r.errored) / r.attempted) * 100)
-      : null;
   const nonIndexablePct =
     r && r.indexableAssessed > 0 ? r.nonIndexable / r.indexableAssessed : null;
   const grade = auditGrade(score, scoreStatus, criticalCount, {
-    coveragePct,
     nonIndexablePct,
   });
   const urgentCount =
     Number(facts.problemsBySeverity['CRITICAL'] ?? 0) + Number(facts.problemsBySeverity['HIGH'] ?? 0);
 
-  const scoreSuppressed =
-    scoreStatus === 'INSUFFICIENT_DATA' ||
-    score == null ||
-    grade.letter === 'Incomplete';
+  const scoreSuppressed = scoreStatus === 'INSUFFICIENT_DATA' || score == null;
 
   const kpis = renderKpiCards([
     {
       label: 'Site Health Score',
-      value: scoreSuppressed ? 'Incomplete' : `${score}/100`,
+      value: scoreSuppressed ? 'Insufficient data' : `${score}/100`,
       sub:
         scoreSuppressed
-          ? (grade.letter === 'Incomplete' ? grade.label : `Only ${fmtNum(p?.read ?? 0)} of ${fmtNum(p?.attempted ?? 0)} attempted URLs readable`)
+          ? (facts.health?.insufficientDataReason || `Only ${fmtNum(p?.read ?? 0)} of ${fmtNum(p?.attempted ?? 0)} attempted URLs readable`)
           : grade.label,
       alert: scoreSuppressed,
     },
@@ -433,9 +416,9 @@ export function renderAuditExecutivePdfHtml(
       alert: Boolean(p && p.hiddenFromGoogle > 0),
     },
     {
-      label: 'Structured Data',
+      label: 'JSON-LD detected',
       value: p && p.read > 0 ? `${Math.round((p.withGoogleDetails / p.read) * 100)}%` : '—',
-      sub: p ? `${fmtNum(p.withGoogleDetails)} of ${fmtNum(p.read)} readable pages have JSON-LD` : 'Rich snippet readiness',
+      sub: p ? `${fmtNum(p.withGoogleDetails)} of ${fmtNum(p.read)} readable pages contain JSON-LD; validity and rich-result eligibility were not established` : 'Validation not measured',
     },
   ]);
 
@@ -543,7 +526,8 @@ export function renderAuditExecutivePdfHtml(
   }
 
   sections.push(renderFourWeekPlanHtml(a?.plan));
-  sections.push(renderPlaybookHtml(a?.playbook));
+  // Audit playbooks currently contain generated outcome scenarios and copy
+  // without sentence-level evidence. Do not publish them as customer advice.
 
   if (ideas && (ideas.keywords.length > 0 || ideas.blogIdeas.length > 0)) {
     sections.push(`

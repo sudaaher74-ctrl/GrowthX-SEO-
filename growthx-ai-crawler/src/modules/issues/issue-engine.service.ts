@@ -13,6 +13,7 @@ import { normalizeUrl } from '../crawler/url/url-normalizer';
 import { isBlockedOutcome } from '../crawler/page-outcome';
 import type { IndexabilityReasonCode } from '../crawler/indexability';
 import { analyzeCanonicalAndHost, analyzeUrlParameters } from '../crawler/canonical-parameter.util';
+import { estimatePixelWidth, TITLE_MAX_PX } from '../../config/issueRules';
 
 export interface DetectedIssueInput {
   issueType: string;
@@ -265,26 +266,27 @@ export class IssueEngineService {
         description: 'Page does not have an HTML <title> tag.',
         explanation: 'The title tag is one of the most critical on-page ranking signals and provides the clickable headline in search results.',
         impact: 'Search engines cannot identify the topic of this page and will synthesize an arbitrary title, hurting organic CTR.',
-        recommendation: 'Add a unique, descriptive <title> tag between 30 and 60 characters containing targeted keywords.',
+        recommendation: 'Add a unique, descriptive <title> that accurately reflects this page.',
         evidence: 'HTML head contains no <title> element (verified on parsed HTTP 200 primary URL).',
         dedupKey: `${pageUrl}::MISSING_TITLE`,
         aiFixAvailable: true,
       });
     } else if (eligibleForMetadataChecks && htmlData.title && htmlData.title.trim() !== '') {
       const titleLen = htmlData.title.trim().length;
+      const titleWidth = estimatePixelWidth(htmlData.title.trim(), 20);
       // 2. Long Title
-      if (titleLen > 65) {
+      if (titleWidth > TITLE_MAX_PX) {
         issues.push({
           issueType: 'LONG_TITLE',
-          severity: titleLen > 80 ? 'MEDIUM' : 'LOW',
-          confidence: 'LIKELY',
+          severity: 'LOW',
+          confidence: 'ADVISORY',
           category: 'CONTENT',
           affectedUrl: pageUrl,
-          description: `Title tag is too long (${titleLen} characters, exceeds 60 character guideline).`,
-          explanation: 'Google typically truncates titles longer than 600 pixels (~60-65 characters) with an ellipsis.',
-          impact: 'Cut-off titles can lower search snippet readability and decrease organic click-through rates.',
-          recommendation: 'Condense title to under 60 characters while placing the most important keywords at the beginning.',
-          evidence: `Title: "${htmlData.title.trim()}" (${titleLen} characters)`,
+          description: `Title measures approximately ${titleWidth}px (${titleLen} characters), above the audit's ${TITLE_MAX_PX}px review guideline.`,
+          explanation: 'Search result titles vary by device and query. This width is an editorial review signal, not proof of truncation.',
+          impact: 'Important words near the end may be less visible in some search results; actual appearance was not measured.',
+          recommendation: 'Review the title for clarity and put its most useful words early. Keep its length if it communicates the page well.',
+          evidence: `Title: "${htmlData.title.trim()}" (estimated ${titleWidth}px; ${titleLen} characters)`,
           dedupKey: `${pageUrl}::LONG_TITLE`,
           aiFixAvailable: true,
         });

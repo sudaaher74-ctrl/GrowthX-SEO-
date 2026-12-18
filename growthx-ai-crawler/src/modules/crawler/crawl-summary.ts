@@ -463,11 +463,19 @@ export function computeHealth(issues: SummaryIssue[], pagesScored: number, pages
     'Unreachable URLs (DNS/network timeouts with no HTTP response)',
     'Crawler transport/render diagnostics (FETCH_BLOCKED_SUSPECTED, FETCH_FAILED, RENDER_UNAVAILABLE)',
   ];
-  const formula = 'Score = 100 - ((sum of per-URL capped penalties) / (pagesScored × 20)) × 100';
+  const formula = 'Score = 100 - ((sum of per-URL capped penalties) / (pagesScored × 20)) × 100; correlated head-template symptoms are capped at 3 penalty units per URL';
 
   // Deduplicate and cap per URL so one broken page cannot sink the whole site.
   const seen = new Set<string>();
   const perUrl = new Map<string, number>();
+  // Shared head templates can emit several title/description symptoms on every URL.
+  // Limit this correlated family before applying the overall per-URL cap.
+  const perHeadTemplateUrl = new Map<string, number>();
+  const headTemplateSymptoms = new Set([
+    'DUPLICATE_TITLE', 'MULTIPLE_TITLE_TAGS', 'MULTIPLE_META_DESCRIPTIONS',
+    'REPEATED_BRAND_SUFFIX', 'REPEATED_BRAND_TITLE',
+  ]);
+  const headTemplateCap = 3;
   const bySeverity = new Map<string, { count: number; penalty: number }>();
 
   const confidenceRank: Record<string, number> = { ADVISORY: 1, LIKELY: 2, CONFIRMED: 3 };
@@ -491,7 +499,10 @@ export function computeHealth(issues: SummaryIssue[], pagesScored: number, pages
 
     const urlKey = issue.affectedUrl ? normaliseUrl(issue.affectedUrl) : '(site)';
     const spent = perUrl.get(urlKey) || 0;
-    const allowed = Math.max(0, Math.min(penalty, HEALTH_MAX_PENALTY_PER_URL - spent));
+    const correlated = headTemplateSymptoms.has(issue.issueType.toUpperCase());
+    const familyRemaining = correlated ? headTemplateCap - (perHeadTemplateUrl.get(urlKey) || 0) : penalty;
+    const allowed = Math.max(0, Math.min(penalty, familyRemaining, HEALTH_MAX_PENALTY_PER_URL - spent));
+    if (correlated) perHeadTemplateUrl.set(urlKey, (perHeadTemplateUrl.get(urlKey) || 0) + allowed);
     perUrl.set(urlKey, spent + allowed);
 
     const bucket = bySeverity.get(sev) || { count: 0, penalty: 0 };

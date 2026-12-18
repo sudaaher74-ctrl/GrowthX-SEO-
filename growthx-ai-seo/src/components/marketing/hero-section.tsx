@@ -1,363 +1,395 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Sparkles, TrendingUp, AlertTriangle, ArrowUpRight, Globe } from "lucide-react";
-import { DomainAuditForm } from "@/components/marketing/domain-audit-form";
-import { AnimatedCounter } from "@/components/marketing/motion-primitives";
-import { cn } from "@/lib/utils";
+import {
+  Activity,
+  ArrowUpRight,
+  Check,
+  CirclePlay,
+  Globe,
+  ScanSearch,
+  Sparkles,
+  Wrench,
+  ChevronDown,
+  Download,
+} from "lucide-react";
+import { Panel } from "@/components/ui/console";
+import { SearchExample } from "./search-example";
+import { DomainAuditForm } from "./domain-audit-form";
 
-type HeroTab = "audit" | "ai" | "fix";
-
-const HERO_TABS: { id: HeroTab; label: string }[] = [
-  { id: "audit", label: "Website Audit" },
-  { id: "ai", label: "AI Visibility" },
-  { id: "fix", label: "Fix Engine" },
+const integrations = [
+  ["google", "Google Search Console"],
+  ["googleanalytics", "Google Analytics"],
+  ["openai", "ChatGPT"],
+  ["googlegemini", "Gemini"],
+  ["claude", "Claude"],
+  ["perplexity", "Perplexity"],
+  ["wordpress", "WordPress"],
+  ["shopify", "Shopify"],
+  ["webflow", "Webflow"],
+  ["github", "GitHub"],
 ];
 
-export function HeroSection() {
-  const [activeTab, setActiveTab] = useState<HeroTab>("audit");
-
+const modules = [
+  { label: "Website Audit", icon: ScanSearch },
+  { label: "AI Visibility", icon: Sparkles },
+  { label: "Fix Engine", icon: Wrench },
+];
+const trends = [
+  {
+    name: "Organic clicks",
+    value: "12,840",
+    change: "+24.6%",
+    points: [
+      10, 18, 16, 23, 19, 32, 35, 28, 30, 43, 41, 52, 46, 45, 57, 65, 58, 63,
+      72, 67, 70, 83, 78, 90,
+    ],
+  },
+  {
+    name: "Pages indexed",
+    value: "480 / 500",
+    change: "+36 pages",
+    points: [
+      22, 22, 25, 26, 36, 36, 42, 52, 53, 53, 53, 63, 64, 66, 78, 78, 83, 83,
+      84, 86, 88, 88, 91, 96,
+    ],
+  },
+  {
+    name: "Issues fixed",
+    value: "38",
+    change: "+12 fixes",
+    points: [
+      4, 4, 12, 12, 12, 25, 28, 28, 34, 39, 39, 39, 46, 55, 55, 60, 70, 73, 73,
+      81, 87, 87, 94, 94,
+    ],
+  },
+];
+const issues = [
+  [
+    "Missing page title",
+    "/collections/coffee",
+    "Add a descriptive title so buyers know which products are on this page.",
+  ],
+  [
+    "Broken internal link",
+    "/shop",
+    "Replace the old /beans link with /collections/coffee, then check that it opens.",
+  ],
+  [
+    "Image slows down mobile visits",
+    "/",
+    "Resize the hero image and serve a compressed WebP version.",
+  ],
+];
+function Audit() {
+  const [metric, setMetric] = useState(0);
+  const trend = trends[metric];
+  const line = trend.points
+    .map((v, i) => [i * 20, 100 - v].join(","))
+    .join(" ");
   return (
     <>
-      {/* 1ST SCREEN: Full-viewport focused Hero */}
-      <section className="flex min-h-[calc(100svh-4rem)] items-center border-b border-brand-200/80 bg-surface-1 pt-24 pb-16">
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
-          {/* Clean Editorial Header */}
-          <div className="mx-auto max-w-3xl text-center">
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary-600">
-            Google SEO &amp; AI Search Workspace
-          </p>
-
-          <h1 className="mt-4 text-[34px] leading-[1.08] font-extrabold tracking-[-0.035em] text-brand-950 sm:text-5xl lg:text-[56px]">
-            See what Google and AI miss on your site.{" "}
-            <span className="text-primary-600">Fix it with proof.</span>
-          </h1>
-
-          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-brand-600 sm:text-[17px]">
-            Reigel reads every page of your website, checks how ChatGPT, Gemini, Claude, and
-            Perplexity describe your brand, and gives you exact fixes you can verify live.
-          </p>
-
-          {/* Inline Live Domain Audit Form */}
-          <div className="mx-auto mt-8 max-w-xl">
-            <DomainAuditForm
-              buttonLabel="Count pages"
-              inputContainerClassName="bg-surface-1 border border-brand-300 focus-within:border-brand-950 shadow-sm"
+      <div className="audit-grid">
+        <Panel className="health-box">
+          <h3>
+            <Activity size={17} />
+            Site health
+          </h3>
+          <div className="health-ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="51" stroke="var(--color-brand-100)" />
+              <circle
+                cx="60"
+                cy="60"
+                r="51"
+                pathLength="100"
+                strokeDasharray="84 100"
+                strokeLinecap="round"
+                stroke="currentColor"
+              />
+            </svg>
+            <strong>84</strong>
+            <span>out of 100</span>
+          </div>
+          <p>500 pages checked</p>
+        </Panel>
+        <Panel className="trend-box">
+          <div className="flex flex-wrap gap-2 items-center justify-between">
+            <h3>{trend.name}</h3>
+            <span>Last 30 days</span>
+          </div>
+          <div className="flex items-center gap-3" aria-live="polite">
+            <strong>{trend.value}</strong>
+            <span className="gain">
+              <ArrowUpRight size={15} />
+              {trend.change}
+            </span>
+          </div>
+          <svg
+            className="trend-chart"
+            viewBox="-4 -4 468 110"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            key={metric}
+          >
+            <defs>
+              <linearGradient id="plot" x2="0" y2="1">
+                <stop stopColor="currentColor" stopOpacity=".28" />
+                <stop offset="1" stopColor="currentColor" stopOpacity=".01" />
+              </linearGradient>
+            </defs>
+            {[0, 33, 66, 100].map((y) => (
+              <path
+                key={y}
+                d={`M0 ${y}H460`}
+                stroke="var(--color-brand-200)"
+                strokeDasharray="4 4"
+              />
+            ))}
+            <polygon fill="url(#plot)" points={`0,100 ${line} 460,100`} />
+            <polyline
+              points={line}
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              fill="none"
+              vectorEffect="non-scaling-stroke"
             />
-            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs text-brand-500">
-              <span className="inline-flex items-center gap-1.5">
-                <Check size={13} className="text-success-600" aria-hidden="true" />
-                No card required
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Check size={13} className="text-success-600" aria-hidden="true" />
-                Real crawl measurements
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Check size={13} className="text-success-600" aria-hidden="true" />
-                Works with WordPress, Shopify, Webflow &amp; GitHub
-              </span>
-            </div>
-          </div>
-
-          {/* Quiet Integration Row */}
-          <p className="mt-8 text-xs text-brand-400">
-            Connects with Google Search Console · Google Analytics 4 · Google Maps · ChatGPT ·
-            Gemini · Claude · Perplexity
-          </p>
-          </div>
-        </div>
-      </section>
-
-      {/* 2ND SCROLL: Crisp Product Preview Window */}
-      <section id="preview" className="border-b border-brand-200/80 bg-canvas py-16 sm:py-24">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="overflow-hidden rounded-2xl border border-brand-200 bg-surface-1 shadow-lg">
-            {/* Window Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-surface-2 px-4 py-3 sm:px-5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex items-center gap-1.5" aria-hidden="true">
-                  <span className="h-2.5 w-2.5 rounded-full bg-brand-300" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-brand-300" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-brand-300" />
-                </div>
-                <span className="ml-1 font-mono text-[11px] font-medium text-brand-500">
-                  app.reigel.in / workspace
-                </span>
-              </div>
-
-              <div
-                role="tablist"
-                aria-label="Product preview modules"
-                className="inline-flex max-w-full overflow-x-auto items-center gap-1 rounded-xl border border-brand-200 bg-surface-1 p-1"
+          </svg>
+          <div className="metric-picker">
+            {trends.map((m, i) => (
+              <button
+                key={m.name}
+                aria-pressed={metric === i}
+                onClick={() => setMetric(i)}
               >
-                {HERO_TABS.map((t) => {
-                  const active = activeTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setActiveTab(t.id)}
-                      className={cn(
-                        "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap",
-                        active
-                          ? "bg-brand-950 text-surface-1"
-                          : "text-brand-600 hover:bg-surface-2 hover:text-brand-950",
-                      )}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                {m.name}
+              </button>
+            ))}
+          </div>
+        </Panel>
+      </div>
+      <div className="issue-list">
+        <h3>Priority fixes</h3>
+        {issues.map(([title, path, fix]) => (
+          <details key={title}>
+            <summary>
+              {title}
+              <span>{path}</span>
+              <ChevronDown size={16} />
+            </summary>
+            <p>{fix}</p>
+          </details>
+        ))}
+      </div>
+    </>
+  );
+}
 
-            {/* 4-KPI Identity Strip */}
-            <div className="grid grid-cols-2 gap-3 border-b border-brand-200/80 bg-surface-1 p-4 sm:p-5 lg:grid-cols-4">
-              <div className="rounded-xl border border-success-400/35 bg-kpi-health/75 p-3.5">
-                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-brand-700">
-                  Site Health
-                </p>
-                <p className="mt-1 font-mono text-2xl font-extrabold text-brand-950 tabular-nums">
-                  <AnimatedCounter target={84} />
-                  <span className="text-sm font-semibold text-brand-600">/100</span>
-                </p>
-                <p className="mt-0.5 text-[11px] text-brand-700">Dynamic pages included</p>
-              </div>
-              <div className="rounded-xl border border-warning-400/35 bg-kpi-search/75 p-3.5">
-                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-brand-700">
-                  Page-2 Opportunities
-                </p>
-                <p className="mt-1 font-mono text-2xl font-extrabold text-brand-950 tabular-nums">
-                  <AnimatedCounter target={18} />
-                </p>
-                <p className="mt-0.5 text-[11px] text-brand-700">Ready to move to Page 1</p>
-              </div>
-              <div className="rounded-xl border border-primary-300/50 bg-kpi-traffic/75 p-3.5">
-                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-brand-700">
-                  Target City Traffic
-                </p>
-                <p className="mt-1 font-mono text-2xl font-extrabold text-brand-950 tabular-nums">
-                  <AnimatedCounter target={42} prefix="+" suffix="%" />
-                </p>
-                <p className="mt-0.5 text-[11px] text-brand-700">Human visits (bots filtered)</p>
-              </div>
-              <div className="rounded-xl border border-accent-400/45 bg-kpi-ai/75 p-3.5">
-                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-brand-700">
-                  AI Recommendations
-                </p>
-                <p className="mt-1 font-mono text-2xl font-extrabold text-brand-950 tabular-nums">
-                  3 / 4
-                </p>
-                <p className="mt-0.5 text-[11px] text-brand-700">AI engines citing your brand</p>
-              </div>
-            </div>
-
-            {/* Active Tab Body */}
-            <div className="p-5 sm:p-6 bg-canvas/50">
-              {activeTab === "audit" && (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                  <div className="lg:col-span-5 rounded-xl border border-brand-200 bg-surface-1 p-5 flex flex-col justify-between gap-4">
-                    <div>
-                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-warning-700">
-                        <AlertTriangle size={13} aria-hidden="true" />
-                        JS-blindness &amp; indexability check
-                      </p>
-                      <h3 className="mt-2.5 text-lg font-bold text-brand-950">
-                        We read the pages ChatGPT and Claude skip.
-                      </h3>
-                      <p className="mt-2 text-xs sm:text-sm leading-relaxed text-brand-600">
-                        Modern stores hide products behind interactive scripts. Reigel loads your
-                        full site, checks whether Google can index each page, and pairs every issue
-                        with a clear solution.
-                      </p>
-                    </div>
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs font-semibold">
-                        <span className="text-brand-700">Reigel Full Discovery</span>
-                        <span className="text-success-600">100% pages found</span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-brand-100 overflow-hidden">
-                        <div className="h-full w-full rounded-full bg-success-500" />
-                      </div>
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <span className="text-brand-500">Basic AI bots</span>
-                        <span className="text-warning-600">44% (misses dynamic pages)</span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-brand-100 overflow-hidden">
-                        <div className="h-full w-[44%] rounded-full bg-warning-400" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="lg:col-span-7 rounded-xl border border-brand-200 bg-surface-1 p-5">
-                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-brand-100">
-                      <span className="text-sm font-bold text-brand-950">
-                        Issues Found With Ready Solutions
-                      </span>
-                      <span className="font-mono text-[11px] text-brand-500">
-                        Prioritized by impact
-                      </span>
-                    </div>
-                    <div className="mt-3 divide-y divide-brand-100">
-                      {[
-                        {
-                          sev: "HIGH",
-                          tone: "bg-error-50 text-error-700 border-error-200",
-                          title: "14 product & category pages missing buyer FAQ answers",
-                          solution: "1-click FAQ & product details draft ready",
-                        },
-                        {
-                          sev: "QUICK WIN",
-                          tone: "bg-warning-50 text-warning-700 border-warning-200",
-                          title: "8 high-margin pages buried 4 clicks deep from homepage",
-                          solution: "Exact internal links to add today",
-                        },
-                        {
-                          sev: "SPEED",
-                          tone: "bg-primary-50 text-primary-700 border-primary-200",
-                          title: "Mobile homepage takes 3.4s to load on 4G",
-                          solution: "Step-by-step image & speed playbook ready",
-                        },
-                      ].map((row) => (
-                        <div
-                          key={row.title}
-                          className="flex flex-wrap items-center justify-between gap-3 py-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-[13.5px] font-semibold text-brand-950">{row.title}</p>
-                            <p className="mt-0.5 text-xs font-medium text-success-600">
-                              Solution: {row.solution}
-                            </p>
-                          </div>
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold",
-                              row.tone,
-                            )}
-                          >
-                            {row.sev}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === "ai" && (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                  <div className="lg:col-span-5 rounded-xl border border-brand-200 bg-surface-1 p-5 space-y-3">
-                    <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase text-primary-600">
-                      <Sparkles size={12} aria-hidden="true" />
-                      Buyer Prompt
-                    </p>
-                    <p className="text-base font-bold text-brand-950 leading-snug">
-                      &ldquo;Best place to order farm-fresh milk and vegetables before 7 AM?&rdquo;
-                    </p>
-                    <p className="text-xs leading-relaxed text-brand-600">
-                      Reigel checks how all 4 AI assistants answer your buyers and builds the
-                      content plan to get your brand recommended.
-                    </p>
-                  </div>
-
-                  <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      { engine: "ChatGPT", status: "Recommended #1", ok: true, note: "Brand named first with direct link" },
-                      { engine: "Google Gemini", status: "Recommended", ok: true, note: "Cited delivery hours & FAQ" },
-                      { engine: "Perplexity", status: "Rival named", ok: false, note: "Content plan queued in Fix Engine" },
-                      { engine: "Claude", status: "Not mentioned", ok: false, note: "Local guide ready to publish" },
-                    ].map((item) => (
-                      <div
-                        key={item.engine}
-                        className="rounded-xl border border-brand-200 bg-surface-1 p-4 flex flex-col justify-between gap-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-brand-950">{item.engine}</span>
-                          <span
-                            className={cn(
-                              "rounded-md px-2 py-0.5 text-[11px] font-semibold",
-                              item.ok
-                                ? "bg-success-50 text-success-700"
-                                : "bg-warning-50 text-warning-700",
-                            )}
-                          >
-                            {item.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-brand-600">{item.note}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {activeTab === "fix" && (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                  <div className="lg:col-span-7 rounded-xl border border-brand-200 bg-surface-1 p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 text-sm font-bold text-brand-950">
-                        <TrendingUp size={15} className="text-primary-600" aria-hidden="true" />
-                        Preview Before You Publish
-                      </span>
-                      <span className="font-mono text-[11px] font-bold text-success-700">
-                        Live Verified ✓
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="rounded-xl border border-error-200 bg-error-50/35 p-3.5">
-                        <p className="font-mono text-[10px] font-bold uppercase text-error-700">
-                          Before
-                        </p>
-                        <p className="mt-1 text-sm font-bold text-brand-900">Home - Products</p>
-                        <p className="mt-1 text-xs text-brand-600">
-                          Generic title, no local city signals, skipped by AI answers.
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-success-400/50 bg-success-50/45 p-3.5">
-                        <p className="font-mono text-[10px] font-bold uppercase text-success-700">
-                          After Reigel Fix
-                        </p>
-                        <p className="mt-1 text-sm font-bold text-brand-950">
-                          Farm-Fresh A2 Milk &amp; Produce Before 7 AM
-                        </p>
-                        <p className="mt-1 text-xs text-brand-700">
-                          Clear buyer offer, target city signals, and AI-ready FAQ live.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="lg:col-span-5 rounded-xl border border-brand-800 bg-brand-950 p-5 text-surface-1 flex flex-col justify-between gap-3">
-                    <div className="space-y-2">
-                      <p className="font-mono text-[11px] font-semibold uppercase text-primary-300">
-                        Ship your way
-                      </p>
-                      <p className="text-sm font-bold text-white">
-                        Fix it yourself, send to your dev on WhatsApp, or auto-publish.
-                      </p>
-                      <p className="text-xs leading-relaxed text-brand-300">
-                        Works with WordPress, Shopify, Webflow, and GitHub. Reigel re-checks your
-                        live URL to confirm every change.
-                      </p>
-                    </div>
-                    <a
-                      href="/login?mode=signup"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-brand-950 transition-colors hover:bg-brand-100"
-                    >
-                      <Globe size={13} aria-hidden="true" />
-                      <span>Run your free audit</span>
-                      <ArrowUpRight size={13} aria-hidden="true" />
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
+const engines = [
+  [
+    "ChatGPT",
+    "Recommended",
+    "Mentions the coffee collection and links to the store.",
+  ],
+  [
+    "Gemini",
+    "Recommended",
+    "Cites the delivery page when explaining shipping options.",
+  ],
+  [
+    "Claude",
+    "Recommended",
+    "Includes the store in a shortlist of local roasters.",
+  ],
+  [
+    "Perplexity",
+    "Missing",
+    "Cites two competitors. Add delivery areas and shipping times to the coffee collection.",
+  ],
+];
+function Visibility() {
+  const [engine, setEngine] = useState(0);
+  return (
+    <div className="demo-detail">
+      <h3>3 of 4 assistants recommend this shop</h3>
+      <p>“Where can I buy locally roasted coffee online?”</p>
+      <div className="metric-picker">
+        {engines.map(([label], i) => (
+          <button
+            key={label}
+            aria-pressed={engine === i}
+            onClick={() => setEngine(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <Panel padded>
+        <div aria-live="polite">
+          <b>{engines[engine][1]}</b>
+          <p>{engines[engine][2]}</p>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+const steps = [
+  [
+    "Issue detected",
+    "The coffee collection has no page title.",
+    "Generate a title",
+  ],
+  [
+    "Fix suggested",
+    "Freshly Roasted Coffee Beans | Example Coffee",
+    "Approve sample fix",
+  ],
+  [
+    "Fix applied",
+    "The new title is on the sample collection page.",
+    "Verify change",
+  ],
+  [
+    "Change verified",
+    "The second crawl found the approved title in the page HTML.",
+    "Try again",
+  ],
+];
+export function FixDemo() {
+  const [step, setStep] = useState(0);
+  return (
+    <div className="demo-detail">
+      <div className="metric-picker">
+        {steps.map(([title], i) => (
+          <button
+            key={title}
+            aria-pressed={step === i}
+            onClick={() => setStep(i)}
+          >
+            {i + 1}. {title}
+          </button>
+        ))}
+      </div>
+      <Panel padded>
+        <div aria-live="polite">
+          <p>example.com/collections/coffee</p>
+          <h3>{steps[step][0]}</h3>
+          <p>{steps[step][1]}</p>
+        </div>
+      </Panel>
+      <button
+        className="demo-action"
+        onClick={() => setStep((step + 1) % steps.length)}
+      >
+        {steps[step][2]} →
+      </button>
+      <p>Simulation only. No changes are sent to your website.</p>
+    </div>
+  );
+}
+export function HeroSection() {
+  const [active, setActive] = useState(0);
+  return (
+    <section className="search-stage">
+      <div id="audit" className="search-intro">
+        <div className="intro-copy">
+          <div className="search-badge">
+            <span /> SEO &amp; AI search
+          </div>
+          <h1>
+            Be the answer
+            <br />
+            <em>people find.</em>
+          </h1>
+          <p>
+            Find out why Google and AI assistants overlook your website. Reigel
+            shows you what to fix and checks each change after you publish.
+          </p>
+          <DomainAuditForm buttonLabel="Check my site" />
+          <div className="hero-links">
+            <span>
+              <Check size={16} />
+              Free audit · No card required
+            </span>
+            <a href="#showcase">
+              <CirclePlay size={17} />
+              Explore the demo
+            </a>
           </div>
         </div>
-      </section>
-    </>
+        <SearchExample />
+      </div>
+      <div className="integrations">
+        <p>Works with the tools you use</p>
+        <div>
+          {integrations.map(([icon, label]) => (
+            <span key={icon}>
+              <i
+                aria-hidden="true"
+                style={{ maskImage: "url(/marks/" + icon + ".svg)" }}
+              />
+              {label}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="workspace-heading">
+        <p>Interactive demo</p>
+        <h2>See your site through search engines’ eyes</h2>
+      </div>
+      <div id="preview">
+        <div id="showcase" className="workspace-shell">
+          <Panel className="workspace">
+            <div className="demo-header">
+              <div className="demo-site">
+                <Globe size={17} />
+                example.com <span>Sample data</span>
+              </div>
+              <div
+                className="module-picker"
+                role="group"
+                aria-label="Product preview modules"
+              >
+                {modules.map(({ label, icon: Icon }, i) => (
+                  <button
+                    key={label}
+                    onClick={() => setActive(i)}
+                    aria-pressed={active === i}
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="demo-body">
+              {active === 0 ? (
+                <Audit />
+              ) : active === 1 ? (
+                <Visibility />
+              ) : (
+                <FixDemo />
+              )}
+            </div>
+            <div className="demo-bottom">
+              <a
+                href="/images/sample-workspace.jpg"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View sample workspace <ArrowUpRight size={16} />
+              </a>
+              <a href="/sample-audit.csv" download>
+                <Download size={16} />
+                Download sample audit (CSV)
+              </a>
+              <a href="/login?mode=signup">Start your free audit →</a>
+            </div>
+          </Panel>
+        </div>
+      </div>
+    </section>
   );
 }

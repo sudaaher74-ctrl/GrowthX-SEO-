@@ -356,7 +356,7 @@ export class IssueWorkflowService {
         prev.affectedUrl &&
         evaluatedChecks.has(`${prev.issueType.toUpperCase()}::${normaliseUrl(prev.affectedUrl)}`),
       );
-      if (isUrlPresent && checkPassed) {
+      if (warnings.length === 0 && isUrlPresent && checkPassed) {
         resolved.push({
           fingerprint: fp,
           issueType: prev.issueType,
@@ -368,7 +368,9 @@ export class IssueWorkflowService {
           fingerprint: fp,
           issueType: prev.issueType,
           affectedUrl: prev.affectedUrl,
-          reason: isUrlPresent
+          reason: warnings.length > 0
+            ? 'Crawl settings or scoring version changed; compare this rule only after a compatible evaluation.'
+            : isUrlPresent
             ? 'The URL was crawled, but the latest run has no passing evidence for this exact check — cannot claim issue is resolved.'
             : 'Affected URL was not crawled in the latest run — cannot claim issue is resolved.',
         });

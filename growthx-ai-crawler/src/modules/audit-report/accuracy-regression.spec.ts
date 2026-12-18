@@ -367,7 +367,7 @@ describe('Reigel Accuracy & Regression Suite (5 Test Sites + 5 Controls)', () =>
     expect(isValidContentIdeaTarget('/services/commercial-interiors')).toBe(true);
   });
 
-  it('(p) PDF suppresses any /100 numeric score when coverage < 90%', () => {
+  it('(p) PDF preserves the backend score when coverage is below 90% but eligibility is satisfied', () => {
     const html = renderAuditExecutivePdfHtml({
       facts: {
         site: { name: 'Brand Kettle', domain: 'brandkettle.co.in', crawledAt: '2026-12-10T00:00:00Z', healthScore: 79, healthScoreStatus: 'SCORED' },
@@ -397,9 +397,8 @@ describe('Reigel Accuracy & Regression Suite (5 Test Sites + 5 Controls)', () =>
       model: null,
       analysisError: null,
     });
-    expect(html).not.toContain('79/100');
-    expect(html).not.toContain('93/100');
-    expect(html).toContain('Incomplete');
+    expect(html).toContain('79/100');
+    expect(html).not.toContain('Incomplete Crawl (80% coverage)');
   });
 
   it('(q) schema coverage regression > 30pp fails validateReport unless siteChangedFlagged', () => {

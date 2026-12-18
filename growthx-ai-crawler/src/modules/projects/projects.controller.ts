@@ -5,6 +5,23 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OrgContextService } from '../organizations/org-context.service';
 import { SubscriptionQuotaService } from '../organizations/subscription-quota.service';
 import { PlatformAdminService } from '../admin/platform-admin.service';
+import { PrismaService } from '../../database/prisma.service';
+import { AiTask, MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
+
+export class ProjectChatDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  question: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  scope?: string;
+
+  @IsOptional()
+  context?: Record<string, unknown>;
+}
 
 /**
  * The body used to accept `Prisma.ProjectCreateInput` directly, which meant the
@@ -36,6 +53,8 @@ export class ProjectsController {
     private readonly orgContext: OrgContextService,
     private readonly quotaService: SubscriptionQuotaService,
     private readonly platformAdmin: PlatformAdminService,
+    private readonly prisma: PrismaService,
+    private readonly aiRouter: MultiAiRouterService,
   ) {}
 
   @Post()
@@ -85,5 +104,29 @@ export class ProjectsController {
 
     await this.projectsService.deleteProject(id);
     return { success: true };
+  }
+
+  @Post(':id/chat')
+  async chatWithProjectData(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: ProjectChatDto,
+  ) {
+    const project = await this.projectsService.getProjectById(id);
+    if (!project) throw new NotFoundException('Project not found');
+    await this.orgContext.assertMembership(req.user.userId, project.organizationId);
+
+    const completion = await this.aiRouter.generate({
+      task: AiTask.SEO_ANALYSIS,
+      organizationId: project.organizationId,
+      systemInstruction:
+        'You are Reigel AI, a senior SEO & Business Growth Analyst. Answer the user using the provided live project data across Website Audit, Organic Search, Competitors, and AI Visibility. Be specific, cite exact numbers/domains/cities, and give clear actionable steps in plain English. Do not use markdown asterisks (**) — use clean plain text with numbered lists.',
+      prompt: `Project: ${project.name}\nScope: ${dto.scope || 'all'}\nLive Project Data:\n${JSON.stringify(dto.context ?? {})}\n\nUser Question: ${dto.question}`,
+      maxTokens: 900,
+    });
+
+    return {
+      answer: completion?.text?.trim() || 'Unable to generate an answer right now. Please try again.',
+    };
   }
 }

@@ -36,6 +36,21 @@ describe('IssueEngineService', () => {
     service = module.get<IssueEngineService>(IssueEngineService);
   });
 
+  it('treats a wide title as editorial advice without a fixed character target', async () => {
+    const title = 'Commercial interior design and tailored office fit out services for growing teams in India';
+    const html = `<html><head><title>${title}</title><meta name="description" content="Interior services"></head><body><h1>Interiors</h1></body></html>`;
+    const issues = await service.evaluateAndPersistIssues(
+      'job', 'project', 'site', 'page', 'https://example.com/services', 200, [], html, cheerio.load(html),
+      { title, metaDescription: 'Interior services', canonicalUrl: 'https://example.com/services', h1: ['Interiors'], h2: [], h3: [], robotsMeta: '' } as any,
+      [], { internalCount: 1, externalCount: 0, brokenAnchors: [], nofollowLinks: [] } as any,
+      { wordCount: 400, headingStructureErrors: [] } as any, [], false, true, 'SERVICE',
+    );
+    const finding = issues.find(issue => issue.issueType === 'LONG_TITLE');
+    expect(finding).toMatchObject({ severity: 'LOW', confidence: 'ADVISORY' });
+    expect(finding?.recommendation).not.toMatch(/under \d+ characters/i);
+    expect(finding?.impact).toContain('not measured');
+  });
+
   it.each([
     ['/catalog', '', [], true],
     ['/app', '', [], true],

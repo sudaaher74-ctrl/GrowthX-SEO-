@@ -105,6 +105,15 @@ describe('summariseCoreWebVitals', () => {
 });
 
 describe('computeHealth', () => {
+  it('caps correlated MilQuuFresh head-template symptoms per URL', () => {
+    const issues = ['DUPLICATE_TITLE', 'MULTIPLE_TITLE_TAGS', 'MULTIPLE_META_DESCRIPTIONS'].map(issueType => ({
+      issueType, severity: 'MEDIUM', affectedUrl: 'https://milquufresh.in/products/milk',
+    }));
+    const result = computeHealth(issues, 1, 0);
+    expect(result.totalPenalty).toBe(3);
+    expect(result.penalties.find(row => row.severity === 'MEDIUM')?.count).toBe(3);
+    expect(result.formula).toContain('capped at 3');
+  });
   it('shows what subtracted what', () => {
     const health = computeHealth(
       [

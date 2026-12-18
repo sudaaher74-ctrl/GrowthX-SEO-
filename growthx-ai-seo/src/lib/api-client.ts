@@ -1612,6 +1612,8 @@ export const api = {
     get<GscSummary | null>(`/api/projects/${projectId}/search-console/summary?days=${days}`),
   gscTimeseries: (projectId: string, days: number) =>
     get<GscPoint[]>(`/api/projects/${projectId}/search-console/timeseries?days=${days}`),
+  chatWithProject: (projectId: string, body: { question: string; scope?: string; context?: Record<string, unknown> }) =>
+    post<{ answer: string }>(`/api/projects/${projectId}/chat`, body),
   gscQueries: (projectId: string, days: number, limit = 50) =>
     get<GscRow[]>(`/api/projects/${projectId}/search-console/queries?days=${days}&limit=${limit}`),
   gscPages: (projectId: string, days: number, limit = 50) =>

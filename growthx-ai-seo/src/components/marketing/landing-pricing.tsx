@@ -3,7 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Check, ArrowRight } from "lucide-react";
-import { PLANS, planPrice, type BillingCycle, type Currency } from "@/lib/pricing";
+import {
+  PLANS,
+  annualSavings,
+  planPrice,
+  type BillingCycle,
+  type Currency,
+} from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
 export function LandingPricing() {
@@ -22,8 +28,12 @@ export function LandingPricing() {
               Pricing
             </p>
             <h2 className="mt-3 text-2xl font-extrabold tracking-[-0.03em] text-brand-950 sm:text-3xl lg:text-[36px] leading-tight">
-              Start free. Upgrade only when you&apos;re ready to scale.
+              Choose your plan
             </h2>
+            <p className="mt-3 text-brand-600">
+              Start free with a website crawl and a prioritised list of fixes.
+              No card required.
+            </p>
           </div>
 
           {/* Currency & Billing Toggles */}
@@ -32,10 +42,11 @@ export function LandingPricing() {
               {(["monthly", "yearly"] as const).map((c) => (
                 <button
                   key={c}
+                  aria-pressed={cycle === c}
                   type="button"
                   onClick={() => setCycle(c)}
                   className={cn(
-                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                    "rounded-lg px-3 py-2 text-sm font-semibold transition-colors cursor-pointer",
                     cycle === c
                       ? "bg-brand-950 text-surface-1"
                       : "text-brand-600 hover:text-brand-950",
@@ -50,10 +61,11 @@ export function LandingPricing() {
               {(["INR", "USD"] as const).map((cur) => (
                 <button
                   key={cur}
+                  aria-pressed={currency === cur}
                   type="button"
                   onClick={() => setCurrency(cur)}
                   className={cn(
-                    "rounded-lg px-2.5 py-1.5 font-mono text-xs font-bold transition-colors cursor-pointer",
+                    "rounded-lg px-2.5 py-2 font-mono text-sm font-bold transition-colors cursor-pointer",
                     currency === cur
                       ? "bg-primary-600 text-white"
                       : "text-brand-600 hover:text-brand-950",
@@ -67,41 +79,58 @@ export function LandingPricing() {
         </div>
 
         {/* 3 Plan Cards */}
-        <div className="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="mt-10 grid grid-cols-1 gap-5 min-[830px]:grid-cols-3">
           {PLANS.map((plan) => {
             const isPopular = Boolean(plan.popular);
             return (
               <div
                 key={plan.id}
                 className={cn(
-                  "relative flex flex-col justify-between rounded-2xl border p-6 transition-all",
+                  "relative flex flex-col justify-between rounded-2xl border p-4 lg:p-6 transition-all",
                   isPopular
-                    ? "border-2 border-primary-500 bg-surface-1 shadow-lg"
+                    ? "border-2 border-primary-500 bg-primary-50 shadow-lg"
                     : "border-brand-200 bg-surface-1 shadow-2xs",
                 )}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-lg font-extrabold text-brand-950">{plan.name}</h3>
+                    <h3 className="text-lg font-extrabold text-brand-950">
+                      {plan.name}
+                    </h3>
                     {isPopular && (
                       <span className="rounded-full bg-primary-600 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-white">
                         Most Popular
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-xs font-medium text-brand-500">{plan.audience}</p>
+                  <p className="mt-1 text-sm font-medium text-brand-500">
+                    {plan.audience}
+                  </p>
 
                   <div className="mt-5 flex items-baseline gap-1.5">
                     <span className="font-mono text-4xl font-extrabold tracking-tight text-brand-950 tabular-nums">
                       {planPrice(plan.id, currency, cycle)}
                     </span>
-                    <span className="text-xs font-medium text-brand-500">/ month</span>
+                    <span className="text-sm font-medium text-brand-500">
+                      / month
+                    </span>
                   </div>
-                  <p className="mt-3 text-sm leading-relaxed text-brand-600">{plan.blurb}</p>
+                  {cycle === "yearly" && (
+                    <p className="mt-2 text-sm font-semibold text-success-600">
+                      Billed yearly · Save {annualSavings(plan.id, currency)}{" "}
+                      per year
+                    </p>
+                  )}
+                  <p className="mt-3 text-sm leading-relaxed text-brand-600">
+                    {plan.blurb}
+                  </p>
 
                   <ul className="mt-6 space-y-2.5 border-t border-brand-100 pt-5">
-                    {plan.features.slice(0, 6).map((feat) => (
-                      <li key={feat} className="flex items-start gap-2 text-xs sm:text-[13px] text-brand-700">
+                    {plan.features.slice(0, 4).map((feat) => (
+                      <li
+                        key={feat}
+                        className="flex items-start gap-2 text-sm text-brand-700"
+                      >
                         <Check
                           size={15}
                           className="mt-0.5 shrink-0 text-success-600"
@@ -129,6 +158,26 @@ export function LandingPricing() {
             );
           })}
         </div>
+        <details className="mt-6">
+          <summary className="cursor-pointer text-center font-bold py-3">
+            Compare all plan features
+          </summary>
+          <div className="grid gap-6 min-[830px]:grid-cols-3 mt-4">
+            {PLANS.map((plan) => (
+              <div key={plan.id}>
+                <h3 className="font-bold">{plan.name}</h3>
+                <ul className="mt-3 list-disc pl-5 space-y-2 text-sm">
+                  {plan.features.map((feature) => (
+                    <li key={feature}>{feature}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <Link className="block text-center mt-6 underline" href="/pricing">
+            Full pricing details
+          </Link>
+        </details>
       </div>
     </section>
   );

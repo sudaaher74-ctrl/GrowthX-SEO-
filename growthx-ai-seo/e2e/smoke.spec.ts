@@ -18,6 +18,7 @@
  */
 
 import { test, expect, type Page } from "@playwright/test";
+import { seedSubscribedWorkspace } from "./workspace-fixture";
 import { API_BASE } from "./api-base";
 import { PUBLIC_ROUTES, DASHBOARD_ROUTES, TABBED_ROUTES } from "./routes";
 
@@ -203,17 +204,11 @@ test.describe("dashboard routes render", () => {
 });
 
 test('manual findings stay out of batches and legacy GitHub connections require reconnect', async ({ page }) => {
+  await seedSubscribedWorkspace(page, "org_batch", "agency");
   await page.addInitScript(() => {
     localStorage.setItem('growthx.session', '1');
     localStorage.setItem('growthx.org', 'org_batch');
     localStorage.setItem('growthx.project', 'project_batch');
-    localStorage.setItem('growthx_subscription_claim_org_batch', JSON.stringify({
-      tierId: 'agency',
-      tierName: 'Agency',
-      status: 'active',
-      billingCycle: 'monthly',
-      currency: 'INR',
-    }));
   });
   const base = {
     source: 'WEBSITE',

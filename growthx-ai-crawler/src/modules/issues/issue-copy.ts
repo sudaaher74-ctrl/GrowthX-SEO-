@@ -35,9 +35,9 @@ export const ISSUE_COPY: Record<string, IssueCopy> = {
     title: '{n} page titles are longer than the audit guideline',
     cost: 'These pages received {traffic}. Length is an editorial guideline; this check does not establish that Google shortened a result',
     action:
-      "Shorten each title to about 55 characters, with the most important words first. You can do this yourself in your website builder's page settings",
+      "Review whether each title clearly describes its page and puts useful words early. Change it only when the wording can be improved; no fixed character count is required.",
     fixClass: FIX_CLASS.LONG_TITLE ?? 'AUTO',
-    technical: 'Title tag exceeds recommended pixel length (typically > 60 characters).',
+    technical: 'Estimated title width exceeds the audit review guideline; search appearance has not been measured.',
   },
   SHORT_TITLE: {
     title: '{n} page titles are shorter than the audit guideline',

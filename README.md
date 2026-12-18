@@ -30,6 +30,10 @@ placeholder dataset is added.
 | `vercel.json` | Vercel settings for the dashboard |
 | `docker-compose.yml` | Whole stack on one machine |
 
+## Learn the codebase
+
+New to coding or this implementation? Start with the [Reigel Complete Coding Course PDF](output/pdf/growthx-ai-seo-codebase-learning-guide.pdf). The [editable Markdown course](docs/learning/codebase-learning-guide.md) starts with programming basics and builds through JavaScript, TypeScript, HTML/CSS, React, Next.js 16, NestJS, PostgreSQL, Prisma, Redis, BullMQ, and the full crawler workflow, using real Reigel files and examples.
+
 ## Run it with Docker Compose
 
 ```bash

@@ -30,6 +30,7 @@ export function ReigelChatbot() {
   const [input, setInput] = useState("");
   const [scope, setScope] = useState<TabScope>("all");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loading, setLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const { projectId, projects } = useWorkspace();
@@ -134,13 +135,61 @@ export function ReigelChatbot() {
     return parts.join("\n\n");
   };
 
-  const handleSend = (text?: string) => {
+  const handleSend = async (text?: string) => {
     const query = (text ?? input).trim();
-    if (!query) return;
+    if (!query || loading) return;
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", text: query };
-    const botMsg: ChatMessage = { id: `a-${Date.now() + 1}`, role: "assistant", text: buildAnswer(query) };
-    setMessages((prev) => [...prev, userMsg, botMsg]);
+    setMessages((prev) => [...prev, userMsg]);
     if (!text) setInput("");
+
+    if (!projectId) {
+      setMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now() + 1}`, role: "assistant", text: buildAnswer(query).replace(/\*\*/g, "") },
+      ]);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const context = {
+        healthScore: crawl.data?.healthScore ?? null,
+        topIssues: (issues.data?.groups ?? []).slice(0, 8).map((g) => ({
+          title: g.title,
+          severity: g.severity,
+          affectedCount: g.affectedCount,
+        })),
+        gscSummary: {
+          clicks: gscSummary.query.data?.clicks?.current ?? null,
+          impressions: gscSummary.query.data?.impressions?.current ?? null,
+        },
+        topQueries: (gscQueries.query.data ?? []).slice(0, 10).map((q) => ({
+          query: q.key,
+          clicks: q.clicks,
+          impressions: q.impressions,
+          position: q.position,
+        })),
+        aiVisibility: {
+          cited: visibility.data?.summary?.cited ?? 0,
+          checked: visibility.data?.summary?.checked ?? 0,
+        },
+        competitors: (competitors.data ?? []).map((c) => c.domain),
+        serviceAreas: profileQuery.data?.serviceAreas ?? [],
+        offerings: profileQuery.data?.offerings ?? [],
+      };
+      const res = await api.chatWithProject(projectId, { question: query, scope, context });
+      setMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now() + 1}`, role: "assistant", text: res.answer.replace(/\*\*/g, "") },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now() + 1}`, role: "assistant", text: buildAnswer(query).replace(/\*\*/g, "") },
+      ]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const starters = [

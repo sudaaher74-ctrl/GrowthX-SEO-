@@ -192,7 +192,8 @@ describe('renderAuditExecutivePdfHtml — PDF & UI consistency, scope, score sup
     expect(html).toContain('Observed · Measured');
     expect(html).toContain('Inferred · Unconfirmed Cause');
     expect(html).toContain('Recommended Action');
-    expect(html).toContain('Illustrative · Not Guaranteed Forecasts');
+    expect(html).not.toContain('Illustrative · Not Guaranteed Forecasts');
+    expect(html).not.toContain('Modeled 30 / 60 / 90-Day Growth Scenarios');
     expect(html).toContain('Illustrative · Not Measured Search Volume');
 
     // Prerequisite check before firewall edits

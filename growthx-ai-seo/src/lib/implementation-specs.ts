@@ -70,6 +70,7 @@ function snippetForAuditIssue(
   domain: string,
   exampleUrls: string[],
   evidence?: string | null,
+  quoteLed = false,
 ): {
   owner: SpecOwner;
   effort: string;
@@ -106,16 +107,16 @@ function snippetForAuditIssue(
     return {
       owner: "Website Owner / CMS",
       effort: "Low (15–30 min)",
-      codeLabel: "Standard HTML Title Tag (50–60 characters, unique per page)",
+      codeLabel: "Page-specific HTML title example (no fixed character requirement)",
       codeLanguage: "html",
       codeSnippet: `<title>[Primary Topic / Offering] | [Brand Name]</title>`,
       steps: [
-        "Write a unique 50–60 character <title> for each listed URL naming the page's core offering and target market.",
+        "Review each title against the visible page and write a distinct, accurate description where improvement is warranted.",
         "Avoid duplicate boilerplate titles across category, product, or blog pages.",
-        "Keep the primary keyword near the start of the title for stronger Google CTR.",
+        "Put the most useful page words early; do not promise a click-through improvement without Search Console evidence.",
       ],
       verify: [
-        "View Page Source on each updated URL and verify <title> is unique and 50–60 characters long.",
+        "Compare initial HTML and rendered <title> values on each updated URL, and review clarity and uniqueness.",
         "Re-run Website Audit in Reigel to confirm the title issue count drops to 0.",
       ],
     };
@@ -125,17 +126,17 @@ function snippetForAuditIssue(
     return {
       owner: "Website Owner / CMS",
       effort: "Low (20–45 min)",
-      codeLabel: "Standard HTML Meta Description (135–155 characters, unique per page)",
+      codeLabel: "Page-specific meta description example (no fixed character requirement)",
       codeLanguage: "html",
       codeSnippet: `<meta name="description" content="[Clear value proposition for this page] — [key proof or service area]. [Clear next step]." />`,
       steps: [
-        "Write a unique 135–155 character meta description summarizing the exact offer on each affected URL.",
-        "Include one verifiable differentiator (delivery speed, pricing transparency, coverage area) and a clear call to action.",
+        "Write a distinct, accurate description of the exact page where the current wording needs improvement.",
+        "Include only differentiators, service areas and commercial facts verified on this page or confirmed by the owner.",
         "Avoid copying the same global site description onto product or landing pages.",
       ],
       verify: [
         "Inspect <meta name=\"description\"> in View Page Source on each updated URL.",
-        "Confirm Search Console snippet updates and monitor CTR over the next 14–28 days.",
+        "If Search Console is connected, review the actual search appearance and clicks over a stated date range; Google may choose a different snippet.",
       ],
     };
   }
@@ -212,6 +213,16 @@ function snippetForAuditIssue(
   }
 
   if (key.includes("SCHEMA_PRODUCT_OFFERS") || (key.includes("PRODUCT") && key.includes("PRICE") && key.includes("STOCK"))) {
+    if (quoteLed) return {
+      owner: "Website Owner / CMS",
+      effort: "Low (review)",
+      steps: [
+        "Confirm whether this exact product is sold at a visible fixed price or by quotation.",
+        "For quote-only products, retain accurate Product details and invite a quote request; do not invent an Offer, stock level, MOQ or trade term.",
+        "Add specifications only when the owner confirms them and the page does not already provide them.",
+      ],
+      verify: ["Compare the rendered product page with its structured data and the owner-confirmed sales model."],
+    };
     return {
       owner: "Web Developer",
       effort: "Medium (30–60 min)",
@@ -393,7 +404,7 @@ function snippetForAuditIssue(
 ### [Real buyer question 1]
 [Concise factual answer]`,
       steps: [
-        "Expand each thin commercial page with verifiable product specs, process details, pricing/delivery transparency, and buyer FAQs (target 450–800+ useful words).",
+        "Compare the page with similar pages and add only verified details that answer real buyer questions; there is no required word count.",
         "If a thin URL is an empty utility or obsolete page with no search intent, either consolidate it via 301 redirect or mark it noindex.",
       ],
       verify: [
@@ -419,6 +430,7 @@ function snippetForAuditIssue(
 
 export function buildAuditImplementationSpecs(report: WebsiteAuditReport): ImplementationSpec[] {
   const domain = report.facts.site?.domain || "yourdomain.com";
+  const quoteLed = /b2b|quote|export|manufactur/i.test(report.facts.businessContext?.businessModel ?? "");
   const severityToPriority = (sev: string): SpecPriority => {
     const s = sev.toUpperCase();
     if (s === "CRITICAL" || s === "HIGH") return "high";
@@ -427,7 +439,7 @@ export function buildAuditImplementationSpecs(report: WebsiteAuditReport): Imple
   };
 
   return report.facts.problems.slice(0, 12).map((p, idx) => {
-    const detail = snippetForAuditIssue(p.issueType, p.title, domain, p.exampleUrls, p.evidence);
+    const detail = snippetForAuditIssue(p.issueType, p.title, domain, p.exampleUrls, p.evidence, quoteLed);
     const isThin = `${p.issueType} ${p.title}`.toUpperCase().includes("THIN");
     return {
       id: `AUD-${String(idx + 1).padStart(2, "0")}`,

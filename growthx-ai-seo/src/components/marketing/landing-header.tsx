@@ -1,20 +1,85 @@
 "use client";
 
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Brand } from "./brand";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, ArrowRight, Sun, Moon } from "lucide-react";
+import { Menu, X, ArrowRight, Sun, Moon, ChevronDown } from "lucide-react";
 import { auth, subscribeToAuthChange } from "@/lib/api-client";
 import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { label: "Capabilities", href: "/#capabilities" },
-  { label: "Product", href: "/#showcase" },
-  { label: "Workflow", href: "/#how-it-works" },
-  { label: "Compare", href: "/#compare" },
+  { label: "How it works", href: "/#how-it-works" },
   { label: "FAQ", href: "/#faq" },
 ];
+const MENUS = [
+  {
+    name: "Product",
+    links: [
+      { label: "Product demo", href: "/#showcase" },
+      { label: "Fix Engine", href: "/#fix-engine" },
+      { label: "Features", href: "/#capabilities" },
+    ],
+  },
+  {
+    name: "Solutions",
+    links: [
+      { label: "Free website audit", href: "/#audit" },
+      { label: "Compare options", href: "/#compare" },
+      { label: "Plans for agencies", href: "/pricing" },
+    ],
+  },
+];
+const MOBILE_LINKS = [...MENUS.flatMap((menu) => menu.links), ...NAV_LINKS];
+
+function DesktopMenus() {
+  const [open, setOpen] = useState("");
+  return (
+    <div
+      className="flex"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen("");
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.currentTarget
+            .querySelector<HTMLButtonElement>('button[aria-expanded="true"]')
+            ?.focus();
+          setOpen("");
+        }
+      }}
+    >
+      {MENUS.map(({ name, links }) => (
+        <div key={name} className="relative">
+          <button
+            type="button"
+            aria-expanded={open === name}
+            onClick={() => setOpen(open === name ? "" : name)}
+            className="flex items-center gap-1 h-10 px-2.5 text-sm font-medium text-brand-500 hover:text-brand-950"
+          >
+            {name}
+            <ChevronDown size={14} />
+          </button>
+          {open === name && (
+            <div className="absolute left-0 top-full w-52 rounded-xl border bg-surface-1 p-2 shadow-lg">
+              {links.map(({ label, href }) => (
+                <Link
+                  key={label}
+                  href={href}
+                  className="block rounded-lg px-3 py-3 text-sm hover:bg-surface-2"
+                  onClick={() => setOpen("")}
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function LandingHeader() {
   const pathname = usePathname();
@@ -55,44 +120,37 @@ export function LandingHeader() {
           : "bg-surface-1/75 backdrop-blur-md border-transparent",
       )}
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between gap-4">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="flex h-16 items-center justify-between gap-1">
           {/* Brand Wordmark */}
           <Link
             href="/"
             aria-current={pathname === "/" ? "page" : undefined}
             className="flex items-center gap-2.5 shrink-0 group"
           >
-            <span
-              aria-hidden="true"
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-950 font-mono text-xs font-bold text-surface-1 shadow-2xs transition-transform group-hover:scale-105"
-            >
-              R
-            </span>
-            <span className="text-[16px] font-bold tracking-[-0.02em] text-brand-950">
-              Reigel
-            </span>
-            <span className="hidden sm:inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary-700">
-              AI SEO
-            </span>
+            <Brand />
           </Link>
 
           {/* Primary Navigation */}
-          <nav aria-label="Primary" className="hidden lg:flex items-center gap-0.5">
+          <nav
+            aria-label="Primary"
+            className="hidden min-[880px]:flex items-center gap-0.5"
+          >
+            <DesktopMenus />
             {NAV_LINKS.map((item) => (
               <Link
                 key={item.label}
                 href={item.href}
-                className="inline-flex h-9 items-center rounded-lg px-3 text-[13.5px] font-medium text-brand-500 transition-colors hover:bg-surface-2 hover:text-brand-950"
+                className="inline-flex h-9 items-center rounded-lg px-2.5 text-sm font-medium text-brand-500 transition-colors hover:bg-surface-2 hover:text-brand-950"
               >
                 {item.label}
               </Link>
             ))}
             <Link
-              href="/pricing"
+              href={pathname === "/" ? "/#pricing" : "/pricing"}
               aria-current={isPricing ? "page" : undefined}
               className={cn(
-                "inline-flex h-9 items-center rounded-lg px-3 text-[13.5px] font-medium transition-colors",
+                "inline-flex h-9 items-center rounded-lg px-2.5 text-sm font-medium transition-colors",
                 isPricing
                   ? "bg-surface-2 text-brand-950 font-semibold"
                   : "text-brand-500 hover:bg-surface-2 hover:text-brand-950",
@@ -107,16 +165,22 @@ export function LandingHeader() {
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-              className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand-200/80 bg-surface-1 text-brand-500 transition-colors hover:bg-surface-2 hover:text-brand-950 cursor-pointer"
+              aria-label={
+                isDark ? "Switch to light mode" : "Switch to dark mode"
+              }
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-brand-200/80 bg-surface-1 text-brand-500 transition-colors hover:bg-surface-2 hover:text-brand-950 cursor-pointer"
             >
-              {isDark ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+              {isDark ? (
+                <Sun size={15} aria-hidden="true" />
+              ) : (
+                <Moon size={15} aria-hidden="true" />
+              )}
             </button>
 
             {signedIn ? (
               <Link
                 href="/dashboard"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-950 px-4 text-[13px] font-semibold text-surface-1 shadow-2xs transition-colors hover:bg-brand-800 whitespace-nowrap"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold hover:bg-surface-2 whitespace-nowrap"
               >
                 <span>Dashboard</span>
                 <ArrowRight size={13} aria-hidden="true" />
@@ -131,7 +195,7 @@ export function LandingHeader() {
                 </Link>
                 <Link
                   href="/login?mode=signup"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-950 px-4 text-[13px] font-semibold text-surface-1 shadow-2xs transition-colors hover:bg-brand-800 whitespace-nowrap"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-brand-950 px-3 text-[13px] font-semibold text-surface-1 shadow-2xs transition-colors hover:bg-brand-800 whitespace-nowrap"
                 >
                   <span>Start free</span>
                   <ArrowRight size={13} aria-hidden="true" />
@@ -145,7 +209,7 @@ export function LandingHeader() {
               aria-controls={menuId}
               aria-label={mobileOpen ? "Close menu" : "Open menu"}
               onClick={() => setMobileOpen((prev) => !prev)}
-              className="inline-flex lg:hidden h-9 w-9 items-center justify-center rounded-lg border border-brand-200 bg-surface-1 text-brand-700 hover:bg-surface-2 cursor-pointer"
+              className="inline-flex min-[880px]:hidden h-10 w-10 items-center justify-center rounded-lg border border-brand-200 bg-surface-1 text-brand-700 hover:bg-surface-2 cursor-pointer"
             >
               {mobileOpen ? <X size={17} /> : <Menu size={17} />}
             </button>
@@ -157,9 +221,9 @@ export function LandingHeader() {
       {mobileOpen && (
         <div
           id={menuId}
-          className="lg:hidden border-t border-brand-200 bg-surface-1 px-4 py-4 space-y-1 shadow-lg"
+          className="min-[880px]:hidden border-t border-brand-200 bg-surface-1 max-h-[80svh] overflow-y-auto px-4 py-4 space-y-1 shadow-lg"
         >
-          {NAV_LINKS.map((item) => (
+          {MOBILE_LINKS.map((item) => (
             <Link
               key={item.label}
               href={item.href}
@@ -170,7 +234,7 @@ export function LandingHeader() {
             </Link>
           ))}
           <Link
-            href="/pricing"
+            href={pathname === "/" ? "/#pricing" : "/pricing"}
             onClick={() => setMobileOpen(false)}
             className="block rounded-lg px-3 py-2.5 text-sm font-medium text-brand-700 hover:bg-surface-2 hover:text-brand-950"
           >
