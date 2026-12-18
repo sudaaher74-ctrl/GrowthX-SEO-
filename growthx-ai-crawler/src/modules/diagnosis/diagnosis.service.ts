@@ -139,6 +139,20 @@ export class DiagnosisService {
       if (ga4KeyEvents === null || ga4KeyEvents === 0) {
         unknowns.push('GA4 conversion key events (leads/purchases) are not configured or zero; conversion rate cannot be calculated.');
       }
+      if (Array.isArray(ctx.ga4LandingPages) && ctx.ga4LandingPages.length > 0) {
+        for (const lp of ctx.ga4LandingPages.slice(0, 10)) {
+          evidence.push({
+            id: `ev-ga4-lp-${String(lp.page)}`,
+            source: 'GA4',
+            entity: String(lp.page),
+            url: String(lp.page),
+            metricLabel: `Landing Page (${lp.page})`,
+            value: `${lp.sessions ?? 0} sessions · ${lp.keyEvents ?? 0} displayed key events`,
+            dateRange: 'Last 28 days',
+            status: 'MEASURED',
+          });
+        }
+      }
     } else {
       sourceStatuses.push({ source: 'GA4', state: 'DISCONNECTED' });
       if (parsed.category === 'conversion') {
@@ -246,6 +260,19 @@ export class DiagnosisService {
       if (Array.isArray(parsedJson.likelyExplanations)) likelyExplanations = parsedJson.likelyExplanations.map(String);
       if (Array.isArray(parsedJson.needsVerification)) needsVerification = parsedJson.needsVerification.map(String);
       if (Array.isArray(parsedJson.actions) && parsedJson.actions.length > 0) actions = parsedJson.actions;
+
+      // Answer validation: block contradictory "disconnected" claims when live data is present
+      const lowerAns = directAnswer.toLowerCase();
+      if (
+        (gscConnected && /search console.*(not connected|disconnected|unavailable)/.test(lowerAns)) ||
+        (ga4Connected && /(ga4|analytics|traffic).*(not connected|disconnected|unavailable)/.test(lowerAns))
+      ) {
+        directAnswer = `Measured data for ${project.name} (last 28 days): ${evidence
+          .slice(0, 4)
+          .map((e) => `${e.metricLabel}: ${e.value}`)
+          .join(' | ')}.`;
+        measured = evidence.map((e) => `${e.metricLabel}: ${e.value} (${e.dateRange})`);
+      }
     } catch {
       // Fallback to deterministic evidence-based summary if AI JSON parsing fails
       directAnswer = `Based on ${evidence.length} measured evidence record(s) for ${project.name}, here is what we found for your ${parsed.category.replace(/_/g, ' ')} question.`;

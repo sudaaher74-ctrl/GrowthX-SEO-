@@ -201,6 +201,11 @@ export function ReigelChatbot() {
       const ga4Data = ga4OverviewQuery.report.data?.state === "READY" ? ga4OverviewQuery.report.data.data : null;
       const ga4SessionsVal = ga4Data?.totals?.sessions ?? null;
       const ga4KeyEventsVal = ga4Data?.totals?.keyEvents ?? null;
+      const ga4LandingPages = (ga4Data?.landingPages ?? []).slice(0, 20).map((lp) => ({
+        page: lp.page,
+        sessions: lp.sessions,
+        keyEvents: lp.keyEvents ?? 0,
+      }));
 
       const context = {
         healthScore: crawl.data?.healthScore ?? null,
@@ -223,6 +228,7 @@ export function ReigelChatbot() {
           sessions: ga4SessionsVal,
           keyEvents: ga4KeyEventsVal,
         },
+        ga4LandingPages,
         aiVisibility: {
           cited: visibility.data?.summary?.cited ?? 0,
           checked: visibility.data?.summary?.checked ?? 0,
