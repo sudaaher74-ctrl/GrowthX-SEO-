@@ -24,9 +24,11 @@ interface ChatMessage {
 const SOURCE_LABELS: Record<string, string> = {
   GSC: "Search Console",
   GA4: "GA4",
-  WEBSITE_AUDIT: "Audit",
+  WEBSITE_AUDIT: "Website Audit",
   COMPETITOR: "Competitors",
   AI_VISIBILITY: "AI Visibility",
+  BACKLINKS: "Backlinks",
+  LOCAL_SEO: "Local & Maps",
   BUSINESS_PROFILE: "Profile",
   ACTION_PLAN: "Action Plan",
   MAPS: "Maps",
@@ -53,6 +55,32 @@ function formatChatText(raw: string): string {
     .trim();
 }
 
+const URL_SPLIT_RE = /(https?:\/\/[^\s)>,;]+)/g;
+
+function renderTextWithLinks(text: string) {
+  const parts = text.split(URL_SPLIT_RE);
+  return parts.map((part, i) => {
+    if (i % 2 === 1 && /^https?:\/\//i.test(part)) {
+      const cleaned = part.replace(/[.:!?]+$/, "");
+      const trailing = part.slice(cleaned.length);
+      return (
+        <span key={i}>
+          <a
+            href={cleaned}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-brand-400 underline-offset-2 hover:text-brand-950 break-all"
+          >
+            {cleaned}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+    return part;
+  });
+}
+
 function effortToHours(effort: WorkspaceDiagnosisAction["effort"]): number {
   if (effort === "LOW") return 1;
   if (effort === "HIGH") return 4;
@@ -63,18 +91,18 @@ function fallbackFormatDiagnosis(diag: WorkspaceDiagnosisResponse): string {
   const sections = [
     diag.directAnswer,
     diag.diagnosis.measured.length > 0
-      ? `What the data shows:\n${diag.diagnosis.measured.map((m) => `• ${m}`).join("\n")}`
+      ? `Measured facts:\n${diag.diagnosis.measured.map((m) => `• ${m}`).join("\n")}`
       : "",
     diag.diagnosis.likelyExplanations.length > 0
-      ? `Most likely explanations:\n${diag.diagnosis.likelyExplanations.map((l) => `• ${l}`).join("\n")}`
+      ? `Supported hypotheses:\n${diag.diagnosis.likelyExplanations.map((l) => `• ${l}`).join("\n")}`
       : "",
     diag.actions.length > 0
-      ? `Top prioritized actions:\n${diag.actions
+      ? `Recommended actions:\n${diag.actions
           .map((a, i) => `${i + 1}. [${a.priority}] ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`)
           .join("\n")}`
       : "",
     diag.unknowns.length > 0
-      ? `Important missing evidence:\n${diag.unknowns.map((u) => `• ${u}`).join("\n")}`
+      ? `Unknowns & missing records:\n${diag.unknowns.map((u) => `• ${u}`).join("\n")}`
       : "",
   ].filter(Boolean);
   return sections.join("\n\n");
@@ -300,7 +328,7 @@ export function ReigelChatbot() {
                           : "mr-auto max-w-[92%] border border-brand-200 bg-surface-2/70 text-brand-900",
                       )}
                     >
-                      {m.text}
+                      {m.role === "assistant" ? renderTextWithLinks(m.text) : m.text}
                     </div>
 
                     {m.role === "assistant" && m.diagnosis && (

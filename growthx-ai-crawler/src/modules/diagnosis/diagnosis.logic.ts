@@ -8,18 +8,20 @@ import {
 const STOP_WORDS = new Set([
   'about', 'across', 'after', 'against', 'also', 'answer', 'appear', 'appearing',
   'area', 'back', 'because', 'been', 'before', 'being', 'between', 'both', 'bring',
-  'business', 'check', 'clicks', 'compare', 'compared', 'competitor', 'competitors',
-  'console', 'content', 'conversion', 'conversions', 'current', 'currently', 'data',
-  'days', 'displayed', 'does', 'dont', 'each', 'events', 'exact', 'fact', 'facts',
-  'find', 'first', 'from', 'getting', 'give', 'google', 'growth', 'have', 'help',
-  'holding', 'impressions', 'instead', 'into', 'investigate', 'landing', 'last',
-  'leads', 'list', 'many', 'metric', 'metrics', 'missing', 'more', 'most', 'need',
-  'only', 'page', 'pages', 'performance', 'please', 'purchases', 'question', 'read',
-  'recorded', 'relevant', 'report', 'reports', 'search', 'sessions', 'should', 'show',
-  'shown', 'site', 'still', 'table', 'tell', 'than', 'that', 'their', 'them', 'then',
-  'there', 'these', 'they', 'this', 'traffic', 'unavailable', 'using', 'visibility',
-  'visitors', 'visits', 'want', 'website', 'week', 'what', 'when', 'where', 'which',
-  'while', 'with', 'workspace', 'your',
+  'business', 'check', 'clicks', 'compare', 'compared', 'comparison', 'competitor',
+  'competitors', 'console', 'content', 'conversion', 'conversions', 'current',
+  'currently', 'data', 'days', 'displayed', 'does', 'dont', 'each', 'events',
+  'exact', 'fact', 'facts', 'find', 'first', 'from', 'getting', 'give', 'google',
+  'growth', 'have', 'help', 'holding', 'impressions', 'instead', 'into',
+  'investigate', 'landing', 'last', 'leads', 'list', 'many', 'metric', 'metrics',
+  'missing', 'more', 'most', 'need', 'only', 'page', 'pages', 'performance',
+  'please', 'product', 'products', 'purchases', 'question', 'rank', 'ranking',
+  'rankings', 'read', 'recorded', 'relevant', 'report', 'reports', 'rival',
+  'rivals', 'search', 'service', 'services', 'sessions', 'should', 'show', 'shown',
+  'site', 'still', 'table', 'tell', 'than', 'that', 'their', 'them', 'then',
+  'there', 'these', 'they', 'this', 'traffic', 'unavailable', 'using', 'versus',
+  'visibility', 'visitors', 'visits', 'want', 'website', 'week', 'what', 'when',
+  'where', 'which', 'while', 'with', 'workspace', 'your',
 ]);
 
 export function normalizeUrlPath(raw: string): string {
@@ -55,7 +57,11 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
   const q = question.toLowerCase();
 
   // Detect explicit domains (ignore paths like /foo.html)
-  const domainMatches = [...q.matchAll(/\b([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.(?:co\.in|com|in|org|net|io|ai|dev|app|uk|us|ca|au))\b/gi)];
+  const domainMatches = [
+    ...q.matchAll(
+      /\b([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.(?:co\.in|com|in|org|net|io|ai|dev|app|uk|us|ca|au))\b/gi,
+    ),
+  ];
   const targetDomainMentioned = domainMatches.length > 0 ? normalizeDomain(domainMatches[0][1]) : null;
 
   // Detect explicit URL paths like `/`, `/milk-delivery-panvel`, `https://site.com/foo`
@@ -96,22 +102,64 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
   ) {
     categories.add('exact_metrics');
   }
-  if (/impression|click|ctr|rank|ranking|position|snippet|keyword|query|queries|gsc|search console|appearing on google|not on google|indexed|invisible|visibility on google/.test(q)) {
+  if (
+    /impression|click|ctr|rank|ranking|position|snippet|keyword|query|queries|gsc|search console|appearing on google|not on google|indexed|index status|invisible|visibility on google|serp/.test(
+      q,
+    )
+  ) {
     categories.add('search_visibility');
   }
-  if (/contact|lead|leads|enquir|conversion|conversions|key event|key events|bounce|form|call|checkout|order|purchase|purchases|no leads|visit.*but|landing page.*(visit|no|zero|without)/.test(q)) {
+  if (
+    /contact|lead|leads|enquir|conversion|conversions|key event|key events|bounce|form|call|checkout|order|purchase|purchases|no leads|visit.*but|landing page.*(visit|no|zero|without)/.test(
+      q,
+    )
+  ) {
     categories.add('conversion');
   }
-  if (/competitor|competitors|rival|rivals|beating|ahead|outrank|country delight|appear instead of us|getting chosen/.test(q)) {
+  if (
+    /competitor|competitors|rival|rivals|beating|ahead|outrank|country delight|appear instead of us|getting chosen|\bvs\b|\bversus\b|compare.*(page|site|us|against)|side[- ]by[- ]side/.test(
+      q,
+    )
+  ) {
     categories.add('competitor');
   }
   if (/\bai\b|chatgpt|perplexity|gemini|claude|llm|recommend|citation|cited|mention/.test(q)) {
     categories.add('ai_visibility');
   }
+  if (
+    /backlink|backlinks|referring domain|domain authority|domain rank|\bda\b|\bdr\b|inbound link|link profile|link gap|outreach|disavow|off-page|offpage/.test(
+      q,
+    )
+  ) {
+    categories.add('backlinks');
+  }
+  if (
+    /google maps|maps listing|local seo|local pack|\bgbp\b|google business profile|business profile|near me|google review|reviews|star rating|citation|director(y|ies)|geo grid|rank map/.test(
+      q,
+    )
+  ) {
+    categories.add('local_seo');
+  }
+  if (
+    /action plan|staged fix|staged plan|saved plan|fix engine|proposed fix|backlog|roadmap/.test(q)
+  ) {
+    categories.add('action_plan');
+  }
+  if (
+    /website audit|crawl|crawled|indexab|noindex|canonical|schema|structured data|duplicate title|duplicate meta|multiple title|h1|word count|broken link|404|redirect|js-dependent|javascript|technical (issue|seo|audit|health)|page inventory|missing (a )?(product |service |location )?page|do (i|we) have a .*page/.test(
+      q,
+    )
+  ) {
+    categories.add('website_audit');
+  }
   if (/drop|dropped|fell|decline|declining|changed|this month|last month|worse|lost traffic/.test(q)) {
     categories.add('change_investigation');
   }
-  if (/service|focus|invest|opportunity|opportunities|grow|growth|holding.*back|which page|wasting traffic|fix first|audit|technical|health|issue/.test(q)) {
+  if (
+    /service|focus|invest|opportunity|opportunities|grow|growth|holding.*back|which page|wasting traffic|fix first|health|issue/.test(
+      q,
+    )
+  ) {
     categories.add('business_opportunity');
   }
 
@@ -125,14 +173,22 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
     primary = 'exact_metrics';
   } else if (isBroadDiagnosis) {
     primary = 'business_opportunity';
+  } else if (categories.has('backlinks') && !categories.has('competitor')) {
+    primary = 'backlinks';
+  } else if (categories.has('local_seo')) {
+    primary = 'local_seo';
+  } else if (categories.has('action_plan')) {
+    primary = 'action_plan';
+  } else if (categories.has('competitor')) {
+    primary = 'competitor';
   } else if (categories.has('conversion') && !categories.has('search_visibility')) {
     primary = 'conversion';
   } else if (categories.has('search_visibility')) {
     primary = 'search_visibility';
-  } else if (categories.has('competitor')) {
-    primary = 'competitor';
   } else if (categories.has('ai_visibility')) {
     primary = 'ai_visibility';
+  } else if (categories.has('website_audit')) {
+    primary = 'website_audit';
   } else if (categories.has('change_investigation')) {
     primary = 'change_investigation';
   } else if (categories.has('business_opportunity')) {
@@ -164,6 +220,17 @@ export interface ModelDiagnosisPayload {
   needsVerification: string[];
   actions: DiagnosisAction[];
 }
+
+const SOURCE_TEXT_PATTERNS: Record<string, RegExp> = {
+  GSC: /(google\s+search\s+console|search\s+console|\bgsc\b)/i,
+  GA4: /(google\s+analytics(?:\s*4)?|\bga4\b)/i,
+  WEBSITE_AUDIT: /(website\s+audit|\bcrawl\b|\baudit\b)/i,
+  COMPETITOR: /(competitor\s+intelligence|\bcompetitors?\b)/i,
+  AI_VISIBILITY: /(ai\s+visibility)/i,
+  BACKLINKS: /(backlink\s+intelligence|\bbacklinks?\b)/i,
+  LOCAL_SEO: /(local\s*&?\s*maps|google\s+business\s+profile|google\s+maps|\bgbp\b)/i,
+  ACTION_PLAN: /(action\s+plan)/i,
+};
 
 export function validateAnswerAgainstBundle(
   payload: ModelDiagnosisPayload,
@@ -222,7 +289,24 @@ export function validateAnswerAgainstBundle(
     }
   }
 
-  // 3. Must never call a page invisible/not appearing if GSC records clicks or impressions for it
+  // 3. Must report retrieval failures as errors, never as "no data" or "not connected"
+  for (const st of bundle.sourceStatuses ?? []) {
+    if (st.state !== 'ERROR') continue;
+    const pat = SOURCE_TEXT_PATTERNS[st.source];
+    if (!pat || !pat.test(fullText)) continue;
+    const mentionsFailure = /(error|failed|failure|timeout|could\s+not\s+(read|load|fetch|retrieve)|unable\s+to\s+(read|load|fetch|retrieve)|retrieval\s+fail)/i.test(
+      fullText,
+    );
+    const saysEmptyOrDisconnected = new RegExp(
+      `${pat.source}[^.\\n]{0,50}(has\\s+no\\s+data|recorded\\s+zero|not\\s+connected|disconnected)`,
+      'i',
+    ).test(fullText);
+    if (saysEmptyOrDisconnected && !mentionsFailure) {
+      issues.push(`Module ${st.source} returned a retrieval ERROR; report the failure instead of saying no data or disconnected.`);
+    }
+  }
+
+  // 4. Must never call a page invisible/not appearing if GSC records clicks or impressions for it
   const visibleMatchedPages = bundle.gsc.matchedPages.filter((p) => p.clicks > 0 || p.impressions > 0);
   if (visibleMatchedPages.length > 0) {
     if (
@@ -244,7 +328,7 @@ export function validateAnswerAgainstBundle(
     }
   }
 
-  // 4. Must not claim conversion tracking is definitely not configured based only on 0 displayed key events
+  // 5. Must not claim conversion tracking is definitely not configured based only on 0 displayed key events
   if (bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN') {
     if (
       /(conversion\s+tracking\s+is\s+not\s+configured|key\s+events\s+are\s+not\s+configured|no\s+key\s+events\s+are\s+configured)/.test(
@@ -254,11 +338,61 @@ export function validateAnswerAgainstBundle(
         fullText,
       )
     ) {
-      issues.push('Model stated conversion tracking is unconfigured without noting that 0 cannot distinguish unconfigured from zero events.');
+      issues.push(
+        'Model stated conversion tracking is unconfigured without noting that 0 cannot distinguish unconfigured from zero events.',
+      );
     }
   }
 
-  // 5. Must not assert exact_metrics numbers incorrectly when asked for exact metrics
+  // 6. Must not assert domain authority / backlink superiority without measured backlink evidence
+  const bl = bundle.backlinks;
+  const hasAnyBacklinkData = Boolean(
+    bl && (bl.ownSnapshot || bl.competitorSnapshots.length > 0 || bl.verifiedBacklinksCount > 0),
+  );
+  if (!hasAnyBacklinkData) {
+    const claimsAuthority = /(stronger\s+domain\s+authority|higher\s+domain\s+authority|weaker\s+domain\s+authority|higher\s+da\b|more\s+backlinks|stronger\s+backlink\s+profile|greater\s+domain\s+authority)/.test(
+      fullText,
+    );
+    const hedgesMissing = /(no\s+backlink|not\s+measured|cannot\s+(confirm|verify|measure)\s+(domain\s+)?authority|without\s+(measured\s+)?(backlink|link)\s+(data|evidence))/.test(
+      fullText,
+    );
+    if (claimsAuthority && !hedgesMissing) {
+      issues.push('Model claimed a domain authority or backlink difference without measured backlink evidence.');
+    }
+  }
+
+  // 7. Must not treat crawled pages as confirmed indexed pages
+  if (
+    /(confirmed\s+indexed\s+because|indexed\s+because\s+it\s+was\s+crawled|all\s+\d+\s+crawled\s+pages\s+are\s+indexed)/.test(
+      fullText,
+    )
+  ) {
+    issues.push('Model equated crawled pages with indexed pages.');
+  }
+
+  // 8. Must not claim a requested product/topic page is missing when own 2xx page already exists for that keyword
+  const own2xx = (bundle.audit?.matchedOwnPages ?? []).filter((p) => p.statusCode >= 200 && p.statusCode < 300);
+  if (own2xx.length > 0 && parsed.keywords.length > 0) {
+    for (const kw of parsed.keywords) {
+      if (kw.length < 4) continue;
+      const matchingOwn = own2xx.find(
+        (p) => p.path.toLowerCase().includes(kw) || (p.title || '').toLowerCase().includes(kw),
+      );
+      if (!matchingOwn) continue;
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const claimsMissing = new RegExp(
+        `(do\\s+not\\s+have|don't\\s+have|lack|lacks|missing|there\\s+is\\s+no|you\\s+have\\s+no)\\s+(a\\s+|an\\s+|any\\s+)?([a-z0-9-]+\\s+){0,2}${escaped}\\s+(product\\s+|service\\s+|landing\\s+|delivery\\s+)?page`,
+        'i',
+      ).test(fullText);
+      if (claimsMissing) {
+        issues.push(
+          `Model claimed a "${kw}" page is missing, but own-site crawl already contains ${matchingOwn.url} (HTTP ${matchingOwn.statusCode}).`,
+        );
+      }
+    }
+  }
+
+  // 9. Must not assert exact_metrics numbers incorrectly when asked for exact metrics
   if (parsed.category === 'exact_metrics' && bundle.gsc.summary) {
     const clicksStr = String(bundle.gsc.summary.clicks);
     const imprPlain = String(bundle.gsc.summary.impressions);
@@ -280,7 +414,7 @@ export function validateAnswerAgainstBundle(
     }
   }
 
-  // 6. On pure conversion/landing-page questions, ensure we didn't drop into an audit-only answer
+  // 10. On pure conversion/landing-page questions, ensure we didn't drop into an audit-only answer
   if (parsed.category === 'conversion' && bundle.ga4.landingPages.length > 0) {
     const hasAnyLandingPage = bundle.ga4.landingPages
       .slice(0, 5)
@@ -290,7 +424,7 @@ export function validateAnswerAgainstBundle(
     }
     if (
       bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN' &&
-      !/(configur|unconfigur|cannot\s+(distinguish|verify|establish|confirm|tell)|does\s+not\s+(prove|establish|confirm)|whether)/.test(
+      !/(configur|unconfigur|cannot\s+(distinguish|verify|establish|confirm|tell)|does\s+not\s+(prove|establish|confirm)|whether|unverified)/.test(
         fullText,
       )
     ) {
@@ -303,7 +437,7 @@ export function validateAnswerAgainstBundle(
     }
   }
 
-  // 7. Reject wrong-format old prompt leakage
+  // 11. Reject wrong-format old prompt leakage
   if (/###\s*📊|###\s*🔎|limited to technical seo audit findings/.test(fullText)) {
     issues.push('Model returned legacy audit-only boilerplate.');
   }
@@ -326,22 +460,36 @@ export function buildDeterministicDiagnosis(
   // Exact metrics report (e.g., Question 1)
   if (parsed.category === 'exact_metrics') {
     const parts: string[] = [];
-    if (bundle.gsc.connected) {
+    if (bundle.gsc.status.state === 'ERROR') {
+      parts.push(
+        `Google Search Console retrieval failed (${bundle.gsc.status.note || 'read error'}) — this is a retrieval error, not proof of zero clicks or disconnection.`,
+      );
+      needsVerification.push(`Search Console retrieval error: ${bundle.gsc.status.note || 'check sync/connection'}.`);
+    } else if (bundle.gsc.connected) {
       if (bundle.gsc.summary) {
         parts.push(
           `Google Search Console is connected (${bundle.gsc.propertyId || 'selected property'}) and recorded ${bundle.gsc.summary.clicks.toLocaleString('en-US')} clicks and ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions (${gscRange}).`,
         );
         measured.push(
-          `Search Console (${gscRange}): ${bundle.gsc.summary.clicks.toLocaleString('en-US')} clicks, ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions, ${bundle.gsc.summary.ctrPct}% CTR, avg position ${bundle.gsc.summary.position}.`,
+          `Search Console site total (${gscRange}): ${bundle.gsc.summary.clicks.toLocaleString('en-US')} clicks, ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions, ${bundle.gsc.summary.ctrPct}% CTR, avg position ${bundle.gsc.summary.position}.`,
         );
       } else {
-        parts.push(`Google Search Console is connected (${bundle.gsc.status.state}), but no summary rows were recorded for ${rangeLabel}.`);
+        parts.push(
+          `Google Search Console is connected (${bundle.gsc.status.state}), with no summary rows stored for ${rangeLabel}.`,
+        );
       }
+    } else if (bundle.gsc.status.state === 'NOT_CONFIGURED') {
+      parts.push('Google Search Console is authorized, but no Search Console property is selected yet.');
     } else {
       parts.push('Google Search Console is not connected for this workspace.');
     }
 
-    if (bundle.ga4.connected) {
+    if (bundle.ga4.status.state === 'ERROR') {
+      parts.push(
+        `Google Analytics 4 retrieval failed (${bundle.ga4.status.note || 'read error'}) — this is a retrieval error, not proof of zero sessions or disconnection.`,
+      );
+      needsVerification.push(`GA4 retrieval error: ${bundle.ga4.status.note || 'check sync/connection'}.`);
+    } else if (bundle.ga4.connected) {
       const propLabel = bundle.ga4.propertyName || bundle.ga4.propertyId || 'selected property';
       if (bundle.ga4.hasData) {
         const requestedPaths = parsed.mentionedPaths;
@@ -349,25 +497,40 @@ export function buildDeterministicDiagnosis(
           const pageSummaries = requestedPaths.map((reqPath) => {
             const match = bundle.ga4.landingPages.find((lp) => normalizeUrlPath(lp.page) === reqPath);
             if (!match) {
-              needsVerification.push(`GA4 landing page ${reqPath} was not found in the stored top ${bundle.ga4.landingPages.length} landing pages for ${ga4Range}.`);
+              needsVerification.push(
+                `GA4 landing page ${reqPath} was not found in the stored top ${bundle.ga4.landingPages.length} landing pages for ${ga4Range} (no matching row does not prove zero sessions).`,
+              );
               return `${reqPath}: not present in the stored top landing pages`;
             }
             const keText = match.keyEvents === null ? 'not measured' : `${match.keyEvents} displayed key events`;
-            measured.push(`GA4 landing page ${match.page} (${ga4Range}): ${match.sessions} sessions, ${keText} (${match.engagementRatePct}% engagement rate).`);
+            measured.push(
+              `GA4 landing page ${match.page} (${ga4Range}): ${match.sessions} sessions, ${keText} (${match.engagementRatePct}% engagement rate).`,
+            );
             return `${match.page}: ${match.sessions} sessions, ${keText}`;
           });
           parts.push(`Google Analytics 4 is connected (${propLabel}, ${ga4Range}): ${pageSummaries.join('; ')}.`);
         } else if (bundle.ga4.totals) {
-          const keText = bundle.ga4.totals.keyEvents === null ? 'not measured' : `${bundle.ga4.totals.keyEvents} displayed key events`;
-          parts.push(`Google Analytics 4 is connected (${propLabel}, ${ga4Range}) with ${bundle.ga4.totals.sessions.toLocaleString('en-US')} total sessions and ${keText}.`);
-          measured.push(`GA4 totals (${ga4Range}): ${bundle.ga4.totals.sessions} sessions, ${bundle.ga4.totals.activeUsers} active users, ${keText}.`);
+          const keText =
+            bundle.ga4.totals.keyEvents === null ? 'not measured' : `${bundle.ga4.totals.keyEvents} displayed key events`;
+          parts.push(
+            `Google Analytics 4 is connected (${propLabel}, ${ga4Range}) with ${bundle.ga4.totals.sessions.toLocaleString('en-US')} total sessions and ${keText}.`,
+          );
+          measured.push(
+            `GA4 totals (${ga4Range}): ${bundle.ga4.totals.sessions} sessions, ${bundle.ga4.totals.activeUsers} active users, ${keText}.`,
+          );
         }
         if (bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN') {
-          needsVerification.push('GA4 reports 0 displayed key events; the current snapshot does not verify whether lead/purchase key events are unconfigured or configured with zero completions.');
+          needsVerification.push(
+            'GA4 reports 0 displayed key events; the current snapshot does not verify whether lead/purchase key events are unconfigured or configured with zero completions.',
+          );
         }
       } else {
-        parts.push(`Google Analytics 4 is connected (${propLabel}, ${bundle.ga4.status.state}), with no session data in the stored ${rangeLabel} snapshot.`);
+        parts.push(
+          `Google Analytics 4 is connected (${propLabel}, ${bundle.ga4.status.state}), with no session data in the stored ${rangeLabel} snapshot.`,
+        );
       }
+    } else if (bundle.ga4.status.state === 'NOT_CONFIGURED') {
+      parts.push('Google Analytics 4 is authorized, but no GA4 property is selected yet.');
     } else {
       parts.push('Google Analytics 4 is not connected for this workspace.');
     }
@@ -383,6 +546,15 @@ export function buildDeterministicDiagnosis(
 
   // Conversion / landing-page question (e.g., Question 2)
   if (parsed.category === 'conversion') {
+    if (bundle.ga4.status.state === 'ERROR') {
+      return {
+        directAnswer: `Google Analytics 4 retrieval failed (${bundle.ga4.status.note || 'read error'}) for ${bundle.domain}, so landing-page sessions and key events could not be read. This is a retrieval failure, not proof that GA4 is disconnected or has zero data.`,
+        measured: [],
+        likelyExplanations: [],
+        needsVerification: [`GA4 retrieval failure: ${bundle.ga4.status.note || 'unknown error'}.`],
+        actions: [],
+      };
+    }
     if (!bundle.ga4.connected) {
       return {
         directAnswer: `Google Analytics 4 is ${bundle.ga4.status.state === 'DISCONNECTED' ? 'not connected' : bundle.ga4.status.state.toLowerCase()} for ${bundle.domain}, so landing-page sessions and key events cannot be inspected yet.`,
@@ -422,19 +594,21 @@ export function buildDeterministicDiagnosis(
 
     if (bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN') {
       likelyExplanations.push(
-        'Likely explanation (needs verification): Either lead/purchase/WhatsApp events are not marked as GA4 key events yet, or events are configured and zero visitors completed them during this window. The GA4 Data API snapshot returns 0 in both cases.',
+        'Either lead/purchase/WhatsApp events are not marked as GA4 key events yet, or events are configured and zero visitors completed them during this window. The GA4 Data API snapshot returns 0 in both cases.',
       );
       needsVerification.push(
         'Open GA4 Admin → Events / Key events and DebugView to confirm whether form submissions, purchases, subscriptions, or WhatsApp clicks are firing and marked as key events.',
       );
     } else if (bundle.ga4.keyEventsConfigState === 'UNSUPPORTED_OR_NOT_MEASURED') {
-      needsVerification.push('The keyEvents metric was not reported as supported during the last GA4 sync; verify GA4 property key-event setup.');
+      needsVerification.push(
+        'The keyEvents metric was not reported as supported during the last GA4 sync; verify GA4 property key-event setup.',
+      );
     }
 
     actions.push({
       title: 'Verify GA4 key-event tracking in Admin and DebugView',
       target: `${bundle.domain} GA4 property (${bundle.ga4.propertyName || 'connected'})`,
-      reason: 'Before changing landing-page copy or checkout flows, confirm whether 0 displayed key events means tracking is missing or zero conversions occurred.',
+      reason: 'Confirm whether 0 displayed key events means tracking is unconfigured or zero conversions occurred.',
       metricToMonitor: 'GA4 keyEvents count for purchase, subscribe, form_submit, and WhatsApp clicks',
       priority: 'HIGH',
       effort: 'LOW',
@@ -444,7 +618,7 @@ export function buildDeterministicDiagnosis(
       actions.push({
         title: `Review conversion path and CTAs on top landing pages (${topPages.slice(0, 3).map((p) => p.page).join(', ')})`,
         target: topPages.slice(0, 3).map((p) => p.page).join(', '),
-        reason: 'These pages already receive the highest GA4 session volume and will give the fastest read once key events are verified.',
+        reason: 'These pages receive the highest GA4 session volume and give the fastest read once key events are verified.',
         metricToMonitor: 'Key events per session on top landing pages (next 28 days)',
         priority: 'MEDIUM',
         effort: 'MEDIUM',
@@ -452,14 +626,14 @@ export function buildDeterministicDiagnosis(
       });
     }
 
-    const ledBy = topPages.length > 0
-      ? ` — led by ${topPages.slice(0, 3).map((p) => `${p.page} (${p.sessions} sessions)`).join(', ')}`
-      : '';
+    const ledBy =
+      topPages.length > 0
+        ? ` — led by ${topPages.slice(0, 3).map((p) => `${p.page} (${p.sessions} sessions)`).join(', ')}`
+        : '';
     return {
-      directAnswer:
-        bundle.ga4.hasData
-          ? `Google Analytics 4 is connected (${bundle.ga4.propertyName || bundle.ga4.propertyId}, ${ga4Range}) with ${totalSessions} total sessions. ${zeroKeyPages.length} stored landing pages recorded visits with 0 displayed key events${ledBy}.${bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN' ? ' These numbers alone do not establish whether conversion events are configured in GA4 or whether zero key events occurred, so conversion rate cannot be calculated yet.' : ''}`
-          : `Google Analytics 4 is connected (${bundle.ga4.propertyName || bundle.ga4.propertyId}, ${bundle.ga4.status.state}), but no landing-page session rows are present in the stored ${rangeLabel} snapshot.`,
+      directAnswer: bundle.ga4.hasData
+        ? `Google Analytics 4 is connected (${bundle.ga4.propertyName || bundle.ga4.propertyId}, ${ga4Range}) with ${totalSessions} total sessions. ${zeroKeyPages.length} stored landing pages recorded visits with 0 displayed key events${ledBy}.${bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN' ? ' These numbers alone do not establish whether conversion events are configured in GA4 or whether zero key events occurred, so conversion rate cannot be calculated yet.' : ''}`
+        : `Google Analytics 4 is connected (${bundle.ga4.propertyName || bundle.ga4.propertyId}, ${bundle.ga4.status.state}), with no landing-page session rows in the stored ${rangeLabel} snapshot.`,
       measured,
       likelyExplanations,
       needsVerification,
@@ -472,17 +646,17 @@ export function buildDeterministicDiagnosis(
     const p = bundle.gsc.matchedPages[0];
     const hasVisibility = p.clicks > 0 || p.impressions > 0;
     measured.push(
-      `Search Console (${gscRange}): ${p.path} recorded ${p.clicks} clicks, ${p.impressions} impressions, ${p.ctrPct}% CTR, average position ${p.position}.`,
+      `Search Console page-level (${gscRange}): ${p.url} recorded ${p.clicks} clicks, ${p.impressions} impressions, ${p.ctrPct}% CTR, average position ${p.position}.`,
     );
     for (const extra of bundle.gsc.matchedPages.slice(1, 3)) {
       measured.push(
-        `Search Console (${gscRange}): ${extra.path} recorded ${extra.clicks} clicks, ${extra.impressions} impressions, ${extra.ctrPct}% CTR, average position ${extra.position}.`,
+        `Search Console page-level (${gscRange}): ${extra.url} recorded ${extra.clicks} clicks, ${extra.impressions} impressions, ${extra.ctrPct}% CTR, average position ${extra.position}.`,
       );
     }
     if (p.queries.length > 0) {
       for (const q of p.queries.slice(0, 5)) {
         measured.push(
-          `Query driving ${p.path}: "${q.query}" — ${q.clicks} clicks, ${q.impressions} impressions, avg position ${q.position}.`,
+          `Query + page (${p.path}, ${gscRange}): "${q.query}" — ${q.clicks} clicks, ${q.impressions} impressions, avg position ${q.position}.`,
         );
       }
       const querySumClicks = p.queries.reduce((s, q) => s + q.clicks, 0);
@@ -492,29 +666,33 @@ export function buildDeterministicDiagnosis(
         );
       }
     } else {
-      needsVerification.push(`No non-anonymized QUERY_PAGE rows were returned by Search Console for ${p.path} in ${gscRange}.`);
+      needsVerification.push(
+        `No non-anonymized query + page rows were returned by Search Console for ${p.path} in ${gscRange}; page-level impressions should not be treated as impressions for one exact query.`,
+      );
     }
 
     const ga4Match = bundle.ga4.landingPages.find((lp) => normalizeUrlPath(lp.page) === p.path);
     if (ga4Match) {
-      measured.push(`GA4 (${ga4Range}): ${ga4Match.page} had ${ga4Match.sessions} sessions (${ga4Match.engagementRatePct}% engagement rate).`);
+      measured.push(
+        `GA4 (${ga4Range}, separate from GSC clicks): ${ga4Match.page} had ${ga4Match.sessions} sessions (${ga4Match.engagementRatePct}% engagement rate).`,
+      );
     }
 
     likelyExplanations.push(
       p.position <= 10
-        ? `Likely explanation: ${p.path} already averages position ${p.position} (page 1), so if you do not see it when searching manually, results may vary by personalization, exact wording, or searcher location — or impressions may still be concentrated outside top 3.`
-        : `Likely explanation: ${p.path} averages position ${p.position}, which sits below page 1 and limits click-through volume.`,
+        ? `${p.path} averages position ${p.position} (page 1), so if you do not see it when searching manually, results may vary by exact query wording, personalization, or searcher location, or impressions may sit outside top 3.`
+        : `${p.path} averages position ${p.position}, which sits below page 1 and limits click-through volume.`,
     );
     if (p.ctrPct < 5 && p.impressions >= 50) {
       likelyExplanations.push(
-        `Likely explanation: With ${p.impressions} impressions and ${p.clicks} clicks (${p.ctrPct}% CTR), improving title/meta relevance for the page's core query could lift clicks from existing impressions.`,
+        `With ${p.impressions} page-level impressions and ${p.clicks} clicks (${p.ctrPct}% CTR), sharper title and meta description copy aligned with the page's core intent may lift CTR.`,
       );
     }
 
     actions.push({
       title: `Strengthen title, meta description, and local proof on ${p.path}`,
-      target: p.path,
-      reason: `${p.path} already earns ${p.impressions} impressions (${p.clicks} clicks, avg position ${p.position}); sharper snippet copy and locality-specific details can capture more clicks.`,
+      target: p.url,
+      reason: `${p.path} already earns ${p.impressions} page-level impressions (${p.clicks} clicks, avg position ${p.position}); clearer snippet copy and local proof can capture more clicks.`,
       metricToMonitor: `GSC clicks, CTR, and average position for ${p.path} (next 28 days)`,
       priority: 'HIGH',
       effort: 'LOW',
@@ -523,8 +701,8 @@ export function buildDeterministicDiagnosis(
 
     return {
       directAnswer: hasVisibility
-        ? `${p.path} IS appearing on Google — it is not invisible. In Google Search Console (${gscRange}), it recorded ${p.clicks} clicks and ${p.impressions} impressions (${p.ctrPct}% CTR, average position ${p.position}).`
-        : `${p.path} was matched in Search Console (${gscRange}) with 0 recorded clicks and 0 impressions.`,
+        ? `${p.url} IS appearing on Google — it is not invisible. In Google Search Console (${gscRange}), that page recorded ${p.clicks} clicks and ${p.impressions} page-level impressions (${p.ctrPct}% CTR, average position ${p.position}).`
+        : `${p.url} was matched in Search Console (${gscRange}) with 0 recorded clicks and 0 impressions.`,
       measured,
       likelyExplanations,
       needsVerification,
@@ -534,14 +712,24 @@ export function buildDeterministicDiagnosis(
 
   // General / broad diagnosis fallback
   const summaryBits: string[] = [];
-  if (bundle.gsc.connected && bundle.gsc.summary) {
-    summaryBits.push(`Search Console recorded ${bundle.gsc.summary.clicks} clicks and ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions (${gscRange})`);
-    measured.push(`GSC (${gscRange}): ${bundle.gsc.summary.clicks} clicks, ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions, ${bundle.gsc.summary.ctrPct}% CTR, avg position ${bundle.gsc.summary.position}.`);
+  if (bundle.gsc.status.state === 'ERROR') {
+    needsVerification.push(`Search Console retrieval failed: ${bundle.gsc.status.note || 'unknown error'}.`);
+  } else if (bundle.gsc.connected && bundle.gsc.summary) {
+    summaryBits.push(
+      `Search Console recorded ${bundle.gsc.summary.clicks} clicks and ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions (${gscRange})`,
+    );
+    measured.push(
+      `GSC site total (${gscRange}): ${bundle.gsc.summary.clicks} clicks, ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions, ${bundle.gsc.summary.ctrPct}% CTR, avg position ${bundle.gsc.summary.position}.`,
+    );
   } else {
     needsVerification.push(`Search Console status: ${bundle.gsc.status.state}.`);
   }
-  if (bundle.ga4.connected && bundle.ga4.totals) {
-    const keText = bundle.ga4.totals.keyEvents === null ? 'key events not measured' : `${bundle.ga4.totals.keyEvents} displayed key events`;
+
+  if (bundle.ga4.status.state === 'ERROR') {
+    needsVerification.push(`GA4 retrieval failed: ${bundle.ga4.status.note || 'unknown error'}.`);
+  } else if (bundle.ga4.connected && bundle.ga4.totals) {
+    const keText =
+      bundle.ga4.totals.keyEvents === null ? 'key events not measured' : `${bundle.ga4.totals.keyEvents} displayed key events`;
     summaryBits.push(`GA4 recorded ${bundle.ga4.totals.sessions} sessions (${keText}, ${ga4Range})`);
     measured.push(`GA4 (${ga4Range}): ${bundle.ga4.totals.sessions} sessions, ${bundle.ga4.totals.activeUsers} users, ${keText}.`);
     if (bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN') {
@@ -550,23 +738,53 @@ export function buildDeterministicDiagnosis(
   } else {
     needsVerification.push(`GA4 status: ${bundle.ga4.status.state}.`);
   }
+
   if (bundle.audit.healthScore !== null) {
-    measured.push(`Website Audit (latest crawl ${bundle.audit.finishedAt?.slice(0, 10) || 'date unknown'}): ${bundle.audit.healthScore}/100 health score across ${bundle.audit.pagesCrawled}/${bundle.audit.pagesDiscovered} pages.`);
+    measured.push(
+      `Website Audit (latest crawl ${bundle.audit.finishedAt?.slice(0, 10) || 'date unknown'}, crawled != indexed): ${bundle.audit.healthScore}/100 health score across ${bundle.audit.pagesCrawled}/${bundle.audit.pagesDiscovered} pages (${bundle.audit.readablePages} readable 2xx, ${bundle.audit.redirectPages} redirects, ${bundle.audit.errorOrBlockedPages} error/blocked).`,
+    );
   }
   if (bundle.aiVisibility.checked > 0) {
-    measured.push(`AI Visibility (sampled scan ${bundle.aiVisibility.scanDate?.slice(0, 10) || 'unknown'}): ${bundle.aiVisibility.cited}/${bundle.aiVisibility.checked} checks (${bundle.aiVisibility.citationRatePct}%) across ${bundle.aiVisibility.byProvider.map((p) => `${p.provider} ${p.cited}/${p.checked}`).join(', ')}.`);
-  } else {
-    needsVerification.push('No completed AI Visibility scan is available yet.');
+    measured.push(
+      `AI Visibility (dated sample scan ${bundle.aiVisibility.scanDate?.slice(0, 10) || 'unknown'}, not all AI searches): ${bundle.aiVisibility.cited}/${bundle.aiVisibility.checked} checks (${bundle.aiVisibility.citationRatePct}%) across ${bundle.aiVisibility.byProvider.map((p) => `${p.provider} ${p.cited}/${p.checked}`).join(', ')}.`,
+    );
   }
   if (bundle.competitors.competitors.length > 0) {
-    measured.push(`Tracked competitors: ${bundle.competitors.competitors.map((c) => `${c.domain} (${c.pagesCrawled}/${c.pagesDiscovered} pages crawled${c.healthScore != null ? `, score ${c.healthScore}` : ''})`).join(', ')}.`);
-  } else {
-    needsVerification.push('No competitors are tracked yet.');
+    measured.push(
+      `Tracked competitors: ${bundle.competitors.competitors.map((c) => `${c.domain} (${c.pagesCrawled}/${c.pagesDiscovered} pages crawled, ${c.readablePages} readable, ${c.blockedOrErrorPages} blocked/error${c.partial ? ', partial crawl' : ''})`).join(', ')}.`,
+    );
+  }
+  if (bundle.backlinks?.status.state !== 'NOT_MEASURED') {
+    if (bundle.backlinks.ownSnapshot) {
+      const s = bundle.backlinks.ownSnapshot;
+      measured.push(
+        `Backlinks (${s.provider}, ${s.checkedAt.slice(0, 10)}): ${s.backlinks} backlinks from ${s.referringDomains} referring domains (rank ${s.rank}); ${bundle.backlinks.verifiedBacklinksCount} directly verified links.`,
+      );
+    } else if (bundle.backlinks.status.state === 'ERROR') {
+      needsVerification.push(`Backlink Intelligence retrieval failed: ${bundle.backlinks.status.note || 'unknown error'}.`);
+    } else {
+      needsVerification.push('No provider backlink snapshot is stored yet; authority differences cannot be asserted.');
+    }
+  }
+  if (bundle.localSeo?.status.state !== 'NOT_MEASURED') {
+    if (bundle.localSeo.gbpProfiles.length > 0 || bundle.localSeo.locations.length > 0) {
+      measured.push(
+        `Local & Maps SEO: ${bundle.localSeo.gbpProfiles.length} GBP profile(s), ${bundle.localSeo.locations.length} local location(s) stored.`,
+      );
+    } else if (bundle.localSeo.status.state === 'ERROR') {
+      needsVerification.push(`Local & Maps SEO retrieval failed: ${bundle.localSeo.status.note || 'unknown error'}.`);
+    } else {
+      needsVerification.push(
+        `No connected Local & Maps listing found (${bundle.localSeo.placesApiConfigured ? 'Places API configured' : 'GOOGLE_PLACES_API_KEY not configured'}).`,
+      );
+    }
   }
 
   if (bundle.gsc.strikingQueries.length > 0) {
     const sq = bundle.gsc.strikingQueries[0];
-    likelyExplanations.push(`Likely explanation (medium confidence): High-impression queries such as "${sq.query}" (${sq.impressions} impressions, avg position ${sq.position}) are sitting just off the top spots, limiting organic clicks.`);
+    likelyExplanations.push(
+      `High-impression query "${sq.query}" (${sq.impressions} impressions, avg position ${sq.position}) sits just off the top spots, limiting organic clicks.`,
+    );
     actions.push({
       title: `Optimize landing page and title for "${sq.query}"`,
       target: bundle.domain,
@@ -590,12 +808,13 @@ export function buildDeterministicDiagnosis(
   }
 
   return {
-    directAnswer: summaryBits.length > 0
-      ? `For ${bundle.domain} (${rangeLabel}): ${summaryBits.join('; ')}.`
-      : `Limited live metrics are currently stored for ${bundle.domain}; check connector statuses below.`,
+    directAnswer:
+      summaryBits.length > 0
+        ? `For ${bundle.domain} (${rangeLabel}): ${summaryBits.join('; ')}.`
+        : `Limited live metrics are currently stored for ${bundle.domain}; check connector statuses below.`,
     measured,
     likelyExplanations,
-    needsVerification: [...needsVerification, ...bundle.unknowns].slice(0, 6),
+    needsVerification: [...new Set([...needsVerification, ...bundle.unknowns])].slice(0, 8),
     actions: actions.slice(0, 5),
   };
 }

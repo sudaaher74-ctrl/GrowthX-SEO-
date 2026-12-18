@@ -6,6 +6,10 @@ export type QuestionCategory =
   | 'conversion'
   | 'competitor'
   | 'ai_visibility'
+  | 'website_audit'
+  | 'backlinks'
+  | 'local_seo'
+  | 'action_plan'
   | 'business_opportunity'
   | 'change_investigation'
   | 'general';
@@ -16,6 +20,8 @@ export type DiagnosisSource =
   | 'GA4'
   | 'COMPETITOR'
   | 'AI_VISIBILITY'
+  | 'BACKLINKS'
+  | 'LOCAL_SEO'
   | 'BUSINESS_PROFILE'
   | 'ACTION_PLAN'
   | 'MAPS';
@@ -105,6 +111,25 @@ export interface DiagnosisResult {
   model?: { provider: string; name: string } | null;
 }
 
+export interface CrawledPageSummary {
+  url: string;
+  path: string;
+  statusCode: number;
+  pageType: string;
+  title: string | null;
+  metaDescription: string | null;
+  h1: string[];
+  h2: string[];
+  wordCount: number;
+  canonicalUrl: string | null;
+  robotsMeta: string | null;
+  indexability: string;
+  jsRequired: boolean;
+  blockedSuspected: boolean;
+  schemaTypes: string[];
+  openIssueTypes: string[];
+}
+
 export interface InvestigationGscFacts {
   status: SourceStatus;
   connected: boolean;
@@ -121,6 +146,7 @@ export interface InvestigationGscFacts {
   } | null;
   topPages: Array<{ url: string; path: string; clicks: number; impressions: number; ctrPct: number; position: number }>;
   topQueries: Array<{ query: string; clicks: number; impressions: number; ctrPct: number; position: number }>;
+  matchedQueries: Array<{ query: string; clicks: number; impressions: number; ctrPct: number; position: number }>;
   matchedPages: Array<{
     url: string;
     path: string;
@@ -132,6 +158,24 @@ export interface InvestigationGscFacts {
   }>;
   decliningQueries: Array<{ query: string; clicksBefore: number; clicksAfter: number; positionBefore: number; positionAfter: number }>;
   strikingQueries: Array<{ query: string; clicks: number; impressions: number; position: number }>;
+  indexInspections: Array<{
+    url: string;
+    path: string;
+    verdict: string | null;
+    coverageState: string | null;
+    indexingState: string | null;
+    inspectedAt: string;
+    error: string | null;
+  }>;
+  serpSnapshots: Array<{
+    keyword: string;
+    checkedAt: string;
+    country: string;
+    device: string;
+    ownPosition: number | null;
+    ownUrl: string | null;
+    competitorPositions: Record<string, { position: number; url: string }>;
+  }>;
 }
 
 export interface InvestigationGa4Facts {
@@ -161,8 +205,16 @@ export interface InvestigationAuditFacts {
   healthScore: number | null;
   pagesCrawled: number;
   pagesDiscovered: number;
+  readablePages: number;
+  redirectPages: number;
+  errorOrBlockedPages: number;
+  pageTypeCounts: Record<string, number>;
   finishedAt: string | null;
   topIssueGroups: Array<{ issueType: string; severity: string; count: number; sampleUrls: string[] }>;
+  /** Full available crawled page inventory (path, type, status, title) so Reigel never falsely calls an existing page missing. */
+  inventory: Array<{ path: string; url: string; pageType: string; statusCode: number; title: string | null }>;
+  /** Closest real own-site pages matching paths or keywords, with full technical & content properties. */
+  matchedOwnPages: CrawledPageSummary[];
 }
 
 export interface InvestigationCompetitorFacts {
@@ -174,9 +226,22 @@ export interface InvestigationCompetitorFacts {
     healthScore: number | null;
     pagesCrawled: number;
     pagesDiscovered: number;
+    readablePages: number;
+    blockedOrErrorPages: number;
+    pageTypeCounts: Record<string, number>;
     partial: boolean;
     finishedAt: string | null;
-    samplePages: Array<{ url: string; title: string | null }>;
+    matchedPages: CrawledPageSummary[];
+    samplePages: Array<{ url: string; title: string | null; pageType?: string }>;
+  }>;
+  findings: Array<{
+    category: string;
+    summary: string;
+    detail: string;
+    competitorDomain: string | null;
+    sourceUrl: string | null;
+    sourcePlatform: string;
+    observedAt: string;
   }>;
 }
 
@@ -188,9 +253,95 @@ export interface InvestigationAiVisibilityFacts {
   checked: number;
   cited: number;
   citationRatePct: number | null;
-  byProvider: Array<{ provider: string; checked: number; cited: number }>;
+  byProvider: Array<{ provider: string; model: string | null; checked: number; cited: number; recommended: number }>;
   topCitedCompetitors: Array<{ domain: string; count: number }>;
-  sampleResponses: Array<{ provider: string; prompt: string; brandMentioned: boolean; citedDomains: string[] }>;
+  brandMentions: Array<{ brandName: string; isCustomer: boolean; count: number; recommended: number }>;
+  locationsTested: string[];
+  sampleResponses: Array<{
+    provider: string;
+    model: string;
+    prompt: string;
+    location: string | null;
+    brandMentioned: boolean;
+    recommended: boolean;
+    citedDomains: string[];
+    citedUrls: string[];
+    mentionedBrands: string[];
+  }>;
+}
+
+export interface BacklinkSnapshotSummary {
+  domain: string;
+  targetKind: string;
+  provider: string;
+  checkedAt: string;
+  rank: number;
+  backlinks: number;
+  referringDomains: number;
+  dofollow: number;
+  nofollow: number;
+  spamScore: number | null;
+  error: string | null;
+}
+
+export interface InvestigationBacklinksFacts {
+  status: SourceStatus;
+  ownSnapshot: BacklinkSnapshotSummary | null;
+  competitorSnapshots: BacklinkSnapshotSummary[];
+  verifiedBacklinksCount: number;
+  unverifiedBacklinksCount: number;
+  sampleVerifiedLinks: Array<{
+    sourceUrl: string;
+    targetUrl: string;
+    anchorText: string | null;
+    followState: string;
+  }>;
+}
+
+export interface InvestigationLocalSeoFacts {
+  status: SourceStatus;
+  placesApiConfigured: boolean;
+  gbpConnected: boolean;
+  gbpProfiles: Array<{
+    title: string | null;
+    primaryCategoryName: string | null;
+    addressSummary: string | null;
+    openStatus: string | null;
+    websiteUri: string | null;
+  }>;
+  locations: Array<{
+    businessName: string;
+    address: string;
+    placeId: string | null;
+    rating: number;
+    reviewCount: number;
+    citationsCount: number;
+    updatedAt: string;
+  }>;
+  placesSnapshots: Array<{
+    placeId: string;
+    fetchedAt: string | null;
+    lastError: string | null;
+    name: string | null;
+    rating: number | null;
+    reviewCount: number | null;
+  }>;
+}
+
+export interface InvestigationActionPlanFacts {
+  status: SourceStatus;
+  openCount: number;
+  executedCount: number;
+  plans: Array<{
+    title: string;
+    category: string;
+    source: string;
+    priority: string;
+    status: string;
+    affectedUrl: string | null;
+    stagedAt: string;
+    evidence: string | null;
+  }>;
 }
 
 export interface InvestigationBundle {
@@ -212,6 +363,9 @@ export interface InvestigationBundle {
   audit: InvestigationAuditFacts;
   competitors: InvestigationCompetitorFacts;
   aiVisibility: InvestigationAiVisibilityFacts;
+  backlinks: InvestigationBacklinksFacts;
+  localSeo: InvestigationLocalSeoFacts;
+  actionPlan: InvestigationActionPlanFacts;
   sourceStatuses: SourceStatus[];
   investigationSteps: string[];
   evidence: EvidenceRecord[];

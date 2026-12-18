@@ -133,8 +133,132 @@ describe('DiagnosisService', () => {
         ]),
       },
       page: {
+        findMany: jest.fn().mockImplementation(async ({ where }: any) => {
+          if (where?.crawlJobId === 'crawl-comp-1') {
+            return [
+              {
+                id: 'cp-1',
+                url: 'https://countrydelight.in/milk-delivery-mumbai',
+                statusCode: 200,
+                pageType: 'LOCATION',
+                title: 'Fresh Milk Delivery Mumbai',
+                h1: ['Fresh Milk Delivery'],
+                h2: ['Why Country Delight'],
+                wordCount: 640,
+                indexability: 'INDEXABLE',
+                jsRequired: false,
+                blockedSuspected: false,
+              },
+              {
+                id: 'cp-2',
+                url: 'https://countrydelight.in/buffalo-milk',
+                statusCode: 200,
+                pageType: 'PRODUCT',
+                title: 'Pure Buffalo Milk Online',
+                h1: ['Buffalo Milk'],
+                h2: [],
+                wordCount: 420,
+                indexability: 'INDEXABLE',
+                jsRequired: false,
+                blockedSuspected: false,
+              },
+              {
+                id: 'cp-3',
+                url: 'https://countrydelight.in/blocked',
+                statusCode: 403,
+                pageType: 'OTHER',
+                title: null,
+                h1: [],
+                h2: [],
+                wordCount: 0,
+                indexability: 'UNKNOWN',
+                jsRequired: false,
+                blockedSuspected: true,
+              },
+            ];
+          }
+          return [
+            {
+              id: 'op-1',
+              url: 'https://milquufresh.in/product/pure-buffalo-milk',
+              statusCode: 200,
+              pageType: 'PRODUCT',
+              title: 'Pure Buffalo Milk — MilQuuFresh',
+              h1: ['Pure Buffalo Milk'],
+              h2: ['Nutrition'],
+              wordCount: 310,
+              indexability: 'INDEXABLE',
+              jsRequired: true,
+              blockedSuspected: false,
+            },
+            {
+              id: 'op-2',
+              url: 'https://milquufresh.in/milk-delivery-panvel',
+              statusCode: 200,
+              pageType: 'LOCATION',
+              title: 'Fresh Milk Delivery in Panvel',
+              h1: ['Milk Delivery Panvel'],
+              h2: [],
+              wordCount: 280,
+              indexability: 'INDEXABLE',
+              jsRequired: false,
+              blockedSuspected: false,
+            },
+          ];
+        }),
+      },
+      schema: {
         findMany: jest.fn().mockResolvedValue([
-          { url: 'https://countrydelight.in/milk-delivery-mumbai', title: 'Fresh Milk Delivery Mumbai' },
+          { pageId: 'op-1', schemaType: 'PRODUCT', isValid: false },
+          { pageId: 'cp-2', schemaType: 'PRODUCT', isValid: true },
+        ]),
+      },
+      urlIndexInspection: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            url: 'https://milquufresh.in/milk-delivery-panvel',
+            verdict: 'PASS',
+            coverageState: 'Submitted and indexed',
+            indexingState: 'INDEXING_ALLOWED',
+            inspectedAt: new Date('2026-12-16T10:00:00.000Z'),
+            error: null,
+          },
+        ]),
+      },
+      serpSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      competitorFinding: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            category: 'CONTENT_GAP',
+            summary: 'Rival has detailed buffalo milk comparison FAQ',
+            detail: 'Country Delight publishes FAQ schema on buffalo milk page.',
+            sourceUrl: 'https://countrydelight.in/buffalo-milk',
+            sourcePlatform: 'WEBSITE',
+            observedAt: new Date('2026-12-18T04:22:16.000Z'),
+            competitor: { domain: 'countrydelight.in' },
+          },
+        ]),
+      },
+      backlinkDomainSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      backlink: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
+      gbpLocationProfile: { findMany: jest.fn().mockResolvedValue([]) },
+      localLocation: { findMany: jest.fn().mockResolvedValue([]) },
+      placesListingSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      savedPlan: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            title: 'Fix Product schema on buffalo milk page',
+            category: 'technical',
+            source: 'TECHNICAL_AUDIT',
+            priority: 'HIGH',
+            status: 'STAGED',
+            affectedUrl: '/product/pure-buffalo-milk',
+            stagedAt: new Date('2026-12-15T17:00:00.000Z'),
+            evidence: 'Incomplete Offer schema',
+          },
         ]),
       },
       aiVisibilityScan: {
@@ -503,5 +627,131 @@ describe('DiagnosisService', () => {
     const promptSent = aiRouter.generate.mock.calls[0][0].prompt as string;
     expect(promptSent).toContain('Recent conversation turns');
     expect(promptSent).toContain('67 sessions on /');
+  });
+
+  it('Q9: sends full own-site inventory and closest real rival pages on competitor comparisons', async () => {
+    aiRouter.generate.mockResolvedValue({
+      provider: 'GEMINI',
+      model: 'gemini-2.5-flash',
+      text: JSON.stringify({
+        directAnswer:
+          'Comparing https://milquufresh.in/product/pure-buffalo-milk with https://countrydelight.in/buffalo-milk (partial rival crawl: 2 readable, 1 blocked).',
+        measured: ['Own: 310 words, PRODUCT(invalid) schema', 'Rival: 420 words, PRODUCT schema'],
+        likelyExplanations: ['Rival crawl does not prove it ranks for a specific Google query.'],
+        needsVerification: ['No SERP snapshot stored for buffalo milk.'],
+        actions: [],
+      }),
+    });
+
+    await service.investigate('proj-1', 'Compare our buffalo milk page vs Country Delight');
+    const call = aiRouter.generate.mock.calls[0][0];
+    expect(call.systemInstruction).toContain('KNOW THE REIGEL PLATFORM');
+    expect(call.systemInstruction).toContain('FOR EVERY QUESTION');
+    expect(call.systemInstruction).toContain('NEVER');
+    expect(call.prompt).toContain('/product/pure-buffalo-milk');
+    expect(call.prompt).toContain('https://countrydelight.in/buffalo-milk');
+    expect(call.prompt).toContain('PRODUCT(invalid)');
+    expect(call.prompt).toContain('blockedOrErrorPages');
+    expect(call.prompt).toContain('inventoryTotalCount');
+  });
+
+  it('Q10: flags claiming an existing 2xx product page is missing, claiming DA without backlinks, and equating crawled with indexed', () => {
+    const bundle = {
+      gsc: { connected: true, hasData: true, matchedPages: [], status: { source: 'GSC', state: 'CONNECTED_WITH_DATA' } },
+      ga4: {
+        connected: true,
+        hasData: true,
+        keyEventsConfigState: 'REPORTED_NONZERO',
+        landingPages: [],
+        matchedLandingPages: [],
+        status: { source: 'GA4', state: 'CONNECTED_WITH_DATA' },
+      },
+      audit: {
+        matchedOwnPages: [
+          {
+            url: 'https://milquufresh.in/product/pure-buffalo-milk',
+            path: '/product/pure-buffalo-milk',
+            statusCode: 200,
+            title: 'Pure Buffalo Milk',
+          },
+        ],
+      },
+      backlinks: { ownSnapshot: null, competitorSnapshots: [], verifiedBacklinksCount: 0 },
+      sourceStatuses: [{ source: 'GSC', state: 'ERROR', note: 'timeout' }],
+    } as unknown as InvestigationBundle;
+
+    const missingPageIssues = validateAnswerAgainstBundle(
+      {
+        directAnswer: 'You do not have a buffalo milk product page yet.',
+        measured: [],
+        likelyExplanations: [],
+        needsVerification: [],
+        actions: [],
+      },
+      bundle,
+      parseQuestion('Do we have a buffalo milk page?'),
+    );
+    expect(missingPageIssues.some((i) => i.includes('pure-buffalo-milk'))).toBe(true);
+
+    const daIssues = validateAnswerAgainstBundle(
+      {
+        directAnswer: 'Country Delight ranks higher because it has stronger domain authority.',
+        measured: [],
+        likelyExplanations: [],
+        needsVerification: [],
+        actions: [],
+      },
+      bundle,
+      parseQuestion('Why is Country Delight ahead?'),
+    );
+    expect(daIssues.some((i) => i.includes('domain authority'))).toBe(true);
+
+    const indexedIssues = validateAnswerAgainstBundle(
+      {
+        directAnswer: 'All 39 crawled pages are indexed on Google.',
+        measured: [],
+        likelyExplanations: [],
+        needsVerification: [],
+        actions: [],
+      },
+      bundle,
+      parseQuestion('Are our pages indexed?'),
+    );
+    expect(indexedIssues.some((i) => i.includes('crawled pages with indexed'))).toBe(true);
+
+    const errorAsEmptyIssues = validateAnswerAgainstBundle(
+      {
+        directAnswer: 'Google Search Console has no data for this period.',
+        measured: [],
+        likelyExplanations: [],
+        needsVerification: [],
+        actions: [],
+      },
+      bundle,
+      parseQuestion('How are clicks?'),
+    );
+    expect(errorAsEmptyIssues.some((i) => i.includes('retrieval ERROR'))).toBe(true);
+  });
+
+  it('Q11: retrieves Backlinks, Local & Maps SEO, and Action Plan (as proposals) when asked', async () => {
+    const prevKey = process.env.GOOGLE_PLACES_API_KEY;
+    delete process.env.GOOGLE_PLACES_API_KEY;
+    try {
+      const localRes = await service.investigate('proj-1', 'How is our Google Maps listing performing?');
+      expect(localRes.category).toBe('local_seo');
+      expect(localRes.sourceStatuses.find((s) => s.source === 'LOCAL_SEO')?.state).toBe('NOT_CONFIGURED');
+      expect(localRes.unknowns.some((u) => u.includes('GOOGLE_PLACES_API_KEY'))).toBe(true);
+
+      const blRes = await service.investigate('proj-1', 'How many backlinks do we have?');
+      expect(blRes.category).toBe('backlinks');
+      expect(blRes.sourceStatuses.find((s) => s.source === 'BACKLINKS')?.state).toBe('CONNECTED_ZERO_RESULTS');
+
+      const apRes = await service.investigate('proj-1', 'What is in our action plan?');
+      expect(apRes.category).toBe('action_plan');
+      expect(apRes.sourceStatuses.find((s) => s.source === 'ACTION_PLAN')?.state).toBe('CONNECTED_WITH_DATA');
+      expect(apRes.sourceStatuses.find((s) => s.source === 'ACTION_PLAN')?.note).toMatch(/proposals only/i);
+    } finally {
+      if (prevKey !== undefined) process.env.GOOGLE_PLACES_API_KEY = prevKey;
+    }
   });
 });
