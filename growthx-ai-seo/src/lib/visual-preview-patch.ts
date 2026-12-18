@@ -23,11 +23,18 @@ const PREVIEW_OVERLAY_CSS = `
     background: hsl(38 92% 50% / 0.08) !important;
     border-radius: 6px !important;
   }
+  .reigel-hl-before {
+    border-left: 3px solid hsl(38 92% 50%) !important;
+    padding: 8px 12px !important;
+    margin: 10px 0 !important;
+    background: hsl(38 92% 50% / 0.08) !important;
+    border-radius: 6px !important;
+  }
   .reigel-hl-after {
-    outline: 3px solid hsl(142 76% 36%) !important;
-    outline-offset: 4px !important;
-    position: relative !important;
-    background: hsl(142 76% 36% / 0.10) !important;
+    border-left: 3px solid hsl(142 76% 36%) !important;
+    padding: 8px 12px !important;
+    margin: 10px 0 !important;
+    background: hsl(142 76% 36% / 0.08) !important;
     border-radius: 6px !important;
   }
   .reigel-badge {
@@ -35,13 +42,13 @@ const PREVIEW_OVERLAY_CSS = `
     align-items: center;
     gap: 5px;
     font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.03em;
-    padding: 3px 9px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 2px 8px;
     border-radius: 999px;
     margin-bottom: 6px;
-    box-shadow: 0 2px 8px hsl(0 0% 0% / 0.12);
   }
   .reigel-badge-before { background: hsl(48 96% 89%); color: hsl(23 83% 31%); border: 1px solid hsl(38 92% 50%); }
   .reigel-badge-after { background: hsl(141 84% 93%); color: hsl(143 64% 24%); border: 1px solid hsl(142 76% 36%); }
