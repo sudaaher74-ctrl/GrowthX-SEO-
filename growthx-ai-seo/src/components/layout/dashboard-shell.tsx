@@ -8,7 +8,7 @@ import { AdminTopNav } from "@/components/layout/admin-topnav";
 import { auth, renewSession, subscribeToAuthChange } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { AivaProvider } from "@/components/voice/aiva-provider";
-import { AivaPanel } from "@/components/voice/aiva-panel";
+import { ReigelChatbot } from "@/components/chatbot/reigel-chatbot";
 import { TokenBanner } from "@/components/tokens/token-banner";
 import { ProductTour } from "@/components/tour/product-tour";
 
@@ -166,7 +166,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </div>
-      {!isAdmin && <AivaPanel />}
+      {!isAdmin && <ReigelChatbot />}
       {!isAdmin && <ProductTour />}
       {!isAdmin && mounted && !isClaimed && <SubscriptionGateModal orgId={orgId} />}
     </AivaProvider>
