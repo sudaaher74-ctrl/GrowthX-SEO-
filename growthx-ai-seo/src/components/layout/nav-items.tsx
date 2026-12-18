@@ -7,7 +7,6 @@ import {
   LayoutGrid,
   Wrench,
   Bot,
-  Target,
   Link2,
   MapPin,
   CalendarDays,
@@ -144,12 +143,6 @@ export function useMainNav(): { mainNav: NavItem[] } {
       icon: Bot,
       group: "intelligence",
       step: { n: 4, done: visibilityDone, hint: visibilityDone ? "AI assistants checked" : "Run AI visibility monitoring" },
-    },
-    {
-      label: "Business Analysis",
-      href: "/business-analysis",
-      icon: Target,
-      group: "intelligence",
     },
     {
       label: canUseFixEngine ? "Fix Engine" : "Action Plan",
