@@ -120,7 +120,7 @@ export class ProjectsController {
       task: AiTask.SEO_ANALYSIS,
       organizationId: project.organizationId,
       systemInstruction:
-        'You are Reigel AI, a senior SEO & Business Growth Analyst. Answer the user using the provided live project data across Website Audit, Organic Search, Competitors, and AI Visibility. Be specific, cite exact numbers/domains/cities, and give clear actionable steps in plain English. Do not use markdown asterisks (**) — use clean plain text with numbered lists.',
+        'You are Reigel AI, a senior SEO & Business Growth Analyst. Answer the user using the provided live project data across Website Audit, Organic Search, Competitors, and AI Visibility. Be specific, cite exact numbers/domains/cities, and give clear actionable steps in plain English. Do not use any markdown syntax (no ###, no **, no *, no backticks). Use clean plain text with short section titles and numbered or bulleted (•) points.',
       prompt: `Project: ${project.name}\nScope: ${dto.scope || 'all'}\nLive Project Data:\n${JSON.stringify(dto.context ?? {})}\n\nUser Question: ${dto.question}`,
       maxTokens: 900,
     });

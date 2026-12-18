@@ -26,6 +26,15 @@ const TABS: { id: TabScope; label: string }[] = [
   { id: "ai", label: "AI Visibility" },
 ];
 
+function formatChatText(raw: string): string {
+  return raw
+    .replace(/\*\*/g, "")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/`([^`]+)`/g, "$1")
+    .trim();
+}
+
 export function ReigelChatbot() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -181,12 +190,12 @@ export function ReigelChatbot() {
       const res = await api.chatWithProject(projectId, { question: query, scope, context });
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now() + 1}`, role: "assistant", text: res.answer.replace(/\*\*/g, "") },
+        { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(res.answer) },
       ]);
     } catch {
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now() + 1}`, role: "assistant", text: buildAnswer(query).replace(/\*\*/g, "") },
+        { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(buildAnswer(query)) },
       ]);
     } finally {
       setLoading(false);
@@ -314,40 +323,23 @@ export function ReigelChatbot() {
             </div>
           </div>
 
-          {/* Dia-style Bottom Input Box + Tab Context Pills */}
+          {/* Dia-style Bottom Input Box */}
           <div className="border-t border-brand-200/70 bg-surface-1 px-4 py-4">
-            <div className="mx-auto w-full max-w-3xl space-y-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {TABS.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setScope(t.id)}
-                    className={cn(
-                      "rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer",
-                      scope === t.id
-                        ? "bg-brand-950 text-white"
-                        : "bg-surface-2 text-brand-600 hover:bg-brand-100",
-                    )}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
+            <div className="mx-auto w-full max-w-3xl">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   handleSend();
                 }}
-                className="flex items-center gap-2 rounded-2xl border border-brand-200 bg-surface-2/60 px-4 py-2.5 shadow-sm focus-within:border-brand-400"
+                className="flex items-center gap-2 rounded-2xl border border-brand-200 bg-surface-2/60 px-4 py-2.5 shadow-sm"
               >
                 <input
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder={`Ask about ${brandName}...`}
-                  className="flex-1 bg-transparent text-sm text-brand-950 placeholder:text-brand-400 outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                  style={{ outline: "none", boxShadow: "none" }}
+                  className="flex-1 border-0 bg-transparent text-sm text-brand-950 placeholder:text-brand-400 outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
                 />
                 <button
                   type="submit"
