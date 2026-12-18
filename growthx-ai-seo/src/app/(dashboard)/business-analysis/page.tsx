@@ -97,7 +97,7 @@ export default function BusinessAnalysisPage() {
   // Zero-impression crawled pages (crawled 200 OK pages that have 0 or <5 impressions in GSC)
   const zeroImpressionPages = useMemo(() => {
     return crawledPages
-      .filter((p) => (p.statusCode ?? 200) < 300)
+      .filter((p) => typeof p.statusCode === "number" && p.statusCode < 300)
       .map((p) => {
         const path = (p.url.replace(/^https?:\/\/[^/]+/, "") || "/").toLowerCase().replace(/\/$/, "") || "/";
         const gsc = gscByPath.get(path);

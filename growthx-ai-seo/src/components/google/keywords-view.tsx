@@ -94,7 +94,13 @@ export function KeywordsView() {
     const rows = gscPagesQuery.data ?? [];
     return [...rows]
       .filter((r) => (r.clicks ?? 0) > 0)
-      .sort((a, b) => (b.clicks ?? 0) - (a.clicks ?? 0) || (a.position ?? 999) - (b.position ?? 999))
+      .sort((a, b) => {
+        const clicksDiff = (typeof b.clicks === "number" ? b.clicks : -1) - (typeof a.clicks === "number" ? a.clicks : -1);
+        if (clicksDiff !== 0) return clicksDiff;
+        const posA = typeof a.position === "number" ? a.position : Number.POSITIVE_INFINITY;
+        const posB = typeof b.position === "number" ? b.position : Number.POSITIVE_INFINITY;
+        return posA - posB;
+      })
       .slice(0, 5);
   }, [gscPagesQuery.data]);
   const trendingDownPages = useMemo(() => {
