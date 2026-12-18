@@ -163,55 +163,53 @@ export function ReigelChatbot() {
         <span>Ask Reigel</span>
       </button>
 
-      {/* Dia-style Minimalist Chatbot Modal */}
+      {/* Dia-style Full-Screen Chatbot UI */}
       {open && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 animate-in fade-in duration-150"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false);
-          }}
+          className="fixed inset-0 z-50 flex flex-col bg-surface-1 animate-in fade-in duration-150"
         >
-          <div className="relative flex w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-brand-200 bg-surface-1 shadow-2xl max-h-[82vh]">
-            {/* Top Bar */}
-            <div className="flex items-center justify-between border-b border-brand-200/70 px-6 py-4">
-              <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-950 text-white">
-                  <Sparkles size={13} />
-                </span>
-                <span className="text-xs font-bold text-brand-950">Reigel AI</span>
-                <span className="rounded-full bg-surface-2 border border-brand-200 px-2 py-0.5 font-mono text-[10px] text-brand-600">
-                  {domain}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close chatbot"
-                className="rounded-lg p-1.5 text-brand-400 hover:bg-surface-2 hover:text-brand-900 cursor-pointer"
-              >
-                <X size={16} />
-              </button>
+          {/* Top Bar */}
+          <div className="flex items-center justify-between border-b border-brand-200/70 px-6 py-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-950 text-white">
+                <Sparkles size={14} />
+              </span>
+              <span className="text-sm font-bold text-brand-950">Reigel AI</span>
+              <span className="rounded-full bg-surface-2 border border-brand-200 px-2.5 py-0.5 font-mono text-[11px] text-brand-600">
+                {domain}
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close chatbot"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-2 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 hover:text-brand-950 cursor-pointer"
+            >
+              <X size={14} />
+              <span>Close</span>
+            </button>
+          </div>
 
-            {/* Conversation Area */}
-            <div className="flex-1 overflow-y-auto px-6 py-6 space-y-4">
+          {/* Centered Full-Screen Conversation Area */}
+          <div className="flex-1 overflow-y-auto px-4 py-8">
+            <div className="mx-auto w-full max-w-3xl space-y-4">
               {messages.length === 0 ? (
-                <div className="py-6 text-center space-y-5">
-                  <h2 className="text-2xl font-extrabold tracking-tight text-brand-950 sm:text-3xl">
+                <div className="py-16 text-center space-y-6">
+                  <h2 className="text-3xl font-extrabold tracking-tight text-brand-950 sm:text-5xl">
                     Hi {brandName}, how can I help you?
                   </h2>
-                  <p className="text-xs text-brand-500 max-w-md mx-auto">
+                  <p className="text-sm text-brand-500 max-w-lg mx-auto">
                     Ask anything about your Website Audit, Organic Search, Traffic, Competitors, or AI Visibility.
                   </p>
-                  <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  <div className="flex flex-wrap justify-center gap-2.5 pt-2">
                     {starters.map((s) => (
                       <button
                         key={s}
                         type="button"
                         onClick={() => handleSend(s)}
-                        className="rounded-xl border border-brand-200 bg-surface-2/70 px-3 py-1.5 text-xs font-medium text-brand-800 hover:bg-brand-100 transition cursor-pointer"
+                        className="rounded-xl border border-brand-200 bg-surface-2/70 px-3.5 py-2 text-xs font-medium text-brand-800 hover:bg-brand-100 transition cursor-pointer"
                       >
                         {s}
                       </button>
@@ -223,7 +221,7 @@ export function ReigelChatbot() {
                   <div
                     key={m.id}
                     className={cn(
-                      "rounded-2xl px-4 py-3 text-xs leading-relaxed whitespace-pre-line",
+                      "rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line",
                       m.role === "user"
                         ? "ml-auto max-w-[80%] bg-brand-950 text-white font-medium"
                         : "mr-auto max-w-[90%] border border-brand-200 bg-surface-2/70 text-brand-900",
@@ -235,9 +233,11 @@ export function ReigelChatbot() {
               )}
               <div ref={endRef} />
             </div>
+          </div>
 
-            {/* Dia-style Input Box + Tab Context Pills */}
-            <div className="border-t border-brand-200/70 bg-surface-1 p-4 space-y-2.5">
+          {/* Dia-style Bottom Input Box + Tab Context Pills */}
+          <div className="border-t border-brand-200/70 bg-surface-1 px-4 py-4">
+            <div className="mx-auto w-full max-w-3xl space-y-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 {TABS.map((t) => (
                   <button
@@ -245,7 +245,7 @@ export function ReigelChatbot() {
                     type="button"
                     onClick={() => setScope(t.id)}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer",
+                      "rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer",
                       scope === t.id
                         ? "bg-brand-950 text-white"
                         : "bg-surface-2 text-brand-600 hover:bg-brand-100",
@@ -261,7 +261,7 @@ export function ReigelChatbot() {
                   e.preventDefault();
                   handleSend();
                 }}
-                className="flex items-center gap-2 rounded-2xl border border-brand-200 bg-surface-2/60 px-3.5 py-2 focus-within:border-brand-400"
+                className="flex items-center gap-2 rounded-2xl border border-brand-200 bg-surface-2/60 px-4 py-2.5 shadow-sm focus-within:border-brand-400"
               >
                 <input
                   type="text"
