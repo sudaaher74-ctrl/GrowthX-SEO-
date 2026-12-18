@@ -152,13 +152,40 @@ export class AuthService {
           data: { revokedAt: new Date() },
         });
       } else {
-        // Sessions created before family tracking cannot be safely associated.
-        await this.revokeAllSessions(session.userId);
+        // Follow the deterministic replacement IDs used before family tracking.
+        // A stale browser must not invalidate unrelated sign-ins.
+        await this.revokeLegacyDescendants(user, replacementId);
       }
     } else {
       this.logger.warn('AUTH_REFRESH_REJECTED reason=session_unavailable');
     }
     throw new UnauthorizedException('That session has ended. Please sign in again.');
+  }
+
+  private async revokeLegacyDescendants(user: { id: string; email: string }, firstId: string) {
+    let id = firstId;
+    for (let depth = 0; depth < 512; depth++) {
+      const session = await this.prisma.refreshSession.findUnique({ where: { id } });
+      if (!session || session.userId !== user.id) return;
+      if (session.familyId) {
+        await this.prisma.refreshSession.updateMany({
+          where: { userId: user.id, familyId: session.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        return;
+      }
+      if (!session.revokedAt) {
+        const changed = await this.prisma.refreshSession.updateMany({
+          where: { id, userId: user.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        if (changed.count === 1) return;
+      }
+      const token = this.tokensForSession(user, session).refresh_token;
+      id = sha256(`${session.id}:${token}`);
+    }
+    // Bound database work for unusually long legacy chains.
+    await this.revokeAllSessions(user.id);
   }
 
   async refreshCookieCandidates(tokens: string[]) {

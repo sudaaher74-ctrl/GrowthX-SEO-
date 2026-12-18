@@ -262,6 +262,22 @@ describe('AuthService', () => {
       expect(prisma.refreshSession.rows[2].revokedAt).toBeInstanceOf(Date);
     });
 
+    it('isolates replay of a legacy token from unrelated sign-ins', async () => {
+      await service.login({ id: 'u1', email: 'a@b.com' });
+      await service.login({ id: 'u1', email: 'a@b.com' });
+      const [first, unrelated] = prisma.refreshSession.rows;
+      first.familyId = null;
+      first.revokedAt = new Date(Date.now() - 180_000);
+      const { createHash } = await import('crypto');
+      const childId = createHash('sha256').update(`${first.id}:legacy`).digest('hex');
+      await prisma.refreshSession.create({ data: { id: childId, userId: 'u1', familyId: null, expiresAt: new Date(Date.now() + 60000) } });
+      jwt.verify.mockReturnValue({ sub: 'u1', type: 'refresh', jti: first.id });
+      users.findById.mockResolvedValue({ id: 'u1', email: 'a@b.com' });
+      await expect(service.refresh('legacy')).rejects.toThrow(UnauthorizedException);
+      expect(unrelated.revokedAt).toBeNull();
+      expect(prisma.refreshSession.rows[2].revokedAt).toBeInstanceOf(Date);
+    });
+
     it('tracks an existing session when it first rotates after migration', async () => {
       await service.login({ id: 'u1', email: 'a@b.com' });
       const first = prisma.refreshSession.rows[0];
