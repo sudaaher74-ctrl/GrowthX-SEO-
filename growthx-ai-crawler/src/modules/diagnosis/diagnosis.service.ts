@@ -1,0 +1,225 @@
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { PrismaService } from '../../database/prisma.service';
+import { MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
+import { AiTask } from '../ai-search/multi-ai-router/multi-ai-router.types';
+import {
+  DiagnosisResult,
+  EvidenceRecord,
+  ParsedQuestion,
+  QuestionCategory,
+} from './diagnosis.types';
+
+@Injectable()
+export class DiagnosisService {
+  private readonly history = new Map<string, DiagnosisResult[]>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly aiRouter: MultiAiRouterService,
+  ) {}
+
+  parseQuestion(question: string): ParsedQuestion {
+    const q = question.toLowerCase();
+    const domainMatch = q.match(/\b([a-z0-9-]+\.(?:com|in|co\.in|org|net|io|ai))\b/i);
+    let category: QuestionCategory = 'general';
+
+    if (/impression|click|ctr|rank|position|snippet|keyword|query|gsc|search console/.test(q)) {
+      category = 'search_visibility';
+    } else if (/contact|lead|enquir|conversion|bounce|form|call|checkout|order|visit.*but/.test(q)) {
+      category = 'conversion';
+    } else if (/competitor|rival|beating|ahead|outrank/.test(q)) {
+      category = 'competitor';
+    } else if (/ai|chatgpt|perplexity|gemini|claude|recommend|citation|mention/.test(q)) {
+      category = 'ai_visibility';
+    } else if (/drop|fell|decline|changed|this month|last month|worse/.test(q)) {
+      category = 'change_investigation';
+    } else if (/service|focus|invest|opportunity|grow|which page/.test(q)) {
+      category = 'business_opportunity';
+    }
+
+    const keywords = q
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 3);
+
+    return {
+      category,
+      targetDomainMentioned: domainMatch ? domainMatch[1].toLowerCase() : null,
+      keywords: [...new Set(keywords)].slice(0, 8),
+      rawQuestion: question,
+    };
+  }
+
+  async investigate(
+    projectId: string,
+    question: string,
+    clientContext?: Record<string, unknown>,
+  ): Promise<DiagnosisResult> {
+    const project = await this.prisma.project.findUnique({ where: { id: projectId } });
+    if (!project) throw new NotFoundException('Project not found');
+
+    const parsed = this.parseQuestion(question);
+    const projectDomain = project.name.toLowerCase().replace(/^www\./, '');
+
+    // Acceptance rule: never answer a question about another domain using this workspace's private data
+    if (
+      parsed.targetDomainMentioned &&
+      parsed.targetDomainMentioned !== projectDomain &&
+      !parsed.targetDomainMentioned.includes(projectDomain) &&
+      parsed.category !== 'competitor'
+    ) {
+      throw new BadRequestException(
+        `The domain "${parsed.targetDomainMentioned}" does not match the active workspace (${project.name}). Switch to that project or ask about ${project.name}.`,
+      );
+    }
+
+    const evidence: EvidenceRecord[] = [];
+    const unknowns: string[] = [];
+
+    const ctx = (clientContext ?? {}) as Record<string, any>;
+    const healthScore = typeof ctx.healthScore === 'number' ? ctx.healthScore : null;
+    const gscConnected = Boolean(ctx.gscConnected || (ctx.gscSummary?.clicks != null));
+    const clicks = typeof ctx.gscSummary?.clicks === 'number' ? ctx.gscSummary.clicks : null;
+    const impressions = typeof ctx.gscSummary?.impressions === 'number' ? ctx.gscSummary.impressions : null;
+
+    if (healthScore !== null) {
+      evidence.push({
+        id: 'ev-audit-score',
+        source: 'WEBSITE_AUDIT',
+        entity: project.name,
+        metricLabel: 'Site Health Score',
+        value: `${healthScore}/100`,
+        dateRange: 'Latest completed crawl',
+        status: 'MEASURED',
+      });
+    } else {
+      unknowns.push('No completed Website Audit score is available yet.');
+    }
+
+    if (gscConnected && clicks !== null) {
+      evidence.push({
+        id: 'ev-gsc-summary',
+        source: 'GSC',
+        entity: project.name,
+        metricLabel: 'Google Search (28d)',
+        value: `${clicks} clicks · ${impressions ?? 'unknown'} impressions`,
+        dateRange: 'Last 28 days',
+        status: 'MEASURED',
+      });
+    } else {
+      unknowns.push('Google Search Console metrics are currently unavailable.');
+    }
+
+    if (Array.isArray(ctx.topQueries) && ctx.topQueries.length > 0) {
+      const q0 = ctx.topQueries[0];
+      evidence.push({
+        id: 'ev-gsc-top-query',
+        source: 'GSC',
+        entity: String(q0.query || 'Top query'),
+        metricLabel: 'Top Query Performance',
+        value: `${q0.clicks ?? 0} clicks · ${q0.impressions ?? 0} impr · pos ${q0.position ?? '—'}`,
+        dateRange: 'Last 28 days',
+        status: 'MEASURED',
+      });
+    }
+
+    if (Array.isArray(ctx.competitors) && ctx.competitors.length > 0) {
+      evidence.push({
+        id: 'ev-competitors',
+        source: 'COMPETITOR',
+        entity: ctx.competitors.join(', '),
+        metricLabel: 'Tracked Competitors',
+        value: `${ctx.competitors.length} domain(s)`,
+        dateRange: 'Current workspace',
+        status: 'MEASURED',
+      });
+    }
+
+    if (ctx.aiVisibility && typeof ctx.aiVisibility.checked === 'number' && ctx.aiVisibility.checked > 0) {
+      const pct = Math.round(((ctx.aiVisibility.cited ?? 0) / ctx.aiVisibility.checked) * 100);
+      evidence.push({
+        id: 'ev-ai-visibility',
+        source: 'AI_VISIBILITY',
+        entity: project.name,
+        metricLabel: 'AI Citation Rate (sampled)',
+        value: `${pct}% (${ctx.aiVisibility.cited ?? 0}/${ctx.aiVisibility.checked} checks)`,
+        dateRange: 'Latest AI Visibility scan',
+        status: 'MEASURED',
+      });
+    }
+
+    const systemInstruction = [
+      'You are Reigel, an evidence-based Business Diagnosis Assistant.',
+      'Strict rules:',
+      '- Never claim GSC is disconnected if gscConnected is true or clicks/impressions are present.',
+      '- Never call a page invisible if it has recorded clicks or impressions.',
+      '- Separate Measured facts, Likely explanations (hypotheses), and Needs verification.',
+      '- Never invent competitor pages, rankings, or traffic.',
+      '- Do not use markdown asterisks (**) or ### headings. Use clean plain text.',
+      'Return valid JSON matching: { "directAnswer": string, "measured": string[], "likelyExplanations": string[], "needsVerification": string[], "actions": [{ "title": string, "target": string, "reason": string, "metricToMonitor": string, "priority": "HIGH"|"MEDIUM"|"LOW", "effort": "LOW"|"MEDIUM"|"HIGH" }] }',
+    ].join('\n');
+
+    const prompt = `Workspace: ${project.name}\nCategory: ${parsed.category}\nQuestion: ${question}\nVerified Evidence:\n${JSON.stringify(evidence)}\nAdditional Context:\n${JSON.stringify(ctx)}`;
+
+    let directAnswer = 'Investigation complete based on your current workspace evidence.';
+    let measured: string[] = evidence.map((e) => `${e.metricLabel}: ${e.value} (${e.dateRange})`);
+    let likelyExplanations: string[] = [];
+    let needsVerification: string[] = [...unknowns];
+    let actions = [
+      {
+        title: 'Review top priority issues in Action Plan',
+        target: project.name,
+        reason: 'Address measured technical and content gaps tied to your business goals.',
+        metricToMonitor: 'Site Health Score & 28d Google Clicks',
+        priority: 'HIGH' as const,
+        effort: 'MEDIUM' as const,
+      },
+    ];
+
+    try {
+      const completion = await this.aiRouter.generate({
+        task: AiTask.SEO_ANALYSIS,
+        organizationId: project.organizationId,
+        systemInstruction,
+        prompt,
+        maxTokens: 1000,
+      });
+      const parsedJson = JSON.parse(completion.text.replace(/```json|```/g, '').trim());
+      if (parsedJson.directAnswer) directAnswer = String(parsedJson.directAnswer);
+      if (Array.isArray(parsedJson.measured)) measured = parsedJson.measured.map(String);
+      if (Array.isArray(parsedJson.likelyExplanations)) likelyExplanations = parsedJson.likelyExplanations.map(String);
+      if (Array.isArray(parsedJson.needsVerification)) needsVerification = parsedJson.needsVerification.map(String);
+      if (Array.isArray(parsedJson.actions) && parsedJson.actions.length > 0) actions = parsedJson.actions;
+    } catch {
+      // Fallback to deterministic evidence-based summary if AI JSON parsing fails
+      directAnswer = `Based on ${evidence.length} measured evidence record(s) for ${project.name}, here is what we found for your ${parsed.category.replace(/_/g, ' ')} question.`;
+    }
+
+    const result: DiagnosisResult = {
+      id: `diag-${Date.now()}`,
+      projectId,
+      domain: project.name,
+      question,
+      category: parsed.category,
+      directAnswer,
+      evidence,
+      diagnosis: {
+        measured,
+        likelyExplanations,
+        needsVerification,
+      },
+      actions,
+      unknowns,
+      createdAt: new Date().toISOString(),
+      aiTaskUsed: AiTask.SEO_ANALYSIS,
+    };
+
+    const existing = this.history.get(projectId) ?? [];
+    this.history.set(projectId, [result, ...existing].slice(0, 20));
+    return result;
+  }
+
+  getHistory(projectId: string): DiagnosisResult[] {
+    return this.history.get(projectId) ?? [];
+  }
+}

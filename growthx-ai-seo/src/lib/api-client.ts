@@ -1614,6 +1614,19 @@ export const api = {
     get<GscPoint[]>(`/api/projects/${projectId}/search-console/timeseries?days=${days}`),
   chatWithProject: (projectId: string, body: { question: string; scope?: string; context?: Record<string, unknown> }) =>
     post<{ answer: string }>(`/api/projects/${projectId}/chat`, body),
+  runDiagnosis: (projectId: string, body: { question: string; context?: Record<string, unknown> }) =>
+    post<{
+      id: string;
+      domain: string;
+      question: string;
+      category: string;
+      directAnswer: string;
+      evidence: Array<{ id: string; source: string; entity: string; metricLabel: string; value: string; dateRange: string; status: string }>;
+      diagnosis: { measured: string[]; likelyExplanations: string[]; needsVerification: string[] };
+      actions: Array<{ title: string; target: string; reason: string; metricToMonitor: string; priority: string; effort: string }>;
+      unknowns: string[];
+      createdAt: string;
+    }>(`/api/projects/${projectId}/diagnosis`, body),
   gscQueries: (projectId: string, days: number, limit = 50) =>
     get<GscRow[]>(`/api/projects/${projectId}/search-console/queries?days=${days}&limit=${limit}`),
   gscPages: (projectId: string, days: number, limit = 50) =>

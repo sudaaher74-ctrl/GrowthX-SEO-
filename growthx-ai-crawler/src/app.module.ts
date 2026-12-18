@@ -26,6 +26,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { ProjectsModule } from './modules/projects/projects.module';
+import { DiagnosisModule } from './modules/diagnosis/diagnosis.module';
 import { AutonomousEngineerModule } from './modules/autonomous-engineer/autonomous-engineer.module';
 import { AiSearchModule } from './modules/ai-search/ai-search.module';
 import { RepositoryGraphModule } from './modules/repository-graph/repository-graph.module';
@@ -117,6 +118,7 @@ import { CsrfGuard } from './modules/auth/csrf.guard';
     UsersModule,
     OrganizationsModule,
     ProjectsModule,
+    DiagnosisModule,
     AutonomousEngineerModule,
     AiSearchModule,
     RepositoryGraphModule,

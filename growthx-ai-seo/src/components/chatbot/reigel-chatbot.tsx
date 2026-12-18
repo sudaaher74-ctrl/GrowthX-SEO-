@@ -15,6 +15,12 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  diagnosis?: {
+    evidence: Array<{ id: string; source: string; entity: string; metricLabel: string; value: string; dateRange: string; status: string }>;
+    diagnosis: { measured: string[]; likelyExplanations: string[]; needsVerification: string[] };
+    actions: Array<{ title: string; target: string; reason: string; metricToMonitor: string; priority: string; effort: string }>;
+    unknowns: string[];
+  };
 }
 
 const TABS: { id: TabScope; label: string }[] = [
@@ -194,11 +200,28 @@ export function ReigelChatbot() {
         serviceAreas: profileQuery.data?.serviceAreas ?? [],
         offerings: profileQuery.data?.offerings ?? [],
       };
-      const res = await api.chatWithProject(projectId, { question: query, scope, context });
-      setMessages((prev) => [
-        ...prev,
-        { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(res.answer) },
-      ]);
+      try {
+        const diag = await api.runDiagnosis(projectId, { question: query, context });
+        const formatted = [
+          diag.directAnswer,
+          diag.diagnosis.measured.length ? `Measured Evidence:\n${diag.diagnosis.measured.map((m) => `• ${m}`).join("\n")}` : "",
+          diag.diagnosis.likelyExplanations.length ? `Likely Explanations:\n${diag.diagnosis.likelyExplanations.map((l) => `• ${l}`).join("\n")}` : "",
+          diag.actions.length ? `Recommended Actions:\n${diag.actions.map((a, i) => `${i + 1}. ${a.title} (${a.target}) — Monitor: ${a.metricToMonitor}`).join("\n")}` : "",
+          diag.unknowns.length ? `Still Unknown:\n${diag.unknowns.map((u) => `• ${u}`).join("\n")}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+        setMessages((prev) => [
+          ...prev,
+          { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(formatted), diagnosis: diag },
+        ]);
+      } catch {
+        const res = await api.chatWithProject(projectId, { question: query, scope, context });
+        setMessages((prev) => [
+          ...prev,
+          { id: `a-${Date.now() + 1}`, role: "assistant", text: formatChatText(res.answer) },
+        ]);
+      }
     } catch {
       setMessages((prev) => [
         ...prev,
