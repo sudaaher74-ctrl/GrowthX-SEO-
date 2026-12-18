@@ -16,6 +16,7 @@ import {
   Search,
   Target,
   TrendingUp,
+  TrendingDown,
   Zap,
 } from "lucide-react";
 import { Panel } from "@/components/ui/console";
@@ -83,6 +84,26 @@ export function KeywordsView() {
     enabled: Boolean(projectId),
     retry: false,
   });
+  const gscPagesQuery = useQuery({
+    queryKey: ["gsc-pages-trending", projectId],
+    queryFn: () => api.gscPages(projectId!, 28, 50),
+    enabled: Boolean(projectId),
+    retry: false,
+  });
+  const trendingUpPages = useMemo(() => {
+    const rows = gscPagesQuery.data ?? [];
+    return [...rows]
+      .filter((r) => (r.clicks ?? 0) > 0)
+      .sort((a, b) => (b.clicks ?? 0) - (a.clicks ?? 0) || (a.position ?? 999) - (b.position ?? 999))
+      .slice(0, 5);
+  }, [gscPagesQuery.data]);
+  const trendingDownPages = useMemo(() => {
+    const rows = gscPagesQuery.data ?? [];
+    return [...rows]
+      .filter((r) => (r.impressions ?? 0) > 0)
+      .sort((a, b) => (a.clicks ?? 0) - (b.clicks ?? 0) || (b.impressions ?? 0) - (a.impressions ?? 0))
+      .slice(0, 5);
+  }, [gscPagesQuery.data]);
   const current = TABS.find((t) => t.id === tab)!;
 
   // Match Search Console keywords against real measured AI Visibility answers (never guessed)
@@ -625,6 +646,69 @@ export function KeywordsView() {
         ctrOpportunities={ctr.query.data ?? []}
         onSelectTab={(nextTab) => handleTabChange(nextTab)}
       />
+
+      {/* ── TOP 5 PAGES: TRENDING UP VS NEEDS ATTENTION ── */}
+      {gscPagesQuery.data && gscPagesQuery.data.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <TrendingUp size={15} className="text-success-600" />
+                <h3 className="text-sm font-bold text-brand-950">Top 5 Pages · Trending Up</h3>
+              </div>
+              <span className="text-[11px] font-mono text-brand-400">Highest clicks · 28d</span>
+            </div>
+            <div className="space-y-2">
+              {trendingUpPages.map((p, i) => (
+                <div
+                  key={p.key}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-brand-200/70 bg-surface-2/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-[10px] font-bold text-brand-400 w-4">{i + 1}.</span>
+                    <span className="truncate font-medium text-brand-900" title={p.key}>
+                      {p.key.replace(/^https?:\/\/[^/]+/, "") || "/"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                    <span className="font-bold text-success-700">{count(p.clicks)} clicks</span>
+                    <span className="text-brand-500">pos {p.position != null ? p.position.toFixed(1) : "—"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-brand-200 bg-surface-1 p-5 shadow-2xs">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <TrendingDown size={15} className="text-warning-600" />
+                <h3 className="text-sm font-bold text-brand-950">Top 5 Pages · Trending Down / Low Clicks</h3>
+              </div>
+              <span className="text-[11px] font-mono text-brand-400">High impressions, low clicks</span>
+            </div>
+            <div className="space-y-2">
+              {trendingDownPages.map((p, i) => (
+                <div
+                  key={p.key}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-brand-200/70 bg-surface-2/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-[10px] font-bold text-brand-400 w-4">{i + 1}.</span>
+                    <span className="truncate font-medium text-brand-900" title={p.key}>
+                      {p.key.replace(/^https?:\/\/[^/]+/, "") || "/"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                    <span className="font-bold text-warning-700">{count(p.clicks)} clicks</span>
+                    <span className="text-brand-500">{count(p.impressions)} impr</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── TOP KPI SUMMARY GRID ── */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
