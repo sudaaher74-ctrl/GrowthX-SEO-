@@ -29,6 +29,7 @@ const ROUTE_META: Record<string, { scope: string; title: string }> = {
   "/backlinks": { scope: "Workspace", title: "Backlink Intelligence" },
   "/local-seo": { scope: "Workspace", title: "Local & Maps" },
   "/ai-visibility": { scope: "Workspace", title: "AI Visibility" },
+  "/business-analysis": { scope: "Workspace", title: "Business Analysis" },
   "/fix-engine": { scope: "Workspace", title: "Action Plan" },
   "/organic-search": { scope: "Workspace", title: "Organic Search & Keywords" },
   "/google/keywords": { scope: "Workspace", title: "Organic Search & Keywords" },
