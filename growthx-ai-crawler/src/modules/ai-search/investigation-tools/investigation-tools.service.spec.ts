@@ -68,5 +68,55 @@ describe('InvestigationToolsService', () => {
       const result = JSON.parse(await service.getCompetitorData('proj_1'));
       expect(result).toEqual({ available: true, competitors: [{ domain: 'rival.com', label: 'Rival' }] });
     });
+
+    it('reads authoritative GSC and GA4 metrics when reporting services are wired', async () => {
+      const wired = new InvestigationToolsService(
+        prisma as any,
+        {
+          getProjectSnapshot: jest.fn().mockResolvedValue({
+            searchConsole: { state: 'DATA_AVAILABLE', propertyId: 'sc-domain:milquufresh.in' },
+            analytics: { state: 'DATA_AVAILABLE', propertyName: 'milquufresh' },
+          }),
+        } as any,
+        {
+          summary: jest.fn().mockResolvedValue({
+            clicks: { current: 62 },
+            impressions: { current: 3111 },
+            ctr: { current: 0.02 },
+            position: { current: 12.6 },
+            range: { start: '2026-11-20', end: '2026-12-17' },
+          }),
+        } as any,
+        {
+          read: jest.fn().mockResolvedValue({
+            state: 'READY',
+            propertyName: 'milquufresh',
+            data: {
+              totals: { sessions: 250, keyEvents: 0 },
+              landingPages: [{ page: '/', sessions: 67, keyEvents: 0 }],
+            },
+          }),
+        } as any,
+      );
+
+      const result = JSON.parse(await wired.getTrafficMetrics('proj_1'));
+      expect(result.available).toBe(true);
+      expect(result.searchConsole.connected).toBe(true);
+      expect(result.searchConsole.summary28d.clicks).toBe(62);
+      expect(result.analytics.connected).toBe(true);
+      expect(result.analytics.landingPages[0]).toEqual({ page: '/', sessions: 67, keyEvents: 0 });
+    });
+
+    it('reports ERROR instead of DISCONNECTED when reporting lookups fail', async () => {
+      const broken = new InvestigationToolsService(
+        prisma as any,
+        { getProjectSnapshot: jest.fn().mockRejectedValue(new Error('timeout')) } as any,
+        { summary: jest.fn().mockRejectedValue(new Error('timeout')) } as any,
+        { read: jest.fn().mockRejectedValue(new Error('timeout')) } as any,
+      );
+      const result = JSON.parse(await broken.getTrafficMetrics('proj_1'));
+      expect(result.available).toBe(false);
+      expect(result.state).toBe('ERROR');
+    });
   });
 });

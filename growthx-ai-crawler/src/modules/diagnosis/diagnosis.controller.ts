@@ -1,9 +1,20 @@
 import { Body, Controller, Get, NotFoundException, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OrgContextService } from '../organizations/org-context.service';
 import { ProjectsService } from '../projects/projects.service';
-import { DiagnosisService } from './diagnosis.service';
+import { DiagnosisService, formatDiagnosisAsText } from './diagnosis.service';
+
+export class DiagnosisHistoryTurnDto {
+  @IsIn(['user', 'assistant'])
+  role: 'user' | 'assistant';
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  text: string;
+}
 
 export class RunDiagnosisDto {
   @IsString()
@@ -12,7 +23,14 @@ export class RunDiagnosisDto {
   question: string;
 
   @IsOptional()
-  context?: Record<string, unknown>;
+  @IsIn([7, 28, 90])
+  rangeDays?: 7 | 28 | 90;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => DiagnosisHistoryTurnDto)
+  history?: DiagnosisHistoryTurnDto[];
 }
 
 @Controller(['api/projects/:projectId/diagnosis', 'projects/:projectId/diagnosis'])
@@ -33,7 +51,14 @@ export class DiagnosisController {
     const project = await this.projectsService.getProjectById(projectId);
     if (!project) throw new NotFoundException('Project not found');
     await this.orgContext.assertMembership(req.user.userId, project.organizationId);
-    return this.diagnosisService.investigate(projectId, dto.question, dto.context);
+    const result = await this.diagnosisService.investigate(projectId, dto.question, {
+      rangeDays: dto.rangeDays,
+      history: dto.history?.slice(-6),
+    });
+    return {
+      ...result,
+      formattedText: formatDiagnosisAsText(result),
+    };
   }
 
   @Get()

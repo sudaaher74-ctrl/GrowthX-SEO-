@@ -3,11 +3,10 @@ import { ProjectsService } from './projects.service';
 import { ProjectsController } from './projects.controller';
 import { DatabaseModule } from '../../database/database.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
-import { MultiAiRouterService } from '../ai-search/multi-ai-router/multi-ai-router.service';
 
 @Module({
   imports: [DatabaseModule, OrganizationsModule],
-  providers: [ProjectsService, MultiAiRouterService],
+  providers: [ProjectsService],
   controllers: [ProjectsController],
   exports: [ProjectsService],
 })
