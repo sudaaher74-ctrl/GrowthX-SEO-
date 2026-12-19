@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isOwnDomainOrBrand, normalizeDomainHost } from './ai-visibility-workspace.logic';
 import { PrismaService } from '../../database/prisma.service';
 import { MultiAiRouterService, AiTask } from '../ai-search/multi-ai-router/multi-ai-router.service';
 
@@ -108,13 +109,15 @@ Extract any citations/links.
         },
       });
 
+      const primaryOwnDomain = ownDomains[0] || project.name;
       // Create Brand Mentions
       for (const brand of parsed.brandsMentioned) {
+        const isSelf = Boolean(brand.isOwnBrand) || isOwnDomainOrBrand(brand.domain, primaryOwnDomain, project.name);
         await this.prisma.aiVisibilityBrandMention.create({
           data: {
             responseId: response.id,
-            isCustomer: brand.isOwnBrand,
-            brandName: brand.domain,
+            isCustomer: isSelf,
+            brandName: isSelf ? normalizeDomainHost(primaryOwnDomain) : brand.domain,
             position: brand.position || null,
             shortlisted: brand.shortlisted,
             recommended: brand.recommended,
@@ -125,13 +128,17 @@ Extract any citations/links.
 
       // Create Citations
       for (const citation of parsed.citations) {
+        const cleanCitDomain = normalizeDomainHost(citation.domain || citation.url);
+        const isSelfCitation =
+          ownDomains.some((od: string) => normalizeDomainHost(od) === cleanCitDomain) ||
+          isOwnDomainOrBrand(cleanCitDomain, primaryOwnDomain, project.name);
         await this.prisma.aiVisibilityCitation.create({
           data: {
             responseId: response.id,
             url: citation.url,
-            domain: citation.domain,
+            domain: cleanCitDomain || citation.domain,
             title: citation.title,
-            brandMentioned: ownDomains.includes(citation.domain),
+            brandMentioned: isSelfCitation,
           },
         });
       }

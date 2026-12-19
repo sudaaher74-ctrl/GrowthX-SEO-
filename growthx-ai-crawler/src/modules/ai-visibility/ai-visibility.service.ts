@@ -16,6 +16,10 @@ import { MetricsEngineService } from './metrics-engine.service';
 import { questionAnalysis, questionSuggestions } from './question-analysis';
 import { PromptEngineService } from './prompt-engine.service';
 import { FindingSyncService } from '../opportunities/finding-sync.service';
+import {
+  buildNormalizedAiVisibilityWorkspace,
+  NormalizedAiVisibilityWorkspace,
+} from './ai-visibility-workspace.logic';
 
 export interface MonitoredModelConfig {
   key: string;
@@ -760,5 +764,295 @@ export class AiVisibilityService {
     });
 
     return opportunities;
+  }
+
+  async getNormalizedWorkspace(projectId: string): Promise<NormalizedAiVisibilityWorkspace> {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      include: {
+        websites: { where: { scope: 'own' }, take: 1 },
+        competitors: true,
+        aiVisibilitySettings: true,
+      },
+    });
+    if (!project) {
+      throw new NotFoundException(`Project ${projectId} not found`);
+    }
+
+    const ownWebsite = project.websites[0] ?? null;
+    const domain = ownWebsite?.domain || project.name;
+    const latestJourney = await this.prisma.aiVisibilityJourney.findFirst({
+      where: { projectId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const journeyCtx = (latestJourney?.context as Record<string, any> | null) ?? {};
+    const journeyBrief = (latestJourney?.brief as Record<string, any> | null) ?? {};
+
+    const businessName =
+      (typeof journeyBrief.businessName === 'string' && journeyBrief.businessName.trim()) ||
+      (typeof journeyCtx.businessName === 'string' && journeyCtx.businessName.trim()) ||
+      project.name ||
+      domain;
+    const offerings: string[] = Array.isArray(journeyBrief.offerings)
+      ? journeyBrief.offerings
+      : Array.isArray(journeyCtx.offerings)
+        ? journeyCtx.offerings
+        : [];
+    const serviceAreas: string[] = Array.isArray(journeyBrief.locations)
+      ? journeyBrief.locations
+      : Array.isArray(journeyCtx.locations)
+        ? journeyCtx.locations
+        : [];
+
+    const [latestScan, prompts, ownCrawlJob, gscRows, ga4Conn, ga4ChannelRows, ga4LandingRows, actionPlanItems] =
+      await Promise.all([
+        this.prisma.aiVisibilityScan.findFirst({
+          where: { projectId, status: { in: ['COMPLETED', 'PARTIAL', 'RUNNING'] } },
+          orderBy: { createdAt: 'desc' },
+          include: {
+            runs: {
+              include: {
+                responses: {
+                  include: {
+                    analysis: true,
+                    citations: true,
+                    mentions: true,
+                  },
+                },
+              },
+            },
+          },
+        }),
+        this.prisma.aiVisibilityPrompt.findMany({
+          where: { projectId, isActive: true },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, text: true, category: true, language: true },
+        }),
+        ownWebsite
+          ? this.prisma.crawlJob.findFirst({
+              where: { websiteId: ownWebsite.id, status: 'COMPLETED' },
+              orderBy: { createdAt: 'desc' },
+              include: {
+                pages: {
+                  take: 150,
+                  select: { url: true, title: true, statusCode: true },
+                },
+              },
+            })
+          : Promise.resolve(null),
+        this.prisma.gscDailyMetric.groupBy({
+          by: ['query'],
+          where: {
+            projectId,
+            grain: 'QUERY',
+            date: { gte: new Date(Date.now() - 28 * 86_400_000) },
+            query: { not: null },
+          },
+          _sum: { impressions: true, clicks: true },
+          _avg: { position: true },
+          orderBy: { _sum: { impressions: 'desc' } },
+          take: 40,
+        }),
+        this.prisma.ga4DailyMetric.findFirst({
+          where: { projectId },
+          select: { propertyId: true },
+        }),
+        this.prisma.ga4DailyMetric.groupBy({
+          by: ['channel'],
+          where: {
+            projectId,
+            grain: 'CHANNEL',
+            date: { gte: new Date(Date.now() - 28 * 86_400_000) },
+            channel: { not: null },
+          },
+          _sum: { sessions: true },
+        }),
+        this.prisma.ga4DailyMetric.groupBy({
+          by: ['landingPage'],
+          where: {
+            projectId,
+            grain: 'LANDING_PAGE',
+            date: { gte: new Date(Date.now() - 28 * 86_400_000) },
+            landingPage: { not: null },
+          },
+          _sum: { sessions: true, conversions: true },
+          orderBy: { _sum: { sessions: 'desc' } },
+          take: 40,
+        }),
+        this.prisma.growthOpportunity.findMany({
+          where: { projectId, status: { not: 'DISMISSED' } },
+          orderBy: { priority: 'desc' },
+          take: 60,
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            priority: true,
+            evidence: true,
+          },
+        }),
+      ]);
+
+    const responses = (latestScan?.runs ?? []).flatMap((run) =>
+      run.responses.map((r) => ({
+        id: r.id,
+        promptId: r.promptId,
+        promptText: r.promptText,
+        provider: r.provider,
+        model: r.model,
+        status: r.status,
+        language: r.language,
+        location: r.location,
+        locationSupported: r.locationSupported,
+        rawResponse: r.rawResponse,
+        createdAt: r.createdAt.toISOString(),
+        analysis: r.analysis
+          ? {
+              brandMentioned: r.analysis.brandMentioned,
+              recommended: r.analysis.recommended,
+              shortlisted: r.analysis.shortlisted,
+              finalChoice: r.analysis.finalChoice,
+            }
+          : null,
+        citations: r.citations.map((c) => ({
+          url: c.url,
+          domain: c.domain,
+          title: c.title,
+          brandMentioned: c.brandMentioned,
+        })),
+        mentions: r.mentions.map((m) => ({
+          brandName: m.brandName,
+          isCustomer: m.isCustomer,
+          recommended: m.recommended,
+          shortlisted: m.shortlisted,
+          finalChoice: m.finalChoice,
+        })),
+      })),
+    );
+
+    const competitorWebsites = await Promise.all(
+      project.competitors.map(async (c) => {
+        const compSite = await this.prisma.website.findFirst({
+          where: { domain: c.domain },
+          select: { id: true },
+        });
+        const compCrawl = compSite
+          ? await this.prisma.crawlJob.findFirst({
+              where: { websiteId: compSite.id, status: 'COMPLETED' },
+              orderBy: { createdAt: 'desc' },
+              include: {
+                pages: {
+                  where: { statusCode: { lt: 400 } },
+                  take: 80,
+                  select: { url: true, title: true },
+                },
+              },
+            })
+          : null;
+        return {
+          domain: c.domain,
+          label: c.label,
+          crawlDate: compCrawl?.finishedAt?.toISOString().slice(0, 10) ?? null,
+          coverageState: compCrawl ? (compCrawl.pages.length > 0 ? 'READABLE' : 'ZERO_READABLE') : 'NOT_CRAWLED',
+          pages: compCrawl?.pages ?? [],
+        };
+      }),
+    );
+
+    const aiByEngineMap = new Map<string, number>();
+    let totalAiSessions = 0;
+    for (const row of ga4ChannelRows) {
+      const sm = (row.channel || '').toLowerCase();
+      const s = row._sum.sessions ?? 0;
+      if (s <= 0) continue;
+      let eng: string | null = null;
+      if (/chatgpt|openai/.test(sm)) eng = 'ChatGPT';
+      else if (/perplexity/.test(sm)) eng = 'Perplexity';
+      else if (/gemini|bard/.test(sm)) eng = 'Gemini';
+      else if (/claude|anthropic/.test(sm)) eng = 'Claude';
+      else if (/copilot/.test(sm)) eng = 'Copilot';
+      if (eng) {
+        totalAiSessions += s;
+        aiByEngineMap.set(eng, (aiByEngineMap.get(eng) ?? 0) + s);
+      }
+    }
+
+    const ga4DateRange = `${new Date(Date.now() - 28 * 86_400_000).toISOString().slice(0, 10)} to ${new Date().toISOString().slice(0, 10)}`;
+
+    return buildNormalizedAiVisibilityWorkspace({
+      projectId,
+      domain,
+      businessName,
+      offerings,
+      serviceAreas,
+      settings: {
+        targetCountry: project.aiVisibilitySettings?.targetCountry || 'IN',
+        targetCity: project.aiVisibilitySettings?.targetCity || null,
+        targetLanguages: project.aiVisibilitySettings?.targetLanguages || ['en'],
+        enabledModels: project.aiVisibilitySettings?.enabledModels || ['GEMINI', 'OPENAI', 'PERPLEXITY'],
+      },
+      scan: latestScan
+        ? {
+            id: latestScan.id,
+            status: latestScan.status,
+            scanDate: (latestScan.completedAt ?? latestScan.createdAt).toISOString().slice(0, 10),
+          }
+        : null,
+      prompts,
+      responses,
+      knownCompetitors: competitorWebsites,
+      ownPages: (ownCrawlJob?.pages ?? []).map((p) => ({
+        url: p.url,
+        title: p.title,
+        statusCode: p.statusCode,
+        crawlDate: ownCrawlJob?.finishedAt?.toISOString().slice(0, 10) ?? null,
+      })),
+      gscQueries: gscRows
+        .filter((g) => g.query)
+        .map((g) => ({
+          query: g.query!,
+          clicks: g._sum.clicks ?? 0,
+          impressions: g._sum.impressions ?? 0,
+          position: g._avg.position ? Number(g._avg.position.toFixed(1)) : null,
+          dateRange: ga4DateRange,
+        })),
+      ga4: {
+        state: !ga4Conn?.propertyId
+          ? 'DISCONNECTED'
+          : totalAiSessions > 0
+            ? 'MEASURED'
+            : ga4LandingRows.length > 0
+              ? 'MEASURED_ZERO'
+              : 'DATA_UNAVAILABLE',
+        aiSessions: totalAiSessions,
+        dateRange: ga4DateRange,
+        byEngine: Array.from(aiByEngineMap.entries()).map(([engine, sessions]) => ({ engine, sessions })),
+        landingPages: ga4LandingRows
+          .filter((lp) => lp.landingPage)
+          .map((lp) => ({
+            pagePath: lp.landingPage!,
+            sessions: lp._sum.sessions ?? 0,
+            keyEvents: lp._sum.conversions ?? null,
+            dateRange: ga4DateRange,
+          })),
+      },
+      actionPlanItems: actionPlanItems.map((ap) => {
+        const evObj = (ap.evidence as Record<string, any> | null) ?? {};
+        const targetUrl =
+          typeof evObj.url === 'string'
+            ? evObj.url
+            : typeof evObj.targetUrl === 'string'
+              ? evObj.targetUrl
+              : null;
+        return {
+          id: ap.id,
+          title: ap.title,
+          status: ap.status,
+          priority: String(ap.priority),
+          targetUrl,
+          description: typeof evObj.summary === 'string' ? evObj.summary : null,
+        };
+      }),
+    });
   }
 }

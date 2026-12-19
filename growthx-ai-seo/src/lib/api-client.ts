@@ -780,6 +780,197 @@ export async function postPdf(
   return { blob: await res.blob(), filename: match?.[1] ?? null };
 }
 
+export interface AiVisibilityWorkspaceResponse {
+  projectId: string;
+  domain: string;
+  businessName: string;
+  results: {
+    scanId: string | null;
+    scanDate: string | null;
+    scanStatus: string;
+    measuredAnswers: number;
+    failedAnswers: number;
+    recommended: { count: number; denominator: number; ratePct: number };
+    mentioned: { count: number; denominator: number; ratePct: number };
+    cited: { count: number; denominator: number; ratePct: number };
+    competitorsRecommended: { count: number; denominator: number; ratePct: number };
+    ga4AiReferrals: {
+      state: 'MEASURED' | 'MEASURED_ZERO' | 'DATA_UNAVAILABLE' | 'DISCONNECTED';
+      sessions: number;
+      dateRange: string | null;
+      byEngine: Array<{ engine: string; sessions: number }>;
+      note: string;
+    };
+    surfaces: {
+      googleAiOverview: { state: 'NOT_MEASURED'; note: string };
+      gemini: { state: 'API_SYNTHESIS_ONLY' | 'NOT_MEASURED'; note: string };
+      perplexity: { state: 'MEASURED' | 'NOT_MEASURED' };
+      chatgpt: { state: 'MEASURED' | 'NOT_MEASURED' };
+      claude: { state: 'MEASURED' | 'NOT_MEASURED' };
+    };
+  };
+  scanSetup: {
+    businessName: string;
+    domain: string;
+    offerings: string[];
+    serviceAreas: string[];
+    targetCountry: string;
+    targetCity: string | null;
+    targetLanguages: string[];
+    enabledModels: string[];
+    cityTargetingMissing: boolean;
+    editRoute: string;
+  };
+  coverage: {
+    rows: Array<{
+      promptId: string;
+      buyerQuestion: string;
+      productOrService: string | null;
+      location: string | null;
+      intent: string;
+      language: string;
+      engine: string;
+      model: string | null;
+      surfaceLabel: string;
+      engineLocationTargeting: string | null;
+      lastMeasuredDate: string | null;
+      state: 'MEASURED' | 'MEASURED_ZERO' | 'FAILED' | 'NOT_MEASURED' | 'DATA_UNAVAILABLE';
+      observedOutcome: string;
+      cited: boolean;
+      mentioned: boolean;
+      recommended: boolean;
+      ownCitedUrls: string[];
+      competitors: Array<{
+        name: string;
+        domain: string | null;
+        sourceType: string;
+        cited: boolean;
+        mentioned: boolean;
+        recommended: boolean;
+        citedUrls: string[];
+        crawlAvailable: boolean;
+        crawlDate: string | null;
+        crawlCoverageState: string | null;
+      }>;
+    }>;
+    productLocationMatrix: Array<{
+      product: string;
+      location: string;
+      state: 'MEASURED' | 'NOT_MEASURED';
+      testedPromptCount: number;
+      measuredAnswers: number;
+      recommendedCount: number;
+      mentionedCount: number;
+      citedCount: number;
+      lastMeasuredDate: string | null;
+      samplePrompts: string[];
+    }>;
+  };
+  opportunities: Array<{
+    id: string;
+    prompt: string;
+    engine: string;
+    scanDate: string | null;
+    productOrService: string | null;
+    location: string | null;
+    intent: string;
+    observedOutcome: string;
+    namedCompetitors: string[];
+    citedSources: Array<{ domain: string; url: string; sourceType: string }>;
+    relevantOwnPage: { url: string; title: string | null; statusCode: number | null; crawlDate: string | null } | null;
+    relevantCompetitorPage: {
+      competitorDomain: string;
+      url: string;
+      title: string | null;
+      crawlDate: string | null;
+      coverageState: string | null;
+    } | null;
+    whyPrioritized: string;
+    priorityScore: number;
+    evidenceStrength: 'HIGH' | 'MEDIUM' | 'LOW';
+    freshnessDate: string | null;
+    recommendedAction: {
+      targetUrl: string;
+      summary: string;
+      recheckPrompt: string;
+      metricToCheck: string;
+    };
+    matchingActionPlanItem: {
+      id: string;
+      title: string;
+      status: string;
+      priority: string;
+      targetUrl: string | null;
+      deepLink: string;
+    } | null;
+  }>;
+  evidence: Array<{
+    responseId: string;
+    prompt: string;
+    engine: string;
+    model: string | null;
+    surfaceLabel: string;
+    scanDate: string | null;
+    productOrService: string | null;
+    location: string | null;
+    intent: string;
+    state: string;
+    observedOutcome: string;
+    rawResponse: string | null;
+    ownOutcome: { cited: boolean; mentioned: boolean; recommended: boolean; ownCitedUrls: string[] };
+    competitors: Array<{
+      name: string;
+      domain: string | null;
+      sourceType: string;
+      cited: boolean;
+      mentioned: boolean;
+      recommended: boolean;
+      citedUrls: string[];
+      crawlAvailable: boolean;
+      crawlDate: string | null;
+      crawlCoverageState: string | null;
+    }>;
+    observedDifference: string;
+    possibleExplanation: string;
+    matchedOwnPages: Array<{ url: string; title: string | null; statusCode: number | null; crawlDate: string | null }>;
+    matchedGscQueries: Array<{
+      query: string;
+      clicks: number;
+      impressions: number;
+      position: number | null;
+      dateRange: string | null;
+    }>;
+    matchedGa4Pages: Array<{
+      pagePath: string;
+      sessions: number;
+      keyEvents: number | null;
+      dateRange: string | null;
+    }>;
+    competitorCrawlPages: Array<{
+      competitorDomain: string;
+      url: string;
+      title: string | null;
+      crawlDate: string | null;
+      coverageState: string | null;
+    }>;
+  }>;
+  gapTasks: Array<{
+    id: string;
+    prompt: string;
+    productOrService: string | null;
+    location: string | null;
+    intent: string;
+    competitorName: string;
+    competitorDomain: string | null;
+    sourceType: string;
+    actionKind: string;
+    appearanceCount: number;
+    recommendedTask: string;
+    targetUrl: string | null;
+    recheckPrompt: string;
+  }>;
+}
+
 export const visibilityJourneyApi = {
   read: (projectId: string) => get<VisibilityJourneyResponse>(`/api/projects/${projectId}/ai-visibility/journey`),
   prepare: (projectId: string) => post<{ id: string; status: string }>(`/api/projects/${projectId}/ai-visibility/journey`, {}),
@@ -1584,6 +1775,8 @@ export const api = {
   
         
   // ── AI visibility
+  getAiVisibilityWorkspace: (projectId: string) =>
+    get<AiVisibilityWorkspaceResponse>(`/api/projects/${projectId}/ai-visibility/workspace`),
   getVisibility: (projectId: string, days = 28) =>
     get<VisibilityReport>(`/api/projects/${projectId}/ai-visibility?days=${days}`),
   getAiVisibilitySettings: (projectId: string) =>

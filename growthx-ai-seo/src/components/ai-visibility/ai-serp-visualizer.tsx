@@ -638,8 +638,8 @@ export function AiSerpVisualizer({
                   <th className="py-2.5 px-3">#</th>
                   <th className="py-2.5 px-3">Prompt Query</th>
                   <th className="py-2.5 px-3">Category</th>
-                  <th className="py-2.5 px-3 text-center">Citation Chance</th>
-                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-center">Observed Outcome</th>
+                  <th className="py-2.5 px-3">Competitors / Sources</th>
                   <th className="py-2.5 px-3 text-right">Action</th>
                 </tr>
               </thead>
@@ -651,9 +651,29 @@ export function AiSerpVisualizer({
                     const lowP = p.text.toLowerCase().trim();
                     return lowA === lowP || lowA.includes(lowP) || lowP.includes(lowA);
                   });
-                  const cited = pAns.some((a) => a.analysis?.recommended || a.analysis?.brandMentioned);
+                  const isRecommended = pAns.some((a) => a.analysis?.recommended);
+                  const isMentioned = pAns.some((a) => a.analysis?.brandMentioned);
+                  const ownHostNorm = (domain || "").toLowerCase().replace(/^www\./, "");
+                  const isCited = pAns.some((a) =>
+                    (a.citations || []).some((c) => {
+                      const d = (c.domain || "").toLowerCase().replace(/^www\./, "");
+                      return ownHostNorm.length > 0 && (d === ownHostNorm || d.endsWith(`.${ownHostNorm}`));
+                    }),
+                  );
+                  const cited = isRecommended || isMentioned || isCited;
                   const rivals = pAns.flatMap((a) => (a.mentions || []).filter((m) => !m.isCustomer));
-                  const estimatedProb = cited ? 85 : rivals.length > 0 ? 28 : 52;
+                  const observedLabel =
+                    pAns.length === 0
+                      ? "Not measured"
+                      : isRecommended
+                        ? "Recommended"
+                        : isCited && isMentioned
+                          ? "Cited & Mentioned"
+                          : isCited
+                            ? "Cited Only"
+                            : isMentioned
+                              ? "Mentioned Only"
+                              : "Not Cited";
                   const isSelected = idx === selectedPromptIndex;
 
                   return (
@@ -680,14 +700,14 @@ export function AiSerpVisualizer({
                         <span
                           className={cn(
                             "px-2 py-0.5 rounded-full text-[10.5px]",
-                            estimatedProb >= 70
+                            isRecommended
                               ? "bg-success-50 text-success-700 border border-success-200"
-                              : estimatedProb >= 40
+                              : cited
                                 ? "bg-warning-50 text-warning-700 border border-warning-200"
-                                : "bg-error-50 text-error-700 border border-error-200",
+                                : "bg-surface-2 text-brand-700 border border-brand-200",
                           )}
                         >
-                          {estimatedProb}%
+                          {observedLabel}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-[11px]">
@@ -777,7 +797,7 @@ export function AiSerpVisualizer({
         {/* Telemetry Probability Gauges */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
           <div className="rounded-xl border border-brand-200/70 bg-surface-2 p-3.5 flex flex-col justify-between">
-            <span className="text-xs text-brand-500">Citation Readiness</span>
+            <span className="text-xs text-brand-500">Citation Readiness Score (heuristic)</span>
             <div className="my-2 flex items-baseline gap-1.5">
               <span
                 className={cn(
@@ -954,7 +974,7 @@ export function AiSerpVisualizer({
           {/* 1. GOOGLE AI OVERVIEW MODE */}
           {selectedEngine === "google_ai" && (
             <div className="space-y-5">
-              {/* Google AI Overview Box */}
+              {/* Saved Gemini API Synthesis Box (Not a Google AI Overview) */}
               <div className="rounded-2xl border border-signal-400/40 bg-gradient-to-b from-signal-400/10 via-surface-1 to-surface-1 p-5 shadow-2xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -962,13 +982,13 @@ export function AiSerpVisualizer({
                       <Sparkles size={14} />
                     </div>
                     <span className="text-xs font-extrabold uppercase tracking-wider text-brand-950 font-mono">
-                      AI Overview
+                      Gemini API Synthesis
                     </span>
-                    {currentEngineAnswer?.provider && (
-                      <span className="rounded-full bg-surface-2 border border-brand-200 px-2 py-0.5 font-mono text-[10px] text-brand-600">
-                        Captured via {currentEngineAnswer.provider}
-                      </span>
-                    )}
+                    <span className="rounded-full bg-surface-2 border border-brand-200 px-2 py-0.5 font-mono text-[10px] text-brand-600">
+                      {currentEngineAnswer?.provider
+                        ? `Saved ${currentEngineAnswer.provider} API answer · not Google AI Overview`
+                        : "Google AI Overview not measured"}
+                    </span>
                   </div>
                   {promptText && (
                     <a
@@ -977,7 +997,7 @@ export function AiSerpVisualizer({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent-700 hover:underline"
                     >
-                      <span>Verify live Google SERP</span>
+                      <span>Open Google Search (manual check only)</span>
                       <ExternalLink size={11} />
                     </a>
                   )}

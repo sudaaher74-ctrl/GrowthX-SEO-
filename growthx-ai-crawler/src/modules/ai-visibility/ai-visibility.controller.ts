@@ -10,10 +10,12 @@ import {
   Req,
   Res,
   UseGuards,
+  BadRequestException,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { isOwnDomainOrBrand, normalizeDomainHost } from './ai-visibility-workspace.logic';
 import type { Response } from 'express';
 import { AiVisibilityService } from './ai-visibility.service';
 import { PromptEngineService } from './prompt-engine.service';
@@ -46,6 +48,11 @@ export class AiVisibilityController {
   @Get('journey')
   getJourney(@Param('projectId') projectId: string) {
     return this.workflow.read(projectId);
+  }
+
+  @Get('workspace')
+  getNormalizedWorkspace(@Param('projectId') projectId: string) {
+    return this.aiVisibilityService.getNormalizedWorkspace(projectId);
   }
 
   @Post('journey')
@@ -868,13 +875,31 @@ export class AiVisibilityController {
     @Body('domain') domain: string,
     @Body('label') label?: string,
   ) {
+    const cleanDomain = normalizeDomainHost(domain);
+    if (!cleanDomain || !cleanDomain.includes('.')) {
+      throw new BadRequestException('Please provide a valid competitor domain.');
+    }
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      include: { websites: { where: { scope: 'own' }, take: 1 } },
+    });
+    const ownDomain = project?.websites[0]?.domain || project?.name || '';
+    if (isOwnDomainOrBrand(cleanDomain, ownDomain, project?.name)) {
+      throw new BadRequestException('Cannot add your own website domain as a competitor.');
+    }
+    const existing = await this.prisma.competitorDomain.findFirst({
+      where: { projectId, domain: { equals: cleanDomain, mode: 'insensitive' } },
+    });
+    if (existing) {
+      return existing;
+    }
     const tier = await this.quotaService.resolveTierForProject(projectId);
     await this.quotaService.assertCompetitorQuota(projectId, tier);
     const competitor = await this.prisma.competitorDomain.create({
       data: {
         projectId,
-        domain,
-        label: label || domain,
+        domain: cleanDomain,
+        label: label?.trim() || cleanDomain,
       },
     });
     return competitor;

@@ -1,0 +1,193 @@
+import {
+  buildNormalizedAiVisibilityWorkspace,
+  buildVariedGscBuyerPrompt,
+  classifyCitedSource,
+  isOwnDomainOrBrand,
+} from './ai-visibility-workspace.logic';
+
+describe('ai-visibility-workspace.logic', () => {
+  it('excludes own domain/brand from competitors, deduplicates sources, and classifies app stores/directories', () => {
+    expect(isOwnDomainOrBrand('www.milquufresh.in', 'milquufresh.in', 'MilQuuFresh')).toBe(true);
+    expect(isOwnDomainOrBrand('milquufresh.in', 'milquufresh.in', 'MilQuuFresh')).toBe(true);
+    expect(isOwnDomainOrBrand('trulydesi.in', 'milquufresh.in', 'MilQuuFresh')).toBe(false);
+
+    const known = new Set(['countrydelight.in', 'trulydesi.in']);
+    expect(classifyCitedSource('play.google.com', 'milquufresh.in', 'MilQuuFresh', known)).toBe('APP_STORE');
+    expect(classifyCitedSource('justdial.com', 'milquufresh.in', 'MilQuuFresh', known)).toBe('DIRECTORY');
+    expect(classifyCitedSource('trulydesi.in', 'milquufresh.in', 'MilQuuFresh', known)).toBe('DIRECT_COMPETITOR');
+    expect(classifyCitedSource('www.milquufresh.in', 'milquufresh.in', 'MilQuuFresh', known)).toBe('OWN_DOMAIN');
+  });
+
+  it('computes exact denominators excluding failed checks, separates Belapur vs Nerul coverage, and matches Action Plan strictly', () => {
+    const ws = buildNormalizedAiVisibilityWorkspace({
+      projectId: 'proj-1',
+      domain: 'milquufresh.in',
+      businessName: 'MilQuuFresh',
+      offerings: ['buffalo milk', 'cow milk'],
+      serviceAreas: ['CBD Belapur', 'Nerul'],
+      settings: {
+        targetCountry: 'IN',
+        targetCity: null,
+        targetLanguages: ['en'],
+        enabledModels: ['GEMINI', 'OPENAI', 'PERPLEXITY'],
+      },
+      scan: { id: 'scan-1', status: 'PARTIAL', scanDate: '2026-12-19' },
+      prompts: [
+        {
+          id: 'p-1',
+          text: 'Is Buffalo Milk available for daily delivery in CBD Belapur?',
+          category: 'Local Search Intent',
+          language: 'en',
+        },
+      ],
+      responses: [
+        {
+          id: 'r-1',
+          promptId: 'p-1',
+          promptText: 'Is Buffalo Milk available for daily delivery in CBD Belapur?',
+          provider: 'PERPLEXITY',
+          model: 'sonar',
+          status: 'COMPLETED',
+          language: 'en',
+          location: 'CBD Belapur',
+          locationSupported: true,
+          rawResponse: 'MilQuuFresh offers buffalo milk, while Truly Desi delivers daily in CBD Belapur.',
+          createdAt: '2026-12-19T07:02:22Z',
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [
+            { url: 'https://www.milquufresh.in/product/pure-buffalo-milk', domain: 'www.milquufresh.in', title: 'Buffalo Milk', brandMentioned: false },
+            { url: 'https://play.google.com/store/apps/details?id=com.countrydelight', domain: 'play.google.com', title: 'Play Store', brandMentioned: false },
+          ],
+          mentions: [
+            { brandName: 'milquufresh.in', isCustomer: false, recommended: false, shortlisted: false, finalChoice: false },
+            { brandName: 'Truly Desi', isCustomer: false, recommended: true, shortlisted: true, finalChoice: false },
+          ],
+        },
+        {
+          id: 'r-2',
+          promptId: 'p-1',
+          promptText: 'Is Buffalo Milk available for daily delivery in CBD Belapur?',
+          provider: 'GEMINI',
+          model: 'gemini-2.5-flash-lite',
+          status: 'COMPLETED',
+          language: 'en',
+          location: 'CBD Belapur',
+          locationSupported: true,
+          rawResponse: 'General dairy options exist.',
+          createdAt: '2026-12-19T07:02:25Z',
+          analysis: { brandMentioned: false, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [],
+          mentions: [],
+        },
+        {
+          id: 'r-err',
+          promptId: 'p-1',
+          promptText: 'Is Buffalo Milk available for daily delivery in CBD Belapur?',
+          provider: 'OPENAI',
+          model: 'gpt-4o',
+          status: 'ERROR',
+          language: 'en',
+          location: null,
+          locationSupported: false,
+          rawResponse: null,
+          createdAt: '2026-12-19T07:02:26Z',
+          analysis: null,
+          citations: [],
+          mentions: [],
+        },
+      ],
+      knownCompetitors: [
+        { domain: 'trulydesi.in', label: 'Truly Desi', crawlDate: '2026-12-18', coverageState: 'READABLE', pages: [{ url: 'https://trulydesi.in/buffalo-milk', title: 'Buffalo Milk' }] },
+      ],
+      ownPages: [
+        { url: 'https://milquufresh.in/product/pure-buffalo-milk', title: 'Pure Buffalo Milk', statusCode: 200, crawlDate: '2026-12-15' },
+      ],
+      gscQueries: [
+        { query: 'buffalo milk belapur', clicks: 3, impressions: 90, position: 8.2, dateRange: '2026-11-21 to 2026-12-18' },
+      ],
+      ga4: {
+        state: 'MEASURED',
+        aiSessions: 20,
+        dateRange: '2026-11-21 to 2026-12-18',
+        byEngine: [{ engine: 'ChatGPT', sessions: 20 }],
+        landingPages: [{ pagePath: '/product/pure-buffalo-milk', sessions: 12, keyEvents: 0, dateRange: '2026-11-21 to 2026-12-18' }],
+      },
+      actionPlanItems: [
+        {
+          id: 'ap-unrelated',
+          title: '16 pages have more than one title tag',
+          status: 'OPEN',
+          priority: 'HIGH',
+          targetUrl: '/blog/cow-vs-buffalo-milk',
+          description: 'Duplicate title tags on blog.',
+        },
+        {
+          id: 'ap-belapur',
+          title: 'Clarify buffalo milk availability in CBD Belapur',
+          status: 'OPEN',
+          priority: 'HIGH',
+          targetUrl: '/product/pure-buffalo-milk',
+          description: 'Update buffalo milk stock and CBD Belapur delivery timing.',
+        },
+      ],
+    });
+
+    // Denominator excludes ERROR check (2 non-error answers, 1 failed)
+    expect(ws.results.measuredAnswers).toBe(2);
+    expect(ws.results.failedAnswers).toBe(1);
+    expect(ws.results.cited).toEqual({ count: 1, denominator: 2, ratePct: 50 });
+    expect(ws.results.mentioned).toEqual({ count: 1, denominator: 2, ratePct: 50 });
+    expect(ws.results.recommended).toEqual({ count: 0, denominator: 2, ratePct: 0 });
+    expect(ws.results.competitorsRecommended).toEqual({ count: 1, denominator: 2, ratePct: 50 });
+    expect(ws.results.surfaces.googleAiOverview.state).toBe('NOT_MEASURED');
+    expect(ws.results.surfaces.gemini.state).toBe('API_SYNTHESIS_ONLY');
+    expect(ws.scanSetup.cityTargetingMissing).toBe(true);
+
+    // Product x Location matrix: CBD Belapur measured, Nerul MUST be NOT_MEASURED
+    const belapurBuffalo = ws.coverage.productLocationMatrix.find(
+      (c) => c.product === 'buffalo milk' && c.location === 'CBD Belapur',
+    );
+    const nerulBuffalo = ws.coverage.productLocationMatrix.find(
+      (c) => c.product === 'buffalo milk' && c.location === 'Nerul',
+    );
+    expect(belapurBuffalo?.state).toBe('MEASURED');
+    expect(nerulBuffalo?.state).toBe('NOT_MEASURED');
+
+    // Gap tasks: own domain milquufresh.in NEVER appears; Play Store gets LISTING_VERIFICATION
+    expect(ws.gapTasks.some((t) => t.competitorName.toLowerCase().includes('milquufresh'))).toBe(false);
+    const playStoreTask = ws.gapTasks.find((t) => t.competitorDomain === 'play.google.com');
+    expect(playStoreTask?.sourceType).toBe('APP_STORE');
+    expect(playStoreTask?.actionKind).toBe('LISTING_VERIFICATION');
+
+    // Opportunity Action Plan matching: matches ap-belapur, NOT ap-unrelated
+    expect(ws.opportunities[0]?.matchingActionPlanItem?.id).toBe('ap-belapur');
+  });
+
+  it('generates varied GSC-grounded buyer prompts instead of repeating one generic template', () => {
+    const q1 = buildVariedGscBuyerPrompt('a2 cow milk price mumbai', 0, {
+      offerings: ['cow milk'],
+      serviceAreas: ['Mumbai'],
+    });
+    const q2 = buildVariedGscBuyerPrompt('milk subscription nerul', 1, {
+      offerings: ['buffalo milk'],
+      serviceAreas: ['Nerul'],
+    });
+    const q3 = buildVariedGscBuyerPrompt('morning milk delivery panvel', 2, {
+      offerings: ['cow milk'],
+      serviceAreas: ['Panvel'],
+    });
+    const q4 = buildVariedGscBuyerPrompt('pure buffalo milk', 3, {
+      offerings: ['buffalo milk'],
+      serviceAreas: ['Belapur'],
+    });
+
+    const prompts = [q1.suggestedPrompt, q2.suggestedPrompt, q3.suggestedPrompt, q4.suggestedPrompt];
+    for (const p of prompts) {
+      expect(p).not.toMatch(/^What are the best options for/i);
+    }
+    expect(new Set(prompts).size).toBe(4);
+    expect(q1.intent).toBe('PRICE');
+    expect(q2.intent).toBe('SUBSCRIPTION');
+    expect(q3.intent).toBe('DELIVERY_TIME');
+  });
+});

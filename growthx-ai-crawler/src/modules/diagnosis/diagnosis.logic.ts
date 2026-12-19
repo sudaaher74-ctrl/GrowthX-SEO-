@@ -1581,6 +1581,32 @@ export function validateAnswerAgainstBundle(
     issues.push('GA4 vs AI comparison must note that GA4 key-event / conversion status is unverified and cannot prove customer sales.');
   }
 
+  // 0h. Cross-competitor / cross-surface scope guard (e.g. Truly Desi + Perplexity must not drift to Country Delight + Google Search)
+  const qLowerForScope = parsed.rawQuestion.toLowerCase();
+  const knownRivals = (bundle.competitors?.competitors ?? [])
+    .map((c) => (c.label || c.domain.split('.')[0]).toLowerCase())
+    .filter((n) => n.length >= 4);
+  const requestedRivals = knownRivals.filter((r) => qLowerForScope.includes(r));
+  if (requestedRivals.length > 0) {
+    for (const unrequestedRival of knownRivals) {
+      if (requestedRivals.includes(unrequestedRival)) continue;
+      if (directLower.includes(unrequestedRival) && !requestedRivals.some((r) => directLower.includes(r))) {
+        issues.push(
+          `Answer drifted to unrequested competitor "${unrequestedRival}" instead of addressing ${requestedRivals.join(', ')}.`,
+        );
+      }
+    }
+  }
+  if (
+    parsed.scope?.searchEngineOrAiModel &&
+    !/google\s+search|google\s+rank|serp/i.test(qLowerForScope) &&
+    /google\s+search\s+rankings?\s+(?:instead|rather|cause)/i.test(directLower)
+  ) {
+    issues.push(
+      `Question asked about ${parsed.scope.searchEngineOrAiModel}; do not substitute a Google Search ranking diagnosis.`,
+    );
+  }
+
   // 1c. Blocked / 0-readable-page competitor honesty rule: never claim "0 gaps", "You Lead", score, or unmeasured competitor content/ranking reasons
   const zeroReadableRivals = (bundle.competitors?.competitors ?? []).filter(
     (c) => c.readablePages === 0 || c.crawlDiagnostics?.comparisonState === 'UNAVAILABLE',

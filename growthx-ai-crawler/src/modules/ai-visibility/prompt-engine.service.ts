@@ -2,6 +2,11 @@ import { Injectable, Logger, NotFoundException, ServiceUnavailableException } fr
 import { PrismaService } from '../../database/prisma.service';
 import { MultiAiRouterService, AiTask, AiProvider } from '../ai-search/multi-ai-router/multi-ai-router.service';
 import { SubscriptionQuotaService, SubscriptionTier } from '../organizations/subscription-quota.service';
+import {
+  buildVariedGscBuyerPrompt,
+  isOwnDomainOrBrand,
+  normalizeBrandKey,
+} from './ai-visibility-workspace.logic';
 
 export const PROMPT_CATEGORIES_CONFIG = [
   { name: 'General Discovery', stage: 'DISCOVERY', targetCount: 4 },
@@ -311,11 +316,38 @@ NEVER insert the customer's brand name ("${project.name}") into generic discover
       select: { id: true, text: true, sourceQuery: true },
     });
     const existingTexts = new Set(existingPrompts.map((p) => p.text.toLowerCase().trim()));
+    const existingSourceQueries = new Set(
+      existingPrompts.map((p) => (p.sourceQuery || '').toLowerCase().trim()).filter(Boolean),
+    );
     const quotaInfo = {
       current: existingPrompts.length,
       limit: limits.promptsQuota,
       remaining: Math.max(0, limits.promptsQuota - existingPrompts.length),
     };
+
+    const ownWebsite = project.websites[0];
+    const domain = ownWebsite?.domain || project.name;
+    const latestJourney = await this.prisma.aiVisibilityJourney.findFirst({
+      where: { projectId },
+      orderBy: { createdAt: 'desc' },
+      select: { brief: true, context: true },
+    });
+    const jBrief = (latestJourney?.brief as Record<string, any> | null) ?? {};
+    const jCtx = (latestJourney?.context as Record<string, any> | null) ?? {};
+    const businessName =
+      (typeof jBrief.businessName === 'string' && jBrief.businessName.trim()) ||
+      (typeof jCtx.businessName === 'string' && jCtx.businessName.trim()) ||
+      project.name;
+    const offerings: string[] = Array.isArray(jBrief.offerings)
+      ? jBrief.offerings
+      : Array.isArray(jCtx.offerings)
+        ? jCtx.offerings
+        : [];
+    const serviceAreas: string[] = Array.isArray(jBrief.locations)
+      ? jBrief.locations
+      : Array.isArray(jCtx.locations)
+        ? jCtx.locations
+        : [];
 
     const since28Days = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000);
     const gscRows = await this.prisma.gscDailyMetric.groupBy({
@@ -345,13 +377,25 @@ NEVER insert the customer's brand name ("${project.name}") into generic discover
       };
     }
 
-    const validQueries = gscRows.filter((r) => r.query && r.query.trim().length >= 3).slice(0, 20);
+    const ownBrandKey = normalizeBrandKey(businessName);
+    const ownDomainKey = normalizeBrandKey(domain);
+    const validQueries = gscRows
+      .filter((r) => {
+        const qText = (r.query || '').trim();
+        if (qText.length < 3) return false;
+        if (isOwnDomainOrBrand(qText, domain, businessName)) return false;
+        const qKey = normalizeBrandKey(qText);
+        if (ownBrandKey.length >= 4 && qKey.includes(ownBrandKey)) return false;
+        if (ownDomainKey.length >= 4 && qKey.includes(ownDomainKey)) return false;
+        return true;
+      })
+      .slice(0, 20);
 
     if (validQueries.length === 0) {
       return {
         connected: true,
         reason: 'INSUFFICIENT_QUERIES',
-        message: 'Google Search Console is connected, but recorded queries were anonymised or too short.',
+        message: 'Google Search Console is connected, but recorded non-brand queries were anonymised or too short.',
         queryCount: 0,
         totalImpressions: 0,
         totalClicks: 0,
@@ -360,34 +404,34 @@ NEVER insert the customer's brand name ("${project.name}") into generic discover
       };
     }
 
-    const ownWebsite = project.websites[0];
-    const domain = ownWebsite?.domain || project.name;
-    const competitorNames = project.competitors.map((c) => c.label || c.domain).join(', ');
+    const competitorList = project.competitors.map((c) => c.label || c.domain);
+    const competitorNames = competitorList.join(', ');
 
     const queryListText = validQueries
       .map((q, idx) => `${idx + 1}. Query: "${q.query}" (Impressions: ${q._sum.impressions || 0}, Clicks: ${q._sum.clicks || 0})`)
       .join('\n');
 
     const systemPrompt = `You are a neutral AI Search and Search Intent intelligence expert.
-Convert raw Google Search queries from actual visitors into natural, high-intent conversational buyer questions that users ask AI assistants (ChatGPT, Perplexity, Gemini, Claude).
+Convert raw Google Search queries from actual visitors into varied, realistic conversational buyer questions that users ask AI assistants (ChatGPT, Perplexity, Gemini, Claude).
+Use diverse buyer angles: availability, price/cost, delivery timing, subscription plans, one-time trial orders, competitor comparisons, quality/sourcing, and local area coverage.
+NEVER repeat the same phrasing (such as "What are the best options for...") across multiple items.
 
-Example conversions:
-- "best digital marketing agency mumbai" -> "What is the best digital marketing agency in Mumbai for local businesses?"
-- "iphone 16 vs pixel 9 price" -> "How does the iPhone 16 compare to the Pixel 9 in price and camera quality?"
-- "root canal cost bandra" -> "What is the average cost of a root canal treatment in Bandra?"
-- "web development company pune" -> "Which web development companies in Pune have the best track record for startups?"
+Business context:
+- Offerings: ${offerings.join(', ') || 'Not specified'}
+- Service areas: ${serviceAreas.join(', ') || 'Not specified'}
 
 CRITICAL REQUIREMENTS:
 1. Every item must correspond directly to one of the provided visitor search queries.
 2. Turn each search phrase into a clear, natural question that a customer would type into ChatGPT or Perplexity.
-3. Assign each a category:
+3. Vary the angle across availability, price, delivery time, subscription, one-time order, comparison, quality, and local coverage.
+4. Assign each a category:
    - "General Discovery"
    - "Product/Service Discovery"
    - "Local Search Intent"
    - "Competitor Comparison"
    - "Trust and Purchase Decisions"
-4. Assign journeyStage: "DISCOVERY", "CONSIDERATION", or "RECOMMENDATION".
-5. Never invent fictional or hallucinated topics. Preserve the city, service, or comparison from the source query.
+5. Assign journeyStage: "DISCOVERY", "CONSIDERATION", or "RECOMMENDATION".
+6. Never invent fictional or hallucinated topics. Preserve the city, service, or comparison from the source query.
 `;
 
     try {
@@ -445,16 +489,27 @@ CRITICAL REQUIREMENTS:
         if (q.query) queryMap.set(q.query.toLowerCase().trim(), q);
       }
 
+      const seenPrompts = new Set<string>();
+      const seenSources = new Set<string>();
       const suggestions = items
         .filter((item) => item.suggestedPrompt && item.suggestedPrompt.trim().length > 0)
         .map((item) => {
           const matchedGsc = queryMap.get(item.sourceQuery?.toLowerCase().trim()) ||
             validQueries.find((q) => q.query && item.sourceQuery && item.sourceQuery.toLowerCase().includes(q.query.toLowerCase()));
 
+          const sourceKey = (item.sourceQuery || matchedGsc?.query || '').toLowerCase().trim();
+          const promptNorm = item.suggestedPrompt.toLowerCase().trim();
+          if (seenPrompts.has(promptNorm) || (sourceKey && seenSources.has(sourceKey))) {
+            return null;
+          }
+          seenPrompts.add(promptNorm);
+          if (sourceKey) seenSources.add(sourceKey);
+
           const impressions = matchedGsc?._sum.impressions ?? 0;
           const clicks = matchedGsc?._sum.clicks ?? 0;
           const avgPosition = matchedGsc?._avg.position ? Number(matchedGsc._avg.position.toFixed(1)) : null;
-          const isAlreadyTracked = existingTexts.has(item.suggestedPrompt.toLowerCase().trim());
+          const isAlreadyTracked =
+            existingTexts.has(promptNorm) || (sourceKey.length > 0 && existingSourceQueries.has(sourceKey));
 
           return {
             sourceQuery: item.sourceQuery || matchedGsc?.query || '',
@@ -466,7 +521,8 @@ CRITICAL REQUIREMENTS:
             avgPosition,
             isAlreadyTracked,
           };
-        });
+        })
+        .filter((s): s is NonNullable<typeof s> => s !== null);
 
       // Sort by impressions descending
       suggestions.sort((a, b) => b.impressions - a.impressions);
@@ -485,23 +541,32 @@ CRITICAL REQUIREMENTS:
     } catch (error: any) {
       this.logger.error(`Failed to convert GSC queries to prompts: ${error.message}`, error.stack);
       // Fallback: If AI provider is unavailable, format queries directly as natural questions without failing
-      const fallbackSuggestions = validQueries.map((q) => {
-        const rawQ = q.query!.trim();
-        const question = rawQ.toLowerCase().startsWith('how') || rawQ.toLowerCase().startsWith('what') || rawQ.toLowerCase().startsWith('where') || rawQ.toLowerCase().startsWith('why')
-          ? `${rawQ.charAt(0).toUpperCase() + rawQ.slice(1)}?`
-          : `What are the best options for ${rawQ}?`;
+      const seenFallback = new Set<string>();
+      const fallbackSuggestions = validQueries
+        .map((q, idx) => {
+          const rawQ = q.query!.trim();
+          const built = buildVariedGscBuyerPrompt(rawQ, idx, {
+            offerings,
+            serviceAreas,
+            competitors: competitorList,
+          });
+          const pNorm = built.suggestedPrompt.toLowerCase().trim();
+          if (seenFallback.has(pNorm)) return null;
+          seenFallback.add(pNorm);
 
-        return {
-          sourceQuery: rawQ,
-          suggestedPrompt: question,
-          category: 'General Discovery',
-          journeyStage: 'DISCOVERY',
-          impressions: q._sum.impressions || 0,
-          clicks: q._sum.clicks || 0,
-          avgPosition: q._avg.position ? Number(q._avg.position.toFixed(1)) : null,
-          isAlreadyTracked: existingTexts.has(question.toLowerCase().trim()),
-        };
-      });
+          return {
+            sourceQuery: rawQ,
+            suggestedPrompt: built.suggestedPrompt,
+            category: built.category,
+            journeyStage: built.journeyStage,
+            impressions: q._sum.impressions || 0,
+            clicks: q._sum.clicks || 0,
+            avgPosition: q._avg.position ? Number(q._avg.position.toFixed(1)) : null,
+            isAlreadyTracked:
+              existingTexts.has(pNorm) || existingSourceQueries.has(rawQ.toLowerCase()),
+          };
+        })
+        .filter((s): s is NonNullable<typeof s> => s !== null);
 
       return {
         connected: true,

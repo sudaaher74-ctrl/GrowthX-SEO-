@@ -37,6 +37,7 @@ import {
 } from "@/lib/visibility-workflow";
 import { ActionButton, PageHeader, Panel, Pill, StatusNote } from "@/components/ui/console";
 import { QueryState } from "@/components/ui/query-state";
+import { AiVisibilityOverview } from "./ai-visibility-overview";
 import { AnswerResults, GapResults } from "./visibility-journey-results";
 import { AiVisibilityCharts, buildJourneyChartProps } from "./ai-visibility-charts";
 import { GapPlanModal } from "./gap-plan-modal";
@@ -88,6 +89,16 @@ function Journey({ projectId }: { projectId: string }) {
   const key = ["visibility-journey", projectId];
   const query = useQuery({ queryKey: key, queryFn: () => visibilityJourneyApi.read(projectId), retry: false,
     refetchInterval: (q) => journeyRunning(q.state.data?.journey?.status) ? 4000 : false });
+  const workspaceQuery = useQuery({
+    queryKey: ["ai-visibility-workspace", projectId],
+    queryFn: () => api.getAiVisibilityWorkspace(projectId),
+    retry: false,
+  });
+  const tokensQuery = useQuery({
+    queryKey: ["tokens", projectId],
+    queryFn: () => api.getTokens(projectId),
+    retry: false,
+  });
   const data = query.data;
   const run = data?.journey;
   const prevStatusRef = useRef<string | undefined>(undefined);
@@ -102,6 +113,7 @@ function Journey({ projectId }: { projectId: string }) {
         qc.invalidateQueries({ queryKey: ["monthly-visibility", projectId] }),
         qc.invalidateQueries({ queryKey: ["executive-summary", projectId] }),
         qc.invalidateQueries({ queryKey: ["portfolio"] }),
+        qc.invalidateQueries({ queryKey: ["ai-visibility-workspace", projectId] }),
       ]);
     }
     prevStatusRef.current = next;
@@ -188,7 +200,7 @@ function Journey({ projectId }: { projectId: string }) {
   };
 
   return <div className="space-y-5 pb-12">
-    <PageHeader title="AI Visibility" subtitle="Monitor AI recommendations and brand citations across LLMs." actions={
+    <PageHeader title="AI Visibility" subtitle="Monitor AI recommendations, citations, coverage, and evidence across LLMs." actions={
       <>
         <Link href="/reports/ai-visibility" className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-brand-200 bg-surface-1 px-3 text-[13px] font-medium tracking-[0.01em] text-brand-800 transition hover:bg-brand-50">
           Generate report
@@ -196,6 +208,17 @@ function Journey({ projectId }: { projectId: string }) {
         {run ? <ActionButton disabled={busy || !configured.length || query.isLoading} onClick={() => prepare.mutate()}>Run new analysis</ActionButton> : null}
       </>
     } />
+
+    {workspaceQuery.data && (
+      <AiVisibilityOverview
+        workspace={workspaceQuery.data}
+        creditsRemaining={tokensQuery.data?.enabled ? tokensQuery.data.allowance.remaining : null}
+        creditsLimit={tokensQuery.data?.enabled ? tokensQuery.data.allowance.granted : null}
+        aiCyclesUsed={run ? 1 : 0}
+        aiCyclesLimit={aiCyclesGranted}
+        onJumpToPrompts={() => handleSelectTab("prompts")}
+      />
+    )}
 
     <Panel title="AI referral traffic" subtitle={`GA4 sessions from AI assistants · Last ${periodDays} days`} padded>
       {referrals.isPending ? (
@@ -434,10 +457,9 @@ function Journey({ projectId }: { projectId: string }) {
               : "text-brand-600 hover:text-brand-950 hover:bg-surface-3"
           )}
         >
-          <span>SERP Simulator</span>
+          <span>Saved-Answer Inspector</span>
           <span className="inline-flex items-center gap-1 rounded-full bg-signal-400/20 px-2 py-0.2 text-[10px] font-mono text-brand-900 border border-brand-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-signal-500 animate-pulse" />
-            Live
+            Saved
           </span>
         </button>
 
@@ -1091,18 +1113,27 @@ function PromptsSection({
     const qAnswers = answers.filter((a) => !a.errorMessage && !!a.rawResponse?.trim() && matchPrompt(q.text, a.promptText));
     const competitorsCited = new Map<string, { count: number; domain: string }>();
 
+    const normKey = (v: string) =>
+      v.toLowerCase().replace(/^www\./, "").replace(/\.(in|com|co\.in|org|net|io|ai|app)$/g, "").replace(/[^a-z0-9]/g, "");
+    const ownKeys = new Set(
+      [normKey(draft.businessName)].filter((k) => k.length >= 3),
+    );
+    const isSelfRef = (v: string) => {
+      const k = normKey(v);
+      return k.length > 0 && ownKeys.has(k);
+    };
+
     for (const a of qAnswers) {
       if (!a.analysis?.recommended) {
         for (const m of a.mentions || []) {
-          if (!m.isCustomer && m.brandName) {
+          if (!m.isCustomer && m.brandName && !isSelfRef(m.brandName)) {
             const existing = competitorsCited.get(m.brandName);
             competitorsCited.set(m.brandName, { count: (existing?.count ?? 0) + 1, domain: existing?.domain ?? "" });
           }
         }
         for (const c of a.citations || []) {
-          const dom = c.domain?.toLowerCase() || "";
-          const bClean = draft.businessName.toLowerCase().replace(/[^a-z0-9]/g, "");
-          if (dom && !dom.includes(bClean)) {
+          const dom = (c.domain || "").toLowerCase().replace(/^www\./, "");
+          if (dom && !isSelfRef(dom)) {
             competitorsCited.set(dom, { count: (competitorsCited.get(dom)?.count ?? 0) + 1, domain: dom });
           }
         }
@@ -1157,7 +1188,11 @@ function PromptsSection({
         <summary className="flex cursor-pointer items-center justify-between text-sm font-semibold text-brand-950">
           <div className="flex items-center gap-2">
             <Building2 size={16} className="text-brand-400" />
-            <span>Business details · edit products and service areas</span>
+            <span>
+              {locked
+                ? "Business details · view products and service areas (locked for this scan)"
+                : "Business details · products and service areas (edits apply to next scan)"}
+            </span>
           </div>
           <span className="text-xs font-normal text-brand-500">
             {draft.businessName} · {draft.locations.length} service area{draft.locations.length === 1 ? "" : "s"}
@@ -1860,11 +1895,15 @@ function PromptsSection({
                               <span className="text-xs text-brand-400">· Content Gap</span>
                             </div>
                             <p className="text-xs text-brand-600">
-                              {comp.name} appears in {comp.count} saved mention or citation reference{comp.count === 1 ? "" : "s"}. Consider a verified comparison:{" "}
-                              <strong className="text-brand-950">
-                                {draft.businessName} vs {comp.name}
-                              </strong>
-                              .
+                              {comp.name} appears in {comp.count} saved mention or citation reference{comp.count === 1 ? "" : "s"}.{" "}
+                              {/(play\.google\.com|apps\.apple\.com|justdial|sulekha|indiamart|magicpin|amazon|flipkart|bigbasket|zepto|blinkit|swiggy|zomato)/i.test(comp.domain || comp.name)
+                                ? `Verify ${draft.businessName}'s listing accuracy and delivery details on ${comp.domain || comp.name}.`
+                                : (
+                                  <>
+                                    Compare concrete product, availability, and delivery details against{" "}
+                                    <strong className="text-brand-950">{comp.name}</strong>.
+                                  </>
+                                )}
                             </p>
                           </div>
                         </div>
