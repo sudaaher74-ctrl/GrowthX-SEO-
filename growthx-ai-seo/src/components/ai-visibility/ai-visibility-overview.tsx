@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import type { AiVisibilityWorkspaceResponse } from "@/lib/api-client";
+import { FormattedAnswer } from "./formatted-answer";
 
 type WorkspaceTab = "fixes" | "answers" | "coverage" | "setup";
 
@@ -539,7 +540,7 @@ export function AiVisibilityOverview({
                     type="button"
                     aria-expanded={isOpen}
                     onClick={() => setExpandedAnswerId(isOpen ? null : ev.responseId)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-brand-950"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-950/25 focus-visible:ring-inset"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -561,42 +562,50 @@ export function AiVisibilityOverview({
                   </button>
 
                   {isOpen && (
-                    <div className="space-y-3 border-t border-line px-4 py-3 text-xs">
+                    <div className="space-y-4 border-t border-line px-5 py-4 text-xs">
                       {ev.engine === "Gemini" && (
                         <p className="text-[11px] text-brand-500">
                           Saved Gemini API response (not a live Google Search AI Overview).
                         </p>
                       )}
-                      <div className="rounded-lg border border-line bg-surface-2 p-3">
-                        <div className="font-semibold text-brand-950">What {ev.engine} answered</div>
-                        <p className="mt-1 whitespace-pre-wrap text-brand-700 max-h-60 overflow-y-auto">
-                          {ev.rawResponse || "No answer text saved."}
-                        </p>
-                      </div>
-                      {ev.ownOutcome.ownCitedUrls.length > 0 && (
-                        <div>
-                          <div className="font-semibold text-brand-900">Your links included by {ev.engine}</div>
-                          <ul className="mt-1 space-y-1">
-                            {ev.ownOutcome.ownCitedUrls.map((u) => (
-                              <li key={u} className="truncate">
-                                <a href={u} target="_blank" rel="noreferrer" className="text-accent-700 hover:underline">
-                                  {u}
-                                </a>
-                              </li>
-                            ))}
-                          </ul>
+                      <div className="rounded-xl border border-line bg-surface-2/60 p-4 space-y-2">
+                        <div className="text-xs font-semibold text-brand-950">What {ev.engine} answered</div>
+                        <div className="max-h-72 overflow-y-auto pr-1">
+                          {ev.rawResponse ? (
+                            <FormattedAnswer text={ev.rawResponse} />
+                          ) : (
+                            <p className="text-xs text-brand-500">No answer text saved.</p>
+                          )}
                         </div>
-                      )}
-                      {ev.competitors.length > 0 && (
-                        <div>
-                          <div className="font-semibold text-brand-900">Other brands &amp; websites shown</div>
-                          <ul className="mt-1 space-y-1 text-brand-700">
-                            {ev.competitors.map((c) => (
-                              <li key={`${c.name}-${c.domain}`}>
-                                <strong>{c.name}</strong> ({sourceTypeLabel(c.sourceType)})
-                              </li>
-                            ))}
-                          </ul>
+                      </div>
+                      {(ev.ownOutcome.ownCitedUrls.length > 0 || ev.competitors.length > 0) && (
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          {ev.ownOutcome.ownCitedUrls.length > 0 && (
+                            <div className="rounded-xl border border-line bg-surface-1 p-3.5">
+                              <div className="font-semibold text-brand-900">Your links included by {ev.engine}</div>
+                              <ul className="mt-2 space-y-1">
+                                {ev.ownOutcome.ownCitedUrls.map((u) => (
+                                  <li key={u} className="truncate">
+                                    <a href={u} target="_blank" rel="noreferrer" className="text-accent-700 hover:underline">
+                                      {u}
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {ev.competitors.length > 0 && (
+                            <div className="rounded-xl border border-line bg-surface-1 p-3.5">
+                              <div className="font-semibold text-brand-900">Other brands &amp; websites shown</div>
+                              <ul className="mt-2 space-y-1 text-brand-700">
+                                {ev.competitors.map((c) => (
+                                  <li key={`${c.name}-${c.domain}`}>
+                                    <strong className="text-brand-950">{c.name}</strong> ({sourceTypeLabel(c.sourceType)})
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -832,11 +841,11 @@ export function AiVisibilityOverview({
                 {showProofDetails && selectedOppEvidence && (
                   <div className="mt-3 space-y-3 text-xs">
                     {selectedOppEvidence.rawResponse && (
-                      <div className="rounded-lg border border-line bg-surface-2 p-3">
+                      <div className="rounded-xl border border-line bg-surface-2/60 p-4 space-y-2">
                         <div className="font-semibold text-brand-900">Saved {selectedOppEvidence.engine} answer ({selectedOppEvidence.scanDate})</div>
-                        <p className="mt-1 whitespace-pre-wrap text-brand-700 max-h-48 overflow-y-auto">
-                          {selectedOppEvidence.rawResponse}
-                        </p>
+                        <div className="max-h-56 overflow-y-auto pr-1">
+                          <FormattedAnswer text={selectedOppEvidence.rawResponse} />
+                        </div>
                       </div>
                     )}
                     {selectedOpp.relevantOwnPage && (
