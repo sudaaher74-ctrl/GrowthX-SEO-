@@ -284,15 +284,16 @@ export function extractQuestionScope(
       locationTerms.push(loc);
     }
   }
-  const prepLocMatch = q.match(/\b(?:in|for|around|near)\s+([a-z][a-z\s]{2,24}?)(?=\s+(?:in|on|for|during|today|currently|in the|when|why|with|and|or|\?|$))/i);
+  const prepLocMatch = q.match(/\b(?:in|around|near)\s+([a-z][a-z\s]{2,24}?)(?=\s+(?:in|on|for|during|today|currently|in the|when|why|with|and|or|\?|$))/i);
   if (prepLocMatch) {
     const candidate = prepLocMatch[1].trim().toLowerCase();
     if (
       candidate.length >= 3 &&
       !STOP_WORDS.has(candidate) &&
-      !/^(google|search|ga4|chatgpt|perplexity|gemini|claude|ai|the|current|this|last|morning|daily|evening)$/.test(
+      !/^(google|google traffic|traffic|search|ga4|chatgpt|perplexity|gemini|claude|ai|seo|audit|visibility|recommendation|recommendations|the|current|this|last|morning|daily|evening)$/.test(
         candidate,
       ) &&
+      !/\b(traffic|search|visibility|recommendation|recommendations|audit|seo)\b/.test(candidate) &&
       !locationTerms.some((l) => l.includes(candidate) || candidate.includes(l))
     ) {
       locationTerms.push(candidate);
@@ -300,7 +301,8 @@ export function extractQuestionScope(
   }
 
   let requestedOutcome: RequestedOutcome = 'general';
-  if (/\b(not recommended|recommended|recommend)\b/.test(q)) requestedOutcome = 'recommendation';
+  if (categories.has('business_opportunity') && /\b(priorit|focus|invest)\b/.test(q)) requestedOutcome = 'priority';
+  else if (/\b(not recommended|recommended|recommend)\b/.test(q)) requestedOutcome = 'recommendation';
   else if (/\b(citation|citations|cited)\b/.test(q)) requestedOutcome = 'citation';
   else if (/\b(mention|mentions|mentioned)\b/.test(q)) requestedOutcome = 'mention';
   else if (/\b(sale|sales|purchase|purchases|order|orders|customer|customers|buy)\b/.test(q)) requestedOutcome = 'sale';
@@ -1546,6 +1548,37 @@ export function validateAnswerAgainstBundle(
     )
   ) {
     issues.push('Use calibrated language ("may contribute", "the crawl shows"); do not state ranking causes as established fact or equate zero clicks with not ranking.');
+  }
+
+  // 0f. Historical crawl vs current stock/availability guard (never present an older crawl as current live stock)
+  if (
+    /(currently\s+(?:marked|displays?|shows?|listed)\s+(?:as\s+)?(?:out\s+of\s+stock|sold\s+out)|is\s+currently\s+(?:out\s+of\s+stock|sold\s+out)|because\s+the\s+product\s+page\s+is\s+(?:currently\s+)?(?:marked\s+)?(?:out\s+of\s+stock|sold\s+out))/.test(
+      fullText,
+    )
+  ) {
+    issues.push(
+      'Do not state an older crawl\'s out-of-stock signal as current live stock or a proven cause; mark it as a historical crawl observation requiring live verification.',
+    );
+  }
+
+  // 0g. Raw URL-only nextAction or generic duplicate-metadata advice on GA4-vs-AI / prioritization questions
+  const nextActionTrimmed = (payload.structured?.nextAction ?? '').trim();
+  if (nextActionTrimmed.startsWith('/') && !/\s/.test(nextActionTrimmed)) {
+    issues.push('Next action must be a concrete sentence explaining what to change, not a bare URL path.');
+  }
+  if (
+    (parsed.scope?.asksGa4VsAiComparison || parsed.category === 'business_opportunity') &&
+    /(duplicate\s+(?:title|meta)|double\s+page\s+title|title\/description\s+conflicts)/i.test(fullText)
+  ) {
+    issues.push(
+      'Do not default to generic duplicate title/meta tag advice on GA4-vs-AI reconciliation or product/location prioritization questions.',
+    );
+  }
+  if (
+    parsed.scope?.asksGa4VsAiComparison &&
+    !/(key\s*event|conversion\s+tracking|unverified)/i.test(fullText)
+  ) {
+    issues.push('GA4 vs AI comparison must note that GA4 key-event / conversion status is unverified and cannot prove customer sales.');
   }
 
   // 1c. Blocked / 0-readable-page competitor honesty rule: never claim "0 gaps", "You Lead", score, or unmeasured competitor content/ranking reasons
