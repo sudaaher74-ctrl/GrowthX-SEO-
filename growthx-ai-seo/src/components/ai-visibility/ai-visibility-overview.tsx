@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -96,6 +96,7 @@ export function AiVisibilityOverview({
   const [ansCompetitor, setAnsCompetitor] = useState("ALL");
   const [ansOutcome, setAnsOutcome] = useState("ALL");
   const [expandedAnswerId, setExpandedAnswerId] = useState<string | null>(null);
+  const closeDrawerBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const { results, scanSetup, coverage, opportunities, evidence, gapTasks } = workspace;
 
@@ -116,6 +117,7 @@ export function AiVisibilityOverview({
 
   useEffect(() => {
     if (!selectedOppId) return;
+    closeDrawerBtnRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelectedOppId(null);
@@ -405,7 +407,11 @@ export function AiVisibilityOverview({
       </section>
 
       {/* DEDICATED TABS */}
-      <nav aria-label="AI Visibility sections" className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-surface-2 p-1.5">
+      <nav
+        role="tablist"
+        aria-label="AI Visibility sections"
+        className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-surface-2 p-1.5"
+      >
         {(
           [
             { id: "opportunities", label: `Opportunities (${opportunities.length})` },
@@ -417,8 +423,10 @@ export function AiVisibilityOverview({
           <button
             key={tab.id}
             type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-950 ${
               activeTab === tab.id
                 ? "bg-surface-1 text-brand-950 shadow-2xs border border-line"
                 : "text-brand-600 hover:text-brand-950"
@@ -523,13 +531,14 @@ export function AiVisibilityOverview({
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface-1 p-3 sm:grid-cols-3 lg:grid-cols-6">
             <div className="flex items-center gap-1.5 col-span-2 sm:col-span-1">
-              <Filter className="h-3.5 w-3.5 text-brand-400" />
+              <Filter className="h-3.5 w-3.5 text-brand-400" aria-hidden="true" />
               <input
                 type="text"
                 value={ansSearch}
                 onChange={(e) => setAnsSearch(e.target.value)}
                 placeholder="Search prompt..."
-                className="w-full rounded border border-line bg-surface-1 px-2 py-1 text-xs"
+                aria-label="Search saved prompts"
+                className="w-full rounded border border-line bg-surface-1 px-2 py-1.5 text-xs"
               />
             </div>
             <select value={ansProduct} onChange={(e) => setAnsProduct(e.target.value)} aria-label="Filter product" className="rounded border border-line bg-surface-1 px-2 py-1 text-xs">
@@ -567,8 +576,9 @@ export function AiVisibilityOverview({
                 <div key={ev.responseId} className="rounded-xl border border-line bg-surface-1">
                   <button
                     type="button"
+                    aria-expanded={isOpen}
                     onClick={() => setExpandedAnswerId(isOpen ? null : ev.responseId)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-brand-950"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -819,15 +829,16 @@ export function AiVisibilityOverview({
                 </h2>
               </div>
               <button
+                ref={closeDrawerBtnRef}
                 type="button"
                 onClick={() => {
                   setSelectedOppId(null);
                   setEvidenceDrawerOpen(false);
                 }}
                 aria-label="Close opportunity detail"
-                className="rounded-lg border border-line p-1.5 text-brand-600 hover:bg-surface-2"
+                className="rounded-lg border border-line p-2 text-brand-600 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-brand-950"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -885,8 +896,9 @@ export function AiVisibilityOverview({
               <div className="border-t border-line pt-3">
                 <button
                   type="button"
+                  aria-expanded={evidenceDrawerOpen}
                   onClick={() => setEvidenceDrawerOpen((v) => !v)}
-                  className="flex w-full items-center justify-between text-left font-semibold text-brand-950"
+                  className="flex w-full items-center justify-between text-left font-semibold text-brand-950 focus-visible:outline-2 focus-visible:outline-brand-950"
                 >
                   <span>5 · Evidence &amp; Saved Answer Records</span>
                   {evidenceDrawerOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
