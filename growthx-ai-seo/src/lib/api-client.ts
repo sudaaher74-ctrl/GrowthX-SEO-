@@ -140,6 +140,16 @@ export interface WorkspaceDiagnosisResponse {
   question: string;
   category: string;
   rangeDays: 7 | 28 | 90;
+  scope?: {
+    businessSite: string | null;
+    productOrService: string | null;
+    location: string | null;
+    queryOrPrompt: string | null;
+    searchEngineOrAiModel: string | null;
+    dateRangeDays: 7 | 28 | 90;
+    requestedOutcome: string;
+    asksGa4VsAiComparison: boolean;
+  };
   constraints?: {
     maxActions: number | null;
     noRecommendations: boolean;

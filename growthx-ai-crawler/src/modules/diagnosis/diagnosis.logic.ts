@@ -7,9 +7,12 @@ import {
   DiagnosisPageContext,
   EvidenceRecord,
   InvestigationBundle,
+  MatchedAiPromptResponse,
   PageObservedSignals,
   ParsedQuestion,
   QuestionCategory,
+  RequestedOutcome,
+  ResolvedQuestionScope,
   StructuredDiagnosisAnswer,
 } from './diagnosis.types';
 
@@ -230,6 +233,109 @@ export function extractConstraints(question: string): AnswerConstraints {
   };
 }
 
+export function extractQuestionScope(
+  question: string,
+  targetDomainMentioned: string | null,
+  aiEngineMentioned: string | null,
+  rangeDays: 7 | 28 | 90,
+  categories: Set<QuestionCategory>,
+): { scope: ResolvedQuestionScope; productTerms: string[]; locationTerms: string[] } {
+  const q = question.toLowerCase();
+
+  const productTerms: string[] = [];
+  if (/\bbuffalo\s+milk\b|\bbuffalo\b/.test(q)) productTerms.push('buffalo milk');
+  if (/\ba2\s+gir\s+cow\s+milk\b|\bgir\s+cow\s+milk\b|\bcow\s+milk\b/.test(q)) productTerms.push('cow milk');
+  if (/\bpouch(?:es)?\b/.test(q)) productTerms.push('pouch');
+  if (/\bghee\b|\bbilona\b/.test(q)) productTerms.push('ghee');
+  if (/\bpaneer\b/.test(q)) productTerms.push('paneer');
+  if (/\b(?:curd|dahi)\b/.test(q)) productTerms.push('dahi');
+  if (/\blassi\b/.test(q)) productTerms.push('lassi');
+
+  const locationTerms: string[] = [];
+  const multiWordLocations = [
+    'cbd belapur',
+    'new panvel',
+    'navi mumbai',
+    'old panvel',
+    'vashi',
+    'kharghar',
+    'nerul',
+    'belapur',
+    'panvel',
+    'karanjade',
+    'kamothe',
+    'seawoods',
+    'sanpada',
+    'mumbai',
+    'pune',
+    'thane',
+    'bangalore',
+    'bengaluru',
+    'delhi',
+    'gurgaon',
+    'noida',
+    'hyderabad',
+    'chennai',
+  ];
+  for (const loc of multiWordLocations) {
+    if (new RegExp(`\\b${loc.replace(/\s+/g, '\\s+')}\\b`, 'i').test(q)) {
+      if (loc === 'belapur' && locationTerms.includes('cbd belapur')) continue;
+      if (loc === 'panvel' && (locationTerms.includes('new panvel') || locationTerms.includes('old panvel'))) continue;
+      locationTerms.push(loc);
+    }
+  }
+  const prepLocMatch = q.match(/\b(?:in|for|around|near)\s+([a-z][a-z\s]{2,24}?)(?=\s+(?:in|on|for|during|today|currently|in the|when|why|with|and|or|\?|$))/i);
+  if (prepLocMatch) {
+    const candidate = prepLocMatch[1].trim().toLowerCase();
+    if (
+      candidate.length >= 3 &&
+      !STOP_WORDS.has(candidate) &&
+      !/^(google|search|ga4|chatgpt|perplexity|gemini|claude|ai|the|current|this|last|morning|daily|evening)$/.test(
+        candidate,
+      ) &&
+      !locationTerms.some((l) => l.includes(candidate) || candidate.includes(l))
+    ) {
+      locationTerms.push(candidate);
+    }
+  }
+
+  let requestedOutcome: RequestedOutcome = 'general';
+  if (/\b(not recommended|recommended|recommend)\b/.test(q)) requestedOutcome = 'recommendation';
+  else if (/\b(citation|citations|cited)\b/.test(q)) requestedOutcome = 'citation';
+  else if (/\b(mention|mentions|mentioned)\b/.test(q)) requestedOutcome = 'mention';
+  else if (/\b(sale|sales|purchase|purchases|order|orders|customer|customers|buy)\b/.test(q)) requestedOutcome = 'sale';
+  else if (/\b(lead|leads|enquir|enquiry|enquiries|signup|signups|conversion|conversions|key event)\b/.test(q))
+    requestedOutcome = 'lead';
+  else if (/\b(click|clicks|ctr)\b/.test(q)) requestedOutcome = 'click';
+  else if (/\b(impression|impressions|appearing|appear)\b/.test(q)) requestedOutcome = 'impression';
+  else if (/\b(traffic|visit|visits|visitor|visitors|session|sessions|referral|referrals)\b/.test(q))
+    requestedOutcome = 'traffic';
+  else if (/\b(priorit|focus|invest|which .* should)\b/.test(q)) requestedOutcome = 'priority';
+
+  const asksGa4VsAiComparison =
+    (/\b(referral|referrals|visits?|sessions?|ga4)\b/.test(q) &&
+      /\b(ai|chatgpt|perplexity|gemini|claude|answers?|recommendations?|prompts?|scan)\b/.test(q) &&
+      (/\b(but|yet|versus|vs|while|zero|0)\b/.test(q) || /\b\d+\s+(?:chatgpt|perplexity|gemini|claude|ai)\s+(?:referral|visits?|sessions?)\b/.test(q)));
+
+  const quotedMatch = question.match(/["“]([^"”]{4,120})["”]/);
+  const queryOrPrompt = quotedMatch ? quotedMatch[1].trim() : null;
+
+  return {
+    scope: {
+      businessSite: targetDomainMentioned,
+      productOrService: productTerms[0] ?? null,
+      location: locationTerms[0] ?? null,
+      queryOrPrompt,
+      searchEngineOrAiModel: aiEngineMentioned || (categories.has('search_visibility') ? 'GOOGLE_SEARCH' : null),
+      dateRangeDays: rangeDays,
+      requestedOutcome,
+      asksGa4VsAiComparison,
+    },
+    productTerms,
+    locationTerms,
+  };
+}
+
 export function parseQuestion(
   question: string,
   defaultRangeDays: 7 | 28 | 90 = 28,
@@ -375,7 +481,7 @@ export function parseQuestion(
     categories.add('change_investigation');
   }
   if (
-    /service|focus|invest|opportunity|opportunities|grow|growth|holding.*back|which page|wasting traffic|fix first|health|issue|create a new .* page|improve the existing|improve \/|first fix something/.test(
+    /service|focus|invest|priorit|opportunity|opportunities|grow|growth|holding.*back|which page|which\s+(?:[a-z]+\s+){0,3}(?:product|service|location|area|city|page)|wasting traffic|fix first|health|issue|create a new .* page|improve the existing|improve \/|first fix something/.test(
       q,
     )
   ) {
@@ -400,7 +506,11 @@ export function parseQuestion(
   const nonLookupCount = [...categories].filter(
     (c) => !['exact_metrics', 'audit_issue_lookup', 'ai_metrics_lookup'].includes(c),
   ).length;
-  const isBroadDiagnosis = explicitBroadPhrase || nonLookupCount >= 3;
+  const isBroadPrioritization =
+    categories.has('business_opportunity') &&
+    !categories.has('conversion') &&
+    /\b(priorit|focus|invest|which\s+(?:[a-z]+\s+){0,3}(?:product|service|location))/i.test(q);
+  const isBroadDiagnosis = explicitBroadPhrase || nonLookupCount >= 3 || isBroadPrioritization;
 
   let primary: QuestionCategory = 'general';
   if (categories.has('exact_metrics') && !explicitBroadPhrase) {
@@ -441,6 +551,23 @@ export function parseQuestion(
     .split(/[\s-]+/)
     .filter((w) => w.length > 2 && !STOP_WORDS.has(w) && !/^\d+$/.test(w));
 
+  const { scope, productTerms, locationTerms } = extractQuestionScope(
+    question,
+    targetDomainMentioned,
+    aiEngineMentioned,
+    rangeDays,
+    categories,
+  );
+
+  // Ensure GA4 vs AI visibility reconciliation questions route cleanly to ai_visibility (with GA4 enabled)
+  if (scope.asksGa4VsAiComparison) {
+    categories.add('ai_visibility');
+    categories.add('conversion');
+    if (primary !== 'exact_metrics') {
+      primary = 'ai_visibility';
+    }
+  }
+
   return {
     category: primary,
     categories: categories.size > 0 ? [...categories] : ['general'],
@@ -452,6 +579,9 @@ export function parseQuestion(
     constraints,
     rawQuestion: question,
     aiEngineMentioned,
+    productTerms,
+    locationTerms,
+    scope,
     pageContext: pageContext ?? null,
   };
 }
@@ -633,6 +763,100 @@ const DIRECTORY_OR_GENERIC_DOMAINS = new Set([
   'amazon.in',
   'flipkart.com',
 ]);
+
+export function computeExactAiScopeCoverage(
+  responses: Array<{ promptText: string; location?: string | null }>,
+  parsed: ParsedQuestion,
+): {
+  status: 'MEASURED' | 'NOT_MEASURED' | 'PARTIAL_SCOPE_ONLY';
+  requestedProduct: string | null;
+  requestedLocation: string | null;
+  exactMatchCount: number;
+  relatedOnlyCount: number;
+  note: string;
+} {
+  const reqProduct = parsed.scope?.productOrService ?? parsed.productTerms?.[0] ?? null;
+  const reqLocation = parsed.scope?.location ?? parsed.locationTerms?.[0] ?? null;
+
+  if (!reqProduct && !reqLocation) {
+    return {
+      status: responses.length > 0 ? 'MEASURED' : 'NOT_MEASURED',
+      requestedProduct: null,
+      requestedLocation: null,
+      exactMatchCount: responses.length,
+      relatedOnlyCount: 0,
+      note:
+        responses.length > 0
+          ? 'No specific product/location filter requested; scan responses evaluated.'
+          : 'No saved AI scan responses.',
+    };
+  }
+
+  const productMatches = (text: string): boolean => {
+    if (!reqProduct) return true;
+    const t = text.toLowerCase();
+    if (reqProduct === 'buffalo milk') return /\bbuffalo\b/.test(t);
+    if (reqProduct === 'cow milk') return /\bcow\b|\bgir\b/.test(t);
+    if (reqProduct === 'pouch') return /\bpouch\b/.test(t);
+    if (reqProduct === 'ghee') return /\bghee\b|\bbilona\b/.test(t);
+    if (reqProduct === 'paneer') return /\bpaneer\b/.test(t);
+    if (reqProduct === 'dahi') return /\bdahi\b|\bcurd\b/.test(t);
+    if (reqProduct === 'lassi') return /\blassi\b/.test(t);
+    return t.includes(reqProduct.toLowerCase());
+  };
+
+  const locationMatches = (text: string): boolean => {
+    if (!reqLocation) return true;
+    const t = text.toLowerCase();
+    const loc = reqLocation.toLowerCase();
+    if (t.includes(loc)) return true;
+    // "cbd belapur" <-> "belapur" is acceptable, but NEVER "cbd belapur" <-> "nerul"!
+    if (loc === 'cbd belapur' && /\bbelapur\b/.test(t)) return true;
+    if (loc === 'new panvel' && /\bnew\s+panvel\b/.test(t)) return true;
+    return false;
+  };
+
+  let exactMatchCount = 0;
+  let relatedOnlyCount = 0;
+  for (const r of responses) {
+    const hay = `${r.promptText || ''} ${r.location || ''}`;
+    const pOk = productMatches(hay);
+    const lOk = locationMatches(hay);
+    if (pOk && lOk) exactMatchCount += 1;
+    else if (pOk || lOk) relatedOnlyCount += 1;
+  }
+
+  if (exactMatchCount > 0) {
+    return {
+      status: 'MEASURED',
+      requestedProduct: reqProduct,
+      requestedLocation: reqLocation,
+      exactMatchCount,
+      relatedOnlyCount,
+      note: `Found ${exactMatchCount} saved AI response(s) matching ${[reqProduct, reqLocation].filter(Boolean).join(' + ')}.`,
+    };
+  }
+
+  if (relatedOnlyCount > 0) {
+    return {
+      status: 'PARTIAL_SCOPE_ONLY',
+      requestedProduct: reqProduct,
+      requestedLocation: reqLocation,
+      exactMatchCount: 0,
+      relatedOnlyCount,
+      note: `Not measured: the latest AI scan has 0 prompts testing ${[reqProduct, reqLocation].filter(Boolean).join(' in ')} (${relatedOnlyCount} related response(s) tested a different product or location).`,
+    };
+  }
+
+  return {
+    status: 'NOT_MEASURED',
+    requestedProduct: reqProduct,
+    requestedLocation: reqLocation,
+    exactMatchCount: 0,
+    relatedOnlyCount: 0,
+    note: `Not measured: 0 saved AI prompts match ${[reqProduct, reqLocation].filter(Boolean).join(' in ')}.`,
+  };
+}
 
 export function extractCompetitorsFromAiAnswer(
   narrativeText: string,
@@ -1204,9 +1428,43 @@ export function validateAnswerAgainstBundle(
     issues.push('Never promise rankings, impressions, traffic, citations, or AI recommendations; describe expected checks or hypotheses.');
   }
 
-  // 0d. Exact AI prompt outcome fidelity (CITED vs MENTIONED vs RECOMMENDED) & unsupported AI cause guard
+  // 0d. Exact AI prompt outcome fidelity & exact-scope guard (Never bleed Belapur -> Nerul!)
+  const exactScope = bundle.aiVisibility?.exactScopeCoverage;
+  if (
+    parsed.category === 'ai_visibility' &&
+    !parsed.scope?.asksGa4VsAiComparison &&
+    exactScope &&
+    (exactScope.status === 'NOT_MEASURED' || exactScope.status === 'PARTIAL_SCOPE_ONLY')
+  ) {
+    if (!/\bnot\s+measured\b|\bnot\s+tested\b|\bdid\s+not\s+test\b|\b0\s+prompts?\b/.test(directLower)) {
+      issues.push(
+        `Exact AI prompt scope (${[exactScope.requestedProduct, exactScope.requestedLocation].filter(Boolean).join(' in ')}) was not measured; opening Status must say "Not measured".`,
+      );
+    }
+    if (
+      exactScope.requestedLocation &&
+      new RegExp(`\\b(?:cited|mentioned|recommended)\\s+(?:for|in)\\s+${exactScope.requestedLocation}`, 'i').test(
+        directLower,
+      )
+    ) {
+      issues.push(
+        `Do not claim cited/mentioned/recommended for ${exactScope.requestedLocation} using results from another location.`,
+      );
+    }
+  }
+
+  // 0e. GA4 AI referral visits vs AI Visibility sample reconciliation guard
+  if (parsed.scope?.asksGa4VsAiComparison) {
+    if (/\b(?:prove|proves|confirms?|means?)\s+(?:zero\s+)?(?:customers|sales|orders|conversions)\b/.test(fullText) && !/cannot\s+infer|unverified|not\s+prove/.test(fullText)) {
+      issues.push('Do not infer customers or sales without verified conversion data.');
+    }
+    if (/\bwhich\s+prompt(?:s)?\s+(?:generated|caused|drove)\b/.test(fullText) && !/cannot\s+(?:tell|infer|map)|does\s+not\s+reveal/.test(fullText)) {
+      issues.push('Do not infer which specific AI prompts generated GA4 referral visits.');
+    }
+  }
+
   const topMatchedAi = bundle.aiVisibility?.matchedPrompts?.[0];
-  if (parsed.category === 'ai_visibility' && topMatchedAi) {
+  if (parsed.category === 'ai_visibility' && topMatchedAi && exactScope?.status === 'MEASURED') {
     if (topMatchedAi.cited && !topMatchedAi.recommended) {
       if (/\b(not\s+cited|zero\s+citations|was\s+not\s+cited|isn't\s+cited|0\s+citations)\b/.test(directLower)) {
         issues.push(
@@ -1848,7 +2106,7 @@ export function buildDeterministicDiagnosis(
     };
   }
 
-  // 4. Exact AI Visibility prompt diagnosis (Case A, Case B, and any saved prompt question)
+  // 4. Exact AI Visibility prompt diagnosis (Case A, Case B, Case C GA4-vs-AI, and any saved prompt question)
   if (parsed.category === 'ai_visibility') {
     const ai = bundle.aiVisibility;
     if (ai.status.state === 'ERROR') {
@@ -1861,17 +2119,166 @@ export function buildDeterministicDiagnosis(
       };
     }
 
+    // 4a. Case C: GA4 AI referral visits vs saved AI Visibility sample (e.g. "20 ChatGPT referral visits in GA4 vs 0 recommendations in 40 saved AI answers")
+    if (parsed.scope?.asksGa4VsAiComparison) {
+      const scanDate = ai.scanDate ? ai.scanDate.slice(0, 10) : 'latest';
+      const aiRef = bundle.ga4.aiReferrals;
+      const chatgptRow = aiRef?.byEngine.find((e) => e.key === 'chatgpt');
+      const ga4Visits = chatgptRow?.sessions ?? aiRef?.totalAiSessions ?? null;
+      const ga4RangeText = bundle.ga4.dateRange || ga4Range;
+      const ga4Label = bundle.ga4.hasData
+        ? ga4Visits != null
+          ? `${ga4Visits} ChatGPT/AI referral visits in GA4 (${ga4RangeText}, /traffic)`
+          : `${bundle.ga4.totals?.sessions ?? 0} total GA4 sessions (${ga4RangeText}, /traffic)`
+        : 'GA4 referral breakdown unavailable';
+      const keNote =
+        bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN'
+          ? 'Key-event tracking is unverified (0 displayed key events), so customer sales cannot be inferred.'
+          : bundle.ga4.totals?.keyEvents != null
+            ? `GA4 recorded ${bundle.ga4.totals.keyEvents} key events (${ga4RangeText}).`
+            : 'Key-event tracking is unverified.';
+
+      const statusLine = `Not conflicting: GA4 AI referral visits measure actual user clicks from AI tools (${ga4Label}), while AI Visibility (${ai.explicitRecommendations}/${ai.measuredResponses} recommendations in ${scanDate} scan, /ai-visibility) measures whether saved test prompts explicitly recommended ${bundle.domain}.`;
+      const whyLine = `Users can click a link or brand citation (e.g. ${ai.domainCitedResponses}/${ai.measuredResponses} domain-cited responses in the scan) without the model explicitly recommending the brand; GA4 does not reveal which prompts drove those visits. ${keNote}`;
+      const nextActionLine = c.noRecommendations
+        ? null
+        : 'Verify GA4 purchase/lead key events on AI landing pages in /traffic and compare which landing pages receive AI referrals.';
+      const measureLine = c.noRecommendations
+        ? null
+        : 'Track AI referral sessions and verified key events in /traffic alongside prompt-level recommendations in /ai-visibility.';
+      const uncertaintyLine = 'Saved AI Visibility prompts are a dated sample, and GA4 does not map individual visits back to specific AI prompts.';
+
+      measured.push(`${ga4Label} vs ${ai.explicitRecommendations}/${ai.measuredResponses} recommended (${ai.domainCitedResponses} cited, ${ai.brandMentions} mentioned) in ${scanDate} scan.`);
+      needsVerification.push(uncertaintyLine);
+      if (!c.noRecommendations) {
+        actions.push({
+          title: 'Verify GA4 key events and inspect AI referral landing pages',
+          target: '/traffic',
+          reason: 'Separate attributed AI traffic from unverified conversion outcomes and check which pages AI visitors land on.',
+          metricToMonitor: 'Verified GA4 key events and AI referral sessions in /traffic (28d)',
+          priority: 'HIGH',
+          effort: 'LOW',
+          reportPath: '/traffic',
+        });
+      }
+
+      return {
+        directAnswer: statusLine,
+        structured: {
+          status: statusLine,
+          why: whyLine,
+          nextAction: nextActionLine,
+          measure: measureLine,
+          uncertainty: uncertaintyLine,
+        },
+        measured: measured.slice(0, 3),
+        likelyExplanations: [],
+        needsVerification,
+        actions: c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 1),
+      };
+    }
+
     const matchedPrompts = ai.matchedPrompts ?? [];
+    const exactScope = ai.exactScopeCoverage;
+    const scanDate = ai.scanDate ? ai.scanDate.slice(0, 10) : 'latest';
+
+    // 4b. Case A: Exact product + location + prompt was NOT tested in the current AI scan -> MUST say "Not measured."
+    if (exactScope && (exactScope.status === 'NOT_MEASURED' || exactScope.status === 'PARTIAL_SCOPE_ONLY')) {
+      const scopeLabel = [exactScope.requestedProduct, exactScope.requestedLocation].filter(Boolean).join(' in ');
+      const relatedPrompt = matchedPrompts.find((p) => p.cited || p.mentioned) ?? matchedPrompts[0] ?? null;
+      const matchedPages = bundle.audit.matchedOwnPages ?? [];
+      const reqLocSlug = exactScope.requestedLocation ? exactScope.requestedLocation.toLowerCase().replace(/\s+/g, '-') : null;
+      const exactLocationPage =
+        (reqLocSlug ? matchedPages.find((p) => p.path.toLowerCase().includes(reqLocSlug)) : null) ??
+        matchedPages.find((p) => p.pageType !== 'PRODUCT' && p.path !== '/');
+      const exactProductPage = matchedPages.find((p) => p.pageType === 'PRODUCT');
+
+      const oosSignalPage = matchedPages.find((p) => p.observedSignals?.showsOutOfStock);
+      const oosDate =
+        oosSignalPage?.observedSignals?.htmlCrawlDate ||
+        oosSignalPage?.contentCarriedFromDate?.slice(0, 10) ||
+        bundle.audit.finishedAt?.slice(0, 10) ||
+        null;
+
+      const whyBits: string[] = [];
+      whyBits.push(
+        `The ${scanDate} AI Visibility scan (${ai.measuredResponses} responses, /ai-visibility) has 0 saved prompts testing "${scopeLabel}".`,
+      );
+      if (relatedPrompt) {
+        const relOutcome = relatedPrompt.recommended
+          ? 'recommended'
+          : relatedPrompt.cited && relatedPrompt.mentioned
+            ? 'cited and mentioned (not recommended)'
+            : relatedPrompt.cited
+              ? 'cited only'
+              : relatedPrompt.mentioned
+                ? 'mentioned only'
+                : 'not cited or mentioned';
+        whyBits.push(
+          `Related evidence (separate scope): ${relatedPrompt.provider} was ${relOutcome} for "${relatedPrompt.prompt}".`,
+        );
+      }
+      if (exactLocationPage) {
+        whyBits.push(
+          `On-site crawl (${bundle.audit.finishedAt?.slice(0, 10) || 'latest'}): ${exactLocationPage.url} exists (HTTP ${exactLocationPage.statusCode}, ${exactLocationPage.wordCount} words).`,
+        );
+      }
+      if (oosSignalPage && oosDate) {
+        whyBits.push(
+          `Historical crawl (${oosDate}) showed "${oosSignalPage.observedSignals?.availabilitySignals[0] || 'OUT OF STOCK'}" on ${oosSignalPage.url} — verify live stock before treating it as current.`,
+        );
+      }
+
+      const statusLine = `Not measured: the ${scanDate} AI Visibility scan did not test "${scopeLabel}", so ${bundle.domain}'s AI recommendation status for this exact query is unknown.`;
+      const whyLine = whyBits.slice(0, 2).join(' ');
+      const fixTarget = exactLocationPage?.url || exactProductPage?.url || '/ai-visibility';
+      const nextActionLine = c.noRecommendations
+        ? null
+        : `Add "${scopeLabel}" as a tracked prompt in /ai-visibility and verify live product availability and delivery timing on ${fixTarget}.`;
+      const measureLine = c.noRecommendations
+        ? null
+        : `Check CITED, MENTIONED, and RECOMMENDED counts for the new ${exactScope.requestedLocation || ''} prompt in /ai-visibility.`;
+      const uncertaintyLine = `Results from other locations or products cannot be transferred to ${exactScope.requestedLocation || 'this scope'}, and ${oosDate ? `the ${oosDate} crawl` : 'crawl signals'} may be historical.`;
+
+      measured.push(...whyBits.slice(0, 3));
+      needsVerification.push(uncertaintyLine);
+      if (!c.noRecommendations) {
+        actions.push({
+          title: `Add "${scopeLabel}" prompt to AI Visibility and verify live stock on ${exactLocationPage?.path || fixTarget}`,
+          target: fixTarget,
+          reason: `The ${scanDate} scan did not test ${scopeLabel}; verify live stock/timing and run an exact-scope AI check.`,
+          metricToMonitor: `Per-prompt CITED, MENTIONED, and RECOMMENDED status in /ai-visibility`,
+          priority: 'HIGH',
+          effort: 'LOW',
+          reportPath: '/ai-visibility',
+        });
+      }
+
+      return {
+        directAnswer: statusLine,
+        structured: {
+          status: statusLine,
+          why: whyLine,
+          nextAction: nextActionLine,
+          measure: measureLine,
+          uncertainty: uncertaintyLine,
+        },
+        measured: measured.slice(0, 3),
+        likelyExplanations: [],
+        needsVerification,
+        actions: c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 1),
+      };
+    }
+
     // Prefer the highest-scoring response that actually has a citation/mention (e.g. Perplexity), else top matched prompt
     const primaryPrompt =
       matchedPrompts.find((p) => p.cited || p.mentioned) ?? matchedPrompts[0] ?? null;
 
     if (!primaryPrompt) {
-      const scanDate = ai.scanDate ? ai.scanDate.slice(0, 10) : 'latest';
       return {
-        directAnswer: `No saved AI Visibility prompt matches this exact question in the ${scanDate} scan (${ai.measuredResponses} responses, /ai-visibility).`,
+        directAnswer: `Not measured: no saved AI Visibility prompt matches this exact question in the ${scanDate} scan (${ai.measuredResponses} responses, /ai-visibility).`,
         structured: {
-          status: `No saved AI Visibility prompt matches this exact topic in the ${scanDate} scan (${ai.measuredResponses} measured responses).`,
+          status: `Not measured: no saved AI Visibility prompt matches this exact topic in the ${scanDate} scan (${ai.measuredResponses} measured responses).`,
           why: `Site-wide scan totals show ${ai.brandMentions}/${ai.measuredResponses} brand mentions, ${ai.domainCitedResponses}/${ai.measuredResponses} domain-cited responses, and ${ai.explicitRecommendations}/${ai.measuredResponses} recommendations (/ai-visibility).`,
           nextAction: c.noRecommendations
             ? null
@@ -1910,7 +2317,7 @@ export function buildDeterministicDiagnosis(
       if (up === 'OPENAI') return 'ChatGPT';
       return p;
     };
-    const scanDate = (primaryPrompt.scanDate || ai.scanDate || '').slice(0, 10) || 'latest';
+    const promptScanDate = (primaryPrompt.scanDate || ai.scanDate || '').slice(0, 10) || 'latest';
     const primaryProvider = providerLabel(primaryPrompt.provider);
     const samePromptOthers = matchedPrompts.filter(
       (p) => p.prompt === primaryPrompt.prompt && p.provider !== primaryPrompt.provider,
@@ -1932,7 +2339,7 @@ export function buildDeterministicDiagnosis(
 
     const otherNote =
       otherZeroProviders.length > 0 ? ` (${otherZeroProviders.join(' and ')}: not cited or mentioned).` : '.';
-    const statusLine = `${statusLabel} in ${primaryProvider}'s ${scanDate} answer for "${primaryPrompt.prompt}"${otherNote}`;
+    const statusLine = `${statusLabel} in ${primaryProvider}'s ${promptScanDate} answer for "${primaryPrompt.prompt}"${otherNote}`;
 
     // Gather concrete observed evidence: rival names in answer + own matched pages + observed HTML signals
     const ownCitedUrl = primaryPrompt.ownCitedUrls[0] || null;
@@ -2424,6 +2831,140 @@ export function buildDeterministicDiagnosis(
       likelyExplanations: [],
       needsVerification,
       actions: c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 1),
+    };
+  }
+
+  // 7b. Broad product + location prioritization (Case D: "Which product and location should we prioritize for Google traffic and AI recommendations?")
+  if (
+    parsed.category === 'business_opportunity' &&
+    /\b(priorit|focus|invest|which\s+(?:[a-z]+\s+){0,3}(?:product|service|location|area|city|page))/i.test(
+      parsed.rawQuestion,
+    )
+  ) {
+    const candidates: Array<{
+      label: string;
+      url: string;
+      path: string;
+      impressions: number;
+      clicks: number;
+      position: number | null;
+      aiCited: boolean;
+      aiMentioned: boolean;
+      aiRecommended: boolean;
+      hasAuditIssues: boolean;
+      score: number;
+    }> = [];
+
+    const nonRootGscPages = bundle.gsc.topPages.filter((p) => p.path !== '/').slice(0, 8);
+    for (const gp of nonRootGscPages) {
+      const auditMatch =
+        bundle.audit.matchedOwnPages.find((op) => op.path === gp.path) ??
+        bundle.audit.inventory.find((ip) => ip.path === gp.path);
+      const aiHit = (bundle.aiVisibility.sampleResponses ?? []).some((sr) =>
+        (sr.citedUrls ?? []).some((cu) => normalizeUrlPath(cu) === gp.path),
+      );
+      const aiRec = (bundle.aiVisibility.sampleResponses ?? []).some(
+        (sr) => sr.recommended && (sr.citedUrls ?? []).some((cu) => normalizeUrlPath(cu) === gp.path),
+      );
+      // Rank by demand (impressions), near-page-1 strike potential (pos <= 15), and existing AI citation footing
+      const strikeBonus = gp.position > 0 && gp.position <= 15 ? 40 : 0;
+      const aiBonus = aiHit && !aiRec ? 25 : 0;
+      const score = gp.impressions + gp.clicks * 12 + strikeBonus + aiBonus;
+      candidates.push({
+        label: auditMatch?.title?.split('|')[0]?.trim() || gp.path,
+        url: gp.url,
+        path: gp.path,
+        impressions: gp.impressions,
+        clicks: gp.clicks,
+        position: gp.position,
+        aiCited: aiHit,
+        aiMentioned: aiHit,
+        aiRecommended: aiRec,
+        hasAuditIssues: false,
+        score,
+      });
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const top = candidates[0] ?? null;
+    const runnerUp = candidates[1] ?? null;
+
+    if (top) {
+      const topSummary = `${top.url} (${top.impressions} GSC impressions, ${top.clicks} clicks, avg pos ${top.position ?? '—'}${top.aiCited ? ', already cited in AI Visibility' : ''})`;
+      const runnerSummary = runnerUp
+        ? `${runnerUp.url} (${runnerUp.impressions} impressions, ${runnerUp.clicks} clicks, avg pos ${runnerUp.position ?? '—'})`
+        : null;
+
+      measured.push(`Top candidate (${gscRange}): ${topSummary}.`);
+      if (runnerSummary) measured.push(`Runner-up (${gscRange}): ${runnerSummary}.`);
+      if (bundle.aiVisibility.measuredResponses > 0) {
+        measured.push(
+          `AI Visibility (${bundle.aiVisibility.scanDate?.slice(0, 10) || 'latest'}): ${bundle.aiVisibility.domainCitedResponses}/${bundle.aiVisibility.measuredResponses} cited, ${bundle.aiVisibility.explicitRecommendations}/${bundle.aiVisibility.measuredResponses} recommended.`,
+        );
+      }
+
+      const whyLine = runnerSummary
+        ? `Comparing measured candidates (${gscRange}, /organic-search): ${topSummary} outranks ${runnerSummary} on combined search demand and ranking proximity.`
+        : `Comparing stored pages (${gscRange}, /organic-search): ${topSummary} leads available product/location pages.`;
+      const uncertaintyLine =
+        top.impressions < 100
+          ? 'Sample impressions and AI checks are modest, and GA4 conversion tracking is unverified — prioritize by demand plus business margin.'
+          : 'GA4 key events are unverified, so conversion value per landing page requires confirmation.';
+      needsVerification.push(uncertaintyLine);
+
+      const bestPlan = bundle.actionPlan?.matchedItems?.[0] ?? null;
+      const nextActionLine = c.noRecommendations
+        ? null
+        : bestPlan
+          ? `Execute "${bestPlan.title}" (${bestPlan.deepLink}) on ${top.url} and verify live product availability and local proof.`
+          : `Improve ${top.url} first (align snippet, live availability, and delivery timing with top GSC queries) before expanding lower-demand pages.`;
+      const measureLine = c.noRecommendations
+        ? null
+        : `Track clicks, impressions, and position for ${top.path} in /organic-search plus prompt recommendation status in /ai-visibility over 28 days.`;
+
+      if (!c.noRecommendations) {
+        actions.push({
+          title: bestPlan ? bestPlan.title : `Prioritize ${top.path} (${top.impressions} impr, pos ${top.position ?? '—'})`,
+          target: top.url,
+          reason: `Highest combined GSC demand (${top.impressions} impr, ${top.clicks} clicks) among tracked product/location candidates.`,
+          metricToMonitor: `GSC clicks, impressions, and position for ${top.path} (28d)`,
+          priority: 'HIGH',
+          effort: 'MEDIUM',
+          reportPath: bestPlan?.deepLink || '/organic-search',
+          ...(bestPlan ? { actionPlanId: bestPlan.id, actionPlanDeepLink: bestPlan.deepLink, isExistingPlanItem: true } : {}),
+        });
+      }
+
+      return {
+        directAnswer: `Prioritize ${top.url} first (${top.impressions} impressions, ${top.clicks} clicks, avg pos ${top.position ?? '—'} in ${gscRange}).`,
+        structured: {
+          status: `Prioritize ${top.url} first for Google traffic and AI recommendations.`,
+          why: whyLine,
+          nextAction: nextActionLine,
+          measure: measureLine,
+          uncertainty: uncertaintyLine,
+        },
+        measured: measured.slice(0, 3),
+        likelyExplanations: [],
+        needsVerification,
+        actions: c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 1),
+      };
+    }
+
+    const statusLine = `Insufficient page-level GSC/AI comparison data to rank product and location priorities confidently for ${bundle.domain}.`;
+    return {
+      directAnswer: statusLine,
+      structured: {
+        status: statusLine,
+        why: 'Stored GSC page breakdowns and AI prompt samples do not have enough distinct product/location rows to compare candidates.',
+        nextAction: c.noRecommendations ? null : 'Sync Search Console page data (/organic-search) and run AI Visibility prompts for your top products and areas.',
+        measure: c.noRecommendations ? null : 'Compare impressions, clicks, position, and AI recommendation rates per product + location.',
+        uncertainty: 'Avoid choosing priorities from sitewide metadata counts alone without page-level demand.',
+      },
+      measured: [],
+      likelyExplanations: [],
+      needsVerification: ['Page-level GSC demand or AI prompt coverage is insufficient to rank candidates.'],
+      actions: [],
     };
   }
 

@@ -401,6 +401,29 @@ export function ReigelChatbot() {
                           View diagnosis ({m.diagnosis.evidence.length} evidence records · {m.diagnosis.rangeDays}d)
                         </summary>
                         <div className="mt-3 space-y-3 border-t border-brand-200/60 pt-3 text-[11.5px] text-brand-700">
+                          {m.diagnosis.scope && (
+                            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-brand-200/70 bg-surface-2/40 px-2.5 py-1.5 text-[10.5px]">
+                              <span className="font-bold uppercase tracking-wider text-brand-500">Scope:</span>
+                              {m.diagnosis.scope.productOrService && (
+                                <span className="rounded bg-surface-1 border border-brand-200 px-1.5 py-0.5 font-medium text-brand-900">
+                                  Product: {m.diagnosis.scope.productOrService}
+                                </span>
+                              )}
+                              {m.diagnosis.scope.location && (
+                                <span className="rounded bg-surface-1 border border-brand-200 px-1.5 py-0.5 font-medium text-brand-900">
+                                  Location: {m.diagnosis.scope.location}
+                                </span>
+                              )}
+                              {m.diagnosis.scope.searchEngineOrAiModel && (
+                                <span className="rounded bg-surface-1 border border-brand-200 px-1.5 py-0.5 font-medium text-brand-900">
+                                  Surface: {m.diagnosis.scope.searchEngineOrAiModel}
+                                </span>
+                              )}
+                              <span className="rounded bg-surface-1 border border-brand-200 px-1.5 py-0.5 font-medium text-brand-900">
+                                Outcome: {m.diagnosis.scope.requestedOutcome}
+                              </span>
+                            </div>
+                          )}
                           {m.diagnosis.matchedAiResponses && m.diagnosis.matchedAiResponses.length > 0 && (
                             <div className="space-y-1.5">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">

@@ -54,6 +54,7 @@ import {
   SEVERITY_RANK,
   buildClaimEvidenceMap,
   buildDeterministicDiagnosis,
+  computeExactAiScopeCoverage,
   extractCompetitorsFromAiAnswer,
   extractPageObservedSignals,
   extractUrlsFromText,
@@ -546,6 +547,7 @@ export class DiagnosisService {
       question,
       category: parsed.category,
       rangeDays: parsed.rangeDays,
+      scope: parsed.scope,
       constraints: parsed.constraints,
       directAnswer: cleanedPayload.directAnswer,
       structuredAnswer: cleanedStructured,
@@ -630,7 +632,7 @@ export class DiagnosisService {
     const isAuditIssueOnly = parsed.category === 'audit_issue_lookup';
     const isAiMetricsOnly = parsed.category === 'ai_metrics_lookup';
     const isFocusedLookup = isExactOnly || isAuditIssueOnly || isAiMetricsOnly;
-    const isPureConversion = parsed.category === 'conversion' && !parsed.isBroadDiagnosis;
+    const isPureConversion = parsed.category === 'conversion' && !parsed.isBroadDiagnosis && !parsed.scope?.asksGa4VsAiComparison;
 
     const mentionsTrackedComp = competitorRows.some((c) => {
       const label = (c.label || '').toLowerCase();
@@ -665,6 +667,7 @@ export class DiagnosisService {
       (parsed.isBroadDiagnosis ||
         isExactOnly ||
         asksAboutInventory ||
+        Boolean(parsed.scope?.asksGa4VsAiComparison) ||
         parsed.categories.some((c) =>
           ['conversion', 'change_investigation', 'business_opportunity', 'general'].includes(c),
         ) ||
@@ -1673,7 +1676,12 @@ export class DiagnosisService {
     if (!needed) return base;
 
     try {
-      const report = await this.ga4Reports.read(projectId, range);
+      const [report, aiReferrals] = await Promise.all([
+        this.ga4Reports.read(projectId, range),
+        parsed.scope?.asksGa4VsAiComparison && typeof this.ga4Reports.getAiReferrals === 'function'
+          ? this.ga4Reports.getAiReferrals(projectId, range).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       const data = report.data;
       const dateRange = data ? formatDateRange(data.startDate, data.endDate) : null;
       const syncedAt = report.lastSyncedAt ?? providerReport?.lastSyncedAt ?? null;
@@ -1791,6 +1799,22 @@ export class DiagnosisService {
           users: Number(c.users ?? 0),
           keyEvents: c.keyEvents === null || c.keyEvents === undefined ? null : Number(c.keyEvents),
         })),
+        aiReferrals: aiReferrals
+          ? {
+              totalAiSessions: Number(aiReferrals.totalAiSessions ?? 0),
+              totalAiUsers: Number(aiReferrals.totalAiUsers ?? 0),
+              totalAiConversions: Number(aiReferrals.totalAiConversions ?? 0),
+              aiShareOfTotalTrafficPct: Number(aiReferrals.aiShareOfTotalTrafficPct ?? 0),
+              byEngine: (aiReferrals.byEngine ?? []).map((e: any) => ({
+                key: String(e.key),
+                name: String(e.name),
+                sessions: Number(e.sessions ?? 0),
+                users: Number(e.users ?? 0),
+                conversions: Number(e.conversions ?? 0),
+                conversionRatePct: e.conversionRatePct ?? null,
+              })),
+            }
+          : null,
       };
     } catch (err: any) {
       this.logger.warn(`GA4 read failed for ${projectId}: ${err?.message}`);
@@ -2783,6 +2807,9 @@ export class DiagnosisService {
         .sort((a, b) => b.mentions - a.mentions)
         .slice(0, 15);
 
+      // Compute exact-scope coverage for (product + location + prompt) BEFORE selecting related prompts
+      const exactScopeCoverage = computeExactAiScopeCoverage(responses, parsed);
+
       // Rank saved prompts by multi-keyword & phrase overlap to retrieve the EXACT captured answer first!
       const scoredResponses = responses
         .map((r) => ({
@@ -2919,6 +2946,7 @@ export class DiagnosisService {
         topCitedDomains,
         brandMentionsByEntity,
         locationsTested: [...locationsSet],
+        exactScopeCoverage,
         matchedPrompts,
         sampleResponses,
       };
@@ -3420,6 +3448,7 @@ export class DiagnosisService {
         status: bundle.aiVisibility.status,
         scanDate: bundle.aiVisibility.scanDate,
         scanStatus: bundle.aiVisibility.scanStatus,
+        exactScopeCoverage: bundle.aiVisibility.exactScopeCoverage,
         citationReadinessNote: bundle.aiVisibility.citationReadinessNote,
         matchedPrompts: bundle.aiVisibility.matchedPrompts ?? [],
         siteWideTotals: {
@@ -3430,6 +3459,17 @@ export class DiagnosisService {
           providersNotMeasured: bundle.aiVisibility.providersNotMeasured,
         },
       };
+      if (parsed.scope?.asksGa4VsAiComparison && bundle.ga4.status.state !== 'NOT_MEASURED') {
+        out.ga4 = {
+          status: bundle.ga4.status,
+          connected: bundle.ga4.connected,
+          propertyName: bundle.ga4.propertyName,
+          dateRange: bundle.ga4.dateRange,
+          totals: bundle.ga4.totals,
+          keyEventsConfigState: bundle.ga4.keyEventsConfigState,
+          aiReferrals: bundle.ga4.aiReferrals ?? null,
+        };
+      }
       if (bundle.audit.status.state !== 'NOT_MEASURED') {
         out.audit = this.buildCompactAuditPayload(bundle.audit, true);
       }

@@ -69,6 +69,29 @@ export interface DiagnosisPageContext {
   activeEntity?: string | null;
 }
 
+export type RequestedOutcome =
+  | 'impression'
+  | 'click'
+  | 'traffic'
+  | 'citation'
+  | 'mention'
+  | 'recommendation'
+  | 'lead'
+  | 'sale'
+  | 'priority'
+  | 'general';
+
+export interface ResolvedQuestionScope {
+  businessSite: string | null;
+  productOrService: string | null;
+  location: string | null;
+  queryOrPrompt: string | null;
+  searchEngineOrAiModel: string | null;
+  dateRangeDays: 7 | 28 | 90;
+  requestedOutcome: RequestedOutcome;
+  asksGa4VsAiComparison: boolean;
+}
+
 export interface ParsedQuestion {
   category: QuestionCategory;
   categories: QuestionCategory[];
@@ -82,6 +105,7 @@ export interface ParsedQuestion {
   aiEngineMentioned?: string | null;
   productTerms?: string[];
   locationTerms?: string[];
+  scope?: ResolvedQuestionScope;
   pageContext?: DiagnosisPageContext | null;
 }
 
@@ -235,6 +259,7 @@ export interface DiagnosisResult {
   question: string;
   category: QuestionCategory;
   rangeDays: 7 | 28 | 90;
+  scope?: ResolvedQuestionScope;
   constraints: AnswerConstraints;
   directAnswer: string;
   structuredAnswer?: StructuredDiagnosisAnswer;
@@ -382,6 +407,20 @@ export interface InvestigationGa4Facts {
   landingPages: Array<{ page: string; sessions: number; engagementRatePct: number; keyEvents: number | null }>;
   matchedLandingPages: Array<{ page: string; sessions: number; engagementRatePct: number; keyEvents: number | null }>;
   channels: Array<{ channel: string; sessions: number; users: number; keyEvents: number | null }>;
+  aiReferrals?: {
+    totalAiSessions: number;
+    totalAiUsers: number;
+    totalAiConversions: number;
+    aiShareOfTotalTrafficPct: number;
+    byEngine: Array<{
+      key: string;
+      name: string;
+      sessions: number;
+      users: number;
+      conversions: number;
+      conversionRatePct: number | null;
+    }>;
+  } | null;
 }
 
 export interface InvestigationAuditFacts {
@@ -487,6 +526,15 @@ export interface InvestigationAiVisibilityFacts {
   topCitedDomains: Array<{ domain: string; totalLinks: number; citedResponses: number; sampleUrls: string[] }>;
   brandMentionsByEntity: Array<{ brandName: string; isCustomer: boolean; mentions: number; recommended: number }>;
   locationsTested: string[];
+  /** Exact-scope check for (productOrService + location + prompt) in the latest AI scan. */
+  exactScopeCoverage?: {
+    status: 'MEASURED' | 'NOT_MEASURED' | 'PARTIAL_SCOPE_ONLY';
+    requestedProduct: string | null;
+    requestedLocation: string | null;
+    exactMatchCount: number;
+    relatedOnlyCount: number;
+    note: string;
+  };
   /** Closest saved prompts & captured answers ranked by question overlap (with full narrative & CITED/MENTIONED/RECOMMENDED split). */
   matchedPrompts?: MatchedAiPromptResponse[];
   sampleResponses: Array<{

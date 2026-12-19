@@ -1845,4 +1845,176 @@ Sources:
       ).toMatch(/Cow Milk \/ Pouch/);
     });
   });
+
+  describe('MilQuuFresh cases A–D + non-MilQuuFresh business generality', () => {
+    it('Case A: Nerul buffalo milk scan not tested -> says Not measured, separates Belapur, marks 15 Dec OOS crawl as historical', async () => {
+      prisma.aiVisibilityScan.findFirst.mockResolvedValue({
+        id: 'scan-1',
+        status: 'PARTIAL',
+        completedAt: new Date('2026-12-19T07:02:22Z'),
+        createdAt: new Date('2026-12-19T07:02:22Z'),
+      });
+      prisma.aiVisibilityResponse.findMany.mockResolvedValue([
+        {
+          id: 'resp-belapur',
+          provider: 'PERPLEXITY',
+          model: 'sonar',
+          location: null,
+          promptText: 'Is Buffalo Milk available for daily delivery in CBD Belapur?',
+          rawResponse: 'Yes — buffalo milk is available in CBD Belapur. Truly Desi lists Belapur and MilQuuFresh states it delivers in CBD Belapur.',
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [{ domain: 'milquufresh.in', url: 'https://milquufresh.in/product/pure-buffalo-milk', brandMentioned: true }],
+          mentions: [{ brandName: 'milquufresh.in', isCustomer: true, recommended: false }],
+        },
+      ]);
+      aiRouter.generate.mockRejectedValue(new Error('force deterministic'));
+
+      const res = await service.investigate(
+        'proj-1',
+        'Why is MilQuuFresh not recommended for morning buffalo milk delivery in Nerul in the current AI scan?',
+      );
+      expect(res.scope?.productOrService).toBe('buffalo milk');
+      expect(res.scope?.location).toBe('nerul');
+      expect(res.structuredAnswer?.status).toMatch(/not measured/i);
+      expect(res.structuredAnswer?.status).not.toMatch(/cited.*nerul|recommended.*nerul/i);
+      expect(res.structuredAnswer?.uncertainty).toMatch(/historical|cannot be transferred/i);
+    });
+
+    it('Case B: CBD Belapur buffalo milk -> reports cited and mentioned, not recommended, and marks competitor cause as hypothesis', async () => {
+      prisma.aiVisibilityScan.findFirst.mockResolvedValue({
+        id: 'scan-1',
+        status: 'PARTIAL',
+        completedAt: new Date('2026-12-19T07:02:22Z'),
+        createdAt: new Date('2026-12-19T07:02:22Z'),
+      });
+      prisma.aiVisibilityResponse.findMany.mockResolvedValue([
+        {
+          id: 'resp-belapur',
+          provider: 'PERPLEXITY',
+          model: 'sonar',
+          location: null,
+          promptText: 'Is Buffalo Milk available for daily delivery in CBD Belapur?',
+          rawResponse: 'Truly Desi explicitly lists Belapur with assured delivery before 7 am daily. MilQuuFresh also states it delivers in CBD Belapur.',
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [
+            { domain: 'milquufresh.in', url: 'https://milquufresh.in/product/pure-buffalo-milk', brandMentioned: true },
+            { domain: 'trulydesi.in', url: 'https://www.trulydesi.in/pages/milk-delivery-in-belapur', brandMentioned: false },
+          ],
+          mentions: [
+            { brandName: 'milquufresh.in', isCustomer: true, recommended: false },
+            { brandName: 'Truly Desi', isCustomer: false, recommended: false },
+          ],
+        },
+      ]);
+      aiRouter.generate.mockRejectedValue(new Error('force deterministic'));
+
+      const res = await service.investigate(
+        'proj-1',
+        'Why is MilQuuFresh not recommended for buffalo milk delivery in CBD Belapur?',
+      );
+      expect(res.structuredAnswer?.status).toMatch(/cited and mentioned, but not recommended/i);
+      expect(res.structuredAnswer?.why).toMatch(/Truly Desi/i);
+      expect(res.actions[0]?.reason).toMatch(/hypothesis/i);
+    });
+
+    it('Case C: GA4 ChatGPT referral visits vs 0 AI scan recommendations -> separates attributed visits from prompt sample, never infers sales', async () => {
+      ga4Reports.getAiReferrals = jest.fn().mockResolvedValue({
+        state: 'READY',
+        connected: true,
+        totalAiSessions: 20,
+        totalAiUsers: 18,
+        totalAiConversions: 0,
+        aiShareOfTotalTrafficPct: 8.0,
+        byEngine: [{ key: 'chatgpt', name: 'ChatGPT', sessions: 20, users: 18, conversions: 0, conversionRatePct: null }],
+      });
+      prisma.aiVisibilityScan.findFirst.mockResolvedValue({
+        id: 'scan-1',
+        status: 'PARTIAL',
+        completedAt: new Date('2026-12-19T07:02:22Z'),
+        createdAt: new Date('2026-12-19T07:02:22Z'),
+      });
+      prisma.aiVisibilityResponse.findMany.mockResolvedValue(
+        Array.from({ length: 4 }, (_, i) => ({
+          id: `r-${i}`,
+          provider: 'PERPLEXITY',
+          model: 'sonar',
+          location: null,
+          promptText: `Prompt ${i}`,
+          rawResponse: 'Answer text',
+          analysis: { brandMentioned: false, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [],
+          mentions: [],
+        })),
+      );
+      aiRouter.generate.mockRejectedValue(new Error('force deterministic'));
+
+      const res = await service.investigate(
+        'proj-1',
+        'Why did MilQuuFresh receive 20 ChatGPT referral visits in GA4 but zero recommendations in 40 saved AI answers?',
+      );
+      expect(res.scope?.asksGa4VsAiComparison).toBe(true);
+      expect(res.structuredAnswer?.status).toMatch(/not conflicting/i);
+      expect(res.structuredAnswer?.status).toContain('20 ChatGPT/AI referral visits');
+      expect(res.structuredAnswer?.why).toMatch(/unverified/i);
+      expect(res.structuredAnswer?.why).not.toMatch(/zero customers|proves 0 sales/i);
+    });
+
+    it('Case D: broad prioritization compares actual GSC product/location candidates instead of generic metadata advice', async () => {
+      gscInsights.top.mockImplementation(async (_pid: string, grain: string) => {
+        if (grain === 'PAGE') {
+          return [
+            { key: 'https://milquufresh.in/', clicks: 30, impressions: 1200, ctr: 0.025, position: 10.2 },
+            { key: 'https://milquufresh.in/fresh-cow-milk-belapur', clicks: 9, impressions: 420, ctr: 0.021, position: 8.4 },
+            { key: 'https://milquufresh.in/farm-fresh-milk-nerul', clicks: 2, impressions: 110, ctr: 0.018, position: 16.5 },
+          ];
+        }
+        return [
+          { key: 'cow milk belapur', clicks: 5, impressions: 220, ctr: 0.023, position: 8.1 },
+        ];
+      });
+      aiRouter.generate.mockRejectedValue(new Error('force deterministic'));
+
+      const res = await service.investigate(
+        'proj-1',
+        'Which MilQuuFresh product and location should we prioritize for Google traffic and AI recommendations?',
+      );
+      expect(res.structuredAnswer?.status).toContain('/fresh-cow-milk-belapur');
+      expect(res.structuredAnswer?.why).toContain('420 GSC impressions');
+      expect(res.structuredAnswer?.why).toContain('/farm-fresh-milk-nerul');
+    });
+
+    it('Non-MilQuuFresh workspace: resolves B2B SaaS scope and returns Not measured when exact prompt is absent', async () => {
+      prisma.project.findUnique.mockResolvedValue({ id: 'proj-saas', organizationId: 'org-2', name: 'acme-cloud.io' });
+      prisma.website.findFirst.mockResolvedValue({ id: 'w-saas', domain: 'acme-cloud.io' });
+      prisma.aiVisibilityScan.findFirst.mockResolvedValue({
+        id: 'scan-saas',
+        status: 'COMPLETED',
+        completedAt: new Date('2026-12-19T00:00:00Z'),
+        createdAt: new Date('2026-12-19T00:00:00Z'),
+      });
+      prisma.aiVisibilityResponse.findMany.mockResolvedValue([
+        {
+          id: 'r-london',
+          provider: 'PERPLEXITY',
+          model: 'sonar',
+          location: 'London',
+          promptText: 'Best cloud compliance software in London',
+          rawResponse: 'Top compliance platforms in London include Vanta and Drata.',
+          analysis: { brandMentioned: false, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [],
+          mentions: [],
+        },
+      ]);
+      aiRouter.generate.mockRejectedValue(new Error('force deterministic'));
+
+      const res = await service.investigate(
+        'proj-saas',
+        'Why is acme-cloud.io not recommended for SOC2 automation in Austin in the current AI scan?',
+      );
+      expect(res.domain).toBe('acme-cloud.io');
+      expect(res.scope?.location).toBe('austin');
+      expect(res.structuredAnswer?.status).toMatch(/not measured/i);
+      expect(res.structuredAnswer?.status).not.toMatch(/london|milquufresh/i);
+    });
+  });
 });
