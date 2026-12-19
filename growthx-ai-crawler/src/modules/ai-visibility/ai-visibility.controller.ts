@@ -881,7 +881,7 @@ export class AiVisibilityController {
     }
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      include: { websites: { where: { scope: 'own' }, take: 1 } },
+      include: { websites: { where: { OR: [{ scope: 'own' }, { scope: { startsWith: 'claim:' } }] }, take: 1 } },
     });
     const ownDomain = project?.websites[0]?.domain || project?.name || '';
     if (isOwnDomainOrBrand(cleanDomain, ownDomain, project?.name)) {
