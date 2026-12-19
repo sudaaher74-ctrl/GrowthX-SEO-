@@ -1871,13 +1871,22 @@ export function buildDeterministicDiagnosis(
       };
     }
 
+    const providerLabel = (p: string) => {
+      const up = p.toUpperCase();
+      if (up === 'PERPLEXITY') return 'Perplexity';
+      if (up === 'ANTHROPIC') return 'Claude';
+      if (up === 'GEMINI') return 'Gemini';
+      if (up === 'OPENAI') return 'ChatGPT';
+      return p;
+    };
     const scanDate = (primaryPrompt.scanDate || ai.scanDate || '').slice(0, 10) || 'latest';
+    const primaryProvider = providerLabel(primaryPrompt.provider);
     const samePromptOthers = matchedPrompts.filter(
       (p) => p.prompt === primaryPrompt.prompt && p.provider !== primaryPrompt.provider,
     );
     const otherZeroProviders = samePromptOthers
       .filter((p) => !p.cited && !p.mentioned && !p.recommended)
-      .map((p) => p.provider);
+      .map((p) => providerLabel(p.provider));
 
     // Distinct CITED vs MENTIONED vs RECOMMENDED status label
     const statusLabel = primaryPrompt.recommended
@@ -1891,8 +1900,8 @@ export function buildDeterministicDiagnosis(
             : 'Not cited, not mentioned, and not recommended';
 
     const otherNote =
-      otherZeroProviders.length > 0 ? ` (${otherZeroProviders.join(' and ')} did not cite or mention you).` : '.';
-    const statusLine = `${statusLabel} in ${primaryPrompt.provider}'s ${scanDate} answer for "${primaryPrompt.prompt}"${otherNote}`;
+      otherZeroProviders.length > 0 ? ` (${otherZeroProviders.join(' and ')}: not cited or mentioned).` : '.';
+    const statusLine = `${statusLabel} in ${primaryProvider}'s ${scanDate} answer for "${primaryPrompt.prompt}"${otherNote}`;
 
     // Gather concrete observed evidence: rival names in answer + own matched pages + observed HTML signals
     const ownCitedUrl = primaryPrompt.ownCitedUrls[0] || null;
@@ -1928,37 +1937,36 @@ export function buildDeterministicDiagnosis(
     if (ownCitedUrl) {
       const rivalPart =
         rivals.length > 0
-          ? `, while the narrative highlights ${rivals.join(' and ')}`
+          ? `, while naming ${rivals.join(' and ')}`
           : '';
-      whyParts.push(`${primaryPrompt.provider} cited ${ownCitedUrl}${rivalPart}.`);
+      whyParts.push(`${primaryProvider} cited ${ownCitedUrl}${rivalPart}.`);
     } else if (rivals.length > 0) {
-      whyParts.push(`${primaryPrompt.provider} named ${rivals.join(' and ')} instead of ${bundle.domain}.`);
+      whyParts.push(`${primaryProvider} named ${rivals.join(' and ')} instead of ${bundle.domain}.`);
     }
 
     const pageFactParts: string[] = [];
     if (locationPage) {
       pageFactParts.push(`${locationPage.url} already exists`);
     }
-    if (productPage && productPage.url !== ownCitedUrl && productPage.url !== locationPage?.url) {
-      pageFactParts.push(`${productPage.url} already exists`);
-    }
-    if (hasTimingConflict) {
-      pageFactParts.push(`delivery-time claims conflict across crawled copy (${distinctWindows.slice(0, 3).join(' vs ')})`);
-    }
-    if (oosPage) {
-      pageFactParts.push(
-        `${oosPage.url} displayed "${oosPage.signal}" in the ${oosPage.crawlDate || 'latest'} crawl`,
-      );
-    }
     if (
       citedPageObj?.observedSignals?.packagingSignals.some((s) => s.includes('glass')) &&
       /\bpouch\b/i.test(parsed.rawQuestion) &&
       productPage
     ) {
-      pageFactParts.push(`${ownCitedUrl} emphasizes glass bottles rather than linking ${productPage.url}`);
+      pageFactParts.push(`${ownCitedUrl} highlights glass bottles instead of linking ${productPage.url}`);
+    } else if (productPage && productPage.url !== ownCitedUrl && productPage.url !== locationPage?.url) {
+      pageFactParts.push(`${productPage.url} already exists`);
+    }
+    if (oosPage) {
+      pageFactParts.push(
+        `${oosPage.url} showed "${oosPage.signal}" (${oosPage.crawlDate || 'latest'} crawl)`,
+      );
+    }
+    if (hasTimingConflict) {
+      pageFactParts.push(`delivery times conflict (${distinctWindows.slice(0, 3).join(' vs ')})`);
     }
     if (pageFactParts.length > 0) {
-      whyParts.push(`Crawled pages show ${pageFactParts.join('; ')}.`);
+      whyParts.push(`${pageFactParts.slice(0, 3).join('; ')}.`);
     }
     const whyLine = whyParts.join(' ');
 
@@ -1973,7 +1981,7 @@ export function buildDeterministicDiagnosis(
       if (bestPlan) {
         const targetUrl = locationPage?.url || productPage?.url || ownCitedUrl || bundle.domain;
         nextActionLine = `Follow existing Action Plan item "${bestPlan.title}" (${bestPlan.deepLink}) on ${targetUrl}.`;
-        measureLine = `Re-crawl ${targetUrl} and re-run "${primaryPrompt.prompt}" in /ai-visibility to track CITED vs MENTIONED vs RECOMMENDED.`;
+        measureLine = `Re-crawl ${targetUrl} and re-run this prompt in /ai-visibility to track cited vs mentioned vs recommended.`;
         actions.push({
           title: bestPlan.title,
           target: targetUrl,
@@ -1988,34 +1996,28 @@ export function buildDeterministicDiagnosis(
         });
       } else {
         const noMatchPrefix = rejectedPlan
-          ? `No existing Action Plan item matches this exact product/query (the nearby item targets a different product). `
-          : 'No existing Action Plan item matches this exact gap. ';
+          ? 'No existing Action Plan item matches this product (the nearby item targets a different product). '
+          : 'No matching Action Plan item exists. ';
         const fixTarget = oosPage?.url || locationPage?.url || productPage?.url || ownCitedUrl || bundle.domain;
-        const fixSteps: string[] = [];
-        if (oosPage) {
-          fixSteps.push(`verify live stock and remove/clarify "${oosPage.signal}" on ${oosPage.url}`);
+        let actionSummary: string;
+        if (/\bpouch\b/i.test(parsed.rawQuestion) && locationPage && productPage) {
+          actionSummary = `Update existing ${locationPage.url} (do not create a new page) to feature ${productPage.url} with live stock, pack sizes, and one consistent morning slot`;
+        } else if (oosPage && hasTimingConflict && locationPage) {
+          actionSummary = `Verify live availability ("${oosPage.signal}") on ${oosPage.url} and unify one morning delivery window on ${locationPage.url}`;
+        } else if (oosPage) {
+          actionSummary = `Verify live stock and clarify "${oosPage.signal}" on ${oosPage.url}`;
+        } else if (hasTimingConflict) {
+          actionSummary = `Unify one accurate morning delivery window on ${locationPage?.url || fixTarget}`;
+        } else {
+          actionSummary = `Clarify product availability, delivery slot, and area coverage on existing ${fixTarget}`;
         }
-        if (hasTimingConflict) {
-          fixSteps.push(`unify one accurate morning delivery window on ${locationPage?.url || fixTarget}`);
-        }
-        if (
-          /\bpouch\b/i.test(parsed.rawQuestion) &&
-          locationPage &&
-          productPage
-        ) {
-          fixSteps.push(`feature ${productPage.url} (pack sizes, price, live stock) on existing ${locationPage.url} instead of creating a new page`);
-        }
-        if (fixSteps.length === 0) {
-          fixSteps.push(`clarify product availability, delivery slot, and area coverage on existing ${fixTarget}`);
-        }
-        const actionSummary = fixSteps.join(' and ');
-        nextActionLine = `${noMatchPrefix}${actionSummary.charAt(0).toUpperCase()}${actionSummary.slice(1)}.`;
-        measureLine = `Re-crawl ${fixTarget} to verify consistent availability/timing, then re-test "${primaryPrompt.prompt}" in /ai-visibility.`;
+        nextActionLine = `${noMatchPrefix}${actionSummary}.`;
+        measureLine = `Re-crawl ${fixTarget} to confirm consistent copy, then re-test this prompt in /ai-visibility.`;
         actions.push({
-          title: `${actionSummary.charAt(0).toUpperCase()}${actionSummary.slice(1)}`,
+          title: actionSummary,
           target: fixTarget,
           reason: `Hypothesis: clearer live availability and consistent delivery timing on existing pages may help AI engines name and recommend ${bundle.domain}.`,
-          metricToMonitor: `Crawled page consistency + ${primaryPrompt.provider} CITED/MENTIONED/RECOMMENDED status on re-scan`,
+          metricToMonitor: `Crawled page consistency + ${primaryProvider} CITED/MENTIONED/RECOMMENDED status on re-scan`,
           priority: 'HIGH',
           effort: 'LOW',
           reportPath: '/ai-visibility',
@@ -2024,7 +2026,7 @@ export function buildDeterministicDiagnosis(
       }
     }
 
-    const uncertaintyLine = `Dated ${scanDate} AI sample (not all live AI searches); whether page updates change AI recommendation is an unverified hypothesis.`;
+    const uncertaintyLine = `Dated ${scanDate} sample (not every live AI search); whether page updates change AI recommendation is a hypothesis.`;
     measured.push(whyLine);
     needsVerification.push(uncertaintyLine);
 
