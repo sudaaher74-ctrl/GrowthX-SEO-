@@ -579,8 +579,8 @@ describe('DiagnosisService', () => {
     expect(aiRouter.generate).toHaveBeenCalledTimes(2);
     expect(res.usedDeterministicAnswer).toBe(true);
     expect(res.validationIssues?.length).toBeGreaterThan(0);
-    expect(res.directAnswer).toMatch(/Google Analytics 4 is connected/i);
-    expect(res.directAnswer).toContain('67 sessions');
+    expect(res.directAnswer).toMatch(/GA4.*recorded 250 total sessions/i);
+    expect(formatDiagnosisAsText(res)).toContain('67 sessions');
   });
 
   it('Q7b: validator flags invisible-page claims and unhedged unconfigured conversion claims', () => {
@@ -648,8 +648,8 @@ describe('DiagnosisService', () => {
 
     await service.investigate('proj-1', 'Compare our buffalo milk page vs Country Delight');
     const call = aiRouter.generate.mock.calls[0][0];
-    expect(call.systemInstruction).toContain('KNOW THE REIGEL PLATFORM');
-    expect(call.systemInstruction).toContain('FOR EVERY QUESTION');
+    expect(call.systemInstruction).toContain('WHAT EACH SOURCE PROVES');
+    expect(call.systemInstruction).toContain('RESPONSE STYLE & LENGTH');
     expect(call.systemInstruction).toContain('NEVER');
     expect(call.prompt).toContain('/product/pure-buffalo-milk');
     expect(call.prompt).toContain('https://countrydelight.in/buffalo-milk');
@@ -947,7 +947,7 @@ describe('DiagnosisService', () => {
       expect(prompt).toContain('https://countrydelight.in/products/milk-coconut-water/cow-milk');
 
       const text = formatDiagnosisAsText(res);
-      expect(text).toContain('Single priority:');
+      expect(text).toContain('Priority:');
       expect(text).not.toContain('Recommended actions:');
     });
 
@@ -1001,14 +1001,13 @@ describe('DiagnosisService', () => {
 
       const text = formatDiagnosisAsText(res);
       expect(text).toContain('2/3 brand mentions');
-      expect(text).toContain('1/3 responses with a direct milquufresh.in citation link');
+      expect(text).toContain('1/3 domain-cited responses');
       expect(text).toContain('0/3 explicit recommendations');
       expect(text).toContain('PERPLEXITY (perplexity/sonar)');
       expect(text).toContain('GEMINI (gemini-3.1-flash-lite)');
       expect(text).toContain('ChatGPT (OpenAI)');
       expect(text).toContain('https://milquufresh.in/product/pure-buffalo-milk');
-      // Must not claim backlinks/schema caused the lack of recommendation
-      expect(text).toMatch(/do not attribute it to backlinks/i);
+      expect(text).not.toMatch(/backlink|domain authority|schema/i);
     });
 
     it('R4: Country Delight cow milk delivery app question retrieves rival dossier and blocks app/DA/invented-number claims', () => {
@@ -1112,6 +1111,198 @@ describe('DiagnosisService', () => {
       } finally {
         if (prevKey !== undefined) process.env.GOOGLE_PLACES_API_KEY = prevKey;
       }
+    });
+
+    it('S1: Country Delight cow milk delivery app blocks unverified SERP claims, missing /app contradictions, and duplicate new-page advice', async () => {
+      prisma.page.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.crawlJobId === 'crawl-comp-1') {
+          return [
+            {
+              id: 'cd-cow',
+              url: 'https://countrydelight.in/products/milk-coconut-water/cow-milk',
+              statusCode: 200,
+              pageType: 'PRODUCT',
+              title: 'Cow Milk Online – Country Delight',
+              h1: ['Cow Milk'],
+              h2: [],
+              wordCount: 3767,
+              indexability: 'INDEXABLE',
+              jsRequired: false,
+              blockedSuspected: false,
+            },
+            {
+              id: 'cd-blk',
+              url: 'https://countrydelight.in/blocked',
+              statusCode: 403,
+              pageType: 'OTHER',
+              title: null,
+              h1: [],
+              h2: [],
+              wordCount: 0,
+              indexability: 'UNKNOWN',
+              jsRequired: false,
+              blockedSuspected: true,
+            },
+          ];
+        }
+        return [
+          {
+            id: 'op-app',
+            url: 'https://milquufresh.in/app',
+            statusCode: 200,
+            pageType: 'OTHER',
+            title: 'Daily Milk & Dairy Delivery | MilQuuFresh',
+            h1: [],
+            h2: [],
+            wordCount: 18,
+            indexability: 'INDEXABLE',
+            jsRequired: true,
+            blockedSuspected: false,
+          },
+          {
+            id: 'op-cow',
+            url: 'https://milquufresh.in/product/farm-fresh-cow-milk',
+            statusCode: 200,
+            pageType: 'PRODUCT',
+            title: 'A2 Gir Cow Milk Delivery | MilQuuFresh',
+            h1: ['A2 Gir Cow Milk'],
+            h2: [],
+            wordCount: 379,
+            indexability: 'INDEXABLE',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+        ];
+      });
+
+      // Both LLM drafts are contradictory: claim Country Delight ranks + say /app is missing + recommend creating a new app page
+      aiRouter.generate.mockResolvedValue({
+        provider: 'GEMINI',
+        model: 'gemini-3.1-flash-lite',
+        text: JSON.stringify({
+          directAnswer:
+            'Google ranks Country Delight for cow milk delivery app searches because it has stronger content. MilQuuFresh lacks an app landing page.',
+          measured: ['See https://milquufresh.in/app'],
+          likelyExplanations: [],
+          needsVerification: [],
+          actions: [
+            {
+              title: 'Create a new app landing page',
+              target: 'https://milquufresh.in/app',
+              reason: 'Capture app searches',
+              metricToMonitor: 'GSC clicks',
+              priority: 'HIGH',
+              effort: 'MEDIUM',
+            },
+          ],
+        }),
+      });
+
+      const res = await service.investigate(
+        'proj-1',
+        'Why does Country Delight show for cow milk delivery app searches while we do not?',
+      );
+      expect(aiRouter.generate).toHaveBeenCalledTimes(2);
+      expect(res.usedDeterministicAnswer).toBe(true);
+      expect(res.validationIssues?.some((i) => i.includes('has not verified'))).toBe(true);
+      expect(res.validationIssues?.some((i) => i.includes('/app'))).toBe(true);
+
+      const text = formatDiagnosisAsText(res);
+      expect(text).toMatch(/has not verified the exact Google search result/i);
+      expect(text).toContain('https://milquufresh.in/app');
+      expect(text).toContain('https://countrydelight.in/products/milk-coconut-water/cow-milk');
+      expect(text).not.toMatch(/Measured facts:|Supported hypotheses:|Recommended actions:|Unknowns & missing records:/);
+      expect(text.split(/\s+/).length).toBeLessThan(180);
+    });
+
+    it('S2: Should we create a new app page or improve /app? Give one priority — enforces 1 priority and recognizes /app', async () => {
+      prisma.page.findMany.mockResolvedValue([
+        {
+          id: 'op-app',
+          url: 'https://milquufresh.in/app',
+          statusCode: 200,
+          pageType: 'OTHER',
+          title: 'Daily Milk & Dairy Delivery | MilQuuFresh',
+          h1: [],
+          h2: [],
+          wordCount: 18,
+          indexability: 'INDEXABLE',
+          jsRequired: true,
+          blockedSuspected: false,
+        },
+      ]);
+      prisma.issue.findMany.mockResolvedValue([
+        { id: 'i1', issueType: 'DUPLICATE_CONTENT', severity: 'MEDIUM', affectedUrl: 'https://milquufresh.in/app' },
+        { id: 'i2', issueType: 'JS_RENDER_REQUIRED', severity: 'LOW', affectedUrl: 'https://milquufresh.in/app' },
+        { id: 'i3', issueType: 'MISSING_CANONICAL', severity: 'LOW', affectedUrl: 'https://milquufresh.in/app' },
+      ]);
+      aiRouter.generate.mockResolvedValueOnce({
+        provider: 'GEMINI',
+        model: 'gemini-3.1-flash-lite',
+        text: JSON.stringify({
+          directAnswer:
+            'Evaluate and improve https://milquufresh.in/app first rather than creating a duplicate page. The crawl shows /app already returns HTTP 200 with 18 words and open canonical, JS, and duplicate-content findings.',
+          measured: [
+            'Audit (2026-12-15): https://milquufresh.in/app has 18 words, no H1, and open DUPLICATE_CONTENT, JS_RENDER_REQUIRED, and MISSING_CANONICAL findings.',
+          ],
+          likelyExplanations: [],
+          needsVerification: ['Confirm whether /app is meant to be public search content or an authenticated customer portal.'],
+          actions: [
+            {
+              title: 'Decide if /app is public or private, then strengthen its indexable copy and canonical',
+              target: 'https://milquufresh.in/app',
+              reason: 'Resolves thin 18-word SPA shell and canonical/duplicate findings without duplicating an existing URL.',
+              metricToMonitor: 'GSC impressions and clicks for /app (28d)',
+              priority: 'HIGH',
+              effort: 'MEDIUM',
+            },
+          ],
+        }),
+      });
+
+      const res = await service.investigate(
+        'proj-1',
+        'Should we create a new app page or improve /app? Give one priority.',
+      );
+      expect(res.constraints.maxActions).toBe(1);
+      expect(res.actions).toHaveLength(1);
+      const text = formatDiagnosisAsText(res);
+      expect(text).toContain('Priority:');
+      expect(text).not.toMatch(/Measured facts:|Supported hypotheses:|Recommended actions:/);
+      expect(text.split(/\s+/).length).toBeLessThan(170);
+    });
+
+    it('S3 & S4: concise factual lookups for multiple title tags (No recommendations) and AI provider report (No actions)', async () => {
+      const titleIssues = Array.from({ length: 16 }, (_, i) => ({
+        id: `iss-${i + 1}`,
+        issueType: 'MULTIPLE_TITLE_TAGS',
+        severity: i < 8 ? 'HIGH' : 'MEDIUM',
+        affectedUrl: `https://milquufresh.in/p-${i + 1}`,
+      }));
+      prisma.issue.findMany.mockResolvedValueOnce(titleIssues);
+
+      const s3 = await service.investigate('proj-1', 'How many pages have multiple title tags? No recommendations.');
+      expect(s3.category).toBe('audit_issue_lookup');
+      expect(s3.constraints.noRecommendations).toBe(true);
+      expect(s3.actions).toEqual([]);
+      const s3Text = formatDiagnosisAsText(s3);
+      expect(s3Text).toContain('16 unique pages');
+      expect(s3Text).toContain('16 individual open findings');
+      expect(s3Text).not.toMatch(/Recommended actions:|Priority:|Measured facts:/);
+      expect(s3Text.split(/\s+/).length).toBeLessThan(70);
+
+      const s4 = await service.investigate(
+        'proj-1',
+        'Report AI mentions, citations, and recommendations by provider. No actions.',
+      );
+      expect(s4.category).toBe('ai_metrics_lookup');
+      expect(s4.constraints.noRecommendations).toBe(true);
+      expect(s4.actions).toEqual([]);
+      const s4Text = formatDiagnosisAsText(s4);
+      expect(s4Text).toContain('PERPLEXITY');
+      expect(s4Text).toContain('GEMINI');
+      expect(s4Text).not.toMatch(/Recommended actions:|Priority:|Measured facts:/);
+      expect(s4Text.split(/\s+/).length).toBeLessThan(120);
     });
   });
 });

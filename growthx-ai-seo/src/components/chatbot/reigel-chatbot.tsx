@@ -88,23 +88,35 @@ function effortToHours(effort: WorkspaceDiagnosisAction["effort"]): number {
 }
 
 function fallbackFormatDiagnosis(diag: WorkspaceDiagnosisResponse): string {
-  const sections = [
-    diag.directAnswer,
-    diag.diagnosis.measured.length > 0
-      ? `Measured facts:\n${diag.diagnosis.measured.map((m) => `• ${m}`).join("\n")}`
-      : "",
-    diag.diagnosis.likelyExplanations.length > 0
-      ? `Supported hypotheses:\n${diag.diagnosis.likelyExplanations.map((l) => `• ${l}`).join("\n")}`
-      : "",
-    !diag.constraints?.noRecommendations && !diag.constraints?.numbersOnly && diag.actions.length > 0
-      ? `${diag.constraints?.maxActions === 1 && diag.actions.length === 1 ? "Single priority" : "Recommended actions"}:\n${diag.actions
-          .map((a, i) => `${diag.actions.length === 1 ? "•" : `${i + 1}.`} [${a.priority}] ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`)
-          .join("\n")}`
-      : "",
-    diag.unknowns.length > 0
-      ? `Unknowns & missing records:\n${diag.unknowns.map((u) => `• ${u}`).join("\n")}`
-      : "",
-  ].filter(Boolean);
+  const direct = diag.directAnswer.trim();
+  const directLower = direct.toLowerCase();
+  const sections: string[] = [direct];
+  const bullets = (diag.diagnosis.measured ?? [])
+    .filter((m) => m.trim().length > 0 && !directLower.includes(m.trim().toLowerCase()))
+    .slice(0, 3);
+  if (bullets.length > 0) {
+    sections.push(bullets.map((m) => `• ${m}`).join("\n"));
+  }
+  if (!diag.constraints?.noRecommendations && !diag.constraints?.numbersOnly && diag.actions.length > 0) {
+    const shown = diag.actions.slice(0, diag.constraints?.maxActions ?? 2);
+    if (shown.length === 1) {
+      const a = shown[0];
+      const prefix = diag.constraints?.maxActions === 1 ? "Priority:" : "Next step:";
+      sections.push(`${prefix} ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`);
+    } else {
+      sections.push(
+        shown
+          .map((a, i) => `${i + 1}. ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`)
+          .join("\n"),
+      );
+    }
+  }
+  if (!diag.constraints?.numbersOnly) {
+    const caveat = [...(diag.diagnosis.needsVerification ?? []), ...(diag.unknowns ?? [])].find(
+      (u) => u.trim().length > 0 && !directLower.includes(u.trim().toLowerCase()),
+    );
+    if (caveat) sections.push(caveat);
+  }
   return sections.join("\n\n");
 }
 
@@ -413,6 +425,19 @@ export function ReigelChatbot() {
                                   </div>
                                 ))}
                               </div>
+                            </div>
+                          )}
+
+                          {m.diagnosis.unknowns && m.diagnosis.unknowns.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Coverage limits &amp; unknowns
+                              </div>
+                              <ul className="space-y-0.5 text-brand-600">
+                                {m.diagnosis.unknowns.map((u, uIdx) => (
+                                  <li key={uIdx}>• {u}</li>
+                                ))}
+                              </ul>
                             </div>
                           )}
 

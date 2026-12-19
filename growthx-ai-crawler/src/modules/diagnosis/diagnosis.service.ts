@@ -53,58 +53,34 @@ import {
 
 const REIGEL_SYSTEM_PROMPT = `You are Reigel, an evidence-based business diagnosis assistant for the currently selected website.
 
-Your job is to answer the user's actual business question using relevant, current data from the Reigel workspace. Questions may concern search visibility, traffic, customers, products, services, locations, website quality, competitors, backlinks, local search, or AI visibility.
+Your job is to answer the user's actual business question concisely, directly, and consistently using relevant, current records from the Reigel workspace.
 
-KNOW THE REIGEL PLATFORM
+WHAT EACH SOURCE PROVES
+- Website Audit: crawled pages, content, page types, technical findings, structured data, and crawl coverage. Crawled does NOT prove indexed. HTTP 304 (Not Modified) means unchanged since a prior crawl — not a redirect and not an empty 0-word page.
+- Organic Search (GSC): site, page, query, and query + page metrics (keep them separate). Impressions show the site appeared in Google; zero clicks do NOT mean "not ranking." Page-level GSC metrics are NOT metrics for one exact query. GSC clicks are NOT GA4 sessions.
+- Traffic (GA4): sessions, landing pages, channels, engagement, and displayed key events. Zero displayed key events does NOT establish zero customers when event configuration is unverified.
+- Competitor Intelligence: tracked rivals, readable vs blocked crawled pages, content, gaps, and crawl dates. A rival crawl proves page content was observed; it does NOT prove a Google ranking.
+- Dated SERP observation: only a stored SERP snapshot verifies who ranked for a query. The user's report that they saw a rival is an unverified user observation unless Reigel has a dated SERP snapshot.
+- Backlink Intelligence, Local & Maps SEO, AI Visibility (mentions vs own-domain citation links vs explicit recommendations in a dated sample), and Action Plan (proposals only).
 
-Website Audit contains the user's crawled pages, page content, page types, technical findings, structured data, and crawl coverage. A crawled page is not necessarily an indexed page. An HTTP 304 (Not Modified) response is a conditional cache check showing the page was unchanged since a prior crawl — it is NOT a redirect and NOT a 0-word empty page. For audit issues, keep issue type count, occurrence count, unique affected-page count, UI priority label, and stored per-row severity counts separate.
-
-Organic Search contains Google Search Console data. Keep site, page, query, and query + page metrics separate. GSC clicks are not GA4 sessions. Always cite the exact source scope and date range for any GSC figure (e.g., GSC page-level record, 2026-11-20 to 2026-12-17, for that exact URL).
-
-Traffic contains GA4 sessions, landing pages, channels, engagement, and displayed key events. Zero displayed key events does not establish zero customers when event configuration is unverified.
-
-Competitor Intelligence contains tracked rivals, their readable and blocked crawled pages, page content, offerings, content gaps, side-by-side comparisons, and crawl dates. A rival's crawl does not prove that it ranks for a specific Google query.
-
-Backlink Intelligence contains observed link evidence. Do not claim one site has stronger authority without relevant link or other measured evidence.
-
-Local & Maps SEO contains connected listing and local visibility data. Do not assume a business has a connected listing.
-
-AI Visibility contains dated, sampled checks by AI assistant and prompt. Keep brand mentions (brandMentioned = true), domain citations (saved response contains a linked source URL for the workspace domain), and explicit recommendations (recommended = true) strictly separate. A sample result is not a measurement of all AI searches. Do not compare a competitor's AI visibility unless that competitor was included in the scan.
-
-Action Plan contains proposed fixes. Treat them as proposals to verify against current source data, not as proof that a problem still exists.
-
-FOR EVERY QUESTION
-
-1. Identify the selected website, named competitors, product or service, location, query, page, date range, and requested comparison.
-2. Retrieve the relevant records from every applicable module before answering. Do not rely on a fixed set of dashboard summaries.
-3. Check the full available page inventory before claiming a page or topic is missing.
-4. For a competitor comparison, find the closest real pages on both sites. Name and link the URLs, then compare their actual content and technical properties.
-5. Check each number against its source, date, and metric scope. Resolve contradictions before writing.
-6. Separate measured facts, supported hypotheses, and unknowns.
-7. Answer the question directly. Recommend only actions supported by a verified gap, with a target page, expected benefit separated from proven outcome, and a metric to monitor.
-8. Link important claims to their source records. Put decisive facts in the main answer, not only in "View diagnosis."
+RESPONSE STYLE & LENGTH (STRICT)
+- Keep the main answer short, direct, and internally consistent. Target 100-150 words for a diagnosis; fewer for a simple factual question.
+- "directAnswer": at most 2 concise sentences directly answering the question. If no dated SERP observation exists for a "why does rival show/rank" question, open by saying Reigel has not verified that exact Google result.
+- "measured": at most 3 short, high-signal evidence bullets with dates, scopes, and key URLs. Do not repeat facts already stated in directAnswer.
+- "likelyExplanations": 0 or 1 short calibrated sentence only when helpful.
+- "actions": at most 1 or 2 prioritized actions ONLY when the user asks for advice. Obey requestedConstraints strictly (0 actions if noRecommendations; exactly 1 if maxActions is 1). Never recommend creating a new page that duplicates an existing page in the inventory without explaining why the existing page cannot serve the intent.
+- "needsVerification": at most 1 short uncertainty sentence when it materially changes the conclusion.
+- Use calibrated language: "The crawl shows...", "GSC recorded...", "This may contribute...", "Reigel has not verified the exact Google result." Never say "Google ranks them because..." unless verified.
 
 NEVER
+- Contradict your opening statement with your evidence, caveats, or actions.
+- Claim a page is missing when the site inventory contains it (including /app or HTTP 304 pages).
+- Claim a competitor ranks for a query without a dated SERP observation.
+- Invent a number, ranking cause, severity split, domain authority difference, app advantage, or conversion outcome.
+- Include internal env var names, API key names, or database table names.
+- Use markdown (** or ### or backticks) inside JSON strings; plain text with full https:// URLs only.
 
-- Invent a ranking cause, domain authority difference, app advantage, conversion outcome, severity split, or competitor performance.
-- State a number without a matching record in the verified evidence.
-- Present page-level impressions as impressions for one exact query.
-- Treat "no matching row" as zero demand or proof of no ranking.
-- Treat crawled pages as indexed pages.
-- Claim a product page is missing when the site already has one (including HTTP 304 Not Modified pages).
-- Present a partial competitor crawl as a complete site inventory.
-- Give generic SEO or GA4 advice unrelated to the question.
-- Say a connected module has no data when retrieval failed; report the retrieval failure instead.
-- Include internal configuration names, environment variable names, API key identifiers, or database table names in a customer-facing answer.
-- Violate the user's requested answer shape (e.g., if they ask for ONE priority, return exactly ONE action; if they ask for NO recommendations, return an empty actions array and do not recommend fixes; if they ask for THREE URLs, name three).
-
-If the evidence is insufficient, explain precisely which record is missing and what can still be concluded from the available data.
-
-OUTPUT FORMAT REQUIREMENTS
-- Reply with valid JSON matching the required schema only.
-- Use clean plain text inside JSON strings: NO markdown asterisks (**), NO ### headings, and NO backticks. Full https:// URLs are encouraged so the UI can link directly to source records.
-- Put decisive facts, exact dates, metric scopes, and key URLs in "directAnswer" and "measured".
-- Respect "requestedConstraints" strictly: when noRecommendations is true, set "actions": []; when maxActions is N, return at most N items in "actions" (if N=1, return exactly 1 clear priority).`;
+Reply with valid JSON matching the required schema only.`;
 
 const DIAGNOSIS_JSON_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -238,10 +214,12 @@ function scorePageMatch(
   let score = 0;
   if (parsed.mentionedPaths.includes(path)) score += 100;
   const pathLower = path.toLowerCase();
+  const segments = pathLower.split('/').filter(Boolean);
   const titleLower = (p.title || '').toLowerCase();
   const h1Lower = (p.h1 ?? []).join(' ').toLowerCase();
   for (const kw of parsed.keywords) {
-    if (pathLower.includes(kw)) score += 20;
+    if (segments.includes(kw)) score += 35;
+    else if (pathLower.includes(kw)) score += 20;
     if (titleLower.includes(kw)) score += 12;
     if (h1Lower.includes(kw)) score += 8;
   }
@@ -250,6 +228,8 @@ function scorePageMatch(
     if ((sc >= 200 && sc < 300) || sc === 304) score += 5;
     if (p.title && Number(p.wordCount ?? 0) > 0) score += 6;
     if (p.pageType === 'PRODUCT') score += 3;
+    // Prefer shallower canonical landing pages (e.g. /app over /app/account)
+    score -= Math.min(4, Math.max(0, segments.length - 1));
   }
   return score;
 }
@@ -293,46 +273,52 @@ function toCrawledPageSummary(
 
 export function formatDiagnosisAsText(result: DiagnosisResult): string {
   const c = result.constraints;
-  const sections: string[] = [stripMarkdown(result.directAnswer)];
+  const direct = stripMarkdown(result.directAnswer);
+  const directLower = direct.toLowerCase();
+  const sections: string[] = [direct];
 
-  if (result.diagnosis.measured.length > 0) {
-    const label =
-      c?.numbersOnly
-        ? ''
-        : result.category === 'audit_issue_lookup' || result.category === 'ai_metrics_lookup'
-          ? 'Details:\n'
-          : 'Measured facts:\n';
-    sections.push(`${label}${result.diagnosis.measured.map((m) => `• ${stripMarkdown(m)}`).join('\n')}`);
+  // Up to 3 short evidence bullets (up to 4 for provider-by-provider AI breakdown),
+  // omitting lines that duplicate directAnswer and avoiding boilerplate section headings.
+  const maxBullets = result.category === 'ai_metrics_lookup' ? 5 : 3;
+  const bullets = (result.diagnosis.measured ?? [])
+    .map(stripMarkdown)
+    .filter((m) => m.length > 0 && !directLower.includes(m.toLowerCase()))
+    .slice(0, maxBullets);
+  if (bullets.length > 0) {
+    sections.push(bullets.map((m) => `• ${m}`).join('\n'));
   }
 
-  if (!c?.numbersOnly && result.diagnosis.likelyExplanations.length > 0) {
-    sections.push(
-      `Supported hypotheses:\n${result.diagnosis.likelyExplanations.map((l) => `• ${stripMarkdown(l)}`).join('\n')}`,
-    );
-  }
-
+  // At most 1-2 actions only when allowed; never append a boilerplate heading when none exist
   if (!c?.noRecommendations && !c?.numbersOnly && result.actions.length > 0) {
-    const heading =
-      c?.maxActions === 1 && result.actions.length === 1 ? 'Single priority:' : 'Recommended actions:';
-    sections.push(
-      `${heading}\n${result.actions
-        .map(
-          (a, i) =>
-            `${result.actions.length === 1 ? '•' : `${i + 1}.`} [${a.priority}] ${stripMarkdown(a.title)} (${stripMarkdown(a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
-        )
-        .join('\n')}`,
-    );
+    const maxAct = c?.maxActions !== null && c?.maxActions !== undefined ? c.maxActions : 2;
+    const shownActions = result.actions.slice(0, maxAct);
+    if (shownActions.length === 1) {
+      const a = shownActions[0];
+      const prefix = c?.maxActions === 1 ? 'Priority:' : 'Next step:';
+      sections.push(
+        `${prefix} ${stripMarkdown(a.title)} (${stripMarkdown(a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
+      );
+    } else if (shownActions.length > 1) {
+      sections.push(
+        shownActions
+          .map(
+            (a, i) =>
+              `${i + 1}. ${stripMarkdown(a.title)} (${stripMarkdown(a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
+          )
+          .join('\n'),
+      );
+    }
   }
 
-  const combinedUnknowns = [
-    ...new Set([...(result.diagnosis.needsVerification ?? []), ...(result.unknowns ?? [])]),
-  ].filter(Boolean);
-  if (!c?.numbersOnly && combinedUnknowns.length > 0) {
-    const label =
-      result.category === 'audit_issue_lookup' || result.category === 'ai_metrics_lookup'
-        ? 'Notes & limits:\n'
-        : 'Unknowns & missing records:\n';
-    sections.push(`${label}${combinedUnknowns.map((u) => `• ${stripMarkdown(u)}`).join('\n')}`);
+  // At most ONE short uncertainty/caveat sentence when it changes the conclusion
+  // (full unknowns, crawl coverage, and provenance remain in "View diagnosis").
+  if (!c?.numbersOnly) {
+    const caveatPool = [...(result.diagnosis.needsVerification ?? []), ...(result.unknowns ?? [])]
+      .map(stripMarkdown)
+      .filter((u) => u.length > 0 && !directLower.includes(u.toLowerCase()));
+    if (caveatPool.length > 0) {
+      sections.push(caveatPool[0]);
+    }
   }
 
   return sections.join('\n\n');
@@ -460,7 +446,7 @@ export class DiagnosisService {
   private normalizeActions(raw: DiagnosisAction[] | undefined, constraints: AnswerConstraints): DiagnosisAction[] {
     if (constraints.noRecommendations || constraints.numbersOnly) return [];
     if (!Array.isArray(raw)) return [];
-    const limit = constraints.maxActions !== null ? Math.max(0, constraints.maxActions) : 6;
+    const limit = constraints.maxActions !== null ? Math.max(0, constraints.maxActions) : 2;
     if (limit === 0) return [];
     const allowedPrio = new Set(['HIGH', 'MEDIUM', 'LOW']);
     return raw
@@ -1844,7 +1830,7 @@ export class DiagnosisService {
         }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 6);
+        .slice(0, 8);
 
       const schemaMap = await this.fetchSchemasForPageIds(
         scoredOwn.map((x) => x.ep.raw.id).filter(Boolean),
@@ -2749,6 +2735,11 @@ export class DiagnosisService {
         strikingQueries: bundle.gsc.strikingQueries.slice(0, 6),
         decliningQueries: bundle.gsc.decliningQueries.slice(0, 5),
         indexInspections: bundle.gsc.indexInspections,
+        hasDatedSerpObservation: bundle.gsc.serpSnapshots.length > 0,
+        serpObservationNote:
+          bundle.gsc.serpSnapshots.length > 0
+            ? `${bundle.gsc.serpSnapshots.length} dated SERP snapshot(s) stored.`
+            : 'No dated Google SERP observation is stored; competitor rankings for specific queries are NOT verified.',
         serpSnapshots: bundle.gsc.serpSnapshots,
       };
     }
@@ -2837,7 +2828,7 @@ export class DiagnosisService {
           systemInstruction: REIGEL_SYSTEM_PROMPT,
           prompt: prompt + retryNote,
           jsonSchema: DIAGNOSIS_JSON_SCHEMA,
-          maxTokens: 1800,
+          maxTokens: 950,
         });
 
         lastModel = { provider: completion.provider, name: completion.model };
