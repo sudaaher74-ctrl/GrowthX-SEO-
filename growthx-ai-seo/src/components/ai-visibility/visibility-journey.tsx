@@ -200,6 +200,17 @@ function Journey({ projectId }: { projectId: string }) {
   };
 
   if (workspaceQuery.data) {
+    const previewContent = (
+      <AiSerpVisualizer
+        projectId={projectId}
+        businessName={run?.brief?.businessName || currentProject?.name || workspaceQuery.data.businessName}
+        domain={currentDomain}
+        prompts={run?.brief?.questions ?? []}
+        answers={data?.answers ?? []}
+        configuredEngines={data?.providers ?? []}
+      />
+    );
+
     const setupContent = (
       <div className="space-y-4">
         <IndiaLocalizationDock projectId={projectId} />
@@ -241,6 +252,7 @@ function Journey({ projectId }: { projectId: string }) {
           scanBusy={busy}
           canRunScan={configured.length > 0 && !query.isLoading}
           onRunScan={() => prepare.mutate()}
+          previewContent={previewContent}
           setupContent={setupContent}
         />
       </div>

@@ -15,7 +15,7 @@ import {
 import type { AiVisibilityWorkspaceResponse } from "@/lib/api-client";
 import { FormattedAnswer } from "./formatted-answer";
 
-type WorkspaceTab = "fixes" | "answers" | "coverage" | "setup";
+type WorkspaceTab = "preview" | "fixes" | "answers" | "coverage" | "setup";
 
 interface AiVisibilityOverviewProps {
   workspace: AiVisibilityWorkspaceResponse;
@@ -26,6 +26,7 @@ interface AiVisibilityOverviewProps {
   scanBusy?: boolean;
   canRunScan?: boolean;
   onRunScan?: () => void;
+  previewContent?: ReactNode;
   setupContent?: ReactNode;
 }
 
@@ -95,9 +96,10 @@ export function AiVisibilityOverview({
   scanBusy,
   canRunScan,
   onRunScan,
+  previewContent,
   setupContent,
 }: AiVisibilityOverviewProps) {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("fixes");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(previewContent ? "preview" : "fixes");
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null);
   const [showProofDetails, setShowProofDetails] = useState(false);
 
@@ -397,6 +399,7 @@ export function AiVisibilityOverview({
       >
         {(
           [
+            ...(previewContent ? [{ id: "preview", label: "Answer Preview" }] as const : []),
             { id: "fixes", label: `What to fix (${opportunities.length})` },
             { id: "answers", label: `AI answers (${evidence.length})` },
             { id: "coverage", label: `Products & areas (${testedComboCount}/${coverage.productLocationMatrix.length})` },
@@ -419,6 +422,11 @@ export function AiVisibilityOverview({
           </button>
         ))}
       </nav>
+
+      {/* TAB 0: ANSWER PREVIEW (SERP VISUALIZER) */}
+      {activeTab === "preview" && previewContent && (
+        <div>{previewContent}</div>
+      )}
 
       {/* TAB 1: WHAT TO FIX */}
       {activeTab === "fixes" && (
