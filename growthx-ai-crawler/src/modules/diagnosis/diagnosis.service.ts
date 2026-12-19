@@ -12,6 +12,12 @@ import { AnalyticsReportService, Ga4Range } from '../integrations/google/analyti
 import { UnifiedReportContextService } from '../report-context/unified-report-context.service';
 import { OWN_OR_CLAIM_SCOPE_WHERE, competitorScope } from '../crawler/website-scope';
 import {
+  buildCrawlDiagnosticSummary,
+  type CrawlDiagnosticSummary,
+  type DiagnosticPageInput,
+  meetsDomainComparisonThreshold,
+} from '../crawler/crawl-diagnostics';
+import {
   ActionPlanItemSummary,
   AiProviderBreakdown,
   AnswerConstraints,
@@ -1066,6 +1072,11 @@ export class DiagnosisService {
       );
       for (const c of competitors.competitors) {
         const compDate = c.finishedAt ? `Crawled ${c.finishedAt.slice(0, 10)}` : 'Not yet crawled';
+        const diag = c.crawlDiagnostics ?? null;
+        const isUnavailable = c.readablePages === 0 || diag?.comparisonState === 'UNAVAILABLE';
+        const displayValue = isUnavailable
+          ? `0 readable pages (${diag?.counts.attempted ?? c.pagesCrawled} attempted, ${diag?.counts.blocked ?? c.blockedOrErrorPages} blocked, ${diag?.counts.failed ?? 0} failed${diag?.counts.robotsDisallowed ? `, ${diag.counts.robotsDisallowed} robots.txt` : ''}) — ${diag?.failureSummary || diag?.comparisonUnavailableReason || 'comparison unavailable'}`
+          : `${c.pagesCrawled}/${c.pagesDiscovered} crawled (${c.readablePages} readable, ${c.blockedOrErrorPages} blocked/error)${c.healthScore != null ? ` · score ${c.healthScore}/100` : ''}${c.partial ? ' (partial)' : ''}${diag?.usingHistoricalData ? ' (older verified crawl)' : ''}`;
         evidence.push(
           makeEvidence({
             id: `ev-comp-${c.domain}`,
@@ -1079,11 +1090,13 @@ export class DiagnosisService {
             metric_scope: 'site',
             date_range: compDate,
             collected_at: c.finishedAt,
-            record_status: c.pagesCrawled === 0 ? 'unavailable' : c.partial ? 'partial' : 'measured',
+            record_status: isUnavailable ? 'unavailable' : c.partial ? 'partial' : 'measured',
             source_link: '/competitor-intelligence',
             displayLabel: `Competitor (${c.label || c.domain})`,
-            displayValue: `${c.pagesCrawled}/${c.pagesDiscovered} crawled (${c.readablePages} readable, ${c.blockedOrErrorPages} blocked/error)${c.healthScore != null ? ` · score ${c.healthScore}/100` : ''}${c.partial ? ' (partial)' : ''}`,
-            caveat: 'A competitor crawl does not prove it ranks for a specific Google query.',
+            displayValue,
+            caveat: isUnavailable
+              ? `Direct page comparison with ${c.domain} is unavailable until readable pages are retrieved.`
+              : 'A competitor crawl does not prove it ranks for a specific Google query.',
           }),
         );
         for (const mp of c.matchedPages.slice(0, 3)) {
@@ -1108,7 +1121,13 @@ export class DiagnosisService {
             }),
           );
         }
-        if (c.partial || c.blockedOrErrorPages > 0) {
+        if (isUnavailable) {
+          unknowns.push(
+            `Direct page comparison with ${c.domain} is unavailable (0 readable pages: ${diag?.failureSummary || diag?.comparisonUnavailableReason || 'no readable pages crawled'}).`,
+          );
+        } else if (diag?.usingHistoricalData && diag.historicalDataNote) {
+          unknowns.push(diag.historicalDataNote);
+        } else if (c.partial || c.blockedOrErrorPages > 0) {
           unknowns.push(
             `${c.domain} crawl is partial (${c.pagesCrawled}/${c.pagesDiscovered} crawled, ${c.readablePages} readable, ${c.blockedOrErrorPages} blocked/error); do not treat it as a complete site inventory.`,
           );
@@ -2266,6 +2285,11 @@ export class DiagnosisService {
         competitorRows.slice(0, 5).map(async (c) => {
           const wid = siteByDomain.get(c.domain);
           if (!wid) {
+            const emptyDiag = buildCrawlDiagnosticSummary({
+              domain: c.domain,
+              jobStatus: null,
+              pages: [],
+            });
             return {
               domain: c.domain,
               label: c.label,
@@ -2279,60 +2303,183 @@ export class DiagnosisService {
               pageTypeCounts: {},
               partial: false,
               finishedAt: null,
+              crawlDiagnostics: emptyDiag,
               matchedPages: [],
               samplePages: [],
             };
           }
-          const job = await this.prisma.crawlJob.findFirst({
-            where: { websiteId: wid, status: 'COMPLETED' },
-            orderBy: { finishedAt: 'desc' },
-            select: { id: true, status: true, healthScore: true, pagesCrawled: true, pagesDiscovered: true, finishedAt: true },
-          });
-          if (!job) {
-            return {
-              domain: c.domain,
-              label: c.label,
-              crawlId: null,
-              crawlStatus: 'NOT_CRAWLED',
-              healthScore: null,
-              pagesCrawled: 0,
-              pagesDiscovered: 0,
-              readablePages: 0,
-              blockedOrErrorPages: 0,
-              pageTypeCounts: {},
-              partial: false,
-              finishedAt: null,
-              matchedPages: [],
-              samplePages: [],
-            };
-          }
-          const pages = await this.prisma.page.findMany({
-            where: { crawlJobId: job.id },
-            select: {
-              id: true,
-              url: true,
-              statusCode: true,
-              pageType: true,
-              title: true,
-              metaDescription: true,
-              h1: true,
-              h2: true,
-              wordCount: true,
-              canonicalUrl: true,
-              robotsMeta: true,
-              indexability: true,
-              jsRequired: true,
-              blockedSuspected: true,
-            },
-            take: 500,
-          });
 
+          const jobs: Array<{
+            id: string;
+            status: string;
+            healthScore: number | null;
+            pagesCrawled: number;
+            pagesDiscovered: number;
+            errorMessage?: string | null;
+            finishedAt: Date | null;
+            createdAt?: Date | null;
+          }> =
+            typeof this.prisma.crawlJob?.findMany === 'function'
+              ? await this.prisma.crawlJob.findMany({
+                  where: { websiteId: wid, status: { in: ['COMPLETED', 'FAILED'] } },
+                  orderBy: { createdAt: 'desc' },
+                  take: 5,
+                  select: {
+                    id: true,
+                    status: true,
+                    healthScore: true,
+                    pagesCrawled: true,
+                    pagesDiscovered: true,
+                    errorMessage: true,
+                    finishedAt: true,
+                    createdAt: true,
+                  },
+                })
+              : await this.prisma.crawlJob
+                  .findFirst({
+                    where: { websiteId: wid, status: 'COMPLETED' },
+                    orderBy: { finishedAt: 'desc' },
+                    select: {
+                      id: true,
+                      status: true,
+                      healthScore: true,
+                      pagesCrawled: true,
+                      pagesDiscovered: true,
+                      finishedAt: true,
+                    },
+                  })
+                  .then((j) => (j ? [j] : []));
+
+          if (!jobs.length) {
+            const emptyDiag = buildCrawlDiagnosticSummary({
+              domain: c.domain,
+              jobStatus: null,
+              pages: [],
+            });
+            return {
+              domain: c.domain,
+              label: c.label,
+              crawlId: null,
+              crawlStatus: 'NOT_CRAWLED',
+              healthScore: null,
+              pagesCrawled: 0,
+              pagesDiscovered: 0,
+              readablePages: 0,
+              blockedOrErrorPages: 0,
+              pageTypeCounts: {},
+              partial: false,
+              finishedAt: null,
+              crawlDiagnostics: emptyDiag,
+              matchedPages: [],
+              samplePages: [],
+            };
+          }
+
+          const loadPagesForJob = async (crawlJobId: string) =>
+            this.prisma.page.findMany({
+              where: { crawlJobId },
+              select: {
+                id: true,
+                url: true,
+                finalUrl: true,
+                statusCode: true,
+                pageType: true,
+                title: true,
+                metaDescription: true,
+                h1: true,
+                h2: true,
+                wordCount: true,
+                canonicalUrl: true,
+                robotsMeta: true,
+                indexability: true,
+                jsRequired: true,
+                blockedSuspected: true,
+                fetchErrorKind: true,
+                discoverySource: true,
+                contentType: true,
+                statusChain: true,
+                evidenceJson: true,
+                crawledAt: true,
+              },
+              take: 500,
+            });
+
+          const loadRobotsForJob = async (crawlJobId: string) =>
+            typeof this.prisma.crawlFrontier?.findMany === 'function'
+              ? this.prisma.crawlFrontier
+                  .findMany({
+                    where: { crawlJobId, OR: [{ reason: 'robots_blocked' }, { robotsAllowed: false }] },
+                    select: { url: true, discoverySource: true, reason: true, updatedAt: true },
+                    take: 100,
+                  })
+                  .then((rows) =>
+                    rows.map((r) => ({
+                      url: r.url,
+                      discoverySource: r.discoverySource ?? 'seed',
+                      reason: r.reason ?? 'robots_blocked',
+                      evidence: r.reason ?? 'Disallowed by robots.txt',
+                      timestamp: r.updatedAt,
+                    })),
+                  )
+                  .catch(() => [])
+              : [];
+
+          let selectedJob = jobs[0];
+          let pages: any[] = [];
+          let robotsBlocked: Awaited<ReturnType<typeof loadRobotsForJob>> = [];
+          let usingHistoricalData = false;
+          let latestRefreshFailure: {
+            at: string | null;
+            category: CrawlDiagnosticSummary['primaryFailureCategory'];
+            summary: string | null;
+          } | null = null;
+
+          for (let i = 0; i < jobs.length; i++) {
+            const candidate = jobs[i];
+            const [candPages, candRobots] = await Promise.all([
+              loadPagesForJob(candidate.id),
+              loadRobotsForJob(candidate.id),
+            ]);
+            const candReadable = candPages.filter((p) => {
+              const sc = Number(p.statusCode ?? 0);
+              return !p.blockedSuspected && ((sc >= 200 && sc < 300) || sc === 304);
+            }).length;
+
+            if (candidate.status === 'COMPLETED' && candReadable > 0) {
+              selectedJob = candidate;
+              pages = candPages;
+              robotsBlocked = candRobots;
+              usingHistoricalData = i > 0;
+              break;
+            }
+            if (i === 0) {
+              selectedJob = candidate;
+              pages = candPages;
+              robotsBlocked = candRobots;
+              const failDiag = buildCrawlDiagnosticSummary({
+                domain: c.domain,
+                jobStatus: candidate.status,
+                jobErrorMessage: candidate.errorMessage ?? null,
+                pagesDiscovered: candidate.pagesDiscovered,
+                pages: candPages as unknown as DiagnosticPageInput[],
+                robotsBlockedUrls: candRobots,
+                latestAttemptAt: candidate.finishedAt ?? candidate.createdAt ?? null,
+              });
+              latestRefreshFailure = {
+                at: (candidate.finishedAt ?? candidate.createdAt)?.toISOString() ?? null,
+                category: failDiag.primaryFailureCategory,
+                summary: failDiag.failureSummary || candidate.errorMessage || 'Refresh returned 0 readable pages',
+              };
+            }
+          }
+
+          const job = selectedJob;
           let readablePages = 0;
           let blockedOrErrorPages = 0;
           const pageTypeCounts: Record<string, number> = {};
           const readableList: any[] = [];
           for (const p of pages) {
-            const sc = Number(p.statusCode ?? 200);
+            const sc = Number(p.statusCode ?? 0);
             if (p.blockedSuspected || sc >= 400 || sc === 0) {
               blockedOrErrorPages += 1;
             } else if ((sc >= 200 && sc < 300) || sc === 304) {
@@ -2342,6 +2489,19 @@ export class DiagnosisService {
               pageTypeCounts[pt] = (pageTypeCounts[pt] ?? 0) + 1;
             }
           }
+
+          const crawlDiagnostics = buildCrawlDiagnosticSummary({
+            domain: c.domain,
+            jobStatus: job.status,
+            jobErrorMessage: job.errorMessage ?? null,
+            pagesDiscovered: job.pagesDiscovered,
+            pages: pages as unknown as DiagnosticPageInput[],
+            robotsBlockedUrls: robotsBlocked,
+            lastSuccessfulCrawlAt: readablePages > 0 ? job.finishedAt : null,
+            latestAttemptAt: jobs[0]?.finishedAt ?? jobs[0]?.createdAt ?? job.finishedAt,
+            usingHistoricalData,
+            latestRefreshFailure: usingHistoricalData ? latestRefreshFailure : null,
+          });
 
           const scored = readableList
             .map((p) => ({ p, score: scorePageMatch(p, parsed) }))
@@ -2374,19 +2534,26 @@ export class DiagnosisService {
               wordCount: Number(p.wordCount ?? 0),
             }));
 
+          const canScore = readablePages > 0 && meetsDomainComparisonThreshold(crawlDiagnostics);
+
           return {
             domain: c.domain,
             label: c.label,
             crawlId: job.id,
             crawlStatus: job.status,
-            healthScore: job.healthScore,
+            healthScore: canScore ? job.healthScore : null,
             pagesCrawled: job.pagesCrawled,
             pagesDiscovered: job.pagesDiscovered,
             readablePages,
             blockedOrErrorPages,
             pageTypeCounts,
-            partial: job.pagesDiscovered > job.pagesCrawled || blockedOrErrorPages > 0,
+            partial:
+              crawlDiagnostics.crawlState === 'PARTIAL' ||
+              crawlDiagnostics.crawlState === 'LIMITED_COVERAGE' ||
+              job.pagesDiscovered > job.pagesCrawled ||
+              blockedOrErrorPages > 0,
             finishedAt: job.finishedAt ? job.finishedAt.toISOString() : null,
+            crawlDiagnostics,
             matchedPages,
             samplePages,
           };
@@ -2415,7 +2582,7 @@ export class DiagnosisService {
       return {
         status: {
           source: 'COMPETITOR',
-          state: competitors.some((c) => c.pagesCrawled > 0) ? 'CONNECTED_WITH_DATA' : 'CONNECTED_ZERO_RESULTS',
+          state: competitors.some((c) => c.readablePages > 0) ? 'CONNECTED_WITH_DATA' : 'CONNECTED_ZERO_RESULTS',
           note: 'A rival crawl does not prove it ranks for a specific Google query.',
         },
         competitors,
@@ -3279,8 +3446,23 @@ export class DiagnosisService {
           competitors: bundle.competitors.competitors.map((c) => ({
             domain: c.domain,
             label: c.label,
+            readablePages: c.readablePages,
+            blockedOrErrorPages: c.blockedOrErrorPages,
             partial: c.partial,
             finishedAt: c.finishedAt,
+            crawlDiagnostics: c.crawlDiagnostics
+              ? {
+                  crawlState: c.crawlDiagnostics.crawlState,
+                  comparisonState: c.crawlDiagnostics.comparisonState,
+                  comparisonUnavailableReason: c.crawlDiagnostics.comparisonUnavailableReason,
+                  primaryFailureCategory: c.crawlDiagnostics.primaryFailureCategory,
+                  failureSummary: c.crawlDiagnostics.failureSummary,
+                  canRetry: c.crawlDiagnostics.canRetry,
+                  usingHistoricalData: c.crawlDiagnostics.usingHistoricalData,
+                  historicalDataNote: c.crawlDiagnostics.historicalDataNote,
+                  lastSuccessfulCrawlAt: c.crawlDiagnostics.lastSuccessfulCrawlAt,
+                }
+              : null,
             matchedPages: c.matchedPages,
           })),
         };

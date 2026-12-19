@@ -212,7 +212,7 @@ export function HealthSummary({
         )}
         {blockedPages > 0 && (
           <p className="text-[11px] leading-relaxed text-warning-700">
-            {blockedPages.toLocaleString()} additional {blockedPages === 1 ? "URL was" : "URLs were"} blocked by firewall or rate limits and excluded from page-quality checks.
+            {blockedPages.toLocaleString()} additional {blockedPages === 1 ? "URL could" : "URLs could"} not be read by the crawler and {blockedPages === 1 ? "was" : "were"} excluded from page-quality checks.
           </p>
         )}
         {counts && counts.openGroups > 0 && (

@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { SiteProfile, countOf, indexableOf, issuesOf } from './site-profile';
 import { SiteProfileLoader } from './site-profile.loader';
+import {
+  CrawlDiagnosticSummary,
+  meetsDomainComparisonThreshold,
+} from '../crawler/crawl-diagnostics';
 
 /** One thing worth comparing, and how each site does on it. */
 export interface ComparisonRow {
@@ -31,6 +35,8 @@ export interface SiteSummary {
   totalPages: number | null;
   /** Pages blocked or rate-limited by WAF/firewall during the crawl. */
   blockedPages: number | null;
+  /** Full structured crawl diagnostics, coverage confidence, and exact failure reasons. */
+  diagnostics?: CrawlDiagnosticSummary | null;
 }
 
 export interface WebsiteComparison {
@@ -121,6 +127,7 @@ function summarize(
     crawledAt: profile?.crawledAt?.toISOString() ?? null,
     totalPages: profile ? profile.totalPages : null,
     blockedPages: profile ? profile.blockedPages : null,
+    diagnostics: profile?.diagnostics ?? null,
   };
 }
 
@@ -262,14 +269,22 @@ export function buildComparisonRows(
   customer: SiteProfile | null,
   competitors: Array<{ id: string; name: string; profile: SiteProfile | null }>,
 ): ComparisonRow[] {
+  const customerHasReadable = Boolean(customer && customer.totalPages > 0);
   return ROWS.map((row) => {
-    const you = customer ? row.read(customer) : null;
+    const you = customerHasReadable ? row.read(customer!) : null;
 
-    const values = competitors.map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      value: entry.profile && entry.profile.totalPages > 0 ? row.read(entry.profile) : null,
-    }));
+    const values = competitors.map((entry) => {
+      const comparable = Boolean(
+        entry.profile &&
+          entry.profile.totalPages > 0 &&
+          (!entry.profile.diagnostics || meetsDomainComparisonThreshold(entry.profile.diagnostics)),
+      );
+      return {
+        id: entry.id,
+        name: entry.name,
+        value: comparable ? row.read(entry.profile!) : null,
+      };
+    });
 
     const measured = values.filter((entry) => entry.value != null) as Array<{
       id: string;
@@ -304,7 +319,15 @@ export function buildComparisonRows(
       competitors: values,
       aheadOfYou: ahead.map((entry) => entry.name),
       gapToBest,
-      verdict: verdictFor(row.noun, row.higherIsBetter, customer != null, you, ahead, gapToBest),
+      verdict: verdictFor(
+        row.noun,
+        row.higherIsBetter,
+        customerHasReadable,
+        you,
+        ahead,
+        gapToBest,
+        measured.length > 0,
+      ),
     };
   });
 }
@@ -317,6 +340,7 @@ function verdictFor(
   you: number | null,
   ahead: Array<{ name: string; value: number }>,
   gapToBest: number | null,
+  hasComparableCompetitor: boolean,
 ): string {
   if (!crawled) return 'Your site has not been crawled yet, so there is nothing to compare against.';
   // Crawled, but this row has no figure — a crawl finished before the health
@@ -324,6 +348,9 @@ function verdictFor(
   // be wrong about the site, and saying "zero" would be worse.
   if (you == null) {
     return 'This has not been measured on your site yet. It is recorded on the next crawl.';
+  }
+  if (!hasComparableCompetitor) {
+    return 'Comparison unavailable — no tracked competitor has enough readable crawled pages to compare yet.';
   }
   if (ahead.length === 0) {
     return higherIsBetter

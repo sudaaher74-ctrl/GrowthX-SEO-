@@ -29,6 +29,10 @@ import { ParsedRobots } from './discovery/robots-txt';
 import { computeIndexability } from './indexability';
 import { computeCrawlSummary } from './crawl-summary';
 import { isBlockedOutcome } from './page-outcome';
+import {
+  buildCrawlDiagnosticSummary,
+  discoveryPriorityScore,
+} from './crawl-diagnostics';
 import { UrlInventoryService } from './inventory/url-inventory.service';
 import { extractUrlsFromJsonLd } from './page-extract';
 import { isInternalTargetUrl } from './url/url-normalizer';
@@ -615,8 +619,15 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       // could finish URL #1 and decrement the counter to 0 while URLs #2..N
       // were still being added — triggering completeJob() prematurely and
       // leaving the remainder of the sitemap uncrawled.
+      // Prioritize homepage and business-relevant public pages (services, products,
+      // locations, case studies, FAQs, guides) ahead of low-value legal/archive URLs.
+      const prioritizedSeeds = [...seedUrls].sort(
+        (a, b) =>
+          discoveryPriorityScore(b, 0, sitemapSet.has(b) ? 'sitemap' : 'seed') -
+          discoveryPriorityScore(a, 0, sitemapSet.has(a) ? 'sitemap' : 'seed'),
+      );
       const seedPayloads: import('../queue/queue.service').PageFetchPayload[] = [];
-      for (const targetUrl of seedUrls) {
+      for (const targetUrl of prioritizedSeeds) {
         seedPayloads.push({
           jobId: payload.jobId,
           websiteId: payload.websiteId,
@@ -659,7 +670,12 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       const queue: PageFetchPayload[] = [];
       this.localJobQueues.set(payload.jobId, queue);
       
-      for (const targetUrl of seedUrls) {
+      const prioritizedLocalSeeds = [...seedUrls].sort(
+        (a, b) =>
+          discoveryPriorityScore(b, 0, sitemapSet.has(b) ? 'sitemap' : 'seed') -
+          discoveryPriorityScore(a, 0, sitemapSet.has(a) ? 'sitemap' : 'seed'),
+      );
+      for (const targetUrl of prioritizedLocalSeeds) {
         queue.push({
           jobId: payload.jobId,
           websiteId: payload.websiteId,
@@ -1271,8 +1287,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           canonicalAnalysis,
           transferBytes: outcome.transferBytes ?? null,
           decodedHtmlBytes: outcome.decodedHtmlBytes ?? (fetchRes.html ? Buffer.byteLength(fetchRes.html, 'utf8') : null),
-          jsDependencyClass: outcome.jsDependencyClass ?? (outcome.jsRequired ? 'CORE_CONTENT_DEPENDENT' : 'NONE'),
-          renderDiff: outcome.renderDiff ?? null,
+          jsDependencyClass: isFetchRefused ? 'NONE' : (outcome.jsDependencyClass ?? (outcome.jsRequired ? 'CORE_CONTENT_DEPENDENT' : 'NONE')),
+          renderDiff: isFetchRefused ? null : (outcome.renderDiff ?? null),
           earlyDom: outcome.earlyDom ?? null,
           settledDom: outcome.settledDom ?? null,
           visibleContent: outcome.visibleContent ?? null,
@@ -1281,14 +1297,24 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           hreflangs: htmlData.hreflangs ?? [],
           navigationLabels: links.navigationLabels ?? [],
           jsOnlyControls: (links.jsOnlyControls ?? []).slice(0, 30),
+          crawlDiagnostics: outcome.diagnostic
+            ? {
+                ...outcome.diagnostic,
+                crawlRunId: payload.jobId,
+                discoverySource: sitemapSetForJob.has(normUrl) ? 'sitemap' : payload.sourceUrl ? 'link' : 'seed',
+                robotsDecision: robotsDecision
+                  ? { allowed: robotsDecision.allowed, evidence: robotsDecision.evidence }
+                  : outcome.diagnostic.robotsDecision,
+              }
+            : null,
         };
 
         const v2Columns = {
           rawHtml: persistHtmlInDb ? capHtml(outcome.rawHtml) : null,
           // Only kept when it differs from the raw body: otherwise it is a
           // second copy of the same bytes on every page of every crawl.
-          renderedHtml: persistHtmlInDb && outcome.jsRequired ? capHtml(outcome.renderedHtml) : null,
-          jsRequired: outcome.jsRequired,
+          renderedHtml: persistHtmlInDb && outcome.jsRequired && !isFetchRefused ? capHtml(outcome.renderedHtml) : null,
+          jsRequired: isFetchRefused ? false : outcome.jsRequired,
           discoverySource: sitemapSetForJob.has(normUrl) ? 'sitemap' : payload.sourceUrl ? 'link' : 'seed',
           statusChain: outcome.statusChain as unknown as object,
           blockedSuspected: isFetchRefused,
@@ -1297,7 +1323,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           fetchErrorKind: outcome.error?.kind ?? null,
           transferBytes: outcome.transferBytes ?? null,
           decodedHtmlBytes: outcome.decodedHtmlBytes ?? (fetchRes.html ? Buffer.byteLength(fetchRes.html, 'utf8') : null),
-          jsDependencyClass: outcome.jsDependencyClass ?? (outcome.jsRequired ? 'CORE_CONTENT_DEPENDENT' : 'NONE'),
+          jsDependencyClass: isFetchRefused ? 'NONE' : (outcome.jsDependencyClass ?? (outcome.jsRequired ? 'CORE_CONTENT_DEPENDENT' : 'NONE')),
           pageIntent: pageIntentResult.intent,
           evidenceJson: evidencePayload as unknown as object,
         };
@@ -1348,6 +1374,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           robotsAllowed: robotsDecision?.allowed ?? true,
           rendered: outcome.tier === 'rendered',
           redirectTarget: fetchRes.finalUrl !== normUrl ? fetchRes.finalUrl : null,
+          attempts: Math.max(1, outcome.attemptRecords?.length ?? 1),
+          reason: outcome.failureCategory ?? null,
         };
 
         const updatedJob = await this.prisma.crawlJob.update({
@@ -2029,6 +2057,13 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
 
     if (newPayloads.length === 0) return;
 
+    // Prioritize business-relevant public pages (services, products, locations, FAQs, guides)
+    newPayloads.sort(
+      (a, b) =>
+        discoveryPriorityScore(b.targetUrl, b.depth, 'internal_links') -
+        discoveryPriorityScore(a.targetUrl, a.depth, 'internal_links'),
+    );
+
     if (this.queue.pageFetchQueue) {
       // Bulk-enqueue: pre-increments by newPayloads.length atomically,
       // then commits all jobs to Redis in one pipeline.
@@ -2091,12 +2126,20 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         select: {
           id: true,
           url: true,
+          finalUrl: true,
           statusCode: true,
           responseTimeMs: true,
+          contentType: true,
+          statusChain: true,
+          title: true,
+          wordCount: true,
           indexability: true,
           blockedSuspected: true,
+          fetchErrorKind: true,
           jsRequired: true,
           discoverySource: true,
+          evidenceJson: true,
+          crawledAt: true,
         },
         ...paging,
       }),
@@ -2229,7 +2272,7 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const rendersUsedCount = await this.state.rendersUsed(jobId);
     const crawlerIdentity = {
       name: 'Reigel Crawler',
-      userAgentToken: process.env.CRAWLER_UA_TOKEN || 'GrowthXBot',
+      userAgentToken: process.env.CRAWLER_UA_TOKEN || 'ReigelBot',
       userAgent: process.env.CRAWLER_USER_AGENT || REIGEL_CRAWLER_UA,
       isVerifiedGooglebot: false,
       renderMode: rendersUsedCount > 0 || (inventoryMetrics?.renderedPages ?? 0) > 0
@@ -2310,6 +2353,28 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     const crawlCoveragePercent =
       urlsDiscovered > 0 ? Math.round((urlsCrawled / urlsDiscovered) * 100) : null;
 
+    const websiteForDiag = await this.prisma.website
+      .findUnique({ where: { id: job.websiteId }, select: { domain: true } })
+      .catch(() => null);
+    const robotsBlockedEntries = (inventoryMetrics?.discoveredNotCrawled ?? [])
+      .filter((entry) => entry.reason === 'robots_blocked')
+      .map((entry) => ({
+        url: entry.url,
+        discoverySource: entry.sources?.[0] ?? 'seed',
+        reason: 'robots_blocked',
+        evidence: 'Disallowed by robots.txt',
+        timestamp: finishedAt,
+      }));
+    const crawlDiagnostics = buildCrawlDiagnosticSummary({
+      domain: websiteForDiag?.domain || 'website',
+      jobStatus: 'COMPLETED',
+      pagesDiscovered: urlsDiscovered,
+      pages,
+      robotsBlockedUrls: robotsBlockedEntries,
+      lastSuccessfulCrawlAt: crawlSummary.successful > 0 ? finishedAt : null,
+      latestAttemptAt: finishedAt,
+    });
+
     const qualityDiagnostics = {
       durationSeconds,
       startedAt: startedAt.toISOString(),
@@ -2341,6 +2406,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       scoreBreakdown: scoreResult,
       /** Explicit identity of the crawler that ran this audit (not verified Googlebot). */
       crawlerIdentity,
+      /** Structured per-crawl diagnostics, exact failure category, and coverage confidence. */
+      crawlDiagnostics,
       /** The one computed view of this crawl. Every surface reads from here. */
       summary: crawlSummary,
     };

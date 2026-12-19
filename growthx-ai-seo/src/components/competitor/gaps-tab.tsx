@@ -292,7 +292,34 @@ export function GapsTab({
     });
   }, [rivalScoped, kindFilter, searchQuery]);
 
-  const waiting = rivals.filter((r) => !r.advantages).map((r) => r.name);
+  const competitorByDomain = useMemo(() => {
+    const map = new Map<string, TrackedCompetitor>();
+    for (const c of competitors) map.set(c.domain.toLowerCase(), c);
+    return map;
+  }, [competitors]);
+
+  const readingRivals = useMemo(
+    () =>
+      rivals.filter((r) => {
+        if (r.advantages) return false;
+        const tracked = competitorByDomain.get(r.domain.toLowerCase());
+        return tracked?.crawlStatus === "RUNNING" || tracked?.crawlStatus === "PENDING";
+      }),
+    [rivals, competitorByDomain],
+  );
+
+  const unavailableRivals = useMemo(
+    () =>
+      rivals.filter((r) => {
+        if (r.advantages) return false;
+        const tracked = competitorByDomain.get(r.domain.toLowerCase());
+        if (tracked?.crawlStatus === "RUNNING" || tracked?.crawlStatus === "PENDING") return false;
+        return true;
+      }),
+    [rivals, competitorByDomain],
+  );
+
+  const comparableRivalCount = rivals.length - readingRivals.length - unavailableRivals.length;
   const count = (kind: GapKind) => rivalScoped.filter((i) => i.kind === kind).length;
 
   const handleQuickStage = (item: GapItem) => {
@@ -358,15 +385,15 @@ export function GapsTab({
       ) : (
         <>
           {((facts.data?.you?.blockedPages ?? 0) > 0 ||
-            rivals.some((r) => (r.blockedPages ?? 0) > (r.pagesCrawled ?? 0))) && (
+            rivals.some((r) => r.crawlDiagnostics && r.crawlDiagnostics.counts.blocked + r.crawlDiagnostics.counts.failed > 0)) && (
             <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-4 py-3 text-[12px] text-warning-700">
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning-600" />
               <div className="min-w-0 space-y-0.5">
                 <p className="font-semibold text-warning-700">Partial crawl coverage detected</p>
                 <p className="text-[11.5px] leading-relaxed">
                   {(facts.data?.you?.blockedPages ?? 0) > 0
-                    ? `Your site (${facts.data?.you?.domain}) had ${(facts.data?.you?.blockedPages ?? 0).toLocaleString()} URLs blocked by firewall/rate limits (${(facts.data?.you?.pagesCrawled ?? 0).toLocaleString()} readable). Some "missing topics" below may already exist on pages our crawler could not read.`
-                    : "One or more competitors blocked a majority of crawl requests. Gap counts reflect only the pages that could be read."}
+                    ? `Your site (${facts.data?.you?.domain}) had ${(facts.data?.you?.blockedPages ?? 0).toLocaleString()} unreadable URLs (${(facts.data?.you?.pagesCrawled ?? 0).toLocaleString()} readable${facts.data?.you?.crawlDiagnostics?.failureSummary ? ` — ${facts.data.you.crawlDiagnostics.failureSummary}` : ""}). Some "missing topics" below may already exist on pages our crawler could not read.`
+                    : "Some competitor URLs could not be read during crawling. Gap counts are calculated only from competitors that met minimum readable coverage."}
                 </p>
               </div>
             </div>
@@ -553,22 +580,63 @@ export function GapsTab({
             </div>
           </div>
 
-          {waiting.length > 0 && (
+          {readingRivals.length > 0 && (
             <div
               className="flex items-center gap-2.5 rounded-xl border bg-brand-50/50 p-3 text-[12px] text-brand-700 shadow-2xs"
               style={{ borderColor: "var(--border-color)" }}
             >
               <Loader2 size={14} className="animate-spin text-signal-400 shrink-0" />
-              <span>Still reading {waiting.join(", ")}&apos;s website. Their gaps will appear here once finished.</span>
+              <span>
+                Still reading {readingRivals.map((r) => r.name).join(", ")}&apos;s website. Their gaps will appear here once finished.
+              </span>
             </div>
           )}
 
-          {shown.length === 0 && waiting.length === 0 && (
-            <div className="rounded-2xl border border-success-200 bg-success-50/40 p-8 text-center shadow-card">
-              <p className="text-[13px] font-semibold text-success-700">
-                No matching gaps found for your current filter.
-              </p>
+          {unavailableRivals.length > 0 && (
+            <div className="rounded-xl border border-warning-200 bg-warning-50/60 p-3.5 text-[12px] text-warning-700 space-y-1">
+              <div className="flex items-center gap-2 font-semibold text-brand-950">
+                <AlertTriangle size={14} className="shrink-0 text-warning-600" />
+                <span>
+                  Comparison unavailable for{" "}
+                  {unavailableRivals.length === 1 ? unavailableRivals[0].name : `${unavailableRivals.length} competitors`}
+                </span>
+              </div>
+              <ul className="space-y-0.5 pl-5 list-disc text-[11.5px]">
+                {unavailableRivals.map((r) => {
+                  const diag = r.crawlDiagnostics ?? competitorByDomain.get(r.domain.toLowerCase())?.crawlDiagnostics ?? null;
+                  const reason =
+                    diag?.failureSummary ||
+                    diag?.comparisonUnavailableReason ||
+                    "0 readable pages retrieved; comparison unavailable.";
+                  return (
+                    <li key={r.domain}>
+                      <strong className="text-brand-950">{r.name}</strong> ({r.domain}):{" "}
+                      {(r.pagesCrawled ?? 0).toLocaleString()} readable pages — {reason}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
+          )}
+
+          {shown.length === 0 && readingRivals.length === 0 && (
+            comparableRivalCount === 0 ||
+            (rivalFilter !== "all" && unavailableRivals.some((r) => r.domain === rivalFilter)) ? (
+              <div className="rounded-2xl border border-warning-200 bg-warning-50/50 p-8 text-center shadow-card">
+                <p className="text-[13px] font-semibold text-brand-950">
+                  Comparison unavailable — no readable competitor pages to compare for this selection.
+                </p>
+                <p className="mt-1 text-[11.5px] text-brand-600">
+                  Gaps are never reported as zero when a competitor crawl could not retrieve readable pages.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-success-200 bg-success-50/40 p-8 text-center shadow-card">
+                <p className="text-[13px] font-semibold text-success-700">
+                  No matching gaps found for your current filter.
+                </p>
+              </div>
+            )
           )}
 
           {/* ── GAP CATEGORY SECTIONS ── */}

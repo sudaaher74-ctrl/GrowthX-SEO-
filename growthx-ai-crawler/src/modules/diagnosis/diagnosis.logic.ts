@@ -1290,6 +1290,37 @@ export function validateAnswerAgainstBundle(
     issues.push('Use calibrated language ("may contribute", "the crawl shows"); do not state ranking causes as established fact or equate zero clicks with not ranking.');
   }
 
+  // 1c. Blocked / 0-readable-page competitor honesty rule: never claim "0 gaps", "You Lead", score, or unmeasured competitor content/ranking reasons
+  const zeroReadableRivals = (bundle.competitors?.competitors ?? []).filter(
+    (c) => c.readablePages === 0 || c.crawlDiagnostics?.comparisonState === 'UNAVAILABLE',
+  );
+  for (const rival of zeroReadableRivals) {
+    const stem = rival.domain.replace(/^www\./, '').split('.')[0].toLowerCase();
+    const labelLower = (rival.label || '').toLowerCase();
+    const mentionedInQOrAnswer =
+      parsed.rawQuestion.toLowerCase().includes(rival.domain.toLowerCase()) ||
+      (stem.length >= 4 && parsed.rawQuestion.toLowerCase().includes(stem)) ||
+      (labelLower.length >= 4 && parsed.rawQuestion.toLowerCase().includes(labelLower)) ||
+      fullText.includes(rival.domain.toLowerCase()) ||
+      (labelLower.length >= 4 && fullText.includes(labelLower));
+    if (!mentionedInQOrAnswer) continue;
+
+    if (/\b(you\s+lead|0\s+gaps|no\s+gaps\s+found|health\s+score\s+(of\s+)?\d+\/100)\b/.test(fullText)) {
+      issues.push(
+        `Competitor ${rival.domain} has 0 readable crawled pages; do not claim "0 gaps", "You Lead", or a competitor health score.`,
+      );
+    }
+    const acknowledgesUnavailable =
+      /(comparison\s+is\s+unavailable|direct\s+page\s+comparison.*unavailable|0\s+readable\s+pages|could\s+not\s+be\s+crawled|blocked|not\s+yet\s+crawled|no\s+readable\s+pages)/.test(
+        fullText,
+      );
+    if (!acknowledgesUnavailable) {
+      issues.push(
+        `Competitor ${rival.domain} has 0 readable crawled pages; the answer must state that direct page comparison is unavailable instead of inventing competitor details.`,
+      );
+    }
+  }
+
   // 2. Must never claim GSC is disconnected/missing when connected
   if (bundle.gsc.connected) {
     if (
@@ -2046,9 +2077,90 @@ export function buildDeterministicDiagnosis(
     };
   }
 
-  // 5. Competitor visibility diagnosis (concise, calibrated, never claims unverified SERP ranking!)
+  // 5. Competitor visibility diagnosis (concise, calibrated, never claims unverified SERP ranking or compares blocked 0-page rivals!)
+  if (parsed.category === 'competitor') {
+    const qLower = parsed.rawQuestion.toLowerCase();
+    const matchedRival =
+      bundle.competitors.competitors.find((comp) => {
+        const stem = comp.domain.replace(/^www\./, '').split('.')[0].toLowerCase();
+        const lbl = (comp.label || '').toLowerCase();
+        return (
+          qLower.includes(comp.domain.toLowerCase()) ||
+          (stem.length >= 4 && qLower.includes(stem)) ||
+          (lbl.length >= 4 && qLower.includes(lbl))
+        );
+      }) ?? bundle.competitors.competitors[0];
+
+    if (matchedRival && (matchedRival.readablePages === 0 || matchedRival.crawlDiagnostics?.comparisonState === 'UNAVAILABLE')) {
+      const rivalLabel = matchedRival.label || matchedRival.domain;
+      const diag = matchedRival.crawlDiagnostics;
+      const failureDesc =
+        diag?.failureSummary ||
+        diag?.comparisonUnavailableReason ||
+        (matchedRival.blockedOrErrorPages > 0 ? 'origin blocked or failed crawl requests' : 'site has not produced readable crawled pages yet');
+      const crawlDateNote = matchedRival.finishedAt ? ` (${matchedRival.finishedAt.slice(0, 10)})` : '';
+      const countsText = diag
+        ? `${diag.counts.attempted} attempted, 0 readable, ${diag.counts.blocked} blocked, ${diag.counts.failed} failed${diag.counts.robotsDisallowed ? `, ${diag.counts.robotsDisallowed} disallowed by robots.txt` : ''}`
+        : `${matchedRival.pagesCrawled} attempted, 0 readable, ${matchedRival.blockedOrErrorPages} blocked/error`;
+
+      const statusLine = `Direct page comparison with ${rivalLabel} (${matchedRival.domain}) is unavailable because Reigel retrieved 0 readable pages.`;
+      const whyLine = `Latest crawl${crawlDateNote} recorded ${countsText}: ${failureDesc}. See Competitor Intelligence (/competitor-intelligence) for technical diagnostics.`;
+      measured.push(`${rivalLabel} crawl${crawlDateNote}: ${countsText} — ${failureDesc}.`);
+
+      const uncertaintyLine = `Without readable pages from ${matchedRival.domain}, Reigel cannot measure its content, technical setup, gaps, rankings, traffic, or reasons for winning.`;
+      needsVerification.push(uncertaintyLine);
+
+      let nextActionLine: string | null = null;
+      let measureLine: string | null = null;
+      if (!c.noRecommendations) {
+        if (diag?.canRetry) {
+          nextActionLine = `Use Retry crawl for ${matchedRival.domain} in Competitor Intelligence (/competitor-intelligence) because this looks like a temporary fetch failure.`;
+        } else {
+          nextActionLine = `Review ${matchedRival.domain} manually or compare against another accessible competitor in Competitor Intelligence (/competitor-intelligence); this host currently restricts automated crawlers.`;
+        }
+        measureLine = `Confirm at least 3 readable pages (50%+ coverage) in Competitor Intelligence before comparing scores or content gaps.`;
+        actions.push({
+          title: diag?.canRetry
+            ? `Retry crawl for ${matchedRival.domain}`
+            : `Review ${matchedRival.domain} manually or compare accessible competitors`,
+          target: matchedRival.domain,
+          reason: `0 readable pages were collected (${failureDesc}), so automated comparison is unavailable.`,
+          metricToMonitor: `Readable crawled pages for ${matchedRival.domain} in Competitor Intelligence`,
+          priority: 'MEDIUM',
+          effort: 'LOW',
+          reportPath: '/competitor-intelligence',
+        });
+      }
+
+      return {
+        directAnswer: statusLine,
+        structured: {
+          status: statusLine,
+          why: whyLine,
+          nextAction: nextActionLine,
+          measure: measureLine,
+          uncertainty: uncertaintyLine,
+        },
+        measured: measured.slice(0, 3),
+        likelyExplanations: [],
+        needsVerification,
+        actions: c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 1),
+      };
+    }
+  }
+
   if (parsed.category === 'competitor' && (bundle.gsc?.serpSnapshots?.length ?? 0) === 0) {
-    const rival = bundle.competitors.competitors[0];
+    const qLower = parsed.rawQuestion.toLowerCase();
+    const rival =
+      bundle.competitors.competitors.find((comp) => {
+        const stem = comp.domain.replace(/^www\./, '').split('.')[0].toLowerCase();
+        const lbl = (comp.label || '').toLowerCase();
+        return (
+          qLower.includes(comp.domain.toLowerCase()) ||
+          (stem.length >= 4 && qLower.includes(stem)) ||
+          (lbl.length >= 4 && qLower.includes(lbl))
+        );
+      }) ?? bundle.competitors.competitors[0];
     const rivalLabel = rival?.label || rival?.domain || 'the competitor';
     const rivalPage = rival?.matchedPages?.[0];
     const ownCowOrTop = bundle.audit.matchedOwnPages.find((p) => p.pageType === 'PRODUCT') ?? bundle.audit.matchedOwnPages[0];

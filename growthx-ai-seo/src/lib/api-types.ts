@@ -746,6 +746,8 @@ export interface CrawlJob {
   id: string;
   status: string;
   pagesCrawled: number;
+  pagesDiscovered?: number;
+  pageLimit?: number | null;
   issuesFound: number;
   healthScore?: number | null;
   uniqueIssuesCount?: number;
@@ -769,6 +771,8 @@ export interface CrawlJob {
   lastCompleted?: {
     id: string;
     pagesCrawled: number;
+    pagesDiscovered?: number;
+    pageLimit?: number | null;
     issuesFound: number;
     healthScore: number | null;
     finishedAt: string | null;
@@ -3058,6 +3062,16 @@ export interface AdminWebhooksResponse {
  * carried eighteen. Consolidated here, `createdAt` included — it comes back
  * with the rest of the CompetitorDomain row.
  */
+export interface ActiveCrawlProgress {
+  jobId: string;
+  status: string;
+  pagesCrawled: number;
+  pagesDiscovered: number;
+  pageLimit: number | null;
+  issuesFound: number;
+  startedAt: string | null;
+}
+
 export interface TrackedCompetitor {
   id: string;
   domain: string;
@@ -3073,6 +3087,12 @@ export interface TrackedCompetitor {
   lastAnalyzedAt: string | null;
   healthScore?: number | null;
   pagesCrawled?: number;
+  pagesDiscovered?: number | null;
+  issuesFound?: number | null;
+  activeCrawl?: ActiveCrawlProgress | null;
+  lastSuccessfulCrawlAt?: string | null;
+  comparisonState?: ComparisonReadiness;
+  crawlDiagnostics?: CrawlDiagnosticSummary | null;
   /** The newest crawl attempt's status, which may be newer than the crawl the figures came from. */
   crawlStatus?: string;
   /** Why the newest attempt read nothing, when it did not. Null otherwise. */
@@ -3417,12 +3437,92 @@ export interface IntelRivalAdvantages {
   questions: { theirs: string[]; theirCount: number; yourCount: number };
 }
 
+export type CrawlFailureCategory =
+  | "CLOUDFLARE_CHALLENGE"
+  | "BOT_CHALLENGE"
+  | "HTTP_403_FORBIDDEN"
+  | "HTTP_429_RATE_LIMITED"
+  | "HTTP_5XX"
+  | "HTTP_4XX"
+  | "ROBOTS_DISALLOWED"
+  | "TIMEOUT"
+  | "DNS_ERROR"
+  | "TLS_ERROR"
+  | "CONNECTION_ERROR"
+  | "REDIRECT_ERROR"
+  | "NON_HTML"
+  | "PARSE_ERROR"
+  | "EMPTY_CONTENT"
+  | "SSRF_BLOCKED"
+  | "UNKNOWN_ERROR";
+
+export type CrawlCoverageState =
+  | "COMPLETE"
+  | "PARTIAL"
+  | "LIMITED_COVERAGE"
+  | "BLOCKED"
+  | "FAILED"
+  | "NOT_YET_CRAWLED"
+  | "IN_PROGRESS";
+
+export type CrawlCoverageConfidence = "HIGH" | "MEDIUM" | "LOW" | "NONE";
+
+export type ComparisonReadiness = "READY" | "PARTIAL" | "UNAVAILABLE";
+
+export interface CrawlFailureSample {
+  url: string;
+  finalUrl: string;
+  discoverySource: string;
+  httpStatus: number | null;
+  redirectChain: Array<{ url: string; status: number; location?: string }>;
+  contentType: string | null;
+  userAgent: string | null;
+  renderingMode: "http" | "browser" | "none";
+  robotsAllowed: boolean | null;
+  robotsEvidence: string | null;
+  failureCategory: CrawlFailureCategory;
+  retryCount: number;
+  retryReasons: string[];
+  reason: string;
+  technicalDetail: string | null;
+  timestamp: string | null;
+}
+
+export interface CrawlDiagnosticSummary {
+  crawlState: CrawlCoverageState;
+  coverageConfidence: CrawlCoverageConfidence;
+  comparisonState: ComparisonReadiness;
+  comparisonUnavailableReason: string | null;
+  counts: {
+    discovered: number;
+    attempted: number;
+    readable: number;
+    blocked: number;
+    failed: number;
+    robotsDisallowed: number;
+    redirected: number;
+  };
+  primaryFailureCategory: CrawlFailureCategory | null;
+  failureCounts: Partial<Record<CrawlFailureCategory, number>>;
+  failureSummary: string | null;
+  canRetry: boolean;
+  retryHint: string | null;
+  lastSuccessfulCrawlAt: string | null;
+  latestAttemptAt: string | null;
+  usingHistoricalData: boolean;
+  historicalDataNote: string | null;
+  unavailableComparisons: string[];
+  sampleFailures: CrawlFailureSample[];
+}
+
 export interface IntelReportRival {
   name: string;
   domain: string;
   crawledAt: string | null;
   pagesCrawled: number | null;
   blockedPages?: number;
+  comparisonState?: ComparisonReadiness;
+  crawlDiagnostics?: CrawlDiagnosticSummary | null;
   aiMentions: number | null;
   googleRating: number | null;
   googleReviews: number | null;
@@ -3446,7 +3546,14 @@ export interface IntelReportGap {
 export interface CompetitorIntelReport {
   generatedAt: string;
   facts: {
-    you: { name: string; domain: string; crawledAt: string | null; pagesCrawled: number | null; blockedPages?: number } | null;
+    you: {
+      name: string;
+      domain: string;
+      crawledAt: string | null;
+      pagesCrawled: number | null;
+      blockedPages?: number;
+      crawlDiagnostics?: CrawlDiagnosticSummary | null;
+    } | null;
     aiAnswers: { asked: number; namedYou: number };
     rivals: IntelReportRival[];
     notIncluded: string[];
@@ -3482,17 +3589,29 @@ export interface CompetitorWebsite {
    * `pageTypes` adds up to. Null when that crawl's page details are no longer kept.
    */
   pagesRead: number | null;
+  /** Total URLs discovered on the crawl the figures come from (or the active crawl). */
+  pagesDiscovered?: number | null;
+  /** Configured crawl page ceiling, if any. */
+  pageLimit?: number | null;
   /** Pages that crawl asked for and did not get, and why. Null when not known. */
   notOpened: { refused: number; errored: number; noAnswer: number } | null;
   /** Pages the running crawl has opened so far; null when nothing is running. */
   pagesSoFar: number | null;
   /** Pages the running crawl has asked for and not got so far. */
   notOpenedSoFar: number | null;
+  /** Total pages processed so far on the running crawl (matches Admin crawl table). */
+  pagesCrawledSoFar?: number | null;
+  /** Total URLs discovered so far on the running crawl (matches Admin crawl table). */
+  pagesDiscoveredSoFar?: number | null;
+  /** Issues detected so far on the running crawl. */
+  issuesFoundSoFar?: number | null;
   readingStartedAt: string | null;
   lastReadAt: string | null;
   /** Why the newest attempt read nothing, when it did not. */
   error: string | null;
   healthScore: number | null;
+  comparisonState?: ComparisonReadiness;
+  crawlDiagnostics?: CrawlDiagnosticSummary | null;
   /** Null when there is no Google listing to read it from — not a zero rating. */
   rating: number | null;
   reviewCount: number | null;
@@ -3954,6 +4073,8 @@ export interface CrawlQualityDiagnostics {
     renderMode?: string;
     renderedPages?: number;
   };
+  /** Per-URL diagnostic summary produced by `buildCrawlDiagnosticSummary`. */
+  crawlDiagnostics?: CrawlDiagnosticSummary | null;
   /**
    * The crawl's one computed view, as `computeCrawlSummary` produced it.
    *

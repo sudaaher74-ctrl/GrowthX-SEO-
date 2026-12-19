@@ -43,6 +43,8 @@ export interface CrawlOutcome {
   robotsAllowed?: boolean | null;
   rendered?: boolean;
   redirectTarget?: string | null;
+  attempts?: number;
+  reason?: string | null;
 }
 
 export interface InventoryMetrics {
@@ -218,7 +220,8 @@ export class UrlInventoryService {
           robotsAllowed: outcome.robotsAllowed ?? null,
           rendered: outcome.rendered ?? false,
           redirectTarget: outcome.redirectTarget ?? null,
-          reason: null,
+          attempts: outcome.attempts ?? 1,
+          reason: outcome.reason ?? null,
         },
       })
       .catch(() => undefined);

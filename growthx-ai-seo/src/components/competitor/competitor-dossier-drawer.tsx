@@ -23,6 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import { PlanModal } from "@/components/competitor/plan-modal";
+import { CrawlDiagnosticsPanel, isComparisonUnavailable } from "@/components/competitor/crawl-diagnostics-panel";
 import { relativeTime } from "@/components/ui/console";
 import {
   api,
@@ -191,19 +192,29 @@ export function CompetitorDossierDrawer({
 
   const displayName = competitor.name || competitor.label || competitor.domain;
   const reading = competitor.crawlStatus === "RUNNING" || competitor.crawlStatus === "PENDING";
-  const health = site?.healthScore ?? competitor.healthScore ?? null;
+  const diagnostics =
+    site?.crawlDiagnostics ?? competitor.crawlDiagnostics ?? rivalFacts?.crawlDiagnostics ?? null;
   const pagesRead = site ? site.pagesRead : competitor.pagesCrawled ?? (allPages.length || null);
+  const comparisonState =
+    site?.comparisonState ??
+    diagnostics?.comparisonState ??
+    rivalFacts?.comparisonState ??
+    competitor.comparisonState ??
+    (pagesRead === 0 ? "UNAVAILABLE" : "READY");
+  const unavailable = !reading && isComparisonUnavailable(diagnostics, comparisonState, pagesRead);
+  const partial = !reading && comparisonState === "PARTIAL";
+  const health = unavailable || partial ? null : (site?.healthScore ?? competitor.healthScore ?? null);
   const notOpened = site?.notOpened ?? null;
-  const refusedCount = notOpened?.refused ?? 0;
-  const erroredCount = notOpened?.errored ?? 0;
-  const noAnswerCount = notOpened?.noAnswer ?? 0;
-  const totalNotOpened = refusedCount + erroredCount + noAnswerCount;
-  const healthDelta = health != null && yourHealth != null ? health - yourHealth : null;
-  const pagesDelta = pagesRead != null && yourPages != null ? pagesRead - yourPages : null;
-  const medianWords = rivalFacts?.advantages?.depth?.theirMedianWords ?? null;
+  const refusedCount = diagnostics?.counts.blocked ?? notOpened?.refused ?? 0;
+  const erroredCount = diagnostics?.counts.failed ?? ((notOpened?.errored ?? 0) + (notOpened?.noAnswer ?? 0));
+  const totalNotOpened = refusedCount + erroredCount + (diagnostics?.counts.robotsDisallowed ?? 0);
+  const healthDelta = !unavailable && !partial && health != null && yourHealth != null ? health - yourHealth : null;
+  const pagesDelta = !unavailable && !partial && pagesRead != null && yourPages != null ? pagesRead - yourPages : null;
+  const medianWords = unavailable ? null : (rivalFacts?.advantages?.depth?.theirMedianWords ?? null);
   const yourMedianWords = rivalFacts?.advantages?.depth?.yourMedianWords ?? null;
-  const sitePageTypes = site?.pageTypes ?? [];
+  const sitePageTypes = unavailable ? [] : (site?.pageTypes ?? []);
   const totalTypedPages = sitePageTypes.reduce((sum, pt) => sum + pt.count, 0);
+  const lastSuccessAt = diagnostics?.lastSuccessfulCrawlAt ?? (pagesRead && pagesRead > 0 ? site?.lastReadAt ?? null : null);
 
   const stageGap = (item: GapItem) => {
     stagingEngine.stage(projectId, {
@@ -250,9 +261,14 @@ export function CompetitorDossierDrawer({
                     <Loader2 size={10} className="animate-spin text-signal-400" />
                     Crawling…
                   </span>
-                ) : site?.lastReadAt ? (
+                ) : lastSuccessAt ? (
                   <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-medium text-brand-500">
-                    Updated {relativeTime(site.lastReadAt)}
+                    {diagnostics?.usingHistoricalData ? "Older crawl: " : "Last crawl: "}
+                    {relativeTime(lastSuccessAt)}
+                  </span>
+                ) : unavailable ? (
+                  <span className="rounded-full border border-error-200 bg-error-50 px-2 py-0.5 text-[10px] font-semibold text-error-700">
+                    0 readable pages
                   </span>
                 ) : null}
               </div>
@@ -277,7 +293,7 @@ export function CompetitorDossierDrawer({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-surface-1 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 hover:text-brand-950 disabled:opacity-40 transition-colors cursor-pointer"
               >
                 <RotateCw size={12} className={reading ? "animate-spin text-signal-400" : ""} />
-                <span>{reading ? "Reading…" : "Re-crawl"}</span>
+                <span>{reading ? "Reading…" : diagnostics?.canRetry ? "Retry crawl" : "Re-crawl"}</span>
               </button>
             )}
             <button
@@ -330,7 +346,58 @@ export function CompetitorDossierDrawer({
           {/* ── TAB 1: OVERVIEW & VERDICT ── */}
           {tab === "overview" && (
             <>
-              {totalNotOpened > 0 && (
+              {reading && (() => {
+                const crawled = site?.pagesCrawledSoFar ?? competitor.activeCrawl?.pagesCrawled ?? site?.pagesSoFar ?? 0;
+                const discovered = site?.pagesDiscoveredSoFar ?? competitor.activeCrawl?.pagesDiscovered ?? competitor.pagesDiscovered ?? 0;
+                const limit = site?.pageLimit ?? competitor.activeCrawl?.pageLimit ?? null;
+                const issues = site?.issuesFoundSoFar ?? competitor.activeCrawl?.issuesFound ?? 0;
+                const startedAt = site?.readingStartedAt ?? competitor.activeCrawl?.startedAt ?? null;
+                const target =
+                  discovered > 0 ? (limit && limit > 0 ? Math.min(discovered, limit) : discovered) : limit ?? 0;
+                const pct = target > 0 ? Math.min(100, Math.round((crawled / target) * 100)) : 0;
+                return (
+                  <div className="rounded-xl border border-primary-200/80 bg-primary-50/60 p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <div className="flex items-center gap-2">
+                        <Loader2 size={13} className="animate-spin text-primary-600 shrink-0" />
+                        <span className="font-bold text-brand-950">
+                          Crawl {competitor.crawlStatus === "PENDING" ? "queued" : "in progress"}
+                        </span>
+                        {startedAt && (
+                          <span className="text-[11px] text-brand-500">Started {relativeTime(startedAt)}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2.5 font-mono text-[11.5px] font-bold text-brand-950 tabular-nums">
+                        <span>
+                          {discovered > 0
+                            ? `${crawled.toLocaleString()} / ${discovered.toLocaleString()} pages`
+                            : `${crawled.toLocaleString()} pages`}
+                        </span>
+                        {limit != null && discovered > limit && (
+                          <span className="font-normal text-[10.5px] text-brand-500">cap {limit.toLocaleString()}</span>
+                        )}
+                        {issues > 0 && (
+                          <span className="font-normal text-brand-600">{issues.toLocaleString()} issues</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-200/70">
+                      <div
+                        className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                        style={{ width: `${Math.max(pct, crawled > 0 ? 4 : 2)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+              {diagnostics ? (
+                <CrawlDiagnosticsPanel
+                  domain={competitor.domain}
+                  diagnostics={diagnostics}
+                  reading={reading}
+                  onRetry={onRecrawl ? () => onRecrawl(competitor.id, competitor.domain) : undefined}
+                />
+              ) : totalNotOpened > 0 ? (
                 <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-3.5 py-2.5 text-[11.5px] text-warning-700">
                   <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning-600" />
                   <div className="min-w-0">
@@ -338,18 +405,11 @@ export function CompetitorDossierDrawer({
                       Partial crawl: {totalNotOpened.toLocaleString()} {totalNotOpened === 1 ? "URL was" : "URLs were"} not readable
                     </p>
                     <p className="mt-0.5 text-[11px] leading-relaxed">
-                      {[
-                        refusedCount > 0 ? `${refusedCount.toLocaleString()} blocked by firewall/rate limit` : null,
-                        erroredCount > 0 ? `${erroredCount.toLocaleString()} returned 4xx/5xx error` : null,
-                        noAnswerCount > 0 ? `${noAnswerCount.toLocaleString()} timed out` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                      . Numbers below reflect only the {(pagesRead ?? 0).toLocaleString()} readable pages.
+                      Numbers below reflect only the {(pagesRead ?? 0).toLocaleString()} readable pages.
                     </p>
                   </div>
                 </div>
-              )}
+              ) : null}
 
               {/* 4 Key Stat Tiles */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -359,7 +419,11 @@ export function CompetitorDossierDrawer({
                     {health != null ? `${health}/100` : "—"}
                   </p>
                   <p className="mt-0.5 text-[11px]">
-                    {healthDelta != null ? (
+                    {unavailable ? (
+                      <span className="text-brand-500">Comparison unavailable</span>
+                    ) : partial ? (
+                      <span className="text-warning-700">Partial crawl coverage</span>
+                    ) : healthDelta != null ? (
                       healthDelta > 0 ? (
                         <span className="font-semibold text-error-700">+{healthDelta} ahead of you</span>
                       ) : healthDelta < 0 ? (
@@ -379,7 +443,11 @@ export function CompetitorDossierDrawer({
                     {pagesRead != null ? pagesRead.toLocaleString() : "—"}
                   </p>
                   <p className="mt-0.5 text-[11px]">
-                    {pagesDelta != null ? (
+                    {unavailable ? (
+                      <span className="text-error-700">0 readable pages</span>
+                    ) : partial ? (
+                      <span className="text-warning-700">Below domain threshold</span>
+                    ) : pagesDelta != null ? (
                       pagesDelta > 0 ? (
                         <span className="font-semibold text-warning-700">+{pagesDelta.toLocaleString()} more than you</span>
                       ) : pagesDelta < 0 ? (
@@ -388,7 +456,7 @@ export function CompetitorDossierDrawer({
                         <span className="text-brand-500">Same size</span>
                       )
                     ) : (
-                      <span className="text-brand-400">Discovered pages</span>
+                      <span className="text-brand-400">Verified readable pages</span>
                     )}
                   </p>
                 </div>
@@ -399,37 +467,67 @@ export function CompetitorDossierDrawer({
                     {medianWords != null ? medianWords.toLocaleString() : "—"}
                   </p>
                   <p className="mt-0.5 text-[11px] text-brand-500">
-                    {yourMedianWords != null ? `Yours: ${yourMedianWords.toLocaleString()} words` : "Per page depth"}
+                    {unavailable
+                      ? "Unavailable"
+                      : yourMedianWords != null
+                        ? `Yours: ${yourMedianWords.toLocaleString()} words`
+                        : "Per page depth"}
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-brand-200 bg-surface-2/50 p-3.5">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">Gaps Found</p>
-                  <p className="mt-1 font-mono text-xl font-black text-brand-950">{rivalGaps.length}</p>
-                  <button
-                    type="button"
-                    onClick={() => setTab("gaps")}
-                    className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-700 hover:text-brand-950 hover:underline cursor-pointer"
-                  >
-                    <span>Explore gaps</span>
-                    <ArrowUpRight size={11} />
-                  </button>
+                  <p className="mt-1 font-mono text-xl font-black text-brand-950">
+                    {unavailable ? "—" : rivalGaps.length}
+                  </p>
+                  {unavailable ? (
+                    <p className="mt-0.5 text-[11px] text-brand-500">Comparison unavailable</p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setTab("gaps")}
+                      className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-700 hover:text-brand-950 hover:underline cursor-pointer"
+                    >
+                      <span>Explore gaps</span>
+                      <ArrowUpRight size={11} />
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Head-to-Head Verdict Matrix */}
-              {rivalFacts?.comparison && rivalFacts.comparison.length > 0 && (
+              {unavailable ? (
+                <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-brand-950">
+                    Side-by-Side Comparison Unavailable
+                  </h3>
+                  <p className="text-[12px] text-brand-600 leading-relaxed">
+                    Reigel collected <strong>0 readable pages</strong> from {displayName}
+                    {diagnostics?.failureSummary ? ` (${diagnostics.failureSummary})` : ""}. Scores, gap counts, content depth, schema comparisons, and leader badges are hidden so missing crawl data is never misread as a competitive advantage.
+                  </p>
+                </div>
+              ) : rivalFacts?.comparison && rivalFacts.comparison.length > 0 ? (
                 <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 space-y-3">
-                  <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-brand-950">
-                      Side-by-Side Scorecard: You vs {displayName}
-                    </h3>
-                    <p className="text-[11px] text-brand-500">
-                      Direct comparison across every measured crawl & visibility dimension.
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-brand-950">
+                        Side-by-Side Scorecard: You vs {displayName}
+                      </h3>
+                      <p className="text-[11px] text-brand-500">
+                        {partial
+                          ? "Partial comparison — domain-level leader badges are suppressed until coverage reaches the minimum threshold."
+                          : "Direct comparison across every measured crawl & visibility dimension."}
+                      </p>
+                    </div>
+                    {partial && (
+                      <span className="rounded-full border border-warning-200 bg-warning-50 px-2 py-0.5 text-[10px] font-bold text-warning-700">
+                        Partial comparison
+                      </span>
+                    )}
                   </div>
                   <div className="divide-y divide-brand-100">
                     {rivalFacts.comparison.map((row) => {
+                      const effectiveLeader = partial ? "unknown" : row.leader;
                       const maxVal = Math.max(row.you ?? 0, row.them ?? 0, 1);
                       const youPct = row.you != null ? Math.round((row.you / maxVal) * 100) : 0;
                       const themPct = row.them != null ? Math.round((row.them / maxVal) * 100) : 0;
@@ -440,22 +538,24 @@ export function CompetitorDossierDrawer({
                             <span
                               className={cn(
                                 "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
-                                row.leader === "you"
+                                effectiveLeader === "you"
                                   ? "bg-success-50 text-success-700 border border-success-200/60"
-                                  : row.leader === "them"
+                                  : effectiveLeader === "them"
                                     ? "bg-error-50 text-error-700 border border-error-200/60"
                                     : "bg-brand-100 text-brand-600",
                               )}
                             >
-                              {row.leader === "you" && <TrendingUp size={10} />}
-                              {row.leader === "them" && <TrendingDown size={10} />}
-                              {row.leader === "you"
+                              {effectiveLeader === "you" && <TrendingUp size={10} />}
+                              {effectiveLeader === "them" && <TrendingDown size={10} />}
+                              {effectiveLeader === "you"
                                 ? "You Lead"
-                                : row.leader === "them"
+                                : effectiveLeader === "them"
                                   ? `${displayName} Leads`
-                                  : row.leader === "level"
+                                  : effectiveLeader === "level"
                                     ? "Tied"
-                                    : "Unmeasured"}
+                                    : partial
+                                      ? "Partial coverage"
+                                      : "Unavailable"}
                             </span>
                           </div>
                           {(row.you != null || row.them != null) && (
@@ -489,7 +589,7 @@ export function CompetitorDossierDrawer({
                     })}
                   </div>
                 </div>
-              )}
+              ) : null}
 
               {/* Content Architecture Breakdown */}
               {sitePageTypes.length > 0 && (
@@ -734,12 +834,16 @@ export function CompetitorDossierDrawer({
                   <FileText size={20} className="mx-auto text-brand-400" />
                   <p className="mt-2 text-xs font-semibold text-brand-800">
                     {allPages.length === 0
-                      ? "No crawled pages stored for this competitor yet."
+                      ? unavailable
+                        ? "0 readable pages were retrieved for this competitor."
+                        : "No crawled pages stored for this competitor yet."
                       : "No pages match your current filter."}
                   </p>
                   <p className="mt-1 text-[11px] text-brand-500">
                     {allPages.length === 0
-                      ? "Click Re-crawl above to inspect their full page titles, content depth, and structure."
+                      ? diagnostics?.failureSummary ||
+                        diagnostics?.retryHint ||
+                        "Click Re-crawl above to inspect their full page titles, content depth, and structure."
                       : "Try clearing the search box or switching back to All page types."}
                   </p>
                 </div>
@@ -799,7 +903,32 @@ export function CompetitorDossierDrawer({
           {/* ── TAB 3: GAPS VS YOU ── */}
           {tab === "gaps" && (
             <div className="space-y-3">
-              {rivalGaps.length === 0 ? (
+              {unavailable ? (
+                <div className="rounded-xl border border-warning-200 bg-warning-50/60 p-6 text-center space-y-2">
+                  <AlertTriangle size={20} className="mx-auto text-warning-600" />
+                  <p className="text-xs font-semibold text-brand-950">
+                    Comparison unavailable — 0 readable pages retrieved for {displayName}
+                  </p>
+                  <p className="mx-auto max-w-md text-[11.5px] text-brand-700 leading-relaxed">
+                    {diagnostics?.failureSummary ||
+                      diagnostics?.comparisonUnavailableReason ||
+                      "Readable pages are required before content, schema, or technical gaps can be computed."}
+                  </p>
+                  {diagnostics?.canRetry && onRecrawl && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onRecrawl(competitor.id, competitor.domain)}
+                        disabled={reading}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand-950 px-3 py-1.5 text-[11px] font-semibold text-surface-1 hover:bg-brand-800 disabled:opacity-40 cursor-pointer"
+                      >
+                        <RotateCw size={11} className={reading ? "animate-spin" : ""} />
+                        <span>Retry crawl</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : rivalGaps.length === 0 ? (
                 <div className="rounded-xl border border-brand-200 bg-surface-2/40 p-8 text-center">
                   <CheckCircle2 size={20} className="mx-auto text-success-600" />
                   <p className="mt-2 text-xs font-semibold text-brand-900">

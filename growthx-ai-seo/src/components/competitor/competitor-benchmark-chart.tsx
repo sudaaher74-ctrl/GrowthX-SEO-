@@ -58,6 +58,17 @@ export function CompetitorBenchmarkChart({
       const site = sites.find(
         (candidate) => candidate.competitorId === competitor.id || candidate.domain === competitor.domain,
       );
+      const diag = site?.crawlDiagnostics ?? competitor.crawlDiagnostics ?? null;
+      const rawPages = site?.pagesRead ?? competitor.pagesCrawled ?? null;
+      const unavailable =
+        site?.comparisonState === "UNAVAILABLE" ||
+        diag?.comparisonState === "UNAVAILABLE" ||
+        competitor.comparisonState === "UNAVAILABLE" ||
+        rawPages === 0;
+      const partial =
+        site?.comparisonState === "PARTIAL" ||
+        diag?.comparisonState === "PARTIAL" ||
+        competitor.comparisonState === "PARTIAL";
       const aiPct =
         competitor.aiCitationSharePct != null
           ? Math.round(competitor.aiCitationSharePct)
@@ -70,9 +81,9 @@ export function CompetitorBenchmarkChart({
         name: competitor.name || competitor.label || competitor.domain,
         domain: competitor.domain,
         isYou: false,
-        health: site?.healthScore ?? competitor.healthScore ?? null,
-        pages: site?.pagesRead ?? competitor.pagesCrawled ?? null,
-        pageTypes: site?.pageTypes?.length ? site.pageTypes.length : null,
+        health: unavailable || partial ? null : (site?.healthScore ?? competitor.healthScore ?? null),
+        pages: unavailable ? null : rawPages,
+        pageTypes: unavailable ? null : (site?.pageTypes?.length ? site.pageTypes.length : null),
         reviews: site?.reviewCount ?? competitor.reviewCount ?? null,
         aiCitations: aiPct,
       };

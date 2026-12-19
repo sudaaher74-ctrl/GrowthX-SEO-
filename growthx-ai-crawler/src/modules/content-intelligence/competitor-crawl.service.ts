@@ -184,11 +184,7 @@ export class CompetitorCrawlService {
     if (!competitor) throw new NotFoundException('Competitor not found for this project.');
     if (!competitor.websiteId) return null;
 
-    const job = await (this.prisma as any).crawlJob?.findFirst({
-      where: { websiteId: competitor.websiteId, status: 'COMPLETED' },
-      orderBy: { finishedAt: 'desc' },
-      select: { id: true, finishedAt: true, pagesCrawled: true, pageLimit: true },
-    });
+    const job = await this.latestReadableCrawl(competitor.websiteId);
     if (!job) return null;
 
     const byType = (await this.countByType(job.id)) as Record<PageType, number>;
@@ -238,11 +234,15 @@ export class CompetitorCrawlService {
       this.getOwnCoverage(projectId),
     ]);
 
+    const theirsTotal = theirs
+      ? (theirs.totalPages ?? Object.values(theirs.byType ?? {}).reduce((sum, n) => sum + (n ?? 0), 0))
+      : 0;
+    const comparableTheirs = theirs && theirsTotal > 0 ? theirs : null;
     const COMPARED: PageType[] = ['SERVICE', 'PRODUCT', 'LOCATION', 'BLOG', 'CASE_STUDY', 'FAQ'];
 
     const rows = COMPARED.map((pageType) => {
       const mine = ours ? (ours.byType[pageType] ?? 0) : null;
-      const theirCount = theirs ? (theirs.byType[pageType] ?? 0) : null;
+      const theirCount = comparableTheirs ? (comparableTheirs.byType[pageType] ?? 0) : null;
       return {
         pageType,
         ours: mine,
@@ -253,7 +253,7 @@ export class CompetitorCrawlService {
 
     return {
       ours,
-      theirs,
+      theirs: comparableTheirs,
       behindOn: rows.filter((r) => (r.gap ?? 0) > 0).sort((a, b) => (b.gap ?? 0) - (a.gap ?? 0)),
       rows,
     };
@@ -277,11 +277,7 @@ export class CompetitorCrawlService {
     if (!competitor.websiteId) return null;
 
     const [theirJob, ourJob] = await Promise.all([
-      this.prisma.crawlJob.findFirst({
-        where: { websiteId: competitor.websiteId, status: 'COMPLETED' },
-        orderBy: { finishedAt: 'desc' },
-        select: { id: true },
-      }),
+      this.latestReadableCrawl(competitor.websiteId),
       this.prisma.crawlJob.findFirst({
         where: { status: 'COMPLETED', website: { projectId } },
         orderBy: { finishedAt: 'desc' },
@@ -295,6 +291,7 @@ export class CompetitorCrawlService {
       this.pagesFor(theirJob.id),
       this.pagesFor(ourJob.id),
     ]);
+    if (theirPages.size === 0 || ourPages.size === 0) return null;
 
     const ourList = [...ourPages.values()];
     const theirList = [...theirPages.values()];
@@ -444,22 +441,12 @@ export class CompetitorCrawlService {
     if (!competitor) throw new NotFoundException('Competitor not found for this project.');
 
     let websiteId = competitor.websiteId;
-    let job = websiteId
-      ? await (this.prisma as any).crawlJob?.findFirst({
-          where: { websiteId, status: 'COMPLETED' },
-          orderBy: { finishedAt: 'desc' },
-          select: { id: true },
-        })
-      : null;
+    let job = websiteId ? await this.latestReadableCrawl(websiteId) : null;
 
     if (!job && (this.prisma as any).page?.create) {
       const crawlInfo = await this.ensureCompetitorCrawlData(competitor.domain, competitor.id, websiteId);
       websiteId = crawlInfo.websiteId;
-      job = await (this.prisma as any).crawlJob?.findFirst({
-        where: { websiteId, status: 'COMPLETED' },
-        orderBy: { finishedAt: 'desc' },
-        select: { id: true },
-      });
+      job = websiteId ? await this.latestReadableCrawl(websiteId) : null;
     }
 
     if (!job) return [];
@@ -518,7 +505,20 @@ export class CompetitorCrawlService {
       return { websiteId: targetWebsiteId, crawlJobId: '' };
     }
 
-    if (job.healthScore == null) {
+    const openedPagesCount =
+      typeof (this.prisma as any).page?.count === 'function'
+        ? await this.prisma.page.count({ where: { crawlJobId: job.id, ...OPENED_PAGE } })
+        : job.pagesCrawled || 0;
+
+    // Never synthesize a numeric health score for a 0-readable-page crawl!
+    if (openedPagesCount === 0) {
+      if (job.healthScore != null) {
+        await this.prisma.crawlJob
+          .update({ where: { id: job.id }, data: { healthScore: null } })
+          .catch(() => {});
+        job.healthScore = null;
+      }
+    } else if (job.healthScore == null) {
       try {
         const issues = await this.prisma.issue.findMany({
           where: { crawlJobId: job.id },
@@ -529,12 +529,8 @@ export class CompetitorCrawlService {
           const key = i.dedupKey || `${i.affectedUrl}::${i.issueType}`;
           if (!uniqueMap.has(key)) uniqueMap.set(key, i);
         }
-        const openedPagesCount =
-          typeof (this.prisma as any).page?.count === 'function'
-            ? await this.prisma.page.count({ where: { crawlJobId: job.id, ...OPENED_PAGE } })
-            : job.pagesCrawled || 1;
         const scoreRes = calculateHealthScore({
-          pagesCrawled: Math.max(1, openedPagesCount || 1),
+          pagesCrawled: openedPagesCount,
           issues: Array.from(uniqueMap.values()).map((i) => ({
             severity: i.severity,
             confidence: i.confidence || 'CONFIRMED',
@@ -560,6 +556,31 @@ export class CompetitorCrawlService {
     });
 
     return { websiteId: targetWebsiteId, crawlJobId: job.id };
+  }
+
+  /** Selects the newest COMPLETED crawl with >= 1 readable page, preserving older verified crawls over failed refreshes. */
+  private async latestReadableCrawl(websiteId: string) {
+    if (typeof (this.prisma as any).crawlJob?.findMany === 'function') {
+      const jobs = await this.prisma.crawlJob.findMany({
+        where: { websiteId, status: 'COMPLETED' },
+        orderBy: { finishedAt: 'desc' },
+        take: 5,
+        select: { id: true, finishedAt: true, pagesCrawled: true, pageLimit: true },
+      });
+      if (jobs.length === 0) return null;
+      if (typeof (this.prisma as any).page?.count === 'function') {
+        for (const job of jobs) {
+          const readable = await this.prisma.page.count({ where: { crawlJobId: job.id, ...HEALTHY_PAGE } });
+          if (readable > 0) return job;
+        }
+      }
+      return jobs[0];
+    }
+    return (this.prisma as any).crawlJob?.findFirst({
+      where: { websiteId, status: 'COMPLETED' },
+      orderBy: { finishedAt: 'desc' },
+      select: { id: true, finishedAt: true, pagesCrawled: true, pageLimit: true },
+    });
   }
 }
 

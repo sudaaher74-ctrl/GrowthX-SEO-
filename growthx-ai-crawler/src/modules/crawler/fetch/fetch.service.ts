@@ -8,6 +8,15 @@ import { registrableDomain, sameRegistrableDomain } from '../url/registrable-dom
 import { deadlineSignal } from './http-deadline';
 import { isHtmlResponse } from '../crawlable';
 import { renderedContentReady } from './render-readiness';
+import {
+  CrawlFailureCategory,
+  CrawlRenderingMode,
+  UrlCrawlDiagnostic,
+  classifyTransportFailureCategory,
+  detectChallengeOrAccessBlock,
+  failureCategoryLabel,
+  isTemporaryFailureCategory,
+} from '../crawl-diagnostics';
 
 /** One hop of a redirect chain, recorded rather than collapsed. */
 export interface RedirectHop {
@@ -40,6 +49,12 @@ export interface FetchOptions {
   maxRetries?: number;
   /** Exponential backoff schedule in ms (default [2000, 5000, 10000]). */
   retryBackoffMs?: number[];
+  /** Upper cap on per-attempt Retry-After sleep in ms. */
+  maxRetryAfterMs?: number;
+  /** Optional metadata carried into per-URL crawl diagnostics. */
+  discoverySource?: string;
+  crawlRunId?: string;
+  robotsDecision?: { allowed: boolean | null; evidence: string | null };
   /** Conditional HTTP validators from the prior crawl to enable 304 delta skips. */
   conditional?: {
     etag?: string | null;
@@ -142,6 +157,20 @@ export interface FetchOutcome {
   totalMs: number;
   /** Strict failure taxonomy when no origin response or challenge occurred. */
   failureCode?: FetchFailureCode;
+  /** Exact crawl failure category for UI diagnostics and retry eligibility. */
+  failureCategory?: CrawlFailureCategory;
+  /** Rendering mode that produced the final extracted content ('http' | 'browser' | 'none'). */
+  renderingMode?: CrawlRenderingMode;
+  /** True only when usable readable content was extracted for this URL. */
+  readableContentExtracted?: boolean;
+  /** Concise human-readable reason content was rejected or unavailable. */
+  contentRejectedReason?: string | null;
+  /** Number of retries executed after the initial attempt. */
+  retryCount?: number;
+  /** Reasons recorded for each retry attempt. */
+  retryReasons?: string[];
+  /** Complete per-URL diagnostic record. */
+  diagnostic?: UrlCrawlDiagnostic;
   /** Per-attempt telemetry (attempt number, start/end, errorType, status, TTFB, total, UA). */
   attemptRecords?: FetchAttemptRecord[];
   /** Set only when no origin response was obtained at all. */
@@ -254,20 +283,84 @@ export class FetchService {
       options.maxRetries ?? (process.env.NODE_ENV === 'test' ? 1 : 3);
     const backoffSchedule =
       options.retryBackoffMs ?? (process.env.NODE_ENV === 'test' ? [10, 20, 40] : [2000, 5000, 10000]);
+    const maxRetryAfterMs =
+      options.maxRetryAfterMs ?? (process.env.NODE_ENV === 'test' ? 2_500 : 15_000);
     const attemptRecords: FetchAttemptRecord[] = [];
+    const retryReasons: string[] = [];
+
+    const buildDiagnostic = (params: {
+      finalUrl: string;
+      httpStatus: number | null;
+      redirectChain: RedirectHop[];
+      contentType: string | null;
+      renderingMode: CrawlRenderingMode;
+      errorType: CrawlFailureCategory | null;
+      readableContentExtracted: boolean;
+      contentRejectedReason: string | null;
+      technicalDetail: string | null;
+    }): UrlCrawlDiagnostic => ({
+      requestedUrl: targetUrl,
+      finalUrl: params.finalUrl,
+      discoverySource: options.discoverySource || 'seed',
+      timestamp: new Date().toISOString(),
+      crawlRunId: options.crawlRunId ?? null,
+      httpStatus: params.httpStatus,
+      redirectChain: params.redirectChain,
+      contentType: params.contentType,
+      userAgent,
+      renderingMode: params.renderingMode,
+      robotsDecision: options.robotsDecision ?? { allowed: null, evidence: null },
+      errorType: params.errorType,
+      retryCount: Math.max(0, attemptRecords.length - 1),
+      retryReasons: [...retryReasons],
+      readableContentExtracted: params.readableContentExtracted,
+      contentRejectedReason: params.contentRejectedReason,
+      technicalDetail: params.technicalDetail,
+      isTemporaryFailure: isTemporaryFailureCategory(params.errorType),
+    });
 
     const guard = this.ssrfGuard(targetUrl);
     if (guard) {
+      const failureCategory = classifyTransportFailureCategory(guard.kind, guard.failureCode, undefined);
+      const diagnostic = buildDiagnostic({
+        finalUrl: targetUrl,
+        httpStatus: null,
+        redirectChain: [],
+        contentType: null,
+        renderingMode: 'none',
+        errorType: failureCategory,
+        readableContentExtracted: false,
+        contentRejectedReason: guard.label,
+        technicalDetail: guard.message,
+      });
       const res = this.failed(targetUrl, guard, startedAt);
-      return { ...res, failureCode: guard.failureCode, attemptRecords };
+      return {
+        ...res,
+        failureCode: guard.failureCode,
+        failureCategory,
+        renderingMode: 'none',
+        readableContentExtracted: false,
+        contentRejectedReason: guard.label,
+        retryCount: 0,
+        retryReasons: [],
+        diagnostic,
+        attemptRecords,
+      };
     }
 
-    // Tier 1 — static with exponential backoff retries on transient errors.
+    // Tier 1 — static with bounded exponential backoff retries on temporary errors
+    // (transport timeouts/resets/DNS, HTTP 429 rate limits honoring Retry-After, and HTTP 503).
+    // Persistent access denials (HTTP 401/403, Cloudflare/bot challenges) stop immediately.
     let statik!: StaticResponse;
     let lastErr: FetchError | undefined;
+    let pendingDelayMs = 0;
     for (let attempt = 1; attempt <= 1 + maxRetries; attempt++) {
       if (attempt > 1) {
-        const delayMs = backoffSchedule[Math.min(attempt - 2, backoffSchedule.length - 1)] ?? 2000;
+        const delayMs =
+          pendingDelayMs > 0
+            ? pendingDelayMs
+            : (backoffSchedule[Math.min(attempt - 2, backoffSchedule.length - 1)] ?? 2000);
+        pendingDelayMs = 0;
         await new Promise((r) => setTimeout(r, delayMs));
       }
       const attemptStart = Date.now();
@@ -297,6 +390,28 @@ export class FetchService {
                 : {}),
         });
         lastErr = undefined;
+
+        // Retry temporary rate-limiting (429) and transient service unavailability (503)
+        // while honoring Retry-After. Never retry persistent 403 / bot challenges.
+        const isTemporaryHttpStatus = statik.status === 429 || statik.status === 503;
+        const earlyChallenge = isTemporaryHttpStatus
+          ? detectChallengeOrAccessBlock({ statusCode: statik.status, headers: statik.headers, body: statik.body })
+          : null;
+        const isPersistentChallenge =
+          earlyChallenge?.category === 'CLOUDFLARE_CHALLENGE' || earlyChallenge?.category === 'BOT_CHALLENGE';
+
+        if (isTemporaryHttpStatus && !isPersistentChallenge && attempt <= maxRetries) {
+          const parsedRetryAfter = parseRetryAfterMs(statik.headers['retry-after']);
+          const backoffMs = backoffSchedule[Math.min(attempt - 1, backoffSchedule.length - 1)] ?? 2000;
+          pendingDelayMs =
+            parsedRetryAfter !== undefined ? Math.min(parsedRetryAfter, maxRetryAfterMs) : backoffMs;
+          retryReasons.push(
+            statik.headers['retry-after']
+              ? `HTTP ${statik.status} (Retry-After: ${statik.headers['retry-after']})`
+              : `HTTP ${statik.status} temporary pushback`,
+          );
+          continue;
+        }
         break;
       } catch (err) {
         const attemptEnd = Date.now();
@@ -311,21 +426,80 @@ export class FetchService {
           totalTimeMs: attemptEnd - attemptStart,
           userAgent,
         });
+        // Do not retry non-transient errors (TLS, SSRF, redirect loops) or exhausted retries
         const retryable = ['timeout', 'proxy', 'unknown', 'dns'].includes(fe.kind);
         if (!retryable || attempt > maxRetries) {
+          const failureCategory = classifyTransportFailureCategory(fe.kind, fe.failureCode, fe.upstreamStatus);
+          const diagnostic = buildDiagnostic({
+            finalUrl: targetUrl,
+            httpStatus: null,
+            redirectChain: [],
+            contentType: null,
+            renderingMode: 'none',
+            errorType: failureCategory,
+            readableContentExtracted: false,
+            contentRejectedReason: fe.label,
+            technicalDetail: fe.message,
+          });
           const res = this.failed(targetUrl, fe, startedAt);
-          return { ...res, failureCode: fe.failureCode, attemptRecords };
+          return {
+            ...res,
+            failureCode: fe.failureCode,
+            failureCategory,
+            renderingMode: 'none',
+            readableContentExtracted: false,
+            contentRejectedReason: fe.label,
+            retryCount: Math.max(0, attemptRecords.length - 1),
+            retryReasons,
+            diagnostic,
+            attemptRecords,
+          };
         }
+        retryReasons.push(`${fe.kind}: ${fe.label}`);
       }
     }
     if (lastErr) {
+      const failureCategory = classifyTransportFailureCategory(lastErr.kind, lastErr.failureCode, lastErr.upstreamStatus);
+      const diagnostic = buildDiagnostic({
+        finalUrl: targetUrl,
+        httpStatus: null,
+        redirectChain: [],
+        contentType: null,
+        renderingMode: 'none',
+        errorType: failureCategory,
+        readableContentExtracted: false,
+        contentRejectedReason: lastErr.label,
+        technicalDetail: lastErr.message,
+      });
       const res = this.failed(targetUrl, lastErr, startedAt);
-      return { ...res, failureCode: lastErr.failureCode, attemptRecords };
+      return {
+        ...res,
+        failureCode: lastErr.failureCode,
+        failureCategory,
+        renderingMode: 'none',
+        readableContentExtracted: false,
+        contentRejectedReason: lastErr.label,
+        retryCount: Math.max(0, attemptRecords.length - 1),
+        retryReasons,
+        diagnostic,
+        attemptRecords,
+      };
     }
 
     // Incremental delta hit: origin confirmed page is unchanged since prior crawl.
     // Skip body parsing and Playwright rendering entirely.
     if (statik.status === 304 && (options.conditional?.etag || options.conditional?.lastModified)) {
+      const diagnostic = buildDiagnostic({
+        finalUrl: statik.finalUrl,
+        httpStatus: 304,
+        redirectChain: statik.hops,
+        contentType: statik.headers['content-type'] || 'text/html',
+        renderingMode: 'http',
+        errorType: null,
+        readableContentExtracted: true,
+        contentRejectedReason: null,
+        technicalDetail: 'HTTP 304 Not Modified (unchanged since prior crawl)',
+      });
       return {
         url: targetUrl,
         finalUrl: statik.finalUrl,
@@ -345,27 +519,70 @@ export class FetchService {
         blockedSuspected: false,
         ttfbMs: statik.ttfbMs,
         totalMs: Date.now() - startedAt,
+        renderingMode: 'http',
+        readableContentExtracted: true,
+        contentRejectedReason: null,
+        retryCount: Math.max(0, attemptRecords.length - 1),
+        retryReasons,
+        diagnostic,
+        attemptRecords,
         tier: 'static',
       };
     }
 
     let blockedSuspected = false;
     let blockedEvidence: string | undefined;
+    let failureCategory: CrawlFailureCategory | undefined;
+    let contentRejectedReason: string | null = null;
+    let technicalDetail: string | null = null;
 
-    // A challenge status gets one retry with the full browser header set before
-    // we believe it. Recorded as a suspicion with its evidence either way —
-    // asserting a hard 403 is what produced a phantom one.
-    if (CHALLENGE_STATUSES.has(statik.status)) {
-      blockedSuspected = true;
-      blockedEvidence =
-        `HTTP ${statik.status} from ${statik.finalUrl} with a Chrome User-Agent and full browser headers. ` +
-        `server=${statik.headers['server'] || 'unknown'}` +
-        (statik.headers['cf-mitigated'] ? `, cf-mitigated=${statik.headers['cf-mitigated']}` : '') +
-        (statik.headers['retry-after'] ? `, retry-after=${statik.headers['retry-after']}` : '');
-      this.logger.warn(`[${targetUrl}] ${blockedEvidence}`);
+    const challenge = detectChallengeOrAccessBlock({
+      statusCode: statik.status,
+      headers: statik.headers,
+      body: statik.body,
+    });
+
+    if (challenge.isChallengeOrBlock || CHALLENGE_STATUSES.has(statik.status)) {
+      if (challenge.isChallengeOrBlock && challenge.category) {
+        blockedSuspected = true;
+        failureCategory = challenge.category;
+        contentRejectedReason = challenge.reason || failureCategoryLabel(challenge.category);
+        technicalDetail = challenge.technicalDetail;
+      } else if (statik.status >= 500) {
+        failureCategory = 'HTTP_5XX';
+        contentRejectedReason = `Origin returned HTTP ${statik.status}`;
+        technicalDetail = `HTTP ${statik.status} from ${statik.finalUrl}`;
+      } else if (statik.status === 405 || statik.status === 406 || statik.status === 409 || statik.status === 418) {
+        blockedSuspected = true;
+        failureCategory = 'HTTP_403_FORBIDDEN';
+        contentRejectedReason = `Origin refused request (HTTP ${statik.status})`;
+        technicalDetail = `HTTP ${statik.status} from ${statik.finalUrl}`;
+      }
+
+      if (blockedSuspected) {
+        blockedEvidence =
+          `HTTP ${statik.status} from ${statik.finalUrl} (${contentRejectedReason}). ` +
+          `server=${statik.headers['server'] || 'unknown'}` +
+          (statik.headers['cf-mitigated'] ? `, cf-mitigated=${statik.headers['cf-mitigated']}` : '') +
+          (statik.headers['retry-after'] ? `, retry-after=${statik.headers['retry-after']}` : '');
+        this.logger.warn(`[${targetUrl}] ${blockedEvidence}`);
+      }
+    } else if (statik.status >= 500) {
+      failureCategory = 'HTTP_5XX';
+      contentRejectedReason = `Origin server error (HTTP ${statik.status})`;
+      technicalDetail = `HTTP ${statik.status} from ${statik.finalUrl}`;
+    } else if (statik.status >= 400) {
+      failureCategory = 'HTTP_4XX';
+      contentRejectedReason = `Origin returned HTTP ${statik.status}`;
+      technicalDetail = `HTTP ${statik.status} from ${statik.finalUrl}`;
     }
 
-    if (this.canonicalHosts.get(registrableDomain(targetUrl)) === undefined && statik.status >= 200 && statik.status < 400) {
+    if (
+      this.canonicalHosts.get(registrableDomain(targetUrl)) === undefined &&
+      statik.status >= 200 &&
+      statik.status < 400 &&
+      !blockedSuspected
+    ) {
       try {
         this.canonicalHosts.set(registrableDomain(targetUrl), new URL(statik.finalUrl).host);
       } catch {
@@ -374,9 +591,16 @@ export class FetchService {
     }
 
     const htmlResponse = isHtmlResponse(statik.headers['content-type']);
-    const verdict = htmlResponse
-      ? shouldEscalateToRender(statik.body, { force: options.forceRender })
-      : { reasons: [] as EscalationReason[], escalate: false, rawBodyTextLength: 0, rawAnchorCount: 0, rawTitle: undefined };
+    if (!failureCategory && statik.status >= 200 && statik.status < 300 && !htmlResponse) {
+      failureCategory = 'NON_HTML';
+      contentRejectedReason = `Non-HTML response (${statik.headers['content-type'] || 'unknown content type'})`;
+      technicalDetail = `content-type=${statik.headers['content-type'] || 'unknown'}`;
+    }
+
+    const verdict =
+      htmlResponse && !blockedSuspected && statik.status >= 200 && statik.status < 300
+        ? shouldEscalateToRender(statik.body, { force: options.forceRender })
+        : { reasons: [] as EscalationReason[], escalate: false, rawBodyTextLength: 0, rawAnchorCount: 0, rawTitle: undefined };
     const renderAllowed = options.renderAllowed !== false;
 
     const decodedHtmlBytes = Buffer.byteLength(statik.body || '', 'utf8');
@@ -386,6 +610,13 @@ export class FetchService {
         ? reportedContentLength
         : decodedHtmlBytes;
     const retryAfterMs = parseRetryAfterMs(statik.headers['retry-after']);
+
+    const staticReadable =
+      statik.status >= 200 &&
+      statik.status < 300 &&
+      htmlResponse &&
+      !blockedSuspected &&
+      (verdict.rawBodyTextLength > 0 || verdict.rawAnchorCount > 0 || Boolean(verdict.rawTitle));
 
     const base: FetchOutcome = {
       url: targetUrl,
@@ -408,36 +639,100 @@ export class FetchService {
       escalationReasons: verdict.reasons,
       blockedSuspected,
       blockedEvidence,
+      failureCategory,
+      renderingMode: blockedSuspected || statik.status >= 400 ? 'none' : 'http',
+      readableContentExtracted: staticReadable,
+      contentRejectedReason,
+      retryCount: Math.max(0, attemptRecords.length - 1),
+      retryReasons,
+      attemptRecords,
       ttfbMs: statik.ttfbMs,
       totalMs: Date.now() - startedAt,
       tier: 'static',
     };
 
-    // A page the origin refused has no content worth rendering, so the render
-    // budget is not spent on it. The one exception is a challenge status: that
-    // is exactly the case where a browser may be served what a plain client
-    // was not.
-    const worthRendering = (statik.status >= 200 && statik.status < 300) || blockedSuspected;
-    const wantsRender = worthRendering && (verdict.escalate || blockedSuspected);
+    // Browser rendering runs ONLY for HTTP 2xx HTML responses whose initial HTML
+    // is sparse or JS-dependent. Never launch a headless browser on 401/403/429
+    // refusals or bot/Cloudflare challenge pages, and never attempt to solve
+    // or bypass anti-bot gates.
+    const worthRendering = statik.status >= 200 && statik.status < 300 && htmlResponse && !blockedSuspected;
+    const wantsRender = worthRendering && verdict.escalate;
     if (!wantsRender || !renderAllowed) {
       if (wantsRender && !renderAllowed) {
         this.logger.debug(`[${targetUrl}] needs rendering but the crawl's render budget is spent.`);
-        return { ...base, needsRender: true, renderUnavailable: true, jsDependencyClass: 'RENDER_FAILED' };
+        const cat: CrawlFailureCategory = staticReadable ? 'EMPTY_CONTENT' : 'EMPTY_CONTENT';
+        const reason = 'JavaScript rendering needed but render budget was exhausted';
+        return {
+          ...base,
+          needsRender: true,
+          renderUnavailable: true,
+          jsDependencyClass: 'RENDER_FAILED',
+          failureCategory: staticReadable ? undefined : cat,
+          readableContentExtracted: staticReadable,
+          contentRejectedReason: staticReadable ? null : reason,
+          diagnostic: buildDiagnostic({
+            finalUrl: base.finalUrl,
+            httpStatus: statik.status,
+            redirectChain: statik.hops,
+            contentType: statik.headers['content-type'] ?? null,
+            renderingMode: staticReadable ? 'http' : 'none',
+            errorType: staticReadable ? null : cat,
+            readableContentExtracted: staticReadable,
+            contentRejectedReason: staticReadable ? null : reason,
+            technicalDetail: `Escalation reasons: ${verdict.reasons.join(', ')}`,
+          }),
+        };
       }
-      return { ...base, needsRender: false };
+      const emptyStatic = statik.status >= 200 && statik.status < 300 && htmlResponse && !blockedSuspected && !staticReadable;
+      const finalCategory = failureCategory ?? (emptyStatic ? 'EMPTY_CONTENT' : undefined);
+      const finalRejectedReason =
+        contentRejectedReason ?? (emptyStatic ? 'HTTP 200 response contained no readable text, title, or links' : null);
+      return {
+        ...base,
+        needsRender: false,
+        failureCategory: finalCategory,
+        contentRejectedReason: finalRejectedReason,
+        diagnostic: buildDiagnostic({
+          finalUrl: base.finalUrl,
+          httpStatus: statik.status,
+          redirectChain: statik.hops,
+          contentType: statik.headers['content-type'] ?? null,
+          renderingMode: base.renderingMode ?? 'http',
+          errorType: finalCategory ?? null,
+          readableContentExtracted: staticReadable,
+          contentRejectedReason: finalRejectedReason,
+          technicalDetail: technicalDetail ?? blockedEvidence ?? null,
+        }),
+      };
     }
 
-    // Tier 2 — rendered.
+    // Tier 2 — rendered (only reached for HTTP 2xx HTML responses needing JS execution).
     const rendered = await this.fetchRendered(targetUrl, userAgent, timeoutMs, {
       hasSpaFingerprint: verdict.reasons.includes('SPA_FINGERPRINT'),
       rawBodyTextLength: verdict.rawBodyTextLength,
       rawAnchorCount: verdict.rawAnchorCount,
     });
     if (!rendered) {
+      const reason = 'Browser rendering did not produce settled content';
       return {
         ...base,
         renderUnavailable: true,
         jsDependencyClass: 'RENDER_FAILED',
+        failureCategory: staticReadable ? undefined : 'EMPTY_CONTENT',
+        renderingMode: staticReadable ? 'http' : 'none',
+        readableContentExtracted: staticReadable,
+        contentRejectedReason: staticReadable ? null : reason,
+        diagnostic: buildDiagnostic({
+          finalUrl: base.finalUrl,
+          httpStatus: statik.status,
+          redirectChain: statik.hops,
+          contentType: statik.headers['content-type'] ?? null,
+          renderingMode: staticReadable ? 'http' : 'none',
+          errorType: staticReadable ? null : 'EMPTY_CONTENT',
+          readableContentExtracted: staticReadable,
+          contentRejectedReason: staticReadable ? null : reason,
+          technicalDetail: `Escalation reasons: ${verdict.reasons.join(', ')}`,
+        }),
         totalMs: Date.now() - startedAt,
       };
     }
@@ -451,10 +746,17 @@ export class FetchService {
     const rawHasOffer = rawJsonLdBlocks.some((b) => /"offers"\s*:|"@type"\s*:\s*"(?:Offer|AggregateOffer)"/i.test(b));
     const renderedHasOffer = Boolean(rendered.settledDom?.hasProductOfferSchema);
 
-    // Meaningful JS dependency classification:
-    // - CORE_CONTENT_DEPENDENT: raw HTML lacked core copy (<40 words), title, or links, and JS hydrated it
-    // - ADDITIONAL_CONTENT: initial HTML already had core content/links, and JS added material content (>=25 words, >=3 links, title change, or delayed Product Offer)
-    // - NONE: negligible or zero delta (never flag static sites for a 1-word dynamic widget!)
+    const originStatus = rendered.status ?? statik.status;
+    const renderedChallenge = detectChallengeOrAccessBlock({
+      statusCode: originStatus,
+      headers: statik.headers,
+      body: rendered.html,
+      title: rendered.title,
+      failedResources: rendered.failedResources,
+    });
+    const renderedBlocked = renderedChallenge.isChallengeOrBlock || CHALLENGE_STATUSES.has(originStatus);
+
+    // Meaningful JS dependency classification (never set on challenge/blocked pages)
     const wordDelta = renderedWordCount - rawWordCount;
     const linkDelta = rendered.linkCount - rawLinkCount;
     const titleChanged = Boolean(rendered.title && rendered.title.trim() !== (verdict.rawTitle || '').trim());
@@ -467,18 +769,40 @@ export class FetchService {
       titleChanged ||
       offerAppearedAfterJs;
 
-    const jsDependencyClass: JsDependencyClass =
-      coreMissingInRaw && (renderedWordCount >= 25 || rendered.linkCount >= 3 || Boolean(rendered.title))
+    const jsDependencyClass: JsDependencyClass = renderedBlocked
+      ? 'NONE'
+      : coreMissingInRaw && (renderedWordCount >= 25 || rendered.linkCount >= 3 || Boolean(rendered.title))
         ? 'CORE_CONTENT_DEPENDENT'
         : meaningfulJsAddition
           ? 'ADDITIONAL_CONTENT'
           : 'NONE';
 
-    // A render that reached an origin status supersedes the static one: this is
-    // the header-escalation path, where a WAF answers a plain client and serves
-    // a browser.
-    const originStatus = rendered.status ?? statik.status;
-    const stillBlocked = CHALLENGE_STATUSES.has(originStatus);
+    const renderedReadable =
+      !renderedBlocked &&
+      originStatus >= 200 &&
+      originStatus < 300 &&
+      (renderedWordCount > 0 || rendered.linkCount > 0 || Boolean(rendered.title?.trim()));
+
+    const renderedFailureCategory: CrawlFailureCategory | undefined = renderedBlocked
+      ? renderedChallenge.category || 'BOT_CHALLENGE'
+      : !renderedReadable
+        ? 'EMPTY_CONTENT'
+        : undefined;
+    const renderedRejectReason = renderedBlocked
+      ? renderedChallenge.reason || failureCategoryLabel(renderedFailureCategory!)
+      : !renderedReadable
+        ? 'Rendered DOM contained no readable text, title, or links'
+        : null;
+
+    // Choose winning rendering mode honestly: if browser rendering produced
+    // meaningful additional or core content, record 'browser'; otherwise 'http'.
+    const winningMode: CrawlRenderingMode = renderedBlocked
+      ? 'none'
+      : renderedReadable && (jsDependencyClass !== 'NONE' || !staticReadable)
+        ? 'browser'
+        : staticReadable
+          ? 'http'
+          : 'none';
 
     return {
       ...base,
@@ -489,14 +813,29 @@ export class FetchService {
       contentLength: Buffer.byteLength(rendered.html, 'utf8'),
       decodedHtmlBytes,
       transferBytes,
-      jsRequired: jsDependencyClass === 'CORE_CONTENT_DEPENDENT' || jsDependencyClass === 'ADDITIONAL_CONTENT',
+      jsRequired: !renderedBlocked && (jsDependencyClass === 'CORE_CONTENT_DEPENDENT' || jsDependencyClass === 'ADDITIONAL_CONTENT'),
       jsDependencyClass,
       earlyDom: rendered.earlyDom,
       settledDom: rendered.settledDom,
       visibleContent: rendered.visibleContent,
       failedResources: rendered.failedResources,
-      blockedSuspected: blockedSuspected && stillBlocked,
-      blockedEvidence: blockedSuspected && stillBlocked ? blockedEvidence : undefined,
+      blockedSuspected: renderedBlocked,
+      blockedEvidence: renderedBlocked ? (renderedChallenge.technicalDetail || blockedEvidence) : undefined,
+      failureCategory: renderedFailureCategory,
+      renderingMode: winningMode,
+      readableContentExtracted: renderedReadable,
+      contentRejectedReason: renderedRejectReason,
+      diagnostic: buildDiagnostic({
+        finalUrl: rendered.finalUrl || statik.finalUrl,
+        httpStatus: originStatus,
+        redirectChain: statik.hops,
+        contentType: statik.headers['content-type'] ?? null,
+        renderingMode: winningMode,
+        errorType: renderedFailureCategory ?? null,
+        readableContentExtracted: renderedReadable,
+        contentRejectedReason: renderedRejectReason,
+        technicalDetail: renderedChallenge.technicalDetail ?? (renderedReadable ? `Raw ${rawWordCount}w -> Rendered ${renderedWordCount}w` : null),
+      }),
       renderDiff: {
         rawWordCount,
         renderedWordCount,

@@ -1,4 +1,11 @@
 import { isBlockedOutcome } from '../crawler/page-outcome';
+import {
+  CrawlDiagnosticSummary,
+  DiagnosticPageInput,
+  DiagnosticRobotsBlockedInput,
+  buildCrawlDiagnosticSummary,
+  meetsDomainComparisonThreshold,
+} from '../crawler/crawl-diagnostics';
 
 /**
  * What one crawled site looks like, reduced to the handful of numbers a
@@ -52,6 +59,14 @@ export interface SiteProfile {
   // it would rank a stale site highly for having been crawled this morning.
   /** A sample URL per page type, so a finding can link to what was seen. */
   exampleUrlByType: Record<string, string>;
+  /** Total attempted URLs (readable + redirected + blocked + failed). */
+  attemptedPages?: number;
+  /** Non-blocked failed/errored URLs (4xx/5xx/transport errors). */
+  failedPages?: number;
+  /** URLs disallowed by robots.txt. */
+  robotsDisallowedPages?: number;
+  /** Full structured crawl diagnostics, coverage confidence, and exact failure reasons. */
+  diagnostics?: CrawlDiagnosticSummary;
 }
 
 export const EMPTY_PROFILE: Omit<SiteProfile, 'domain'> = {
@@ -73,15 +88,23 @@ export const EMPTY_PROFILE: Omit<SiteProfile, 'domain'> = {
 /** A crawled page, in the shape the profile builder needs. */
 export interface ProfilePage {
   url: string;
+  finalUrl?: string | null;
   statusCode: number;
   blockedSuspected?: boolean;
+  fetchErrorKind?: string | null;
+  discoverySource?: string | null;
+  contentType?: string | null;
+  statusChain?: unknown;
   title: string | null;
   metaDescription: string | null;
   robotsMeta: string | null;
   h1: string[];
+  wordCount?: number | null;
+  jsRequired?: boolean | null;
   pageType: string;
   crawledAt: Date;
   schemaCount: number;
+  evidenceJson?: unknown;
 }
 
 /**
@@ -96,7 +119,22 @@ export interface ProfilePage {
 export function buildSiteProfile(
   domain: string,
   pages: ProfilePage[],
-  crawl?: { healthScore: number | null; issuesBySeverity: Record<string, number> },
+  crawl?: {
+    healthScore: number | null;
+    issuesBySeverity: Record<string, number>;
+    jobStatus?: string | null;
+    jobErrorMessage?: string | null;
+    pagesDiscovered?: number | null;
+    robotsBlockedUrls?: DiagnosticRobotsBlockedInput[];
+    lastSuccessfulCrawlAt?: Date | string | null;
+    latestAttemptAt?: Date | string | null;
+    usingHistoricalData?: boolean;
+    latestRefreshFailure?: {
+      at: string | null;
+      category: CrawlDiagnosticSummary['primaryFailureCategory'];
+      summary: string | null;
+    } | null;
+  },
 ): SiteProfile {
   const reachable = pages.filter(
     (page) => page.statusCode >= 200 && page.statusCode < 300 && !isBlockedOutcome(page.statusCode, page.blockedSuspected),
@@ -126,21 +164,59 @@ export function buildSiteProfile(
     if (!crawledAt || page.crawledAt > crawledAt) crawledAt = page.crawledAt;
   }
 
+  const diagnosticPages: DiagnosticPageInput[] = pages.map((p) => ({
+    url: p.url,
+    finalUrl: p.finalUrl ?? p.url,
+    statusCode: p.statusCode,
+    blockedSuspected: p.blockedSuspected,
+    fetchErrorKind: p.fetchErrorKind ?? null,
+    discoverySource: p.discoverySource ?? null,
+    contentType: p.contentType ?? null,
+    statusChain: p.statusChain,
+    title: p.title,
+    wordCount: p.wordCount ?? null,
+    jsRequired: p.jsRequired ?? null,
+    evidenceJson: p.evidenceJson,
+    crawledAt: p.crawledAt,
+  }));
+
+  const diagnostics = buildCrawlDiagnosticSummary({
+    domain,
+    jobStatus: crawl?.jobStatus ?? (pages.length > 0 ? 'COMPLETED' : null),
+    jobErrorMessage: crawl?.jobErrorMessage ?? null,
+    pagesDiscovered: crawl?.pagesDiscovered ?? pages.length,
+    pages: diagnosticPages,
+    robotsBlockedUrls: crawl?.robotsBlockedUrls,
+    lastSuccessfulCrawlAt: crawl?.lastSuccessfulCrawlAt ?? crawledAt,
+    latestAttemptAt: crawl?.latestAttemptAt ?? crawledAt,
+    usingHistoricalData: crawl?.usingHistoricalData,
+    latestRefreshFailure: crawl?.latestRefreshFailure ?? null,
+  });
+
+  // Never expose a numeric site health score when 0 readable pages exist or
+  // coverage falls below the domain-comparison threshold.
+  const eligibleScore =
+    reachable.length > 0 && meetsDomainComparisonThreshold(diagnostics) ? (crawl?.healthScore ?? null) : null;
+
   return {
     domain,
     crawledAt,
     totalPages: reachable.length,
     indexablePages: Math.max(0, reachable.length - pagesNoindex),
-    blockedPages,
+    blockedPages: diagnostics.counts.blocked,
+    attemptedPages: diagnostics.counts.attempted,
+    failedPages: diagnostics.counts.failed,
+    robotsDisallowedPages: diagnostics.counts.robotsDisallowed,
     byType,
     pagesMissingMetaDescription,
     pagesMissingH1,
     pagesNoindex,
     pagesWithSchema,
     brokenLinks,
-    healthScore: crawl?.healthScore ?? null,
-    issuesBySeverity: crawl?.issuesBySeverity ?? {},
+    healthScore: eligibleScore,
+    issuesBySeverity: reachable.length > 0 ? (crawl?.issuesBySeverity ?? {}) : {},
     exampleUrlByType,
+    diagnostics,
   };
 }
 

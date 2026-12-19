@@ -178,15 +178,29 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
 
       {activeFacts &&
         ((activeFacts.you?.blockedPages ?? 0) > 0 ||
-          activeFacts.rivals.some((r) => (r.blockedPages ?? 0) > (r.pagesCrawled ?? 0))) && (
+          activeFacts.rivals.some(
+            (r) =>
+              r.comparisonState === "UNAVAILABLE" ||
+              r.comparisonState === "PARTIAL" ||
+              (r.blockedPages ?? 0) > 0,
+          )) && (
           <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-4 py-3 text-[12px] text-warning-700">
             <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning-600" />
             <div className="min-w-0 space-y-0.5">
               <p className="font-semibold text-warning-700">Crawl coverage caveat</p>
               <p className="text-[11.5px] leading-relaxed">
                 {(activeFacts.you?.blockedPages ?? 0) > 0
-                  ? `Your site (${activeFacts.you?.domain}) blocked ${(activeFacts.you?.blockedPages ?? 0).toLocaleString()} URLs during the crawl (${(activeFacts.you?.pagesCrawled ?? 0).toLocaleString()} readable). Comparisons and topic gaps reflect only readable pages.`
-                  : "One or more competitor crawls were partially blocked by firewall/rate limits; comparisons reflect only readable pages."}
+                  ? `Your site (${activeFacts.you?.domain}) had ${(activeFacts.you?.blockedPages ?? 0).toLocaleString()} unreadable URLs (${(activeFacts.you?.pagesCrawled ?? 0).toLocaleString()} readable${activeFacts.you?.crawlDiagnostics?.failureSummary ? ` — ${activeFacts.you.crawlDiagnostics.failureSummary}` : ""}). Comparisons reflect only readable pages.`
+                  : activeFacts.rivals
+                      .filter((r) => r.comparisonState === "UNAVAILABLE" || (r.blockedPages ?? 0) > 0)
+                      .map((r) => {
+                        const reason =
+                          r.crawlDiagnostics?.failureSummary ||
+                          r.crawlDiagnostics?.comparisonUnavailableReason ||
+                          `${(r.pagesCrawled ?? 0).toLocaleString()} readable, ${(r.blockedPages ?? 0).toLocaleString()} blocked`;
+                        return `${r.name}: ${r.comparisonState === "UNAVAILABLE" ? `0 readable pages; comparison unavailable (${reason})` : reason}`;
+                      })
+                      .join(" · ")}
               </p>
             </div>
           </div>
@@ -194,15 +208,18 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
 
       {!data && liveFacts.data && liveFacts.data.rivals.length > 0 && (() => {
         const rivals = liveFacts.data.rivals;
-        const missingTopicsTotal = rivals.reduce((s, r) => s + (r.advantages?.missingTopicsTotal ?? 0), 0);
+        const comparableRivals = rivals.filter(
+          (r) => r.comparisonState !== "UNAVAILABLE" && (r.pagesCrawled ?? 0) > 0 && r.advantages != null,
+        );
+        const missingTopicsTotal = comparableRivals.reduce((s, r) => s + (r.advantages?.missingTopicsTotal ?? 0), 0);
         const missingSchemas = Array.from(
           new Set(
-            rivals.flatMap((r) =>
+            comparableRivals.flatMap((r) =>
               (r.advantages?.schema ?? []).filter((s) => s.them > 0 && s.you === 0).map((s) => s.type),
             ),
           ),
         );
-        const topTopics = rivals
+        const topTopics = comparableRivals
           .flatMap((r) => (r.advantages?.missingTopics ?? []).slice(0, 2).map((t) => ({ ...t, rival: r.name })))
           .slice(0, 6);
 
@@ -211,19 +228,35 @@ export function CompetitorReportTab({ projectId, rivalCount }: { projectId: stri
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
                 <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Rivals Benchmarked</p>
-                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">{rivals.length}</p>
-                <p className="mt-1 text-[11px] text-brand-500">Live crawl facts ready</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
+                  {comparableRivals.length}/{rivals.length}
+                </p>
+                <p className="mt-1 text-[11px] text-brand-500">
+                  {comparableRivals.length === 0
+                    ? "Comparison unavailable (0 readable)"
+                    : "Comparable crawls ready"}
+                </p>
               </div>
               <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
                 <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Missing Topic Pages</p>
-                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">{missingTopicsTotal.toLocaleString()}</p>
-                <p className="mt-1 text-[11px] text-brand-500">Topics rivals cover that you lack</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
+                  {comparableRivals.length === 0 ? "—" : missingTopicsTotal.toLocaleString()}
+                </p>
+                <p className="mt-1 text-[11px] text-brand-500">
+                  {comparableRivals.length === 0 ? "Requires readable rival pages" : "Topics rivals cover that you lack"}
+                </p>
               </div>
               <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
                 <p className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-400">Missing Schema Types</p>
-                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">{missingSchemas.length}</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-brand-950">
+                  {comparableRivals.length === 0 ? "—" : missingSchemas.length}
+                </p>
                 <p className="mt-1 text-[11px] text-brand-500 truncate">
-                  {missingSchemas.length ? missingSchemas.slice(0, 3).join(", ") : "Matched on schema"}
+                  {comparableRivals.length === 0
+                    ? "Comparison unavailable"
+                    : missingSchemas.length
+                      ? missingSchemas.slice(0, 3).join(", ")
+                      : "Matched on schema"}
                 </p>
               </div>
               <div className="rounded-xl border border-brand-200 bg-surface-1 p-4 shadow-2xs">
@@ -471,13 +504,22 @@ function Row({ label, you, them }: { label: string; you: React.ReactNode; them: 
 
 function RivalFacts({ rival: r, asked, namedYou }: { rival: IntelReportRival; asked: number; namedYou: number }) {
   const a = r.advantages;
+  const unavailable = r.comparisonState === "UNAVAILABLE" || (r.pagesCrawled ?? 0) === 0;
+  const failureReason =
+    r.crawlDiagnostics?.failureSummary ||
+    r.crawlDiagnostics?.comparisonUnavailableReason ||
+    "0 readable pages retrieved; comparison unavailable.";
   return (
     <details className="group px-4 py-3">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3">
         <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-brand-950"><DomainLogo domain={r.domain} name={r.name} size={24} className="rounded-md" />{r.name}</span>
         <span className="text-[11px] text-brand-400">{r.domain}</span>
         <span className="ml-auto text-[11px] text-brand-500">
-          {a ? `${a.missingTopicsTotal} topics you don't cover` : "needs a crawl of both sites"} · AI: {aiMentionText(r, asked)}
+          {unavailable
+            ? "0 readable pages · comparison unavailable"
+            : a
+              ? `${a.missingTopicsTotal} topics you don't cover`
+              : "needs a readable crawl of both sites"} · AI: {aiMentionText(r, asked)}
         </span>
         <ChevronDown size={13} className="text-brand-400 transition-transform group-open:rotate-180" />
       </summary>
@@ -511,7 +553,11 @@ function RivalFacts({ rival: r, asked, namedYou }: { rival: IntelReportRival; as
         </div>
         <div>
           <p className="text-[10.5px] font-semibold uppercase tracking-wide text-brand-400">Their pages you have no match for</p>
-          {!a ? (
+          {unavailable ? (
+            <p className="mt-1 text-[12px] text-warning-700">
+              Comparison unavailable: {failureReason}
+            </p>
+          ) : !a ? (
             <p className="mt-1 text-[12px] text-brand-500">Crawl both sites to compare pages.</p>
           ) : a.missingTopics.length === 0 ? (
             <p className="mt-1 text-[12px] text-brand-500">None found. You cover every topic they have a page for.</p>

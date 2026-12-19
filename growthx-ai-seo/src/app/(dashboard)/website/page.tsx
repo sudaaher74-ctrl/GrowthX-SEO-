@@ -328,6 +328,53 @@ function WebsiteAuditClient() {
         </div>
       </div>
 
+      {/* ── LIVE CRAWL PROGRESS BANNER ── */}
+      {crawlInProgress && crawl.data && (() => {
+        const crawled = crawl.data.pagesCrawled ?? 0;
+        const discovered = crawl.data.pagesDiscovered ?? 0;
+        const limit = crawl.data.pageLimit ?? null;
+        const issuesSoFar = crawl.data.issuesFound ?? 0;
+        const target =
+          discovered > 0 ? (limit && limit > 0 ? Math.min(discovered, limit) : discovered) : limit ?? 0;
+        const pct = target > 0 ? Math.min(100, Math.round((crawled / target) * 100)) : 0;
+        return (
+          <div className="rounded-2xl border border-primary-200/80 bg-primary-50/50 p-4 shadow-2xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Loader2 size={14} className="animate-spin text-primary-600 shrink-0" />
+                <span className="font-bold text-brand-950 truncate">
+                  {auditDomain}
+                </span>
+                <span className="rounded-full border border-primary-200 bg-surface-1 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700">
+                  {crawl.data.status === "PENDING" ? "QUEUED" : "RUNNING"}
+                </span>
+                {crawl.data.startedAt && (
+                  <span className="text-[11px] text-brand-500">
+                    Started {formatRelativeTime(crawl.data.startedAt)}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-3 font-mono text-[12px] tabular-nums">
+                <span className="font-bold text-brand-950">
+                  {crawled.toLocaleString()}
+                  {discovered > 0 ? ` / ${discovered.toLocaleString()}` : ""} pages
+                </span>
+                {limit != null && discovered > limit && (
+                  <span className="text-[11px] text-brand-500">cap {limit.toLocaleString()}</span>
+                )}
+                <span className="text-brand-600">{issuesSoFar.toLocaleString()} issues</span>
+              </div>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-200/70">
+              <div
+                className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                style={{ width: `${Math.max(pct, crawled > 0 ? 4 : 2)}%` }}
+              />
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ── CRAWL CAPACITY LIMIT BANNER ── */}
       {totalPages >= Math.floor(crawlCap * 0.8) && (
         <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in">

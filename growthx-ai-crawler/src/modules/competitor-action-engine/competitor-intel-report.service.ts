@@ -6,6 +6,11 @@ import { extractAndParseJson } from '../ai-engine/utils/json-extractor.util';
 import { brandTerms, questionGroup } from '../ai-visibility/questions/question-group';
 import { normalizeDomain } from '../ai-visibility/citation/citation-detector';
 import { HEALTHY_PAGE } from '../crawler/page-outcome';
+import {
+  ComparisonReadiness,
+  CrawlDiagnosticSummary,
+  meetsDomainComparisonThreshold,
+} from '../crawler/crawl-diagnostics';
 import { CompetitorSeoReportService, SideBySide } from './competitor-seo-report.service';
 import { AdvantagePage, CompetitorComparisonScope, LONG_PAGE_WORDS, OfferingScopeContext, RivalAdvantages, computeAdvantages, dedupePages } from './rival-advantages';
 import { ContentIdeas, ContentIdeasService } from '../content-ideas/content-ideas.service';
@@ -44,6 +49,7 @@ export interface ReportYou {
   crawledAt: string | null;
   pagesCrawled: number | null;
   blockedPages?: number;
+  crawlDiagnostics?: CrawlDiagnosticSummary | null;
 }
 
 export interface ReportRival {
@@ -52,6 +58,8 @@ export interface ReportRival {
   crawledAt: string | null;
   pagesCrawled: number | null;
   blockedPages?: number;
+  comparisonState?: ComparisonReadiness;
+  crawlDiagnostics?: CrawlDiagnosticSummary | null;
   /** Buyer questions to AI assistants whose answer named this rival. Null when none were asked. */
   aiMentions: number | null;
   googleRating: number | null;
@@ -267,10 +275,26 @@ export class CompetitorIntelReportService {
     const rivals: ReportRival[] = [];
     for (const c of competitors.slice(0, MAX_RIVALS)) {
       const r = await this.seoReport.report(projectId, c.id);
-      const theirJob = c.websiteId ? await this.latestCrawl(c.websiteId) : null;
+      const theirJob = c.websiteId ? await this.latestReadableCrawl(c.websiteId) : null;
       const [theirPages, theirBlocked] = theirJob
         ? await Promise.all([this.pagesOf(theirJob.id), this.blockedCountOf(theirJob.id)])
         : [null, 0];
+      const diag = r.crawl.diagnostics ?? null;
+      const theirReadableCount = theirPages ? theirPages.length : 0;
+      const compState: ComparisonReadiness =
+        theirReadableCount === 0
+          ? 'UNAVAILABLE'
+          : diag
+            ? diag.comparisonState
+            : (r.comparisonState ?? 'READY');
+      const canComputeAdvantages = Boolean(
+        yourPages &&
+          yourPages.length > 0 &&
+          theirPages &&
+          theirPages.length > 0 &&
+          compState !== 'UNAVAILABLE' &&
+          (!diag || meetsDomainComparisonThreshold(diag)),
+      );
       const hasReviews = (c.localReviewCount ?? 0) > 0;
       const catalogHighlights = rivalCatalogRows
         .filter((row) => row.competitorId === c.id && Boolean(row.name?.trim()))
@@ -297,11 +321,13 @@ export class CompetitorIntelReportService {
         crawledAt: r.crawl.crawledAt,
         pagesCrawled: theirPages ? theirPages.length : r.crawl.pagesCrawled,
         ...(theirBlocked > 0 ? { blockedPages: theirBlocked } : {}),
+        comparisonState: compState,
+        ...(diag ? { crawlDiagnostics: diag } : {}),
         aiMentions: mentions.asked ? (mentions.byDomain.get(normalizeDomain(c.domain)) ?? 0) : null,
         googleRating: hasReviews ? (c.localRating ?? null) : null,
         googleReviews: hasReviews ? c.localReviewCount : null,
         comparison: r.comparison.filter((row) => STRENGTH_ROWS.has(row.label)),
-        advantages: yourPages && theirPages ? computeAdvantages(yourPages, theirPages, offeringScope) : null,
+        advantages: canComputeAdvantages ? computeAdvantages(yourPages!, theirPages!, offeringScope) : null,
         ...(catalogHighlights.length ? { catalogHighlights } : {}),
         ...(marketingSignals.length ? { marketingSignals } : {}),
         notes: r.notes,
@@ -324,6 +350,29 @@ export class CompetitorIntelReportService {
       orderBy: { finishedAt: 'desc' },
       select: { id: true, finishedAt: true, pagesCrawled: true },
     });
+  }
+
+  /**
+   * Preserves the most recent completed crawl with readable pages when a newer
+   * refresh crawl got 0 readable pages (e.g., temporary block/timeout).
+   */
+  private async latestReadableCrawl(websiteId: string) {
+    if (typeof (this.prisma.crawlJob as any)?.findMany !== 'function') {
+      return this.latestCrawl(websiteId);
+    }
+    const jobs = await this.prisma.crawlJob.findMany({
+      where: { websiteId, status: 'COMPLETED' },
+      orderBy: { finishedAt: 'desc' },
+      take: 5,
+      select: { id: true, finishedAt: true, pagesCrawled: true },
+    });
+    if (jobs.length === 0) return null;
+    if (typeof (this.prisma as any).page?.count !== 'function') return jobs[0];
+    for (const job of jobs) {
+      const readable = await this.prisma.page.count({ where: { crawlJobId: job.id, ...HEALTHY_PAGE } });
+      if (readable > 0) return job;
+    }
+    return jobs[0];
   }
 
   private async blockedCountOf(crawlJobId: string): Promise<number> {
@@ -574,15 +623,21 @@ function rivalBlock(r: ReportRival, facts: ReportFacts): string {
   const signalLine = r.marketingSignals?.length
     ? `\n  offer & trust positioning claims: ${r.marketingSignals.join('; ')}`
     : '';
+  const unavailableLine =
+    r.comparisonState === 'UNAVAILABLE'
+      ? `  page-level comparison: UNAVAILABLE (${r.crawlDiagnostics?.failureSummary || '0 readable pages retrieved'}) — do NOT report gaps, scores, or "You Lead" for this competitor`
+      : r.advantages
+        ? advantagesBlock(r.advantages)
+        : '  page-level comparison: not possible until both sites have enough readable crawled pages';
   return (
     `${r.name} (${r.domain})\n` +
-    `  crawled: ${r.crawledAt ?? 'never'}; healthy pages: ${r.pagesCrawled ?? 'unknown'}${r.blockedPages ? `; WAF/rate-limit blocked: ${r.blockedPages} URL(s)` : ''}\n` +
+    `  crawled: ${r.crawledAt ?? 'never'}; healthy pages: ${r.pagesCrawled ?? 'unknown'}${r.blockedPages ? `; blocked: ${r.blockedPages} URL(s)` : ''}${r.crawlDiagnostics?.failureSummary ? `; failure: ${r.crawlDiagnostics.failureSummary}` : ''}\n` +
     `  side by side: ${cmp || 'not measured'}\n` +
     `  AI assistants: ${ai}\n  Google reviews: ${reviews}` +
     catalogLine +
     signalLine +
     `\n` +
-    (r.advantages ? advantagesBlock(r.advantages) : '  page-level comparison: not possible until both sites have a completed crawl') +
+    unavailableLine +
     (r.notes.length ? `\n  notes: ${r.notes.join(' ')}` : '')
   );
 }

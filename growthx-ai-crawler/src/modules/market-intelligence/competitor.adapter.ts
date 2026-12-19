@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { FindingAdapter, NormalisedFinding } from '../opportunities/finding-adapter.interface';
+import { HEALTHY_PAGE } from '../crawler/page-outcome';
 
 function slug(str: string): string {
   return str
@@ -50,7 +51,47 @@ export class CompetitorAdapter implements FindingAdapter {
     const results: NormalisedFinding[] = [];
     const seenFingerprints = new Set<string>();
 
+    // Determine which competitors actually have readable crawled pages so we never
+    // create Action Plan items from blocked, failed, or 0-readable-page crawls.
+    const readableCompetitorIds = new Set<string>();
+    const hasPageCountApi =
+      typeof (this.prisma as any).crawlJob?.findMany === 'function' &&
+      typeof (this.prisma as any).page?.count === 'function';
+    for (const comp of competitors) {
+      if (!comp.websiteId) continue;
+      if (!hasPageCountApi) {
+        readableCompetitorIds.add(comp.id);
+        continue;
+      }
+      const completedJobs = await this.prisma.crawlJob
+        .findMany({
+          where: { websiteId: comp.websiteId, status: 'COMPLETED' },
+          orderBy: { finishedAt: 'desc' },
+          take: 5,
+          select: { id: true },
+        })
+        .catch(() => []);
+      for (const j of completedJobs) {
+        const readable = await this.prisma.page
+          .count({ where: { crawlJobId: j.id, ...HEALTHY_PAGE } })
+          .catch(() => 0);
+        if (readable > 0) {
+          readableCompetitorIds.add(comp.id);
+          break;
+        }
+      }
+    }
+
     for (const finding of findings) {
+      // Never emit website-crawl competitor findings for a competitor with 0 readable pages.
+      if (
+        finding.sourcePlatform === 'WEBSITE' &&
+        finding.competitorId &&
+        hasPageCountApi &&
+        !readableCompetitorIds.has(finding.competitorId)
+      ) {
+        continue;
+      }
       const summarySlug = slug(finding.summary);
       const fingerprint = `${projectId}::COMPETITOR::${finding.category}::${summarySlug}`;
       seenFingerprints.add(fingerprint);
@@ -136,10 +177,12 @@ export class CompetitorAdapter implements FindingAdapter {
       });
     }
 
-    // A tracked competitor alone is not evidence of query demand or conversion impact.
-    // Keep generated strategy proposals reviewable instead of presenting them as measured fixes.
-    if (competitors.length > 0) {
-      for (const comp of competitors.slice(0, 3)) {
+    // Only generate competitor comparison proposals for competitors with verified
+    // readable crawled pages. Missing or blocked competitor crawls must never
+    // produce Action Plan items.
+    const readableCompetitors = competitors.filter((comp) => readableCompetitorIds.has(comp.id));
+    if (readableCompetitors.length > 0) {
+      for (const comp of readableCompetitors.slice(0, 3)) {
         const compLabel = comp.name?.trim() || comp.domain;
 
         // 1. Missing topics / Service Coverage Gap
@@ -229,7 +272,7 @@ export class CompetitorAdapter implements FindingAdapter {
           });
         }
       }
-    } else {
+    } else if (competitors.length === 0) {
       // Baseline competitor intelligence recommendation when no competitor is saved yet
       results.push({
         projectId,

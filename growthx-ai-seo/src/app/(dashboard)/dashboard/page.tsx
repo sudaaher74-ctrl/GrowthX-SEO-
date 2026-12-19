@@ -163,6 +163,10 @@ export default function UnifiedDashboardPage() {
     queryKey: ["tracked-competitors", projectId],
     queryFn: () => api.listCompetitors(projectId!),
     enabled: !!projectId,
+    refetchInterval: (q) => {
+      const list = q.state.data ?? [];
+      return list.some((c) => c.crawlStatus === "RUNNING" || c.crawlStatus === "PENDING") ? 4000 : false;
+    },
   });
 
   const aiReferralsQuery = useQuery({
@@ -516,11 +520,142 @@ export default function UnifiedDashboardPage() {
         </div>
       )}
 
-      {crawlRunning && (
-        <StatusNote>
-          Checking your website now. Metrics update automatically once complete.
-        </StatusNote>
-      )}
+      {(() => {
+        const activeCompetitorCrawls = (trackedCompetitors.data ?? []).filter(
+          (c) => c.crawlStatus === "RUNNING" || c.crawlStatus === "PENDING",
+        );
+        if (!crawlRunning && activeCompetitorCrawls.length === 0) return null;
+
+        const ownCrawled = crawl.data?.pagesCrawled ?? 0;
+        const ownDiscovered = crawl.data?.pagesDiscovered ?? 0;
+        const ownLimit = crawl.data?.pageLimit ?? null;
+        const ownTarget =
+          ownDiscovered > 0
+            ? ownLimit && ownLimit > 0
+              ? Math.min(ownDiscovered, ownLimit)
+              : ownDiscovered
+            : ownLimit ?? 0;
+        const ownPct = ownTarget > 0 ? Math.min(100, Math.round((ownCrawled / ownTarget) * 100)) : 0;
+        const ownIssues = crawl.data?.issuesFound ?? 0;
+
+        return (
+          <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-signal-400 opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-signal-400" />
+                </span>
+                <span className="text-[12.5px] font-bold text-brand-950">
+                  Live Crawl Progress
+                </span>
+                <span className="rounded-full bg-brand-100 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-700">
+                  {(crawlRunning ? 1 : 0) + activeCompetitorCrawls.length} active
+                </span>
+              </div>
+              <span className="text-[11px] text-brand-400">Updates automatically every few seconds</span>
+            </div>
+
+            <div className="divide-y divide-brand-100">
+              {crawlRunning && currentDomain && (
+                <div className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-bold text-brand-950 truncate">{currentDomain}</span>
+                      <span className="rounded-full bg-primary-50 border border-primary-200/70 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700">
+                        {crawl.data?.status === "PENDING" ? "QUEUED" : "RUNNING"}
+                      </span>
+                      {crawl.data?.startedAt && (
+                        <span className="text-[11px] text-brand-400">
+                          Started {relativeTime(crawl.data.startedAt)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 font-mono text-[11.5px] tabular-nums">
+                      <span className="font-bold text-brand-950">
+                        {ownCrawled.toLocaleString()}
+                        {ownDiscovered > 0 ? ` / ${ownDiscovered.toLocaleString()}` : ""} pages
+                      </span>
+                      {ownLimit != null && ownDiscovered > ownLimit && (
+                        <span className="text-[10.5px] text-brand-400">cap {ownLimit.toLocaleString()}</span>
+                      )}
+                      <span className="text-brand-500">{ownIssues.toLocaleString()} issues</span>
+                      <Link
+                        href="/website"
+                        className="inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-brand-700 hover:text-brand-950 hover:underline"
+                      >
+                        <span>Inspect</span>
+                        <ArrowUpRight size={11} />
+                      </Link>
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
+                    <div
+                      className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                      style={{ width: `${Math.max(ownPct, ownCrawled > 0 ? 4 : 2)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeCompetitorCrawls.map((comp) => {
+                const crawled = comp.activeCrawl?.pagesCrawled ?? 0;
+                const discovered = comp.activeCrawl?.pagesDiscovered ?? comp.pagesDiscovered ?? 0;
+                const limit = comp.activeCrawl?.pageLimit ?? null;
+                const target =
+                  discovered > 0 ? (limit && limit > 0 ? Math.min(discovered, limit) : discovered) : limit ?? 0;
+                const pct = target > 0 ? Math.min(100, Math.round((crawled / target) * 100)) : 0;
+                const issues = comp.activeCrawl?.issuesFound ?? 0;
+                return (
+                  <div key={comp.id} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-bold text-brand-950 truncate">
+                          {comp.name || comp.label || comp.domain}
+                        </span>
+                        <span className="rounded-full bg-brand-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-brand-600">
+                          Competitor
+                        </span>
+                        <span className="rounded-full bg-primary-50 border border-primary-200/70 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700">
+                          {comp.crawlStatus === "PENDING" ? "QUEUED" : "RUNNING"}
+                        </span>
+                        {comp.activeCrawl?.startedAt && (
+                          <span className="text-[11px] text-brand-400">
+                            Started {relativeTime(comp.activeCrawl.startedAt)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 font-mono text-[11.5px] tabular-nums">
+                        <span className="font-bold text-brand-950">
+                          {crawled.toLocaleString()}
+                          {discovered > 0 ? ` / ${discovered.toLocaleString()}` : ""} pages
+                        </span>
+                        {limit != null && discovered > limit && (
+                          <span className="text-[10.5px] text-brand-400">cap {limit.toLocaleString()}</span>
+                        )}
+                        <span className="text-brand-500">{issues.toLocaleString()} issues</span>
+                        <Link
+                          href="/competitor-intelligence"
+                          className="inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-brand-700 hover:text-brand-950 hover:underline"
+                        >
+                          <span>View</span>
+                          <ArrowUpRight size={11} />
+                        </Link>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
+                      <div
+                        className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                        style={{ width: `${Math.max(pct, crawled > 0 ? 4 : 2)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Live pipeline progress (only visible when active) */}
       <WorkspacePipelineBar
@@ -591,7 +726,7 @@ export default function UnifiedDashboardPage() {
               </div>
               <p className="mt-2 text-[11.5px] text-brand-400">
                 {counts
-                  ? `${counts.openGroups} problem types · ${counts.openFindings} findings · ${(counts.pagesCrawled ?? shownCrawl?.pagesCrawled ?? 0).toLocaleString()} ${(counts.blockedPages ?? 0) > 0 ? `readable (${(counts.blockedPages ?? 0).toLocaleString()} blocked)` : "pages"}`
+                  ? `${counts.openGroups} problem types · ${counts.openFindings} findings · ${(counts.pagesCrawled ?? shownCrawl?.pagesCrawled ?? 0).toLocaleString()}${shownCrawl?.pagesDiscovered && shownCrawl.pagesDiscovered > (counts.pagesCrawled ?? shownCrawl.pagesCrawled ?? 0) ? ` / ${shownCrawl.pagesDiscovered.toLocaleString()}` : ""} ${(counts.blockedPages ?? 0) > 0 ? `readable (${(counts.blockedPages ?? 0).toLocaleString()} blocked)` : "pages"}`
                   : "Run an audit to score"}
               </p>
             </div>

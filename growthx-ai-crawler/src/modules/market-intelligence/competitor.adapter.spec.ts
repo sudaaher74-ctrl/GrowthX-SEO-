@@ -70,8 +70,15 @@ describe('CompetitorAdapter', () => {
 
   it('does not present generated competitor proposals as measured high-impact findings', async () => {
     mockPrisma.competitorDomain.findMany.mockResolvedValue([
-      { id: 'rival-1', domain: 'rival.example', name: 'Rival Foods' },
+      {
+        id: 'rival-1',
+        domain: 'rival.example',
+        name: 'Rival Foods',
+        websiteId: 'w-r1',
+      },
     ]);
+    mockPrisma.crawlJob = { findMany: jest.fn().mockResolvedValue([{ id: 'job-r1' }]) };
+    mockPrisma.page = { count: jest.fn().mockResolvedValue(12) };
 
     const findings = await adapter.collect('proj-1');
     const proposals = findings.filter((finding) =>
@@ -84,5 +91,38 @@ describe('CompetitorAdapter', () => {
     expect(proposals.flatMap((finding) => finding.evidence).some((item) => /not verified|unverified|not attached/i.test(item.value))).toBe(true);
     expect(proposals.map((finding) => finding.summary).join(' ')).not.toMatch(/actively search|high commercial search demand/);
     expect(proposals.find((finding) => finding.detailType === 'SCHEMA_GAP')?.recommendedAction).not.toMatch(/AggregateRating|price badges/i);
+  });
+
+  it('does not generate competitor Action Plan items when the competitor has 0 readable crawled pages', async () => {
+    mockPrisma.competitorFinding.findMany.mockResolvedValue([
+      {
+        id: 'finding-blocked',
+        projectId: 'proj-1',
+        competitorId: 'rival-blocked',
+        category: 'TECHNICAL_SEO',
+        summary: 'Stale finding',
+        detail: 'Should be suppressed when rival has 0 readable pages',
+        sourcePlatform: 'WEBSITE',
+        sourceUrl: 'https://screamingfrog.co.uk',
+        confidence: 'HIGH',
+        observedAt: new Date('2026-12-19'),
+      },
+    ]);
+    mockPrisma.competitorDomain.findMany.mockResolvedValue([
+      {
+        id: 'rival-blocked',
+        domain: 'screamingfrog.co.uk',
+        name: 'Screaming Frog',
+        websiteId: 'w-sf',
+      },
+    ]);
+    mockPrisma.crawlJob = { findMany: jest.fn().mockResolvedValue([{ id: 'job-sf' }]) };
+    mockPrisma.page = { count: jest.fn().mockResolvedValue(0) };
+
+    const findings = await adapter.collect('proj-1');
+    const proposals = findings.filter((finding) =>
+      ['TOPIC_GAP', 'COMPARISON_GUIDE', 'SCHEMA_GAP', 'COMPETITOR_FINDING'].includes(finding.detailType),
+    );
+    expect(proposals).toHaveLength(0);
   });
 });

@@ -613,6 +613,8 @@ export class CrawlController {
           ? {
               id: lastUsable.id,
               pagesCrawled: lastUsable.pagesCrawled,
+              pagesDiscovered: lastUsable.pagesDiscovered,
+              pageLimit: lastUsable.pageLimit,
               issuesFound: lastUsable.issuesFound,
               healthScore: lastUsable.healthScore,
               finishedAt: lastUsable.finishedAt,

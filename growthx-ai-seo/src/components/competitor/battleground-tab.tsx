@@ -23,6 +23,11 @@ import {
 } from "lucide-react";
 import { CompetitorBenchmarkChart } from "@/components/competitor/competitor-benchmark-chart";
 import { CompetitorDossierDrawer } from "@/components/competitor/competitor-dossier-drawer";
+import {
+  crawlStateMeta,
+  failureCategoryShortLabel,
+  isComparisonUnavailable,
+} from "@/components/competitor/crawl-diagnostics-panel";
 import { ActionButton, Panel, relativeTime } from "@/components/ui/console";
 import { api, type CompetitorWebsite, type IntelReportRival, type TrackedCompetitor } from "@/lib/api-client";
 import { buildGapItems } from "@/lib/gaps-plain";
@@ -76,9 +81,12 @@ export function BattlegroundTab({
     queryKey: ["competitor-websites", projectId],
     queryFn: () => api.competitorWebsites(projectId),
     enabled: Boolean(projectId),
-    staleTime: 60 * 1000,
+    staleTime: 10 * 1000,
     refetchInterval: (q) =>
-      q.state.data?.sites.some((s) => s.status === "READING" || s.status === "QUEUED") ? 10_000 : false,
+      q.state.data?.sites.some((s) => s.status === "READING" || s.status === "QUEUED") ||
+      competitors.some((c) => c.crawlStatus === "RUNNING" || c.crawlStatus === "PENDING")
+        ? 4_000
+        : false,
   });
 
   const advantagesQuery = useQuery({
@@ -146,21 +154,26 @@ export function BattlegroundTab({
     return map;
   }, [movesList]);
 
-  // Compute standing rank & strongest rival from measured health/pages
-  const { yourRank, totalScored, strongestRival } = useMemo(() => {
+  // Compute standing rank & strongest rival ONLY from rivals with sufficient readable coverage
+  const { yourRank, totalScored, strongestRival, comparableRivalsCount } = useMemo(() => {
     const scored: Array<{ id: string; score: number }> = [];
     if (yourHealth != null) scored.push({ id: "you", score: yourHealth });
     let topRival: TrackedCompetitor | null = null;
     let topScore = -1;
+    let comparableCount = 0;
     for (const c of rivals) {
       const s = sites.find((x) => x.competitorId === c.id || x.domain === c.domain);
+      const reading = c.crawlStatus === "RUNNING" || c.crawlStatus === "PENDING";
+      const diag = s?.crawlDiagnostics ?? c.crawlDiagnostics ?? null;
+      const opened = s ? s.pagesRead : c.pagesCrawled ?? null;
+      const unavailable = isComparisonUnavailable(diag, s?.comparisonState ?? c.comparisonState, opened);
+      if (unavailable || (reading && (opened ?? 0) === 0)) continue;
+      comparableCount += 1;
       const h = s?.healthScore ?? c.healthScore ?? null;
-      const refused = s?.notOpened?.refused ?? 0;
-      const opened = s?.pagesRead ?? c.pagesCrawled ?? 0;
-      const unreliableSample = refused > opened && opened < 10;
-      if (h != null && !unreliableSample) scored.push({ id: c.id, score: h });
+      const partial = (s?.comparisonState ?? diag?.comparisonState) === "PARTIAL";
+      if (h != null && !partial) scored.push({ id: c.id, score: h });
       const gapCount = gapsByDomain.get(c.domain.toLowerCase())?.total ?? 0;
-      const threatWeight = (unreliableSample ? 0 : h ?? 0) + gapCount * 2;
+      const threatWeight = (partial ? 0 : h ?? 0) + gapCount * 2;
       if (threatWeight > topScore) {
         topScore = threatWeight;
         topRival = c;
@@ -172,19 +185,73 @@ export function BattlegroundTab({
       yourRank: rankIdx >= 0 ? rankIdx + 1 : null,
       totalScored: scored.length,
       strongestRival: topRival,
+      comparableRivalsCount: comparableCount,
     };
   }, [yourHealth, rivals, sites, gapsByDomain]);
 
-  const blockedSitesSummary = useMemo(() => {
-    const list: Array<{ name: string; refused: number; read: number }> = [];
-    if (youSite && (youSite.notOpened?.refused ?? 0) > 0) {
-      list.push({ name: brand || domain || "Your site", refused: youSite.notOpened!.refused, read: youSite.pagesRead ?? 0 });
+  const crawlIssuesSummary = useMemo(() => {
+    const list: Array<{
+      id: string;
+      competitorId: string | null;
+      domain: string;
+      name: string;
+      readable: number;
+      blocked: number;
+      failed: number;
+      robotsDisallowed: number;
+      reason: string;
+      canRetry: boolean;
+      unavailable: boolean;
+      usingHistoricalData: boolean;
+      historicalDataNote: string | null;
+    }> = [];
+    const pushSite = (
+      id: string,
+      competitorId: string | null,
+      siteDomain: string,
+      name: string,
+      site: CompetitorWebsite | undefined,
+      fallbackDiag?: TrackedCompetitor["crawlDiagnostics"],
+    ) => {
+      const diag = site?.crawlDiagnostics ?? fallbackDiag ?? null;
+      const readable = diag?.counts.readable ?? site?.pagesRead ?? 0;
+      const blocked = diag?.counts.blocked ?? site?.notOpened?.refused ?? 0;
+      const failed = diag?.counts.failed ?? (site?.notOpened ? site.notOpened.errored + site.notOpened.noAnswer : 0);
+      const robotsDisallowed = diag?.counts.robotsDisallowed ?? 0;
+      const unavailable = isComparisonUnavailable(diag, site?.comparisonState, site?.pagesRead);
+      const hasIssue =
+        unavailable ||
+        blocked > 0 ||
+        failed > 0 ||
+        robotsDisallowed > 0 ||
+        Boolean(diag?.usingHistoricalData);
+      if (!hasIssue || site?.status === "READING" || site?.status === "QUEUED") return;
+      list.push({
+        id,
+        competitorId,
+        domain: siteDomain,
+        name,
+        readable,
+        blocked,
+        failed,
+        robotsDisallowed,
+        reason:
+          diag?.failureSummary ||
+          diag?.comparisonUnavailableReason ||
+          (readable === 0 ? "0 readable pages; comparison unavailable" : "Some URLs could not be read"),
+        canRetry: Boolean(diag?.canRetry),
+        unavailable,
+        usingHistoricalData: Boolean(diag?.usingHistoricalData),
+        historicalDataNote: diag?.historicalDataNote ?? null,
+      });
+    };
+
+    if (youSite) {
+      pushSite("you", null, domain, brand || domain || "Your site", youSite);
     }
     for (const c of rivals) {
       const s = sites.find((x) => x.competitorId === c.id || x.domain === c.domain);
-      if (s && (s.notOpened?.refused ?? 0) > 0) {
-        list.push({ name: c.name || c.label || c.domain, refused: s.notOpened!.refused, read: s.pagesRead ?? 0 });
-      }
+      pushSite(c.id, c.id, c.domain, c.name || c.label || c.domain, s, c.crawlDiagnostics);
     }
     return list;
   }, [youSite, brand, domain, rivals, sites]);
@@ -274,7 +341,7 @@ export function BattlegroundTab({
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-black text-brand-950">
-              {advantagesQuery.isLoading ? "…" : allGapItems.length}
+              {advantagesQuery.isLoading ? "…" : comparableRivalsCount === 0 ? "—" : allGapItems.length}
             </span>
             <Link
               href="/competitor-intelligence?tab=gaps"
@@ -285,7 +352,9 @@ export function BattlegroundTab({
             </Link>
           </div>
           <p className="mt-1 text-[11px] text-brand-500 truncate">
-            Topics, questions &amp; schema rivals cover
+            {comparableRivalsCount === 0
+              ? "Comparison unavailable until a rival has readable pages"
+              : "Topics, questions & schema comparable rivals cover"}
           </p>
         </div>
 
@@ -316,7 +385,9 @@ export function BattlegroundTab({
           <p className="mt-1 text-[11px] text-brand-500 truncate">
             {strongestRival
               ? `${gapsByDomain.get(strongestRival.domain.toLowerCase())?.total ?? 0} gaps vs you · click to explore pages`
-              : `${competitors.length} tracked rivals`}
+              : comparableRivalsCount === 0
+                ? "Comparison unavailable (0 readable rival pages)"
+                : `${competitors.length} tracked rivals`}
           </p>
         </div>
 
@@ -409,20 +480,48 @@ export function BattlegroundTab({
         </span>
       </div>
 
-      {/* ── PARTIAL / FIREWALL-BLOCKED CRAWL NOTICE ── */}
-      {blockedSitesSummary.length > 0 && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-warning-200 bg-warning-50/70 px-4 py-3 text-[12px] text-warning-700">
-          <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning-600" />
-          <div className="min-w-0 space-y-0.5">
-            <p className="font-semibold text-warning-700">
-              Firewall or rate-limit blocking affected {blockedSitesSummary.length === 1 ? "1 crawl" : `${blockedSitesSummary.length} crawls`}
-            </p>
-            <p className="text-[11.5px] leading-relaxed text-warning-700">
-              {blockedSitesSummary
-                .map((b) => `${b.name} (${b.read.toLocaleString()} readable, ${b.refused.toLocaleString()} blocked)`)
-                .join(" · ")}
-              . Page counts, gaps, and health score comparisons below only reflect readable pages — blocked URLs are excluded from page totals.
-            </p>
+      {/* ── CRAWL COVERAGE & FAILURE DIAGNOSTICS NOTICE ── */}
+      {crawlIssuesSummary.length > 0 && (
+        <div className="rounded-xl border border-warning-200 bg-warning-50/70 px-4 py-3 text-[12px] text-warning-700 space-y-2">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning-600" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-semibold text-warning-700">
+                Crawl coverage limits affected{" "}
+                {crawlIssuesSummary.length === 1 ? "1 site" : `${crawlIssuesSummary.length} sites`}
+              </p>
+              <ul className="space-y-1 text-[11.5px] leading-relaxed text-warning-700">
+                {crawlIssuesSummary.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-semibold text-brand-950">{item.name}:</span>
+                    <span>
+                      {item.readable.toLocaleString()} readable
+                      {item.blocked > 0 ? `, ${item.blocked.toLocaleString()} blocked` : ""}
+                      {item.failed > 0 ? `, ${item.failed.toLocaleString()} failed` : ""}
+                      {item.robotsDisallowed > 0 ? `, ${item.robotsDisallowed.toLocaleString()} robots.txt` : ""}
+                      {" — "}
+                      {item.unavailable ? `${item.reason}; comparison unavailable.` : item.reason}
+                    </span>
+                    {item.usingHistoricalData && item.historicalDataNote && (
+                      <span className="text-[11px] text-brand-700">({item.historicalDataNote})</span>
+                    )}
+                    {item.canRetry && item.competitorId && onRecrawlCompetitor && (
+                      <button
+                        type="button"
+                        onClick={() => onRecrawlCompetitor(item.competitorId!, item.domain)}
+                        className="inline-flex items-center gap-1 rounded-md border border-warning-200 bg-surface-1 px-2 py-0.5 text-[10.5px] font-semibold text-brand-900 hover:bg-brand-50 cursor-pointer"
+                      >
+                        <RotateCw size={10} />
+                        <span>Retry crawl</span>
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[11px] text-brand-600">
+                Scores, gap counts, and rankings are calculated only from sites with sufficient readable pages. Click <strong>Inspect</strong> on any rival for per-URL technical details.
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -516,20 +615,57 @@ export function BattlegroundTab({
                     </td>
                     <td className="px-3 py-3.5">
                       <div className="space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-[12.5px] font-semibold text-brand-950">
-                            {yourPages != null ? `${yourPages.toLocaleString()} pages` : "—"}
-                          </span>
-                          {yourBlocked > 0 && (
-                            <span
-                              className="rounded-md bg-warning-50 border border-warning-200/70 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-warning-700"
-                              title={`${yourBlocked.toLocaleString()} URLs were blocked by firewall/rate limits`}
-                            >
-                              {yourBlocked.toLocaleString()} blocked
-                            </span>
-                          )}
-                        </div>
-                        <InlineArchitectureBar pageTypes={youSite?.pageTypes ?? []} />
+                        {ourCrawl.data && (ourCrawl.data.status === "RUNNING" || ourCrawl.data.status === "PENDING") ? (
+                          (() => {
+                            const ownCrawled = ourCrawl.data.pagesCrawled ?? 0;
+                            const ownDisc = ourCrawl.data.pagesDiscovered ?? 0;
+                            const ownPct = ownDisc > 0 ? Math.min(100, Math.round((ownCrawled / ownDisc) * 100)) : 0;
+                            return (
+                              <div className="space-y-1 max-w-[210px]">
+                                <div className="flex items-center gap-1.5 font-mono text-[11.5px] font-semibold text-brand-950 tabular-nums">
+                                  <Loader2 size={11} className="animate-spin text-signal-400 shrink-0" />
+                                  <span>
+                                    {ownCrawled.toLocaleString()}
+                                    {ownDisc > 0 ? ` / ${ownDisc.toLocaleString()}` : ""} pages
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
+                                  <div
+                                    className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                                    style={{ width: `${Math.max(ownPct, ownCrawled > 0 ? 4 : 2)}%` }}
+                                  />
+                                </div>
+                                {yourPages != null && (
+                                  <p className="text-[10px] text-brand-400">
+                                    Last audited: {yourPages.toLocaleString()} pages
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[12.5px] font-semibold text-brand-950 tabular-nums">
+                                {yourPages != null
+                                  ? `${yourPages.toLocaleString()}${youSite?.pagesDiscovered && youSite.pagesDiscovered > yourPages ? ` / ${youSite.pagesDiscovered.toLocaleString()}` : ""} pages`
+                                  : "—"}
+                              </span>
+                              {yourBlocked > 0 && (
+                                <span
+                                  className="rounded-md bg-warning-50 border border-warning-200/70 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-warning-700"
+                                  title={
+                                    youSite?.crawlDiagnostics?.failureSummary ||
+                                    `${yourBlocked.toLocaleString()} URLs could not be read by the crawler`
+                                  }
+                                >
+                                  {yourBlocked.toLocaleString()} blocked
+                                </span>
+                              )}
+                            </div>
+                            <InlineArchitectureBar pageTypes={youSite?.pageTypes ?? []} />
+                          </>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-3.5">
@@ -553,14 +689,39 @@ export function BattlegroundTab({
                   {rivals.map((c) => {
                     const name = c.name || c.label || c.domain;
                     const site = sites.find((s) => s.competitorId === c.id || s.domain === c.domain);
-                    const health = site?.healthScore ?? c.healthScore ?? null;
-                    const pages = site ? site.pagesRead : c.pagesCrawled ?? null;
-                    const rivalBlocked = site?.notOpened?.refused ?? 0;
+                    const diag = site?.crawlDiagnostics ?? c.crawlDiagnostics ?? null;
                     const reading = c.crawlStatus === "RUNNING" || c.crawlStatus === "PENDING";
+                    const pages = site ? site.pagesRead : c.pagesCrawled ?? null;
+                    const comparisonState =
+                      site?.comparisonState ??
+                      diag?.comparisonState ??
+                      c.comparisonState ??
+                      (pages === 0 ? "UNAVAILABLE" : "READY");
+                    const unavailable = !reading && isComparisonUnavailable(diag, comparisonState, pages);
+                    const partial = !reading && comparisonState === "PARTIAL";
+                    const health = unavailable || partial ? null : (site?.healthScore ?? c.healthScore ?? null);
+                    const rivalBlocked = diag?.counts.blocked ?? site?.notOpened?.refused ?? 0;
+                    const rivalFailed = diag?.counts.failed ?? (site?.notOpened ? site.notOpened.errored + site.notOpened.noAnswer : 0);
+                    const rivalRobots = diag?.counts.robotsDisallowed ?? 0;
                     const healthDelta = health != null && yourHealth != null ? health - yourHealth : null;
-                    const pagesDelta = pages != null && yourPages != null ? pages - yourPages : null;
+                    const pagesDelta = !unavailable && !partial && pages != null && yourPages != null ? pages - yourPages : null;
                     const gapInfo = gapsByDomain.get(c.domain.toLowerCase());
                     const moveCount = movesByDomain.get(c.domain.toLowerCase()) ?? 0;
+                    const stateBadge = diag ? crawlStateMeta(diag.crawlState) : null;
+                    const lastSuccessAt = diag?.lastSuccessfulCrawlAt ?? (pages && pages > 0 ? site?.lastReadAt ?? null : null);
+                    const liveCrawled = site?.pagesCrawledSoFar ?? c.activeCrawl?.pagesCrawled ?? site?.pagesSoFar ?? 0;
+                    const liveDiscovered = site?.pagesDiscoveredSoFar ?? c.activeCrawl?.pagesDiscovered ?? c.pagesDiscovered ?? 0;
+                    const liveLimit = site?.pageLimit ?? c.activeCrawl?.pageLimit ?? null;
+                    const liveIssues = site?.issuesFoundSoFar ?? c.activeCrawl?.issuesFound ?? 0;
+                    const liveStartedAt = site?.readingStartedAt ?? c.activeCrawl?.startedAt ?? null;
+                    const liveTarget =
+                      liveDiscovered > 0
+                        ? liveLimit && liveLimit > 0
+                          ? Math.min(liveDiscovered, liveLimit)
+                          : liveDiscovered
+                        : liveLimit ?? 0;
+                    const livePct = liveTarget > 0 ? Math.min(100, Math.round((liveCrawled / liveTarget) * 100)) : 0;
+                    const totalDiscovered = site?.pagesDiscovered ?? c.pagesDiscovered ?? diag?.counts.discovered ?? null;
 
                     return (
                       <tr
@@ -578,13 +739,27 @@ export function BattlegroundTab({
                               <DomainLogo domain={c.domain} name={name} size={32} className="rounded-lg" />
                             </button>
                             <div className="min-w-0">
-                              <button
-                                type="button"
-                                onClick={() => setInspectingId(c.id)}
-                                className="block truncate max-w-[170px] font-bold text-brand-950 hover:underline text-left cursor-pointer"
-                              >
-                                {name}
-                              </button>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectingId(c.id)}
+                                  className="block truncate max-w-[170px] font-bold text-brand-950 hover:underline text-left cursor-pointer"
+                                >
+                                  {name}
+                                </button>
+                                {stateBadge && (unavailable || partial) && (
+                                  <span
+                                    className={cn(
+                                      "rounded-full border px-1.5 py-0.2 text-[9px] font-bold uppercase",
+                                      stateBadge.tone === "bad"
+                                        ? "border-error-200 bg-error-50 text-error-700"
+                                        : "border-warning-200 bg-warning-50 text-warning-700",
+                                    )}
+                                  >
+                                    {stateBadge.label}
+                                  </span>
+                                )}
+                              </div>
                               <a
                                 href={`https://${c.domain}`}
                                 target="_blank"
@@ -630,18 +805,88 @@ export function BattlegroundTab({
                               </div>
                             </div>
                           ) : (
-                            <span className="text-[11px] text-brand-400">
-                              {reading ? "Auditing…" : "No score"}
-                            </span>
+                            <div className="space-y-0.5">
+                              <span
+                                className="text-[11px] text-brand-500"
+                                title={diag?.comparisonUnavailableReason || undefined}
+                              >
+                                {reading
+                                  ? "Auditing…"
+                                  : unavailable
+                                    ? "Unavailable"
+                                    : partial
+                                      ? "Partial coverage"
+                                      : "No score"}
+                              </span>
+                              {reading && liveIssues > 0 && (
+                                <span className="block font-mono text-[10px] text-brand-400 tabular-nums">
+                                  {liveIssues.toLocaleString()} issues so far
+                                </span>
+                              )}
+                            </div>
                           )}
                         </td>
 
                         <td className="px-3 py-3.5">
-                          {pages != null ? (
+                          {reading ? (
+                            <div className="space-y-1 max-w-[230px]">
+                              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] font-semibold text-brand-950 tabular-nums">
+                                <Loader2 size={11} className="animate-spin text-signal-400 shrink-0" />
+                                <span>
+                                  {liveDiscovered > 0
+                                    ? `${liveCrawled.toLocaleString()} / ${liveDiscovered.toLocaleString()} pages`
+                                    : liveCrawled > 0
+                                      ? `${liveCrawled.toLocaleString()} pages crawled`
+                                      : "Discovering pages…"}
+                                </span>
+                                {liveLimit != null && liveDiscovered > liveLimit && (
+                                  <span className="text-[9.5px] font-normal text-brand-400">
+                                    cap {liveLimit.toLocaleString()}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-100">
+                                <div
+                                  className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                                  style={{ width: `${Math.max(livePct, liveCrawled > 0 ? 4 : 2)}%` }}
+                                />
+                              </div>
+                              <p className="text-[10px] text-brand-500 font-mono tabular-nums">
+                                {[
+                                  site?.pagesSoFar != null ? `${site.pagesSoFar.toLocaleString()} readable` : null,
+                                  site?.notOpenedSoFar != null && site.notOpenedSoFar > 0
+                                    ? `${site.notOpenedSoFar.toLocaleString()} blocked/err`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ") || (c.crawlStatus === "PENDING" ? "Queued…" : "Fetching URLs…")}
+                              </p>
+                            </div>
+                          ) : unavailable ? (
                             <div className="space-y-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono text-[12.5px] font-semibold text-brand-950">
-                                  {pages.toLocaleString()} pages
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-[12px] font-semibold text-brand-700">
+                                  0 readable pages
+                                </span>
+                                {diag?.primaryFailureCategory && (
+                                  <span className="rounded-md border border-error-200 bg-error-50 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-error-700">
+                                    {failureCategoryShortLabel(diag.primaryFailureCategory)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10.5px] text-brand-500 truncate max-w-[230px]" title={diag?.failureSummary || undefined}>
+                                {diag?.failureSummary || "Comparison unavailable"}
+                              </p>
+                            </div>
+                          ) : pages != null ? (
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-[12.5px] font-semibold text-brand-950 tabular-nums">
+                                  {pages.toLocaleString()}
+                                  {totalDiscovered && totalDiscovered > pages
+                                    ? ` / ${totalDiscovered.toLocaleString()}`
+                                    : ""}{" "}
+                                  readable
                                 </span>
                                 {pagesDelta != null && pagesDelta > 0 && (
                                   <span className="rounded-md bg-warning-50 border border-warning-200/60 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-warning-700">
@@ -651,9 +896,22 @@ export function BattlegroundTab({
                                 {rivalBlocked > 0 && (
                                   <span
                                     className="rounded-md bg-warning-50 border border-warning-200/70 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-warning-700"
-                                    title={`${rivalBlocked.toLocaleString()} URLs were blocked by firewall/rate limits`}
+                                    title={diag?.failureSummary || `${rivalBlocked.toLocaleString()} URLs blocked`}
                                   >
                                     {rivalBlocked.toLocaleString()} blocked
+                                  </span>
+                                )}
+                                {rivalFailed > 0 && (
+                                  <span
+                                    className="rounded-md bg-brand-100 border border-brand-200 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-brand-700"
+                                    title={diag?.failureSummary || `${rivalFailed.toLocaleString()} URLs failed`}
+                                  >
+                                    {rivalFailed.toLocaleString()} failed
+                                  </span>
+                                )}
+                                {rivalRobots > 0 && (
+                                  <span className="rounded-md bg-brand-100 border border-brand-200 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-brand-700">
+                                    {rivalRobots.toLocaleString()} robots.txt
                                   </span>
                                 )}
                               </div>
@@ -661,21 +919,37 @@ export function BattlegroundTab({
                             </div>
                           ) : (
                             <span className="text-[11px] text-brand-400">
-                              {reading ? "Reading pages…" : "—"}
+                              {reading ? "Reading pages…" : "Not yet crawled"}
                             </span>
                           )}
                         </td>
 
                         <td className="px-3 py-3.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {gapInfo && gapInfo.total > 0 ? (
+                            {reading && (pages ?? 0) === 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-primary-200/70 bg-primary-50/70 px-2 py-0.5 text-[10.5px] font-semibold text-primary-700">
+                                <Loader2 size={10} className="animate-spin" />
+                                Crawling…
+                              </span>
+                            ) : unavailable ? (
+                              <span
+                                className="rounded-md border border-brand-200 bg-surface-2 px-2 py-0.5 text-[10.5px] font-semibold text-brand-600"
+                                title={diag?.comparisonUnavailableReason || "Comparison unavailable"}
+                              >
+                                Comparison unavailable
+                              </span>
+                            ) : partial ? (
+                              <span className="rounded-md border border-warning-200 bg-warning-50 px-2 py-0.5 text-[10.5px] font-semibold text-warning-700">
+                                {gapInfo && gapInfo.total > 0 ? `${gapInfo.total} gaps (partial)` : "Partial comparison"}
+                              </span>
+                            ) : gapInfo && gapInfo.total > 0 ? (
                               <span className="rounded-md bg-error-50 border border-error-200/60 px-2 py-0.5 font-mono text-[10px] font-bold text-error-700">
                                 {gapInfo.total} gaps
                               </span>
                             ) : (
                               <span className="text-[11px] text-brand-400">No gaps</span>
                             )}
-                            {moveCount > 0 && (
+                            {!unavailable && moveCount > 0 && (
                               <span className="rounded-md bg-signal-400/15 border border-signal-400/30 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-950">
                                 {moveCount} moves
                               </span>
@@ -685,19 +959,53 @@ export function BattlegroundTab({
 
                         <td className="px-3 py-3.5 text-[11px] text-brand-400">
                           {reading ? (
-                            <span className="inline-flex items-center gap-1 text-signal-400 font-medium">
-                              <Loader2 size={11} className="animate-spin" />
-                              Reading…
-                            </span>
-                          ) : site?.lastReadAt ? (
-                            relativeTime(site.lastReadAt)
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 text-primary-700 font-semibold">
+                                <Loader2 size={11} className="animate-spin" />
+                                {c.crawlStatus === "PENDING" ? "Queued…" : "Running"}
+                              </span>
+                              {liveStartedAt && (
+                                <span className="block text-[10px] text-brand-400">
+                                  {relativeTime(liveStartedAt)}
+                                </span>
+                              )}
+                            </div>
+                          ) : lastSuccessAt ? (
+                            <div className="space-y-0.5">
+                              <span>{relativeTime(lastSuccessAt)}</span>
+                              {diag?.usingHistoricalData && (
+                                <span
+                                  className="block text-[10px] font-semibold text-warning-700"
+                                  title={diag.historicalDataNote || undefined}
+                                >
+                                  Older verified crawl
+                                </span>
+                              )}
+                            </div>
+                          ) : diag?.latestAttemptAt ? (
+                            <div className="space-y-0.5">
+                              <span className="text-brand-600">No readable crawl</span>
+                              <span className="block text-[10px] text-brand-400">
+                                Tried {relativeTime(diag.latestAttemptAt)}
+                              </span>
+                            </div>
                           ) : (
-                            "Pending"
+                            "Not yet crawled"
                           )}
                         </td>
 
                         <td className="py-3.5 pl-3 pr-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {diag?.canRetry && onRecrawlCompetitor && !reading && (
+                              <button
+                                type="button"
+                                onClick={() => onRecrawlCompetitor(c.id, c.domain)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-brand-950 bg-brand-950 px-2.5 py-1.5 text-[11px] font-semibold text-surface-1 hover:bg-brand-800 transition-colors cursor-pointer"
+                              >
+                                <RotateCw size={11} />
+                                <span>Retry crawl</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setInspectingId(c.id)}
@@ -706,7 +1014,7 @@ export function BattlegroundTab({
                               <Eye size={12} />
                               <span>Inspect</span>
                             </button>
-                            {onRecrawlCompetitor && (
+                            {onRecrawlCompetitor && !diag?.canRetry && (
                               <button
                                 type="button"
                                 onClick={() => onRecrawlCompetitor(c.id, c.domain)}

@@ -24,6 +24,12 @@ import { AiVisibilityInsightsService } from './ai-visibility-insights.service';
 import { SubscriptionQuotaService } from '../organizations/subscription-quota.service';
 import { OPENED_PAGE, pageOutcome } from '../crawler/page-outcome';
 import { PAGE_TYPE_LABELS } from '../crawler/page-type';
+import {
+  buildCrawlDiagnosticSummary,
+  type CrawlDiagnosticSummary,
+  type DiagnosticPageInput,
+  meetsDomainComparisonThreshold,
+} from '../crawler/crawl-diagnostics';
 
 @Controller(['api/projects/:projectId/ai-visibility', 'projects/:projectId/ai-visibility'])
 @UseGuards(JwtAuthGuard)
@@ -345,6 +351,179 @@ export class AiVisibilityController {
     return { success: true };
   }
 
+  private async loadJobDiagnosticPages(crawlJobId: string): Promise<DiagnosticPageInput[]> {
+    if (typeof this.prisma.page?.findMany !== 'function') return [];
+    const rows = await this.prisma.page.findMany({
+      where: { crawlJobId },
+      select: {
+        url: true,
+        finalUrl: true,
+        statusCode: true,
+        blockedSuspected: true,
+        fetchErrorKind: true,
+        discoverySource: true,
+        contentType: true,
+        statusChain: true,
+        title: true,
+        wordCount: true,
+        jsRequired: true,
+        pageType: true,
+        evidenceJson: true,
+        crawledAt: true,
+      },
+      take: 500,
+    });
+    return rows as unknown as DiagnosticPageInput[];
+  }
+
+  private async loadRobotsBlockedForJob(crawlJobId: string) {
+    if (typeof this.prisma.crawlFrontier?.findMany !== 'function') return [];
+    const rows = await this.prisma.crawlFrontier
+      .findMany({
+        where: {
+          crawlJobId,
+          OR: [{ reason: 'robots_blocked' }, { robotsAllowed: false }],
+        },
+        select: {
+          url: true,
+          discoverySource: true,
+          reason: true,
+          updatedAt: true,
+        },
+        take: 100,
+      })
+      .catch(() => []);
+    return rows.map((r) => ({
+      url: r.url,
+      discoverySource: r.discoverySource ?? 'seed',
+      reason: r.reason ?? 'robots_blocked',
+      evidence: r.reason ?? 'Disallowed by robots.txt',
+      timestamp: r.updatedAt,
+    }));
+  }
+
+  /**
+   * Resolves the crawl to display for a website, preserving an older verified
+   * readable crawl when a newer refresh failed or returned 0 readable pages,
+   * and computing canonical per-URL crawl diagnostics.
+   */
+  private async resolveSiteDiagnostics<
+    TJob extends {
+      id: string;
+      status: string;
+      healthScore: number | null;
+      pagesCrawled: number;
+      pagesDiscovered?: number | null;
+      errorMessage: string | null;
+      startedAt?: Date | null;
+      finishedAt: Date | null;
+      createdAt?: Date | null;
+      _count?: { pages: number };
+    },
+  >(
+    domain: string,
+    jobs: TJob[],
+  ): Promise<{
+    selectedJob: TJob | null;
+    latestRefreshFailure: { at: string | null; category: CrawlDiagnosticSummary['primaryFailureCategory']; summary: string | null } | null;
+    usingHistoricalData: boolean;
+    pages: DiagnosticPageInput[];
+    robotsBlocked: Awaited<ReturnType<AiVisibilityController['loadRobotsBlockedForJob']>>;
+    diagnostics: CrawlDiagnosticSummary;
+  }> {
+    const latest = jobs[0] ?? null;
+    const active = latest?.status === 'RUNNING' || latest?.status === 'PENDING';
+    const finishedJobs = jobs.filter((j) => j.status === 'COMPLETED' || j.status === 'FAILED');
+
+    let selectedJob: TJob | null = null;
+    let selectedPages: DiagnosticPageInput[] = [];
+    let selectedRobots: Awaited<ReturnType<AiVisibilityController['loadRobotsBlockedForJob']>> = [];
+    let latestRefreshFailure: {
+      at: string | null;
+      category: CrawlDiagnosticSummary['primaryFailureCategory'];
+      summary: string | null;
+    } | null = null;
+    let usingHistoricalData = false;
+
+    for (let i = 0; i < finishedJobs.length; i++) {
+      const candidate = finishedJobs[i];
+      const [candPages, candRobots] = await Promise.all([
+        this.loadJobDiagnosticPages(candidate.id),
+        this.loadRobotsBlockedForJob(candidate.id),
+      ]);
+      const candReadable = candPages.filter((p) => pageOutcome(p.statusCode, Boolean(p.blockedSuspected)) === 'opened').length;
+
+      if (candidate.status === 'COMPLETED' && candReadable > 0) {
+        selectedJob = candidate;
+        selectedPages = candPages;
+        selectedRobots = candRobots;
+        usingHistoricalData = i > 0;
+        break;
+      }
+
+      if (i === 0) {
+        const failedSummary = buildCrawlDiagnosticSummary({
+          domain,
+          jobStatus: candidate.status,
+          jobErrorMessage: candidate.errorMessage,
+          pagesDiscovered: candidate.pagesDiscovered ?? candidate.pagesCrawled,
+          pages: candPages,
+          robotsBlockedUrls: candRobots,
+          latestAttemptAt: candidate.finishedAt ?? candidate.createdAt ?? null,
+        });
+        latestRefreshFailure = {
+          at: (candidate.finishedAt ?? candidate.createdAt)?.toISOString() ?? null,
+          category: failedSummary.primaryFailureCategory,
+          summary: failedSummary.failureSummary || candidate.errorMessage || 'Refresh returned 0 readable pages',
+        };
+        selectedJob = candidate;
+        selectedPages = candPages;
+        selectedRobots = candRobots;
+      }
+    }
+
+    if (!selectedJob) {
+      const diagnostics = buildCrawlDiagnosticSummary({
+        domain,
+        jobStatus: active ? latest?.status : null,
+        pagesDiscovered: latest?.pagesDiscovered ?? 0,
+        pages: [],
+        latestAttemptAt: latest?.startedAt ?? latest?.createdAt ?? null,
+      });
+      return {
+        selectedJob: null,
+        latestRefreshFailure: null,
+        usingHistoricalData: false,
+        pages: [],
+        robotsBlocked: [],
+        diagnostics,
+      };
+    }
+
+    const selectedReadable = selectedPages.filter((p) => pageOutcome(p.statusCode, Boolean(p.blockedSuspected)) === 'opened').length;
+    const diagnostics = buildCrawlDiagnosticSummary({
+      domain,
+      jobStatus: active && selectedReadable === 0 ? latest?.status : selectedJob.status,
+      jobErrorMessage: selectedJob.errorMessage,
+      pagesDiscovered: selectedJob.pagesDiscovered ?? selectedJob.pagesCrawled,
+      pages: selectedPages,
+      robotsBlockedUrls: selectedRobots,
+      lastSuccessfulCrawlAt: selectedReadable > 0 ? selectedJob.finishedAt : null,
+      latestAttemptAt: (latest?.finishedAt ?? latest?.startedAt ?? selectedJob.finishedAt) ?? null,
+      usingHistoricalData,
+      latestRefreshFailure: usingHistoricalData ? latestRefreshFailure : null,
+    });
+
+    return {
+      selectedJob,
+      latestRefreshFailure: usingHistoricalData ? latestRefreshFailure : null,
+      usingHistoricalData,
+      pages: selectedPages,
+      robotsBlocked: selectedRobots,
+      diagnostics,
+    };
+  }
+
   @Get('competitors')
   async listCompetitors(@Param('projectId') projectId: string) {
     const competitors = await this.prisma.competitorDomain.findMany({
@@ -361,8 +540,13 @@ export class AiVisibilityController {
                 status: true,
                 healthScore: true,
                 pagesCrawled: true,
+                pagesDiscovered: true,
+                pageLimit: true,
+                issuesFound: true,
                 errorMessage: true,
+                startedAt: true,
                 finishedAt: true,
+                createdAt: true,
               },
             },
           },
@@ -370,10 +554,54 @@ export class AiVisibilityController {
       },
     });
 
+    const canInspectPages = typeof this.prisma.page?.findMany === 'function';
+
     return Promise.all(
       competitors.map(async ({ website, ...comp }) => {
         const jobs = website?.crawlJobs ?? [];
         const latest = jobs[0] ?? null;
+        const isActive = latest?.status === 'RUNNING' || latest?.status === 'PENDING';
+        const activeCrawl =
+          isActive && latest
+            ? {
+                jobId: latest.id,
+                status: latest.status,
+                pagesCrawled: latest.pagesCrawled ?? 0,
+                pagesDiscovered: latest.pagesDiscovered ?? 0,
+                pageLimit: latest.pageLimit ?? null,
+                issuesFound: latest.issuesFound ?? 0,
+                startedAt: latest.startedAt?.toISOString() ?? latest.createdAt?.toISOString() ?? null,
+              }
+            : null;
+
+        if (canInspectPages) {
+          const resolved = await this.resolveSiteDiagnostics(comp.domain, jobs);
+          const readable = resolved.diagnostics.counts.readable;
+          const canScore = readable > 0 && meetsDomainComparisonThreshold(resolved.diagnostics);
+          return {
+            ...comp,
+            crawlStatus: latest?.status,
+            crawlError:
+              latest?.status === 'FAILED'
+                ? latest.errorMessage ?? resolved.diagnostics.failureSummary ?? 'Crawl failed'
+                : !isActive && readable === 0 && resolved.diagnostics.failureSummary
+                  ? resolved.diagnostics.failureSummary
+                  : null,
+            healthScore: canScore ? resolved.selectedJob?.healthScore ?? null : null,
+            pagesCrawled: resolved.selectedJob ? readable : undefined,
+            pagesDiscovered:
+              (isActive ? latest?.pagesDiscovered : resolved.selectedJob?.pagesDiscovered ?? latest?.pagesDiscovered) ??
+              null,
+            issuesFound: (isActive ? latest?.issuesFound : (resolved.selectedJob as any)?.issuesFound) ?? null,
+            activeCrawl,
+            lastSuccessfulCrawlAt: resolved.diagnostics.lastSuccessfulCrawlAt,
+            comparisonState: resolved.diagnostics.comparisonState,
+            crawlDiagnostics: resolved.diagnostics,
+            rating: comp.localRating ?? null,
+            reviewCount: comp.localReviewCount ?? null,
+          };
+        }
+
         const completed =
           jobs.find((job) => job.status === 'COMPLETED' && job.pagesCrawled > 0) ??
           jobs.find((job) => job.status === 'COMPLETED') ??
@@ -386,8 +614,11 @@ export class AiVisibilityController {
           ...comp,
           crawlStatus: latest?.status,
           crawlError: latest?.status === 'FAILED' ? latest.errorMessage ?? 'Crawl failed' : null,
-          healthScore: completed?.healthScore ?? null,
+          healthScore: openedCount && openedCount > 0 ? completed?.healthScore ?? null : null,
           pagesCrawled: openedCount,
+          pagesDiscovered: (isActive ? latest?.pagesDiscovered : completed?.pagesDiscovered ?? latest?.pagesDiscovered) ?? null,
+          issuesFound: (isActive ? latest?.issuesFound : (completed as any)?.issuesFound) ?? null,
+          activeCrawl,
           rating: comp.localRating ?? null,
           reviewCount: comp.localReviewCount ?? null,
         };
@@ -429,6 +660,8 @@ export class AiVisibilityController {
       }),
     ]);
 
+    const canInspectPages = typeof this.prisma.page?.findMany === 'function';
+
     const toSite = async (
       role: 'you' | 'competitor',
       competitorId: string | null,
@@ -440,50 +673,110 @@ export class AiVisibilityController {
     ) => {
       const jobs = website?.crawlJobs ?? [];
       const latest = jobs[0] ?? null;
-      const completed =
-        jobs.find((job) => job.status === 'COMPLETED' && (job._count.pages > 0 || job.pagesCrawled > 0)) ??
-        jobs.find((job) => job.status === 'COMPLETED') ??
-        null;
       const active = latest?.status === 'RUNNING' || latest?.status === 'PENDING';
 
+      let completed: (typeof jobs)[number] | null = null;
       let pagesRead: number | null = null;
       let notOpened: { refused: number; errored: number; noAnswer: number } | null = null;
       const pageTypeCounts = new Map<string, number>();
+      let crawlDiagnostics: CrawlDiagnosticSummary | null = null;
+      let lastReadAt: string | null = null;
 
-      if (completed && completed._count.pages > 0) {
-        const grouped = await this.prisma.page.groupBy({
-          by: ['statusCode', 'blockedSuspected', 'pageType'],
-          where: { crawlJobId: completed.id },
-          _count: { _all: true },
-        });
+      if (canInspectPages) {
+        const resolved = await this.resolveSiteDiagnostics(website?.domain ?? domain, jobs);
+        completed = resolved.selectedJob;
+        crawlDiagnostics = resolved.diagnostics;
 
-        let opened = 0;
-        let refused = 0;
-        let errored = 0;
-        let noAnswer = 0;
-
-        for (const row of grouped) {
-          const count = row._count._all;
-          const outcome = pageOutcome(row.statusCode, row.blockedSuspected);
-          if (outcome === 'opened') {
-            opened += count;
-            pageTypeCounts.set(row.pageType, (pageTypeCounts.get(row.pageType) ?? 0) + count);
-          } else if (outcome === 'refused') {
-            refused += count;
-          } else if (outcome === 'errored') {
-            errored += count;
-          } else {
-            noAnswer += count;
+        if (completed && resolved.pages.length > 0) {
+          let opened = 0;
+          let refused = 0;
+          let errored = 0;
+          let noAnswer = 0;
+          for (const row of resolved.pages) {
+            const outcome = pageOutcome(row.statusCode, Boolean(row.blockedSuspected));
+            if (outcome === 'opened') {
+              opened += 1;
+              const pt = String(row.pageType || 'OTHER');
+              pageTypeCounts.set(pt, (pageTypeCounts.get(pt) ?? 0) + 1);
+            } else if (outcome === 'refused') {
+              refused += 1;
+            } else if (outcome === 'errored') {
+              errored += 1;
+            } else {
+              noAnswer += 1;
+            }
           }
+          pagesRead = opened;
+          notOpened = { refused, errored, noAnswer };
+        } else if (completed) {
+          pagesRead = 0;
+          notOpened = {
+            refused: resolved.diagnostics.counts.blocked,
+            errored: resolved.diagnostics.counts.failed,
+            noAnswer: 0,
+          };
         }
+        lastReadAt = resolved.diagnostics.lastSuccessfulCrawlAt ?? completed?.finishedAt?.toISOString() ?? null;
+      } else {
+        completed =
+          jobs.find((job) => job.status === 'COMPLETED' && (job._count.pages > 0 || job.pagesCrawled > 0)) ??
+          jobs.find((job) => job.status === 'COMPLETED') ??
+          null;
 
-        pagesRead = opened;
-        notOpened = { refused, errored, noAnswer };
+        const syntheticPages: DiagnosticPageInput[] = [];
+        if (completed && completed._count.pages > 0) {
+          const grouped = await this.prisma.page.groupBy({
+            by: ['statusCode', 'blockedSuspected', 'pageType'],
+            where: { crawlJobId: completed.id },
+            _count: { _all: true },
+          });
+
+          let opened = 0;
+          let refused = 0;
+          let errored = 0;
+          let noAnswer = 0;
+
+          for (const row of grouped) {
+            const count = row._count._all;
+            const outcome = pageOutcome(row.statusCode, row.blockedSuspected);
+            if (outcome === 'opened') {
+              opened += count;
+              pageTypeCounts.set(row.pageType, (pageTypeCounts.get(row.pageType) ?? 0) + count);
+            } else if (outcome === 'refused') {
+              refused += count;
+            } else if (outcome === 'errored') {
+              errored += count;
+            } else {
+              noAnswer += count;
+            }
+            for (let i = 0; i < Math.min(count, 25); i++) {
+              syntheticPages.push({
+                url: `https://${website?.domain ?? domain}/`,
+                statusCode: row.statusCode,
+                blockedSuspected: row.blockedSuspected,
+                pageType: row.pageType,
+              });
+            }
+          }
+
+          pagesRead = opened;
+          notOpened = { refused, errored, noAnswer };
+        }
+        lastReadAt = completed?.finishedAt?.toISOString() ?? null;
+        crawlDiagnostics = buildCrawlDiagnosticSummary({
+          domain: website?.domain ?? domain,
+          jobStatus: active ? latest?.status : completed?.status ?? latest?.status ?? null,
+          jobErrorMessage: latest?.errorMessage ?? null,
+          pagesDiscovered: completed?.pagesDiscovered ?? completed?.pagesCrawled ?? 0,
+          pages: syntheticPages,
+          lastSuccessfulCrawlAt: pagesRead && pagesRead > 0 ? completed?.finishedAt ?? null : null,
+          latestAttemptAt: latest?.finishedAt ?? completed?.finishedAt ?? null,
+        });
       }
 
       let pagesSoFar: number | null = null;
       let notOpenedSoFar: number | null = null;
-      if (active && latest) {
+      if (active && latest && typeof this.prisma.page?.groupBy === 'function') {
         const activeGrouped = await this.prisma.page.groupBy({
           by: ['statusCode', 'blockedSuspected'],
           where: { crawlJobId: latest.id },
@@ -503,6 +796,10 @@ export class AiVisibilityController {
         notOpenedSoFar = blockedOrFailedActive;
       }
 
+      const canScore =
+        (pagesRead ?? 0) > 0 &&
+        (!crawlDiagnostics || meetsDomainComparisonThreshold(crawlDiagnostics));
+
       return {
         role,
         competitorId,
@@ -510,17 +807,29 @@ export class AiVisibilityController {
         name,
         status: active
           ? latest.status === 'RUNNING' ? 'READING' : 'QUEUED'
-          : latest?.status === 'FAILED' && !completed ? 'FAILED'
+          : latest?.status === 'FAILED' && (!completed || (pagesRead ?? 0) === 0) ? 'FAILED'
           : completed ? 'READ'
           : 'WAITING',
         pagesRead,
+        pagesDiscovered: (active ? latest?.pagesDiscovered : completed?.pagesDiscovered ?? latest?.pagesDiscovered) ?? null,
+        pageLimit: (active ? (latest as any)?.pageLimit : (completed as any)?.pageLimit) ?? null,
         notOpened,
         pagesSoFar,
         notOpenedSoFar,
-        readingStartedAt: active ? latest.startedAt?.toISOString() ?? null : null,
-        lastReadAt: completed?.finishedAt?.toISOString() ?? null,
-        error: latest?.status === 'FAILED' ? latest.errorMessage : null,
-        healthScore: completed?.healthScore ?? null,
+        pagesCrawledSoFar: active && latest ? latest.pagesCrawled ?? 0 : null,
+        pagesDiscoveredSoFar: active && latest ? latest.pagesDiscovered ?? 0 : null,
+        issuesFoundSoFar: active && latest ? (latest as any).issuesFound ?? 0 : null,
+        readingStartedAt: active ? latest.startedAt?.toISOString() ?? latest.createdAt?.toISOString() ?? null : null,
+        lastReadAt,
+        error:
+          latest?.status === 'FAILED'
+            ? latest.errorMessage ?? crawlDiagnostics?.failureSummary ?? null
+            : !active && (pagesRead ?? 0) === 0 && crawlDiagnostics?.failureSummary
+              ? crawlDiagnostics.failureSummary
+              : null,
+        healthScore: canScore ? completed?.healthScore ?? null : null,
+        comparisonState: crawlDiagnostics?.comparisonState ?? 'UNAVAILABLE',
+        crawlDiagnostics,
         rating,
         reviewCount,
         pageTypes: [...pageTypeCounts.entries()]

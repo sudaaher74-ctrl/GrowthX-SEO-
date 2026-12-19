@@ -149,6 +149,8 @@ export function TopNav({
             projectId={projectId}
             isManualCrawling={isCrawling}
             manualCrawlPages={latestCrawl.data?.pagesCrawled}
+            manualCrawlDiscovered={latestCrawl.data?.pagesDiscovered}
+            manualCrawlIssues={latestCrawl.data?.issuesFound}
           />
         </div>
       </div>

@@ -3,6 +3,11 @@ import { PrismaService } from '../../database/prisma.service';
 import { SiteProfile, countOf, indexableOf, issuesOf } from './site-profile';
 import { SiteProfileLoader } from './site-profile.loader';
 import { PAGE_TYPE_LABELS } from '../crawler/page-type';
+import {
+  ComparisonReadiness,
+  CrawlDiagnosticSummary,
+  meetsDomainComparisonThreshold,
+} from '../crawler/crawl-diagnostics';
 
 /** One kind of problem the crawl found, and where to see it. */
 export interface IssueGroup {
@@ -42,7 +47,11 @@ export interface CompetitorSeoReport {
     healthScore: number | null;
     /** Plain-language reading of the score, or why there is none. */
     verdict: string;
+    /** Structured crawl state, coverage confidence, and exact failure reasons. */
+    diagnostics?: CrawlDiagnosticSummary | null;
   };
+  /** READY | PARTIAL | UNAVAILABLE — gates scores, gap counts, and leader labels. */
+  comparisonState?: ComparisonReadiness;
   /** Pages by kind, so "they have nine service pages" is answerable. */
   coverage: Array<{ pageType: string; label: string; count: number; exampleUrl: string | null }>;
   /** What is wrong with their site, worst first. */
@@ -118,23 +127,45 @@ export class CompetitorSeoReportService {
       );
     }
 
-    const issues = competitor.websiteId ? await this.issuesFor(competitor.websiteId) : [];
-    if (theirs && theirs.healthScore == null) {
+    const issues =
+      competitor.websiteId && theirs && theirs.totalPages > 0
+        ? await this.issuesFor(competitor.websiteId)
+        : [];
+    const diag = theirs?.diagnostics ?? null;
+    const comparisonState: ComparisonReadiness = !theirs || theirs.totalPages === 0
+      ? 'UNAVAILABLE'
+      : diag
+        ? diag.comparisonState
+        : 'READY';
+    const domainComparable = Boolean(theirs && theirs.totalPages > 0 && (!diag || meetsDomainComparisonThreshold(diag)));
+
+    if (theirs && theirs.totalPages === 0) {
       notes.push(
-        'This crawl finished before a health score was recorded, so there is no overall score for it. ' +
-          'The next crawl records one.',
+        diag?.comparisonUnavailableReason ||
+          `0 readable pages were retrieved from ${competitor.domain}; comparison is unavailable.`,
+      );
+    } else if (theirs && theirs.healthScore == null) {
+      notes.push(
+        diag && !domainComparable
+          ? diag.comparisonUnavailableReason ||
+            `Coverage on ${competitor.domain} is below the threshold required for a reliable health score.`
+          : 'This crawl finished before a health score was recorded, so there is no overall score for it. ' +
+            'The next crawl records one.',
       );
     }
-    if (theirs && theirs.blockedPages > 0) {
+    if (theirs && theirs.totalPages > 0 && diag?.historicalDataNote) {
+      notes.push(diag.historicalDataNote);
+    } else if (theirs && theirs.totalPages > 0 && (theirs.blockedPages > 0 || (theirs.failedPages ?? 0) > 0)) {
+      const reasonSuffix = diag?.failureSummary ? ` (${diag.failureSummary})` : '';
       notes.push(
-        `${competitor.domain} blocked or rate-limited ${theirs.blockedPages} URL(s) during the crawl ` +
-          `(${theirs.totalPages} healthy pages were read). Coverage and comparisons reflect only readable pages.`,
+        `${competitor.domain} had ${theirs.blockedPages} blocked and ${theirs.failedPages ?? 0} failed URL(s)${reasonSuffix} ` +
+          `(${theirs.totalPages} readable pages). Coverage and comparisons reflect only readable pages.`,
       );
     }
     if (yours && yours.blockedPages > 0) {
       notes.push(
-        `Your site (${yours.domain}) blocked or rate-limited ${yours.blockedPages} URL(s) during the crawl ` +
-          `(${yours.totalPages} healthy pages were read), so some gaps may reflect pages the crawler could not reach.`,
+        `Your site (${yours.domain}) had ${yours.blockedPages} blocked URL(s) during the crawl ` +
+          `(${yours.totalPages} readable pages were read), so some gaps may reflect pages the crawler could not reach.`,
       );
     }
 
@@ -149,12 +180,14 @@ export class CompetitorSeoReportService {
       crawl: {
         crawledAt: theirs?.crawledAt?.toISOString() ?? null,
         pagesCrawled: theirs ? theirs.totalPages : null,
-        healthScore: theirs?.healthScore ?? null,
+        healthScore: domainComparable ? (theirs?.healthScore ?? null) : null,
         verdict: verdictFor(theirs, yours),
+        diagnostics: diag,
       },
-      coverage: theirs ? coverageOf(theirs) : [],
+      comparisonState,
+      coverage: theirs && theirs.totalPages > 0 ? coverageOf(theirs) : [],
       issues,
-      issuesBySeverity: theirs?.issuesBySeverity ?? {},
+      issuesBySeverity: theirs && theirs.totalPages > 0 ? (theirs.issuesBySeverity ?? {}) : {},
       comparison: compare(theirs, yours),
       notes,
     };
@@ -295,15 +328,35 @@ const COMPARISON_ROWS: Array<{
 ];
 
 export function compare(theirs: SiteProfile | null, yours: SiteProfile | null): SideBySide[] {
-  return COMPARISON_ROWS.map((row) => {
-    const them = theirs ? row.read(theirs) : null;
-    const you = yours ? row.read(yours) : null;
+  const theirHasReadable = Boolean(theirs && theirs.totalPages > 0);
+  const yourHasReadable = Boolean(yours && yours.totalPages > 0);
+  const theirDomainComparable = Boolean(
+    theirHasReadable && (!theirs?.diagnostics || meetsDomainComparisonThreshold(theirs.diagnostics)),
+  );
+  const yourDomainComparable = Boolean(
+    yourHasReadable && (!yours?.diagnostics || meetsDomainComparisonThreshold(yours.diagnostics)),
+  );
 
-    // Unknown, not level. A missing figure on either side means the question
-    // was not answered, and calling that a draw would tell the customer they
-    // are keeping pace with something nobody measured.
+  return COMPARISON_ROWS.map((row) => {
+    // Never turn a 0-readable-page or blocked crawl into zeros that award "You Lead".
+    const them =
+      !theirHasReadable
+        ? null
+        : row.label === 'SEO health score' && !theirDomainComparable
+          ? null
+          : row.read(theirs!);
+    const you =
+      !yourHasReadable
+        ? null
+        : row.label === 'SEO health score' && !yourDomainComparable
+          ? null
+          : row.read(yours!);
+
+    // Unknown, not level or "you lead". Missing figures OR coverage below the
+    // domain-comparison threshold suppress leader verdicts so partial/blocked
+    // crawls never claim "You Lead".
     let leader: SideBySide['leader'] = 'unknown';
-    if (them != null && you != null) {
+    if (them != null && you != null && theirDomainComparable && yourDomainComparable) {
       if (them === you) leader = 'level';
       else if (row.higherIsBetter) leader = them > you ? 'them' : 'you';
       else leader = them < you ? 'them' : 'you';
@@ -323,10 +376,22 @@ export function compare(theirs: SiteProfile | null, yours: SiteProfile | null): 
 /** One sentence on where this competitor's site stands against the customer's. */
 export function verdictFor(theirs: SiteProfile | null, yours: SiteProfile | null): string {
   if (!theirs) return 'This competitor has not been crawled yet, so their site has not been assessed.';
+  if (theirs.totalPages === 0) {
+    return (
+      theirs.diagnostics?.comparisonUnavailableReason ||
+      `0 readable pages were retrieved from ${theirs.domain}${theirs.diagnostics?.failureSummary ? ` (${theirs.diagnostics.failureSummary})` : ''}; comparison is unavailable.`
+    );
+  }
+  if (theirs.diagnostics && !meetsDomainComparisonThreshold(theirs.diagnostics)) {
+    return (
+      theirs.diagnostics.comparisonUnavailableReason ||
+      `Limited coverage on ${theirs.domain} (${theirs.totalPages} readable page(s)); domain-level comparison is suppressed.`
+    );
+  }
   if (theirs.healthScore == null) {
     return `${theirs.totalPages} pages were crawled, but this crawl recorded no health score.`;
   }
-  if (!yours || yours.healthScore == null) {
+  if (!yours || yours.totalPages === 0 || yours.healthScore == null) {
     return `${theirs.domain} scores ${theirs.healthScore} out of 100. Crawl your own site to see how that compares.`;
   }
 

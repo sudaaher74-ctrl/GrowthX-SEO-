@@ -29,15 +29,22 @@ export const FULL_CRAWL: Prisma.CrawlJobWhereInput = {
 interface CrawlLike {
   status: string;
   pagesCrawled: number;
+  /** Optional count of readable (non-blocked 2xx/304) pages when known. */
+  readablePages?: number | null;
 }
 
-/** Finished without producing anything usable. */
+/** Finished without producing any readable pages. */
 export function crawlFailed(crawl: CrawlLike): boolean {
-  return crawl.status === 'FAILED' || crawl.status === 'CANCELLED' || (crawl.status === 'COMPLETED' && crawl.pagesCrawled === 0);
+  if (crawl.status === 'FAILED' || crawl.status === 'CANCELLED') return true;
+  if (crawl.status !== 'COMPLETED') return false;
+  if (typeof crawl.readablePages === 'number') return crawl.readablePages === 0;
+  return crawl.pagesCrawled === 0;
 }
 
 export function crawlUsable(crawl: CrawlLike): boolean {
-  return crawl.status === 'COMPLETED' && crawl.pagesCrawled > 0;
+  if (crawl.status !== 'COMPLETED') return false;
+  if (typeof crawl.readablePages === 'number') return crawl.readablePages > 0;
+  return crawl.pagesCrawled > 0;
 }
 
 /**

@@ -50,10 +50,14 @@ export function PipelineStatusPill({
   projectId,
   isManualCrawling,
   manualCrawlPages,
+  manualCrawlDiscovered,
+  manualCrawlIssues,
 }: {
   projectId: string | null;
   isManualCrawling: boolean;
   manualCrawlPages?: number | null;
+  manualCrawlDiscovered?: number | null;
+  manualCrawlIssues?: number | null;
 }) {
   const queryClient = useQueryClient();
   const pipeline = useWorkspacePipeline(projectId);
@@ -110,18 +114,37 @@ export function PipelineStatusPill({
   // If no pipeline pill should show, preserve the exact existing manual-crawl pill
   if (!run || (!isPipelineActive && !isRecentlyDone)) {
     if (!isManualCrawling) return null;
+    const crawled = manualCrawlPages ?? 0;
+    const discovered = manualCrawlDiscovered ?? 0;
+    const progressText =
+      discovered > 0
+        ? `${crawled.toLocaleString()}/${discovered.toLocaleString()} pgs`
+        : crawled > 0
+          ? `${crawled.toLocaleString()} pgs`
+          : "site…";
+    const tooltip = [
+      discovered > 0
+        ? `Crawled ${crawled.toLocaleString()} of ${discovered.toLocaleString()} discovered pages`
+        : "Crawl audit in progress",
+      manualCrawlIssues != null && manualCrawlIssues > 0
+        ? `${manualCrawlIssues.toLocaleString()} issues detected so far`
+        : null,
+      "Click to view live audit.",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <Link
         href="/website"
-        title="Crawl audit in progress. Click to view live audit."
+        title={tooltip}
         className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-primary-300/80 bg-primary-50/80 px-2.5 py-0.5 text-xs font-semibold text-primary-900 transition hover:bg-primary-100 shadow-2xs"
       >
         <span className="relative flex h-2 w-2">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-400 opacity-75" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-primary-600" />
         </span>
-        <span className="font-mono text-[11px] font-bold">
-          Auditing {manualCrawlPages ? `(${manualCrawlPages} pgs)` : "site..."}
+        <span className="font-mono text-[11px] font-bold tabular-nums">
+          Auditing {progressText}
         </span>
       </Link>
     );

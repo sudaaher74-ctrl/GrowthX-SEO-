@@ -1,4 +1,5 @@
 import { AiTask } from '../ai-search/multi-ai-router/multi-ai-router.types';
+import type { CrawlDiagnosticSummary } from '../crawler/crawl-diagnostics';
 
 export type QuestionCategory =
   | 'exact_metrics'
@@ -431,6 +432,7 @@ export interface InvestigationCompetitorFacts {
     pageTypeCounts: Record<string, number>;
     partial: boolean;
     finishedAt: string | null;
+    crawlDiagnostics?: CrawlDiagnosticSummary | null;
     matchedPages: CrawledPageSummary[];
     samplePages: Array<{ url: string; title: string | null; pageType?: string; wordCount?: number }>;
   }>;

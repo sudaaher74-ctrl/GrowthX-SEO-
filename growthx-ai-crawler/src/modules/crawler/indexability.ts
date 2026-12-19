@@ -47,7 +47,7 @@ export interface IndexabilityResult {
   reasons: IndexabilityReason[];
 }
 
-const SEARCH_BOTS = new Set(['*', 'googlebot', 'googlebot-news', 'googlebot-image', 'bingbot', 'growthxbot']);
+const SEARCH_BOTS = new Set(['*', 'googlebot', 'googlebot-news', 'googlebot-image', 'bingbot', 'growthxbot', 'reigelbot']);
 
 /** `noindex` is not a substring match: `index` must not match inside it. */
 function hasNoindexDirective(value: string): boolean {
@@ -112,6 +112,17 @@ export function computeIndexability(signals: IndexabilitySignals): IndexabilityR
   }
 
   if (signals.statusCode === undefined) {
+    if (signals.robotsTxtAllows === false) {
+      return {
+        indexability: 'NOT_INDEXABLE',
+        reasons: [
+          {
+            code: 'ROBOTS_TXT_DISALLOW',
+            evidence: signals.robotsTxtEvidence || 'robots.txt disallows this path for our user-agent token.',
+          },
+        ],
+      };
+    }
     return {
       indexability: 'UNKNOWN',
       reasons: [{ code: 'NOT_FETCHED', evidence: 'This URL has not been fetched.' }],

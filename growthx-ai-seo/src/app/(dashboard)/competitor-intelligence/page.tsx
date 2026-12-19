@@ -25,7 +25,7 @@ import {
 import { useWorkspace, usePortfolio } from "@/hooks/use-growthx";
 import { useSubscription, DEFAULT_SUBSCRIPTION_LIMITS } from "@/lib/subscription-engine";
 import { api, type TrackedCompetitor } from "@/lib/api-client";
-import { ActionButton, Panel, StatusNote } from "@/components/ui/console";
+import { ActionButton, Panel, StatusNote, relativeTime } from "@/components/ui/console";
 import { BattlegroundTab } from "@/components/competitor/battleground-tab";
 import { CompetitorReportTab } from "@/components/competitor/competitor-report-tab";
 import { GapsTab } from "@/components/competitor/gaps-tab";
@@ -83,10 +83,18 @@ function CrawlStatusStrip({
   // ever in, so the strip never appeared and nothing said a competitor was
   // being read. The Battleground's "Websites we read" panel has the detail.
   const crawling = competitors.filter(isReading);
-  const done = competitors.filter((c) => !isReading(c) && c.crawlStatus === "COMPLETED");
-  const failed = competitors.filter((c) => !isReading(c) && c.crawlStatus === "FAILED");
+  const unavailable = competitors.filter(
+    (c) =>
+      !isReading(c) &&
+      (c.crawlStatus === "FAILED" ||
+        c.comparisonState === "UNAVAILABLE" ||
+        c.crawlDiagnostics?.comparisonState === "UNAVAILABLE" ||
+        (c.crawlStatus === "COMPLETED" && (c.pagesCrawled ?? 0) === 0)),
+  );
+  const unavailableIds = new Set(unavailable.map((c) => c.id));
+  const done = competitors.filter((c) => !isReading(c) && c.crawlStatus === "COMPLETED" && !unavailableIds.has(c.id));
 
-  if (crawling.length === 0 && failed.length === 0) return null;
+  if (crawling.length === 0 && unavailable.length === 0) return null;
 
   return (
     <div
@@ -108,9 +116,9 @@ function CrawlStatusStrip({
           </>
         ) : (
           <>
-            <AlertTriangle size={14} className="text-error-600" />
+            <AlertTriangle size={14} className="text-warning-600" />
             <span className="text-[12px] font-semibold text-brand-950">
-              {failed.length} competitor website{failed.length > 1 ? "s" : ""} could not be read. You can retry anytime.
+              {unavailable.length} competitor website{unavailable.length > 1 ? "s" : ""} returned 0 readable pages — comparison unavailable.
             </span>
           </>
         )}
@@ -119,24 +127,61 @@ function CrawlStatusStrip({
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {crawling.map((c) => {
           const label = competitorLabel(c);
+          const crawled = c.activeCrawl?.pagesCrawled ?? 0;
+          const discovered = c.activeCrawl?.pagesDiscovered ?? c.pagesDiscovered ?? 0;
+          const limit = c.activeCrawl?.pageLimit ?? null;
+          const issues = c.activeCrawl?.issuesFound ?? 0;
+          const target =
+            discovered > 0 ? (limit && limit > 0 ? Math.min(discovered, limit) : discovered) : limit ?? 0;
+          const pct = target > 0 ? Math.min(100, Math.round((crawled / target) * 100)) : 0;
           return (
             <div
               key={c.id}
-              className="flex items-center gap-2.5 rounded-xl border bg-surface-2 px-3 py-2"
+              className="rounded-xl border bg-surface-2 px-3 py-2.5 space-y-1.5"
               style={{ borderColor: "var(--border-color)" }}
             >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-[10px] font-bold text-brand-950">
-                {label.charAt(0).toUpperCase()}
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-[10px] font-bold text-brand-950">
+                  {label.charAt(0).toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="truncate text-[11.5px] font-semibold text-brand-950">{label}</p>
+                    <span className="rounded-full bg-primary-50 border border-primary-200/70 px-1.5 py-0.2 font-mono text-[9px] font-bold text-primary-700">
+                      {c.crawlStatus === "PENDING" ? "QUEUED" : "RUNNING"}
+                    </span>
+                    {c.activeCrawl?.startedAt && (
+                      <span className="text-[10px] text-brand-400">
+                        {relativeTime(c.activeCrawl.startedAt)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10.5px] tabular-nums text-brand-600">
+                    <span className="font-bold text-brand-950">
+                      {discovered > 0
+                        ? `${crawled.toLocaleString()} / ${discovered.toLocaleString()} pages`
+                        : crawled > 0
+                          ? `${crawled.toLocaleString()} pages crawled`
+                          : c.crawlStatus === "PENDING"
+                            ? "Waiting to start…"
+                            : "Discovering pages…"}
+                    </span>
+                    {limit != null && discovered > limit && (
+                      <span className="text-[10px] text-brand-400">cap {limit.toLocaleString()}</span>
+                    )}
+                    {issues > 0 && <span className="text-brand-500">{issues.toLocaleString()} issues</span>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Loader2 size={11} className="animate-spin text-signal-400" />
+                  <RemoveCompetitorButton competitor={c} onRemove={onRemove} />
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[11.5px] font-semibold text-brand-950">{label}</p>
-                <p className="text-[10.5px] text-brand-400">
-                  {c.crawlStatus === "PENDING" ? "Waiting to start…" : "Reading their pages…"}
-                </p>
-              </div>
-              <div className="flex items-center gap-1">
-                <Loader2 size={11} className="animate-spin text-signal-400" />
-                <RemoveCompetitorButton competitor={c} onRemove={onRemove} />
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-200/70">
+                <div
+                  className="h-full rounded-full bg-signal-400 transition-all duration-500"
+                  style={{ width: `${Math.max(pct, crawled > 0 ? 4 : 2)}%` }}
+                />
               </div>
             </div>
           );
@@ -144,6 +189,7 @@ function CrawlStatusStrip({
 
         {done.map((c) => {
           const label = competitorLabel(c);
+          const discovered = c.pagesDiscovered ?? c.crawlDiagnostics?.counts.discovered ?? null;
           return (
             <div key={c.id} className="flex items-center gap-2.5 rounded-xl border border-success-200/50 bg-success-50/50 px-3 py-2">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-success-100 text-success-600">
@@ -151,8 +197,11 @@ function CrawlStatusStrip({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[11.5px] font-semibold text-brand-950">{label}</p>
-                <p className="text-[10.5px] text-success-700">
-                  {c.pagesCrawled ? `Done: ${c.pagesCrawled.toLocaleString()} pages read` : "Done"}
+                <p className="text-[10.5px] text-success-700 font-mono tabular-nums">
+                  {c.pagesCrawled
+                    ? `${c.pagesCrawled.toLocaleString()}${discovered && discovered > c.pagesCrawled ? ` / ${discovered.toLocaleString()}` : ""} readable pages`
+                    : "Crawl completed"}
+                  {c.crawlDiagnostics?.usingHistoricalData ? " (older verified crawl)" : ""}
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -173,8 +222,15 @@ function CrawlStatusStrip({
           );
         })}
 
-        {failed.map((c) => {
+        {unavailable.map((c) => {
           const label = competitorLabel(c);
+          const diag = c.crawlDiagnostics;
+          const failureText =
+            diag?.failureSummary ||
+            c.crawlError ||
+            diag?.comparisonUnavailableReason ||
+            "0 readable pages; comparison unavailable";
+          const canRetry = Boolean(diag?.canRetry || c.crawlStatus === "FAILED");
           return (
             <div key={c.id} className="flex items-center gap-2.5 rounded-xl border border-error-200/50 bg-error-50/50 px-3 py-2">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-error-100 text-error-600">
@@ -182,8 +238,8 @@ function CrawlStatusStrip({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[11.5px] font-semibold text-brand-950">{label}</p>
-                <p className="text-[10.5px] text-error-700">
-                  {c.crawlError ? `Failed: ${c.crawlError}` : "Crawl failed"}
+                <p className="text-[10.5px] text-error-700 truncate" title={failureText}>
+                  0 readable pages · {failureText}
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -191,10 +247,10 @@ function CrawlStatusStrip({
                   <button
                     type="button"
                     onClick={() => onRecrawl(c)}
-                    className="inline-flex items-center gap-1 rounded-md bg-surface-1 border border-error-200 px-2 py-1 text-[10.5px] font-semibold text-error-700 hover:bg-error-50 shadow-2xs transition-colors"
+                    className="inline-flex items-center gap-1 rounded-md bg-surface-1 border border-error-200 px-2 py-1 text-[10.5px] font-semibold text-error-700 hover:bg-error-50 shadow-2xs transition-colors cursor-pointer"
                   >
                     <RotateCw size={10} />
-                    <span>Retry</span>
+                    <span>{canRetry ? "Retry crawl" : "Re-check"}</span>
                   </button>
                 )}
                 <RemoveCompetitorButton competitor={c} onRemove={onRemove} />

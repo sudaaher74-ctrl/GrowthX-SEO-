@@ -96,7 +96,15 @@ export class DiscoveryService {
   private readonly logger = new Logger(DiscoveryService.name);
 
   get userAgentToken(): string {
-    return process.env.CRAWLER_UA_TOKEN || 'GrowthXBot';
+    return process.env.CRAWLER_UA_TOKEN || 'ReigelBot';
+  }
+
+  private get robotsTokensToCheck(): string[] {
+    const primary = this.userAgentToken;
+    const tokens = [primary];
+    if (!tokens.some((t) => t.toLowerCase() === 'reigelbot')) tokens.push('ReigelBot');
+    if (!tokens.some((t) => t.toLowerCase() === 'growthxbot')) tokens.push('GrowthXBot');
+    return tokens;
   }
 
   private get httpHeaders(): Record<string, string> {
@@ -142,6 +150,13 @@ export class DiscoveryService {
 
   isAllowed(robots: ParsedRobots | undefined, targetUrl: string): { allowed: boolean; evidence: string } | undefined {
     if (!robots) return undefined;
+    // Prefer an exact token group matching ReigelBot or legacy GrowthXBot before falling back to '*'.
+    for (const token of this.robotsTokensToCheck) {
+      const exactGroup = robots.groups.find((g) => g.agents.includes(token.toLowerCase()));
+      if (exactGroup) {
+        return isAllowedByRobots(robots, token, targetUrl);
+      }
+    }
     return isAllowedByRobots(robots, this.userAgentToken, targetUrl);
   }
 
@@ -316,7 +331,14 @@ export class DiscoveryService {
     result.robots = robots;
     result.robotsFetched = robots !== undefined;
     if (robots) {
-      result.crawlDelayMs = selectGroup(robots, this.userAgentToken)?.crawlDelayMs;
+      let delay: number | undefined;
+      for (const token of this.robotsTokensToCheck) {
+        const g = selectGroup(robots, token);
+        if (g?.crawlDelayMs != null) {
+          delay = delay == null ? g.crawlDelayMs : Math.max(delay, g.crawlDelayMs);
+        }
+      }
+      result.crawlDelayMs = delay;
     }
 
     if (options.useSitemap === false) return result;

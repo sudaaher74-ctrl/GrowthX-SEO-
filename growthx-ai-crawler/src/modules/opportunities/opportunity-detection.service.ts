@@ -520,7 +520,7 @@ export class OpportunityDetectionService {
     const [project, website, competitors] = await Promise.all([
       this.prisma.project.findFirst({ where: { id: projectId }, select: { name: true, businessProfile: { select: { industry: true, businessName: true } } } }),
       this.prisma.website ? this.prisma.website.findFirst({ where: { projectId }, select: { domain: true } }) : Promise.resolve(null),
-      this.prisma.competitorDomain.findMany({ where: { projectId }, select: { domain: true } }),
+      this.prisma.competitorDomain.findMany({ where: { projectId }, select: { domain: true, websiteId: true } }),
     ]);
 
     const businessName = project?.name || website?.domain || 'Your business';
@@ -567,25 +567,35 @@ export class OpportunityDetectionService {
     });
 
     if (competitors.length > 0) {
-      const compList = competitors.map((c) => c.domain).slice(0, 3).join(', ');
-      found.push({
-        fingerprint: fingerprint('biz-competitor-white-space', projectId),
-        source: 'COMPETITOR',
-        category: 'BUSINESS',
-        title: `Target underserved customer segments against ${compList}`,
-        summary: `Tracked competitors provide context for possible differentiation. No project-specific demand, margin, or conversion evidence is attached to this proposal.`,
-        evidence: [
-          { label: 'Tracked Competitors', value: compList, source: 'Competitor Tracking' },
-          { label: 'Measurement status', value: 'Differentiation and conversion impact require business review.', source: 'Data availability' },
-        ],
-        recommendedAction: quoteLedB2B
-          ? 'Have the business owner review buyer-relevant differentiators (products, certifications, capacity, export markets, and inquiry process) before creating comparison content.'
-          : 'Have the business owner review verified differentiators before creating comparison content.',
-        potential: 'MEDIUM',
-        effort: 'MEDIUM',
-        confidence: 50,
-        affectedPages: [],
-      });
+      // Only create competitor white-space Action Plan proposals when at least
+      // one competitor actually has readable crawled pages.
+      const readableCompDomains: string[] = [];
+      for (const c of competitors.slice(0, 5)) {
+        if (!c.websiteId) continue;
+        const pages = await this.latestPages({ id: c.websiteId }).catch(() => []);
+        if (pages.length > 0) readableCompDomains.push(c.domain);
+      }
+      if (readableCompDomains.length > 0) {
+        const compList = readableCompDomains.slice(0, 3).join(', ');
+        found.push({
+          fingerprint: fingerprint('biz-competitor-white-space', projectId),
+          source: 'COMPETITOR',
+          category: 'BUSINESS',
+          title: `Target underserved customer segments against ${compList}`,
+          summary: `Tracked competitors provide context for possible differentiation. No project-specific demand, margin, or conversion evidence is attached to this proposal.`,
+          evidence: [
+            { label: 'Tracked Competitors', value: compList, source: 'Competitor Tracking' },
+            { label: 'Measurement status', value: 'Differentiation and conversion impact require business review.', source: 'Data availability' },
+          ],
+          recommendedAction: quoteLedB2B
+            ? 'Have the business owner review buyer-relevant differentiators (products, certifications, capacity, export markets, and inquiry process) before creating comparison content.'
+            : 'Have the business owner review verified differentiators before creating comparison content.',
+          potential: 'MEDIUM',
+          effort: 'MEDIUM',
+          confidence: 50,
+          affectedPages: [],
+        });
+      }
     }
 
     return found;

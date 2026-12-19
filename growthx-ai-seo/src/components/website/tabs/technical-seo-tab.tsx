@@ -14,6 +14,7 @@ import {
   TechnicalAuditInsights,
 } from "../technical/index";
 import { CrawlerVsGooglebotCard } from "../technical/crawler-vs-googlebot-card";
+import { CrawlDiagnosticsPanel } from "@/components/competitor/crawl-diagnostics-panel";
 
 interface TechnicalSeoTabProps {
   crawl: CrawlJob | null;
@@ -329,8 +330,25 @@ export function TechnicalSeoTab({
     return opps.slice(0, 5);
   }, [issues, seoIssues, avgLcpMs, pages, summary.blocked, summary.errored]);
 
+  const siteCrawlDiagnostics = qualityDiagnostics?.crawlDiagnostics ?? null;
+  const showSiteCrawlDiagnostics = Boolean(
+    siteCrawlDiagnostics &&
+      (siteCrawlDiagnostics.crawlState !== "COMPLETE" ||
+        siteCrawlDiagnostics.counts.blocked > 0 ||
+        siteCrawlDiagnostics.counts.failed > 0 ||
+        siteCrawlDiagnostics.counts.robotsDisallowed > 0 ||
+        siteCrawlDiagnostics.sampleFailures.length > 0),
+  );
+
   return (
     <div className="space-y-4">
+      {showSiteCrawlDiagnostics && siteCrawlDiagnostics && (
+        <CrawlDiagnosticsPanel
+          domain={crawl?.website?.domain || "this website"}
+          diagnostics={siteCrawlDiagnostics}
+          compact
+        />
+      )}
       {/* 1. 4-Stage Diagnostic Pipeline */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {/* Stage 1: Crawled */}

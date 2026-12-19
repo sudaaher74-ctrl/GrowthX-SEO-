@@ -5,6 +5,7 @@ import { FindingSyncService } from '../opportunities/finding-sync.service';
 import { SiteProfile, countOf, issuesOf, EMPTY_PROFILE } from './site-profile';
 import { SiteProfileLoader } from './site-profile.loader';
 import { instagramCredentials } from '../../config/optional-env';
+import { meetsDomainComparisonThreshold } from '../crawler/crawl-diagnostics';
 
 /** A finding before it is written, so the comparison logic stays pure. */
 export interface DraftFinding {
@@ -90,21 +91,33 @@ export class FindingsCollectorService {
       }
     }
 
-    const blockedRivals = competitors.filter((entry) => entry.profile.blockedPages > entry.profile.totalPages);
-    for (const r of blockedRivals) {
-      coverageGaps.push(
-        `${r.name} (${r.profile.domain}) blocked or rate-limited ${r.profile.blockedPages} URL(s) (${r.profile.totalPages} readable pages), so comparison figures for this rival are partial.`,
-      );
+    const unavailableRivals = competitors.filter(
+      (entry) =>
+        entry.profile.totalPages === 0 ||
+        (entry.profile.diagnostics != null && !meetsDomainComparisonThreshold(entry.profile.diagnostics)),
+    );
+    for (const r of unavailableRivals) {
+      if (r.profile.diagnostics?.comparisonUnavailableReason) {
+        coverageGaps.push(r.profile.diagnostics.comparisonUnavailableReason);
+      } else if (r.profile.blockedPages > 0 || (r.profile.failedPages ?? 0) > 0) {
+        coverageGaps.push(
+          `${r.name} (${r.profile.domain}) had ${r.profile.blockedPages} blocked and ${r.profile.failedPages ?? 0} failed URL(s) (${r.profile.totalPages} readable pages), so domain-level comparison is unavailable or partial.`,
+        );
+      }
     }
 
-    const crawledRivals = competitors.filter((entry) => entry.profile.totalPages > 0);
+    const crawledRivals = competitors.filter(
+      (entry) =>
+        entry.profile.totalPages > 0 &&
+        (!entry.profile.diagnostics || meetsDomainComparisonThreshold(entry.profile.diagnostics)),
+    );
     if (crawledRivals.length === 0) {
       coverageGaps.push(
         competitors.length === 0
           ? 'No competitors are being tracked, so there is nothing to compare against.'
-          : 'None of your tracked competitors have been crawled yet, so no website comparison was possible.',
+          : 'No tracked competitor has enough readable crawled pages for domain-level website comparison.',
       );
-    } else if (customerProfile) {
+    } else if (customerProfile && customerProfile.totalPages > 0) {
       drafts.push(...coverageFindings(customerProfile, crawledRivals));
       drafts.push(...seoQualityFindings(customerProfile, crawledRivals));
     }
@@ -392,7 +405,9 @@ export function seoQualityFindings(
   // pages read), which would make a blocked rival look artificially healthier.
   const scored = competitors.filter(
     (entry) =>
+      entry.profile.totalPages > 0 &&
       entry.profile.healthScore != null &&
+      (!entry.profile.diagnostics || meetsDomainComparisonThreshold(entry.profile.diagnostics)) &&
       !(entry.profile.blockedPages > entry.profile.totalPages && entry.profile.totalPages < 10),
   );
   if (customer.healthScore != null && scored.length > 0) {
@@ -435,7 +450,13 @@ export function seoQualityFindings(
     if (mine === 0) continue;
 
     const cleaner = competitors
-      .filter((entry) => entry.profile.crawledAt != null && issuesOf(entry.profile, severity) < mine)
+      .filter(
+        (entry) =>
+          entry.profile.crawledAt != null &&
+          entry.profile.totalPages > 0 &&
+          (!entry.profile.diagnostics || meetsDomainComparisonThreshold(entry.profile.diagnostics)) &&
+          issuesOf(entry.profile, severity) < mine,
+      )
       .sort((a, b) => issuesOf(a.profile, severity) - issuesOf(b.profile, severity));
     if (cleaner.length === 0) continue;
 

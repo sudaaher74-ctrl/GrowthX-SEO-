@@ -10,6 +10,15 @@ import { normalizeUrl, inferTrailingSlashPolicy, TrailingSlashPolicy, isInternal
 import { computeCrawlSummary, CrawlSummary } from './crawl-summary';
 import { isCrawlablePage } from './crawlable';
 import { isDiscoveryParameterVariant } from '../../config/issueRules';
+import {
+  CrawlDiagnosticSummary,
+  CrawlFailureCategory,
+  CrawlRenderingMode,
+  UrlCrawlDiagnostic,
+  buildCrawlDiagnosticSummary,
+  discoveryPriorityScore,
+  isAccessBlockedCategory,
+} from './crawl-diagnostics';
 
 export interface CrawlLimits {
   maxPages: number;
@@ -62,6 +71,11 @@ export interface CrawledPage {
   fetchFailed: boolean;
   fetchErrorKind?: string;
   failureCode?: string;
+  failureCategory?: CrawlFailureCategory;
+  renderingMode?: CrawlRenderingMode;
+  readableContentExtracted?: boolean;
+  robotsDisallowed?: boolean;
+  diagnostic?: UrlCrawlDiagnostic;
   attemptRecords?: FetchOutcome['attemptRecords'];
   ttfbMs?: number;
   responseTimeMs: number;
@@ -76,10 +90,11 @@ export interface CrawlReport {
   pages: CrawledPage[];
   findings: Finding[];
   summary: CrawlSummary;
+  diagnostics: CrawlDiagnosticSummary;
   sitemapFindings: SitemapFinding[];
   sitemapUrlCount: number;
   duplicateClusters: DuplicateCluster[];
-  stoppedBecause: 'FRONTIER_EMPTY' | 'MAX_PAGES' | 'MAX_DURATION';
+  stoppedBecause: 'FRONTIER_EMPTY' | 'MAX_PAGES' | 'MAX_DURATION' | 'HOST_BLOCKED';
   renderedPages: number;
   robotsFetched: boolean;
 }
@@ -209,6 +224,8 @@ export class CrawlEngine {
     const pages: CrawledPage[] = [];
     let renderedPages = 0;
     let consecutiveBlocked = 0;
+    let consecutivePersistentBlocks = 0;
+    let effectiveConcurrency = Math.max(1, this.limits.concurrency);
     let wafCircuitTripped = false;
     let stoppedBecause: CrawlReport['stoppedBecause'] = 'FRONTIER_EMPTY';
 
@@ -223,10 +240,15 @@ export class CrawlEngine {
         break;
       }
 
-      // Shallowest first: on a site with a calendar trap, depth-first spends
-      // the entire page budget inside the trap.
-      queue.sort((a, b) => a.depth - b.depth);
-      const batch = queue.splice(0, Math.max(1, this.limits.concurrency)).filter((entry) => {
+      // Shallowest first, then business-relevant page priority (homepage,
+      // services, products, locations, FAQs, guides before deep/legal/tag noise).
+      queue.sort(
+        (a, b) =>
+          a.depth - b.depth ||
+          discoveryPriorityScore(b.normalizedUrl, b.depth, b.source) -
+            discoveryPriorityScore(a.normalizedUrl, a.depth, a.source),
+      );
+      const batch = queue.splice(0, effectiveConcurrency).filter((entry) => {
         if (claimed.has(entry.normalizedUrl)) return false;
         claimed.add(entry.normalizedUrl);
         return true;
@@ -245,16 +267,38 @@ export class CrawlEngine {
         }
         crawledURLs.add(page.url);
 
-        if (page.statusCode && page.statusCode >= 200 && page.statusCode < 300) {
+        if (page.robotsDisallowed) {
+          blockedURLs.add(page.url);
+          recordDiscoveredNotCrawled(page.url, 'robots.txt');
+        } else if (
+          page.statusCode &&
+          page.statusCode >= 200 &&
+          page.statusCode < 300 &&
+          !page.blockedSuspected &&
+          page.readableContentExtracted !== false
+        ) {
           successfulURLs.add(page.url);
           consecutiveBlocked = 0;
-        } else if (page.fetchFailed || (page.statusCode && page.statusCode >= 400 && !page.blockedSuspected)) {
-          failedURLs.add(page.url);
-          recordDiscoveredNotCrawled(page.url, 'error');
+          consecutivePersistentBlocks = 0;
         } else if (page.blockedSuspected) {
           blockedURLs.add(page.url);
           recordDiscoveredNotCrawled(page.url, 'blocked');
           consecutiveBlocked++;
+          // Slow down concurrency immediately when host pushes back
+          effectiveConcurrency = 1;
+          if (
+            page.failureCategory === 'CLOUDFLARE_CHALLENGE' ||
+            page.failureCategory === 'BOT_CHALLENGE' ||
+            page.failureCategory === 'HTTP_403_FORBIDDEN'
+          ) {
+            consecutivePersistentBlocks++;
+          }
+        } else if (page.fetchFailed || (page.statusCode && page.statusCode >= 400)) {
+          failedURLs.add(page.url);
+          recordDiscoveredNotCrawled(page.url, 'error');
+          if (page.statusCode === 503 || page.failureCategory === 'TIMEOUT') {
+            effectiveConcurrency = 1;
+          }
         }
 
         if (page.indexability?.reasons?.some((r) => r.code === 'ROBOTS_TXT_DISALLOW')) {
@@ -286,10 +330,14 @@ export class CrawlEngine {
         }
       }
 
-      // WAF circuit breaker: stop hammering an origin that is actively blocking automated clients.
-      if (consecutiveBlocked >= 25 && pages.length >= 25 && successfulURLs.size / pages.length < 0.1) {
+      // Stop hammering an origin that persistently denies access with zero readable pages,
+      // or once sustained WAF blocking trips the circuit breaker.
+      if (
+        (consecutivePersistentBlocks >= 3 && successfulURLs.size === 0) ||
+        (consecutiveBlocked >= 25 && pages.length >= 25 && successfulURLs.size / pages.length < 0.1)
+      ) {
         wafCircuitTripped = true;
-        stoppedBecause = 'MAX_DURATION';
+        stoppedBecause = 'HOST_BLOCKED';
         break;
       }
     }
@@ -424,14 +472,40 @@ export class CrawlEngine {
       },
     });
 
+    const finishedAtIso = new Date().toISOString();
+    const diagnostics = buildCrawlDiagnosticSummary({
+      domain: host,
+      jobStatus: 'COMPLETED',
+      pagesDiscovered: discoveredURLs.size,
+      pages: pages.map((p) => ({
+        url: p.url,
+        finalUrl: p.finalUrl,
+        statusCode: p.statusCode ?? null,
+        blockedSuspected: p.blockedSuspected,
+        fetchErrorKind: p.fetchErrorKind ?? null,
+        discoverySource: p.discoverySource,
+        contentType: p.diagnostic?.contentType ?? null,
+        statusChain: p.statusChain,
+        title: p.extracted?.title ?? null,
+        wordCount: p.extracted?.wordCount ?? 0,
+        jsRequired: p.jsRequired,
+        renderedHtml: p.renderedHtml ?? null,
+        evidenceJson: p.diagnostic ? { crawlDiagnostics: p.diagnostic } : null,
+        crawledAt: finishedAtIso,
+      })),
+      lastSuccessfulCrawlAt: successfulURLs.size > 0 ? finishedAtIso : null,
+      latestAttemptAt: finishedAtIso,
+    });
+
     return {
       startUrl,
       crawlStartedAt: new Date(startedAt).toISOString(),
-      crawlFinishedAt: new Date().toISOString(),
+      crawlFinishedAt: finishedAtIso,
       parameterVariantsSkipped,
       pages,
       findings,
       summary,
+      diagnostics,
       sitemapFindings: seeds.findings,
       sitemapUrlCount: sitemapUrls.size,
       duplicateClusters,
@@ -457,18 +531,87 @@ export class CrawlEngine {
 
     const robotsDecision = this.discovery.isAllowed(seeds.robots, entry.normalizedUrl);
 
+    // Respect robots.txt before sending an HTTP request to a disallowed path.
+    if (robotsDecision?.allowed === false) {
+      const nowIso = new Date().toISOString();
+      const indexability = computeIndexability({
+        statusCode: undefined,
+        robotsTxtAllows: false,
+        robotsTxtEvidence: robotsDecision.evidence,
+        pageUrl: entry.normalizedUrl,
+        fetchFailed: false,
+        blockedSuspected: false,
+      });
+      const diagnostic: UrlCrawlDiagnostic = {
+        requestedUrl: entry.url,
+        finalUrl: entry.normalizedUrl,
+        discoverySource: entry.source,
+        timestamp: nowIso,
+        crawlRunId: null,
+        httpStatus: null,
+        redirectChain: [],
+        contentType: null,
+        userAgent: this.fetcher.defaultUserAgent,
+        renderingMode: 'none',
+        robotsDecision: { allowed: false, evidence: robotsDecision.evidence },
+        errorType: 'ROBOTS_DISALLOWED',
+        retryCount: 0,
+        retryReasons: [],
+        readableContentExtracted: false,
+        contentRejectedReason: `Disallowed by robots.txt (${robotsDecision.evidence})`,
+        technicalDetail: robotsDecision.evidence,
+        isTemporaryFailure: false,
+      };
+      return {
+        page: {
+          url: entry.normalizedUrl,
+          finalUrl: entry.normalizedUrl,
+          statusCode: undefined,
+          statusChain: [],
+          rawHtml: '',
+          jsRequired: false,
+          discoverySource: entry.source,
+          depth: entry.depth,
+          blockedSuspected: false,
+          indexability,
+          fetchFailed: false,
+          failureCategory: 'ROBOTS_DISALLOWED',
+          renderingMode: 'none',
+          readableContentExtracted: false,
+          robotsDisallowed: true,
+          diagnostic,
+          responseTimeMs: 0,
+          headers: {},
+        },
+        discovered: [],
+        rendered: false,
+        externalUrls: [],
+      };
+    }
+
     // Rendering is budgeted, because a browser page is the expensive resource.
     const renderAllowed = renderedSoFar < this.limits.maxRenderedPages;
-    const outcome = await withGlobalCrawlSlot(() => this.fetcher.fetch(entry.url, { renderAllowed }));
+    const outcome = await withGlobalCrawlSlot(() =>
+      this.fetcher.fetch(entry.url, {
+        renderAllowed,
+        discoverySource: entry.source,
+        robotsDecision: robotsDecision
+          ? { allowed: robotsDecision.allowed, evidence: robotsDecision.evidence }
+          : { allowed: null, evidence: null },
+      }),
+    );
 
     if ((outcome.statusCode === 429 || outcome.statusCode === 503) && outcome.headers['retry-after']) {
       this.limiter.backOff(host, 1, Number(outcome.headers['retry-after']));
-    } else if (outcome.blockedSuspected || outcome.statusCode === 429) {
+    } else if (outcome.blockedSuspected || outcome.statusCode === 429 || isAccessBlockedCategory(outcome.failureCategory)) {
       this.limiter.backOff(host, 1);
     }
 
     const isHtml = !outcome.contentType || /html|xhtml/i.test(outcome.contentType);
-    const extracted = !outcome.error && isHtml && outcome.html ? extractPage(outcome.html, outcome.finalUrl) : undefined;
+    const extracted =
+      !outcome.error && !outcome.blockedSuspected && isHtml && outcome.html
+        ? extractPage(outcome.html, outcome.finalUrl)
+        : undefined;
 
     const indexability = computeIndexability({
       statusCode: outcome.statusCode,
@@ -501,6 +644,11 @@ export class CrawlEngine {
       fetchFailed: Boolean(outcome.error),
       fetchErrorKind: outcome.error?.kind,
       failureCode: outcome.failureCode ?? outcome.error?.failureCode,
+      failureCategory: outcome.failureCategory,
+      renderingMode: outcome.renderingMode,
+      readableContentExtracted: outcome.readableContentExtracted,
+      robotsDisallowed: false,
+      diagnostic: outcome.diagnostic,
       attemptRecords: outcome.attemptRecords,
       ttfbMs: outcome.ttfbMs,
       responseTimeMs: outcome.totalMs,
@@ -510,7 +658,7 @@ export class CrawlEngine {
     const discovered: Array<{ url: string; source: DiscoverySource }> = [];
     const externalUrls: string[] = [];
 
-    if (extracted && robotsDecision?.allowed !== false) {
+    if (extracted) {
       const isOriginRoot = isRoot(entry.url);
       const defaultInternalSource: DiscoverySource = isOriginRoot ? 'homepage' : 'internal_links';
       const sourceForHtml = outcome.tier === 'rendered' ? 'javascript_dom' : defaultInternalSource;

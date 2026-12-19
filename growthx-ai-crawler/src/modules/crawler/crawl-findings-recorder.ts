@@ -150,28 +150,30 @@ export class CrawlFindingsRecorder {
    */
   async persistFetchFailureIssue(crawlJobId: string, websiteId: string, pageId: string, pageUrl: string, outcome: FetchOutcome): Promise<void> {
     const blocked = !outcome.error && outcome.blockedSuspected;
-    const crawlerTag = process.env.CRAWLER_UA_TOKEN || 'GrowthXBot';
+    const crawlerTag = process.env.CRAWLER_UA_TOKEN || 'ReigelBot';
     const observedTimestamp = new Date().toISOString();
+    const specificReason = outcome.contentRejectedReason || outcome.blockedEvidence || `HTTP ${outcome.statusCode ?? 'refused'}`;
     const issue = blocked
       ? {
           issueType: 'FETCH_BLOCKED_SUSPECTED',
           severity: 'HIGH',
           confidence: 'LIKELY',
-          description: `Reigel's crawler received HTTP ${outcome.statusCode ?? 'refused'} and could not fetch this URL (cause unconfirmed).`,
+          description: `Reigel's crawler could not fetch this URL: ${specificReason}.`,
           explanation:
-            'Observed: automated requests from Reigel Crawler (' +
-            crawlerTag +
-            ', not verified Googlebot) received a refusal or challenge response, so page content could not be inspected. ' +
-            'Inferred (unconfirmed): possible causes include rate limiting, CDN/WAF bot filtering, IP throttling, or origin access rules.',
+            `Observed: automated requests from Reigel Crawler (${crawlerTag}, not verified Googlebot) received ${specificReason} ` +
+            `(${outcome.failureCategory || 'ACCESS_BLOCKED'}), so page content could not be extracted. ` +
+            'Reigel does not bypass access controls or solve bot challenges.',
           impact:
             'This proves only that Reigel Crawler could not fetch the URL — it does NOT confirm that verified Googlebot or human visitors are blocked. Content and SEO checks for this URL are incomplete.',
           recommendation:
             'Check this URL in Google Search Console (URL Inspection and Crawl Stats) before changing any firewall or bot rules. Only adjust access rules if Search Console confirms Googlebot issues or if you want to allow Reigel audits.',
           evidence: [
-            outcome.blockedEvidence || `HTTP ${outcome.statusCode ?? 'refused'}`,
+            outcome.blockedEvidence || specificReason,
+            `Category: ${outcome.failureCategory || 'HTTP_403_FORBIDDEN'}`,
             `URL: ${pageUrl}`,
             `Crawler: Reigel Crawler (${crawlerTag}, not verified Googlebot)`,
-            `Tier: ${outcome.tier}`,
+            `RenderingMode: ${outcome.renderingMode ?? outcome.tier}`,
+            `Retries: ${outcome.retryCount ?? 0}`,
             `Observed: ${observedTimestamp}`,
           ].join(' | '),
         }
@@ -179,7 +181,7 @@ export class CrawlFindingsRecorder {
           issueType: 'FETCH_FAILED',
           severity: this.isRootUrl(pageUrl) ? 'CRITICAL' : 'HIGH',
           confidence: 'CONFIRMED',
-          description: `Reigel's crawler could not fetch this page: ${outcome.error?.label ?? 'no response'}.`,
+          description: `Reigel's crawler could not fetch this page: ${outcome.contentRejectedReason || outcome.error?.label || 'no response'}.`,
           explanation:
             'Observed: no HTTP response was obtained from the origin by Reigel Crawler (' +
             crawlerTag +
@@ -187,9 +189,10 @@ export class CrawlFindingsRecorder {
           impact: 'Page content could not be inspected during this crawl. This alone does not confirm Googlebot cannot reach the URL.',
           recommendation: `Verify whether ${pageUrl} loads from an external network and inspect its status in Google Search Console before making infrastructure changes.`,
           evidence: [
-            `${outcome.error?.kind ?? 'unknown'}: ${outcome.error?.message ?? 'no response'}`,
+            `${outcome.failureCategory ?? outcome.error?.kind ?? 'unknown'}: ${outcome.error?.message ?? 'no response'}`,
             `URL: ${pageUrl}`,
             `Crawler: Reigel Crawler (${crawlerTag}, not verified Googlebot)`,
+            `Retries: ${outcome.retryCount ?? 0}`,
             `Observed: ${observedTimestamp}`,
           ].join(' | '),
         };
