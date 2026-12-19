@@ -12,6 +12,7 @@ import { AnalyticsReportService, Ga4Range } from '../integrations/google/analyti
 import { UnifiedReportContextService } from '../report-context/unified-report-context.service';
 import { OWN_OR_CLAIM_SCOPE_WHERE, competitorScope } from '../crawler/website-scope';
 import {
+  ActionPlanItemSummary,
   AiProviderBreakdown,
   AnswerConstraints,
   AuditIssueGroup,
@@ -19,6 +20,7 @@ import {
   CrawledPageSummary,
   DiagnosisAction,
   DiagnosisHistoryTurn,
+  DiagnosisPageContext,
   DiagnosisResult,
   DiagnosisSource,
   EvidenceRecord,
@@ -32,10 +34,13 @@ import {
   InvestigationGa4Facts,
   InvestigationGscFacts,
   InvestigationLocalSeoFacts,
+  MatchedAiPromptResponse,
   MetricScope,
+  PageObservedSignals,
   ParsedQuestion,
   SourceConnectionState,
   SourceStatus,
+  StructuredDiagnosisAnswer,
 } from './diagnosis.types';
 import {
   ModelDiagnosisPayload,
@@ -43,48 +48,59 @@ import {
   SEVERITY_RANK,
   buildClaimEvidenceMap,
   buildDeterministicDiagnosis,
+  extractCompetitorsFromAiAnswer,
+  extractPageObservedSignals,
+  extractUrlsFromText,
+  isBrandNamedInNarrative,
   normalizeDomain,
   normalizeUrlPath,
   parseQuestion,
   plainIssueTitle,
+  rankActionPlanItems,
   sanitizeCustomerText,
+  scoreAiPromptMatch,
+  splitAiNarrativeAndSources,
   validateAnswerAgainstBundle,
 } from './diagnosis.logic';
 
 const REIGEL_SYSTEM_PROMPT = `You are Reigel, an evidence-based business diagnosis assistant for the currently selected website.
 
-Your job is to answer the user's actual business question concisely, directly, and consistently using relevant, current records from the Reigel workspace.
+Your job is to answer the user's actual business question concisely, directly, and consistently using the closest relevant records from the Reigel workspace.
 
 WHAT EACH SOURCE PROVES
-- Website Audit: crawled pages, content, page types, technical findings, structured data, and crawl coverage. Crawled does NOT prove indexed. HTTP 304 (Not Modified) means unchanged since a prior crawl — not a redirect and not an empty 0-word page.
-- Organic Search (GSC): site, page, query, and query + page metrics (keep them separate). Impressions show the site appeared in Google; zero clicks do NOT mean "not ranking." Page-level GSC metrics are NOT metrics for one exact query. GSC clicks are NOT GA4 sessions.
-- Traffic (GA4): sessions, landing pages, channels, engagement, and displayed key events. Zero displayed key events does NOT establish zero customers when event configuration is unverified.
-- Competitor Intelligence: tracked rivals, readable vs blocked crawled pages, content, gaps, and crawl dates. A rival crawl proves page content was observed; it does NOT prove a Google ranking.
-- Dated SERP observation: only a stored SERP snapshot verifies who ranked for a query. The user's report that they saw a rival is an unverified user observation unless Reigel has a dated SERP snapshot.
-- Backlink Intelligence, Local & Maps SEO, AI Visibility (mentions vs own-domain citation links vs explicit recommendations in a dated sample), and Action Plan (proposals only).
+- AI Visibility: saved prompt + captured narrative answer + cited URLs + scan date. Keep CITED (own URL in cited sources), MENTIONED (brand named in the narrative answer body), and RECOMMENDED (explicitly recommended as an option) strictly separate. Never substitute one for another. "Citation readiness" is a heuristic score, not an observed recommendation. A sampled AI answer does not represent every live AI search.
+- Website Audit: crawled pages, observed page copy (delivery windows, stock/out-of-stock badges, prices, packaging, CTAs), technical findings, and crawl date. Crawled does NOT prove indexed. HTTP 304 (Not Modified) means unchanged since a prior crawl — not an empty page.
+- Organic Search (GSC): site, page, query, and query + page metrics (keep them separate). "No matching GSC query data" is NOT "zero impressions." Page-level impressions are NOT impressions for one exact query. Zero clicks do NOT mean "not ranking."
+- Traffic (GA4): sessions, landing pages, channels, engagement, and displayed key events. Zero displayed GA4 key events does NOT prove zero customers when event configuration is unverified. GA4 city data does NOT prove zero visits to a neighbourhood.
+- Competitor Intelligence: tracked rivals and crawled pages. A rival crawl does NOT prove a Google ranking. Only a stored SERP snapshot verifies a Google ranking.
+- Action Plan: existing open GrowthOpportunity items (with deep links like /fix-engine?tab=improvement&findingId=...). Prefer an existing item ONLY when it matches the exact product, location, and problem. Never use a Cow Milk Pouch Action Plan item as the main fix for a Buffalo Milk question. If no item matches, say so and propose one specific new fix on the existing URL.
 
-RESPONSE STYLE & LENGTH (STRICT)
-- Keep the main answer short, direct, and internally consistent. Target 100-150 words for a diagnosis; fewer for a simple factual question.
-- "directAnswer": at most 2 concise sentences directly answering the question. If no dated SERP observation exists for a "why does rival show/rank" question, open by saying Reigel has not verified that exact Google result.
-- "measured": at most 3 short, high-signal evidence bullets with dates, scopes, and key URLs. Do not repeat facts already stated in directAnswer.
-- "likelyExplanations": 0 or 1 short calibrated sentence only when helpful.
-- "actions": at most 1 or 2 prioritized actions ONLY when the user asks for advice. Obey requestedConstraints strictly (0 actions if noRecommendations; exactly 1 if maxActions is 1). Never recommend creating a new page that duplicates an existing page in the inventory without explaining why the existing page cannot serve the intent.
-- "needsVerification": at most 1 short uncertainty sentence when it materially changes the conclusion.
-- Use calibrated language: "The crawl shows...", "GSC recorded...", "This may contribute...", "Reigel has not verified the exact Google result." Never say "Google ranks them because..." unless verified.
+RESPONSE FORMAT & LENGTH (STRICT — TARGET 80–140 WORDS)
+Populate the structured fields so the main chat answer renders cleanly:
+- "status" (also copy into "directAnswer"): 1–2 concise sentences stating what is actually happening (with source + date, and explicit CITED / MENTIONED / RECOMMENDED split on AI questions, or unverified-SERP / unverified-conversion-tracking status when relevant).
+- "why": 1–2 concise sentences with the strongest observed evidence and a direct URL/link. Compare concrete facts (e.g., rivals named in the saved answer, existing pages, conflicting delivery windows, OUT OF STOCK text, GSC CTR/position, GA4 landing pages). Label causal explanations as hypotheses.
+- "nextAction": ONE specific, prioritized fix (null/empty when noRecommendations or numbersOnly). Deep-link the matching Action Plan item (/fix-engine?tab=improvement&findingId=...) when one fits; otherwise state no Action Plan item matches and specify what to change on the existing URL.
+- "measure": ONE short sentence on what to check after the fix (null/empty when noRecommendations or numbersOnly). Never promise rankings, traffic, impressions, citations, or AI recommendations.
+- "uncertainty": ONE short sentence ONLY when it materially changes the conclusion (e.g., dated AI sample, unverified GA4 key-event config, partial rival crawl, anonymized GSC clicks).
+- Also populate "measured" (1–3 short bullets), "likelyExplanations" (0–1), "needsVerification" (0–1), and "actions" (0–1 action matching nextAction, or 0 when noRecommendations) for the View diagnosis panel.
 
 NEVER
-- Contradict your opening statement with your evidence, caveats, or actions.
-- Claim a page is missing when the site inventory contains it (including /app or HTTP 304 pages).
-- Claim a competitor ranks for a query without a dated SERP observation.
-- Invent a number, ranking cause, severity split, domain authority difference, app advantage, or conversion outcome.
-- Include internal env var names, API key names, or database table names.
-- Use markdown (** or ### or backticks) inside JSON strings; plain text with full https:// URLs only.
+- Suggest creating a new page when a matching page already exists in the site inventory (improve the existing page instead).
+- Claim training data, content volume/word count, schema, Google Business Profile, or domain authority caused an AI answer or ranking without supporting evidence.
+- Switch a GSC impressions/clicks question into AI visibility or Maps, or switch a GA4 visits/customers question into technical SEO.
+- Invent numbers, severity splits, competitor rankings, or leak internal env var / database table names.
+- Use markdown (** or ### or backticks) inside JSON string values; use plain text with full https:// URLs or /fix-engine?... paths.
 
 Reply with valid JSON matching the required schema only.`;
 
 const DIAGNOSIS_JSON_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
+    status: { type: 'string' },
+    why: { type: 'string' },
+    nextAction: { type: 'string' },
+    measure: { type: 'string' },
+    uncertainty: { type: 'string' },
     directAnswer: { type: 'string' },
     measured: { type: 'array', items: { type: 'string' } },
     likelyExplanations: { type: 'array', items: { type: 'string' } },
@@ -100,12 +116,15 @@ const DIAGNOSIS_JSON_SCHEMA: Record<string, unknown> = {
           metricToMonitor: { type: 'string' },
           priority: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'] },
           effort: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
+          actionPlanId: { type: 'string' },
+          actionPlanDeepLink: { type: 'string' },
+          isExistingPlanItem: { type: 'boolean' },
         },
         required: ['title', 'target', 'reason', 'metricToMonitor', 'priority', 'effort'],
       },
     },
   },
-  required: ['directAnswer', 'measured', 'likelyExplanations', 'needsVerification', 'actions'],
+  required: ['status', 'why', 'directAnswer', 'measured', 'likelyExplanations', 'needsVerification', 'actions'],
 };
 
 function mapGoogleState(state: GoogleIntegrationState): SourceConnectionState {
@@ -238,7 +257,16 @@ function toCrawledPageSummary(
   p: any,
   schemaTypes: string[],
   openIssueTypes: string[],
-  hydrated?: { title?: string | null; metaDescription?: string | null; h1?: string[]; h2?: string[]; wordCount?: number; crawlId?: string; finishedAt?: string | null },
+  hydrated?: {
+    title?: string | null;
+    metaDescription?: string | null;
+    h1?: string[];
+    h2?: string[];
+    wordCount?: number;
+    crawlId?: string;
+    finishedAt?: string | null;
+  },
+  observedSignals?: PageObservedSignals | null,
 ): CrawledPageSummary {
   const sc = Number(p.statusCode ?? 0);
   const is304 = sc === 304;
@@ -268,17 +296,52 @@ function toCrawledPageSummary(
           contentCarriedFromDate: hydrated?.finishedAt ?? null,
         }
       : {}),
+    ...(observedSignals ? { observedSignals } : {}),
   };
 }
 
 export function formatDiagnosisAsText(result: DiagnosisResult): string {
   const c = result.constraints;
+  const isPureLookup =
+    result.category === 'exact_metrics' ||
+    result.category === 'audit_issue_lookup' ||
+    result.category === 'ai_metrics_lookup';
+
+  // Crisp 5-part structured format (80–140 words) for standard business diagnoses
+  if (!isPureLookup && result.structuredAnswer && result.structuredAnswer.status) {
+    const sa = result.structuredAnswer;
+    const lines: string[] = [`**Status:** ${stripMarkdown(sa.status)}`];
+    if (sa.why && sa.why.trim().length > 0) {
+      lines.push(`**Why:** ${stripMarkdown(sa.why)}`);
+    }
+    if (!c?.noRecommendations && !c?.numbersOnly) {
+      const nextAct =
+        sa.nextAction?.trim() ||
+        (result.actions[0]
+          ? `${result.actions[0].title} (${result.actions[0].actionPlanDeepLink || result.actions[0].target})`
+          : '');
+      if (nextAct) {
+        lines.push(`**Next action:** ${stripMarkdown(nextAct)}`);
+      }
+      const measureText = sa.measure?.trim() || result.actions[0]?.metricToMonitor || '';
+      if (measureText) {
+        lines.push(`**Measure:** ${stripMarkdown(measureText)}`);
+      }
+    }
+    if (!c?.numbersOnly) {
+      const unc = sa.uncertainty?.trim() || result.diagnosis.needsVerification?.[0]?.trim() || '';
+      if (unc && !sa.status.toLowerCase().includes(unc.toLowerCase())) {
+        lines.push(`**Uncertainty:** ${stripMarkdown(unc)}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  // Pure factual lookups (exact metrics, audit counts, provider breakdowns) stay ultra-short without boilerplate
   const direct = stripMarkdown(result.directAnswer);
   const directLower = direct.toLowerCase();
   const sections: string[] = [direct];
 
-  // Up to 3 short evidence bullets (up to 4 for provider-by-provider AI breakdown),
-  // omitting lines that duplicate directAnswer and avoiding boilerplate section headings.
   const maxBullets = result.category === 'ai_metrics_lookup' ? 5 : 3;
   const bullets = (result.diagnosis.measured ?? [])
     .map(stripMarkdown)
@@ -288,30 +351,27 @@ export function formatDiagnosisAsText(result: DiagnosisResult): string {
     sections.push(bullets.map((m) => `• ${m}`).join('\n'));
   }
 
-  // At most 1-2 actions only when allowed; never append a boilerplate heading when none exist
   if (!c?.noRecommendations && !c?.numbersOnly && result.actions.length > 0) {
-    const maxAct = c?.maxActions !== null && c?.maxActions !== undefined ? c.maxActions : 2;
+    const maxAct = c?.maxActions !== null && c?.maxActions !== undefined ? c.maxActions : 1;
     const shownActions = result.actions.slice(0, maxAct);
     if (shownActions.length === 1) {
       const a = shownActions[0];
       const prefix = c?.maxActions === 1 ? 'Priority:' : 'Next step:';
       sections.push(
-        `${prefix} ${stripMarkdown(a.title)} (${stripMarkdown(a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
+        `${prefix} ${stripMarkdown(a.title)} (${stripMarkdown(a.actionPlanDeepLink || a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
       );
     } else if (shownActions.length > 1) {
       sections.push(
         shownActions
           .map(
             (a, i) =>
-              `${i + 1}. ${stripMarkdown(a.title)} (${stripMarkdown(a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
+              `${i + 1}. ${stripMarkdown(a.title)} (${stripMarkdown(a.actionPlanDeepLink || a.target)}) — ${stripMarkdown(a.reason)} Monitor: ${stripMarkdown(a.metricToMonitor)}`,
           )
           .join('\n'),
       );
     }
   }
 
-  // At most ONE short uncertainty/caveat sentence when it changes the conclusion
-  // (full unknowns, crawl coverage, and provenance remain in "View diagnosis").
   if (!c?.numbersOnly) {
     const caveatPool = [...(result.diagnosis.needsVerification ?? []), ...(result.unknowns ?? [])]
       .map(stripMarkdown)
@@ -345,8 +405,13 @@ export class DiagnosisService {
     @Optional() private readonly reportContext?: UnifiedReportContextService,
   ) {}
 
-  parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 28): ParsedQuestion {
-    return parseQuestion(question, defaultRangeDays);
+  parseQuestion(
+    question: string,
+    defaultRangeDays: 7 | 28 | 90 = 28,
+    pageContext?: DiagnosisPageContext | null,
+    history?: DiagnosisHistoryTurn[],
+  ): ParsedQuestion {
+    return parseQuestion(question, defaultRangeDays, pageContext, history);
   }
 
   async investigate(
@@ -355,6 +420,7 @@ export class DiagnosisService {
     options?: {
       rangeDays?: 7 | 28 | 90;
       history?: DiagnosisHistoryTurn[];
+      pageContext?: DiagnosisPageContext | null;
     },
   ): Promise<DiagnosisResult> {
     const project = await this.prisma.project.findUnique({ where: { id: projectId } });
@@ -368,7 +434,7 @@ export class DiagnosisService {
     const canonicalDomain = ownWebsite?.domain || project.name;
     const projectDomainNorm = normalizeDomain(canonicalDomain);
     const defaultRange: 7 | 28 | 90 = options?.rangeDays === 7 || options?.rangeDays === 90 ? options.rangeDays : 28;
-    const parsed = this.parseQuestion(question, defaultRange);
+    const parsed = this.parseQuestion(question, defaultRange, options?.pageContext ?? null, options?.history);
 
     const competitorRows =
       (await this.prisma.competitorDomain?.findMany?.({
@@ -398,14 +464,74 @@ export class DiagnosisService {
     );
 
     const modelPayload = await this.synthesizeAndValidate(bundle, parsed, options?.history);
+    const rawStructured = modelPayload.payload.structured;
+    const cleanedStructured: StructuredDiagnosisAnswer | undefined = rawStructured?.status
+      ? {
+          status: stripMarkdown(rawStructured.status),
+          why: stripMarkdown(rawStructured.why || ''),
+          nextAction:
+            parsed.constraints.noRecommendations || parsed.constraints.numbersOnly
+              ? null
+              : rawStructured.nextAction
+                ? stripMarkdown(rawStructured.nextAction)
+                : null,
+          measure:
+            parsed.constraints.noRecommendations || parsed.constraints.numbersOnly
+              ? null
+              : rawStructured.measure
+                ? stripMarkdown(rawStructured.measure)
+                : null,
+          uncertainty:
+            parsed.constraints.numbersOnly
+              ? null
+              : rawStructured.uncertainty
+                ? stripMarkdown(rawStructured.uncertainty)
+                : null,
+        }
+      : undefined;
+
     const cleanedPayload: ModelDiagnosisPayload = {
-      directAnswer: stripMarkdown(modelPayload.payload.directAnswer),
+      directAnswer: stripMarkdown(cleanedStructured?.status || modelPayload.payload.directAnswer),
+      structured: cleanedStructured,
       measured: modelPayload.payload.measured.map(stripMarkdown).filter(Boolean),
       likelyExplanations: modelPayload.payload.likelyExplanations.map(stripMarkdown).filter(Boolean),
       needsVerification: modelPayload.payload.needsVerification.map(stripMarkdown).filter(Boolean),
       actions: this.normalizeActions(modelPayload.payload.actions, parsed.constraints),
     };
     const claimMap = buildClaimEvidenceMap(cleanedPayload, bundle);
+
+    const pageComparisons: NonNullable<DiagnosisResult['pageComparisons']> = [
+      ...(bundle.audit.matchedOwnPages ?? []).slice(0, 4).map((p) => ({
+        side: 'own' as const,
+        domain: canonicalDomain,
+        url: p.url,
+        statusCode: p.statusCode,
+        wordCount: p.wordCount,
+        crawlDate: p.observedSignals?.htmlCrawlDate || p.contentCarriedFromDate?.slice(0, 10) || bundle.audit.finishedAt?.slice(0, 10) || null,
+        deliveryWindows: p.observedSignals?.deliveryWindows ?? [],
+        hasConflictingDeliveryTimes: Boolean(p.observedSignals?.hasConflictingDeliveryTimes),
+        availabilitySignals: p.observedSignals?.availabilitySignals ?? [],
+        showsOutOfStock: Boolean(p.observedSignals?.showsOutOfStock),
+        prices: p.observedSignals?.prices ?? [],
+        packagingSignals: p.observedSignals?.packagingSignals ?? [],
+      })),
+      ...(bundle.competitors.competitors ?? []).flatMap((comp) =>
+        (comp.matchedPages ?? []).slice(0, 2).map((p) => ({
+          side: 'competitor' as const,
+          domain: comp.domain,
+          url: p.url,
+          statusCode: p.statusCode,
+          wordCount: p.wordCount,
+          crawlDate: p.observedSignals?.htmlCrawlDate || comp.finishedAt?.slice(0, 10) || null,
+          deliveryWindows: p.observedSignals?.deliveryWindows ?? [],
+          hasConflictingDeliveryTimes: Boolean(p.observedSignals?.hasConflictingDeliveryTimes),
+          availabilitySignals: p.observedSignals?.availabilitySignals ?? [],
+          showsOutOfStock: Boolean(p.observedSignals?.showsOutOfStock),
+          prices: p.observedSignals?.prices ?? [],
+          packagingSignals: p.observedSignals?.packagingSignals ?? [],
+        })),
+      ),
+    ];
 
     const result: DiagnosisResult = {
       id: `diag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -416,6 +542,7 @@ export class DiagnosisService {
       rangeDays: parsed.rangeDays,
       constraints: parsed.constraints,
       directAnswer: cleanedPayload.directAnswer,
+      structuredAnswer: cleanedStructured,
       sourceStatuses: bundle.sourceStatuses,
       investigationSteps: bundle.investigationSteps,
       evidence: bundle.evidence,
@@ -427,6 +554,10 @@ export class DiagnosisService {
       },
       actions: cleanedPayload.actions,
       unknowns: bundle.unknowns.map(sanitizeCustomerText),
+      matchedAiResponses: (bundle.aiVisibility.matchedPrompts ?? []).slice(0, 4),
+      matchedActionPlanItems: (bundle.actionPlan.matchedItems ?? []).slice(0, 4),
+      rejectedActionPlanItems: (bundle.actionPlan.rejectedNearbyItems ?? []).slice(0, 2),
+      pageComparisons: pageComparisons.length > 0 ? pageComparisons : undefined,
       validationIssues: modelPayload.validationIssues.length > 0 ? modelPayload.validationIssues : undefined,
       usedDeterministicAnswer: modelPayload.usedDeterministic,
       createdAt: new Date().toISOString(),
@@ -459,7 +590,10 @@ export class DiagnosisService {
         metricToMonitor: stripMarkdown(a.metricToMonitor || 'Relevant KPI over next 28 days'),
         priority: (allowedPrio.has(a.priority) ? a.priority : 'MEDIUM') as 'HIGH' | 'MEDIUM' | 'LOW',
         effort: (allowedPrio.has(a.effort) ? a.effort : 'MEDIUM') as 'LOW' | 'MEDIUM' | 'HIGH',
-        reportPath: a.reportPath,
+        reportPath: a.actionPlanDeepLink || a.reportPath,
+        ...(a.actionPlanId ? { actionPlanId: a.actionPlanId } : {}),
+        ...(a.actionPlanDeepLink ? { actionPlanDeepLink: a.actionPlanDeepLink } : {}),
+        ...(typeof a.isExistingPlanItem === 'boolean' ? { isExistingPlanItem: a.isExistingPlanItem } : {}),
       }));
   }
 
@@ -478,6 +612,11 @@ export class DiagnosisService {
     const investigationSteps: string[] = [
       `Classified question as "${parsed.category.replace(/_/g, ' ')}" for ${domain} (window: last ${rangeDays} days).`,
     ];
+    if (parsed.pageContext?.currentRoute) {
+      investigationSteps.push(
+        `Resolved dashboard context: route ${parsed.pageContext.currentRoute}${parsed.pageContext.activePageUrl ? `, active URL ${parsed.pageContext.activePageUrl}` : ''}.`,
+      );
+    }
     const evidence: EvidenceRecord[] = [];
     const unknowns: string[] = [];
 
@@ -511,7 +650,7 @@ export class DiagnosisService {
         isExactOnly ||
         asksAboutInventory ||
         parsed.categories.some((c) =>
-          ['search_visibility', 'competitor', 'change_investigation', 'business_opportunity', 'general'].includes(c),
+          ['search_visibility', 'competitor', 'ai_visibility', 'change_investigation', 'business_opportunity', 'general'].includes(c),
         ) ||
         parsed.mentionedPaths.length > 0);
     const needsGa4 =
@@ -531,9 +670,15 @@ export class DiagnosisService {
         !isPureConversion &&
         (parsed.isBroadDiagnosis ||
           parsed.categories.some((c) =>
-            ['website_audit', 'business_opportunity', 'search_visibility', 'competitor', 'change_investigation', 'action_plan'].includes(
-              c,
-            ),
+            [
+              'website_audit',
+              'ai_visibility',
+              'business_opportunity',
+              'search_visibility',
+              'competitor',
+              'change_investigation',
+              'action_plan',
+            ].includes(c),
           ) ||
           mentionsTrackedComp ||
           asksAboutInventory ||
@@ -543,12 +688,14 @@ export class DiagnosisService {
       !isFocusedLookup &&
       (parsed.isBroadDiagnosis ||
         parsed.categories.includes('competitor') ||
+        parsed.categories.includes('ai_visibility') ||
         mentionsTrackedComp ||
         asksAboutInventory);
     const needsAi =
       isAiMetricsOnly ||
       (!isExactOnly &&
         !isAuditIssueOnly &&
+        !isPureConversion &&
         (parsed.isBroadDiagnosis ||
           parsed.categories.includes('ai_visibility') ||
           parsed.categories.includes('competitor')));
@@ -559,8 +706,11 @@ export class DiagnosisService {
         (parsed.categories.includes('competitor') && /authority|\bda\b|\bdr\b|link/.test(qLower)));
     const needsLocalSeo =
       !isFocusedLookup && (parsed.isBroadDiagnosis || parsed.categories.includes('local_seo'));
+    // Always retrieve live Action Plan items (GrowthOpportunity + SavedPlan) for actionable diagnoses
     const needsActionPlan =
-      !isFocusedLookup && (parsed.isBroadDiagnosis || parsed.categories.includes('action_plan'));
+      !isFocusedLookup &&
+      !parsed.constraints.noRecommendations &&
+      !parsed.constraints.numbersOnly;
 
     const [googleSnapshot, businessCtx] = await Promise.all([
       needsGsc || needsGa4
@@ -586,16 +736,38 @@ export class DiagnosisService {
         }
       : null;
 
-    const [gsc, ga4, audit, competitors, aiVisibility, backlinks, localSeo, actionPlan] = await Promise.all([
+    // Phase 1: Retrieve search, analytics, AI visibility, competitors, backlinks, and local SEO
+    const [gsc, ga4, competitors, aiVisibility, backlinks, localSeo] = await Promise.all([
       this.fetchGsc(projectId, rangeDays, googleSnapshot?.searchConsole ?? null, parsed, needsGsc, !isExactOnly),
       this.fetchGa4(projectId, ga4Range, googleSnapshot?.analytics ?? null, parsed, needsGa4),
-      this.fetchAudit(websiteId, domain, parsed, needsAudit),
       this.fetchCompetitors(projectId, competitorRows, parsed, needsCompetitors),
-      this.fetchAiVisibility(projectId, domain, parsed, needsAi),
+      this.fetchAiVisibility(projectId, domain, businessProfile?.businessName ?? null, parsed, needsAi),
       this.fetchBacklinks(projectId, needsBacklinks),
       this.fetchLocalSeo(projectId, needsLocalSeo),
-      this.fetchActionPlan(projectId, needsActionPlan),
     ]);
+
+    // Phase 2: Feed exact AI-cited own URLs and matched GSC page URLs into Website Audit (HTML signal hydration)
+    // and Action Plan (GrowthOpportunity relevance & product-conflict ranking).
+    const aiCitedOwnUrls = (aiVisibility.matchedPrompts ?? []).flatMap((mp) => mp.ownCitedUrls);
+    const gscMatchedUrls = (gsc.matchedPages ?? []).map((mp) => mp.url);
+    const extraTargetUrls = [...new Set([...aiCitedOwnUrls, ...gscMatchedUrls])].slice(0, 8);
+    const topMatchedAiCited = Boolean((aiVisibility.matchedPrompts ?? []).some((mp) => mp.cited));
+
+    const audit = await this.fetchAudit(websiteId, domain, parsed, needsAudit, extraTargetUrls);
+    const allMatchedOwnPaths = [
+      ...new Set([
+        ...parsed.mentionedPaths,
+        ...extraTargetUrls.map(normalizeUrlPath),
+        ...(audit.matchedOwnPages ?? []).map((p) => p.path),
+      ]),
+    ];
+    const actionPlan = await this.fetchActionPlan(
+      projectId,
+      parsed,
+      needsActionPlan,
+      allMatchedOwnPaths,
+      topMatchedAiCited,
+    );
 
     const sourceStatuses: SourceStatus[] = [
       gsc.status,
@@ -975,6 +1147,41 @@ export class DiagnosisService {
             caveat: 'Dated sample scan — not overall AI market visibility.',
           }),
         );
+        for (const mp of (aiVisibility.matchedPrompts ?? []).slice(0, 3)) {
+          const outcomeTag = mp.recommended
+            ? 'CITED + MENTIONED + RECOMMENDED'
+            : mp.cited && mp.mentioned
+              ? 'CITED + MENTIONED (not recommended)'
+              : mp.cited
+                ? 'CITED only (not mentioned in narrative, not recommended)'
+                : mp.mentioned
+                  ? 'MENTIONED only (not cited, not recommended)'
+                  : 'NOT CITED / NOT MENTIONED / NOT RECOMMENDED';
+          evidence.push(
+            makeEvidence({
+              id: `ev-ai-prompt-${mp.id}`,
+              source_module: 'AI_VISIBILITY',
+              source_record_id: `ai_response:${mp.id}`,
+              workspace_id: projectId,
+              entity_id: `${mp.provider}: "${mp.prompt}"`,
+              url: mp.ownCitedUrls[0],
+              metric_name: 'ai_saved_prompt_outcome',
+              metric_value: outcomeTag,
+              unit: '',
+              metric_scope: 'ai_prompt',
+              date_range: scanDate,
+              collected_at: mp.scanDate || aiVisibility.scanDate,
+              record_status: mp.cited || mp.mentioned ? 'measured' : 'zero_measured',
+              source_link: '/ai-visibility',
+              displayLabel: `Saved AI Answer (${mp.provider})`,
+              displayValue: `${outcomeTag}${mp.competitorsInAnswer.length > 0 ? ` · rivals: ${mp.competitorsInAnswer.slice(0, 3).join(', ')}` : ''}`,
+              caveat:
+                mp.storedAnalysisBrandMentioned !== mp.mentioned
+                  ? 'Stored mention flag included the Sources URL; the answer narrative itself did not name the brand.'
+                  : 'Dated prompt sample; does not represent every live AI search.',
+            }),
+          );
+        }
         for (const p of aiVisibility.byProvider) {
           evidence.push(
             makeEvidence({
@@ -1068,9 +1275,32 @@ export class DiagnosisService {
     }
 
     if (needsActionPlan) {
+      const matchedItems = actionPlan.matchedItems ?? [];
       investigationSteps.push(
-        `Checked Action Plan (proposals only): ${actionPlan.openCount} open, ${actionPlan.executedCount} executed.`,
+        `Checked Action Plan: ${actionPlan.openCount} open GrowthOpportunity item(s), ${actionPlan.stagedCount ?? 0} staged task(s), ${matchedItems.length} relevant match(es) for this question.`,
       );
+      for (const item of matchedItems.slice(0, 3)) {
+        evidence.push(
+          makeEvidence({
+            id: `ev-ap-${item.id}`,
+            source_module: 'ACTION_PLAN',
+            source_record_id: `growth_opportunity:${item.id}`,
+            workspace_id: projectId,
+            entity_id: item.title,
+            url: item.affectedPages[0],
+            metric_name: 'action_plan_matching_item',
+            metric_value: item.priority,
+            unit: '',
+            metric_scope: 'workspace',
+            date_range: `${item.lifecycle} · ${item.source}`,
+            record_status: 'measured',
+            source_link: item.deepLink,
+            displayLabel: `Action Plan (${item.priority} · ${item.source})`,
+            displayValue: item.title,
+            caveat: 'Existing Action Plan proposal; verify current metrics before applying.',
+          }),
+        );
+      }
       if (actionPlan.status.state === 'ERROR') {
         unknowns.push(`Action Plan retrieval failed: ${actionPlan.status.note || 'read error'}.`);
       }
@@ -1236,8 +1466,28 @@ export class DiagnosisService {
         }
       }
 
+      // If user asked a general "why does my page get impressions but few clicks?" question without naming a URL,
+      // select the highest-impression low-CTR pages so query+page and matching Action Plan evidence are retrieved.
+      if (
+        matchedPageMap.size === 0 &&
+        parsed.category === 'search_visibility' &&
+        /\b(impressions?|clicks?|ctr|snippets?)\b/i.test(parsed.rawQuestion)
+      ) {
+        const lowCtrCandidates = [...topPages]
+          .filter((p) => p.impressions >= 20)
+          .sort((a, b) => {
+            const aLow = a.ctrPct < 3 ? 1 : 0;
+            const bLow = b.ctrPct < 3 ? 1 : 0;
+            return bLow - aLow || b.impressions - a.impressions;
+          })
+          .slice(0, 3);
+        for (const p of lowCtrCandidates) {
+          matchedPageMap.set(p.path, p);
+        }
+      }
+
       const matchedPagesList = [...matchedPageMap.values()]
-        .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions)
+        .sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks)
         .slice(0, 6);
 
       const matchedPages = await Promise.all(
@@ -1625,11 +1875,83 @@ export class DiagnosisService {
     return map;
   }
 
+  /**
+   * Fetches stored rendered/raw HTML for the small set of matched pages (<=8) and extracts
+   * concrete observed page facts (delivery windows, stock/out-of-stock badges, prices, packaging, CTAs).
+   * When a page returned HTTP 304 (or has null HTML) in the latest crawl, hydrates HTML from the
+   * most recent completed HTTP 200 crawl that stored non-null HTML, tagging the exact crawl date.
+   */
+  private async fetchPageHtmlSignals(
+    websiteId: string,
+    latestCrawlDate: string | null,
+    matchedRows: Array<{ id: string; url: string; statusCode: number }>,
+  ): Promise<Map<string, PageObservedSignals>> {
+    const map = new Map<string, PageObservedSignals>();
+    if (matchedRows.length === 0 || typeof this.prisma.page?.findMany !== 'function') return map;
+
+    const latestIds = matchedRows.map((r) => r.id).filter(Boolean);
+    const latestHtmlRows =
+      latestIds.length > 0
+        ? await this.prisma.page
+            .findMany({
+              where: { id: { in: latestIds } },
+              select: { id: true, url: true, rawHtml: true, renderedHtml: true },
+            })
+            .catch(() => [])
+        : [];
+
+    const missingHtmlUrls: string[] = [];
+    for (const r of matchedRows) {
+      const hit = latestHtmlRows.find((h: any) => h.id === r.id);
+      const html = hit?.renderedHtml || hit?.rawHtml || null;
+      if (html) {
+        const sig = extractPageObservedSignals(html, latestCrawlDate ? latestCrawlDate.slice(0, 10) : null);
+        if (sig) map.set(r.url, sig);
+      } else {
+        missingHtmlUrls.push(r.url);
+      }
+    }
+
+    if (missingHtmlUrls.length > 0) {
+      const priorHtmlRows = await this.prisma.page
+        .findMany({
+          where: {
+            url: { in: missingHtmlUrls },
+            statusCode: 200,
+            OR: [{ renderedHtml: { not: null } }, { rawHtml: { not: null } }],
+            crawlJob: { websiteId, status: 'COMPLETED' },
+          },
+          orderBy: { crawlJob: { finishedAt: 'desc' } },
+          select: {
+            url: true,
+            rawHtml: true,
+            renderedHtml: true,
+            crawlJob: { select: { finishedAt: true } },
+          },
+          take: 40,
+        })
+        .catch(() => []);
+
+      for (const r of priorHtmlRows) {
+        if (map.has(r.url)) continue;
+        const html = r.renderedHtml || r.rawHtml || null;
+        if (!html) continue;
+        const dt =
+          r.crawlJob?.finishedAt instanceof Date ? r.crawlJob.finishedAt.toISOString().slice(0, 10) : null;
+        const sig = extractPageObservedSignals(html, dt);
+        if (sig) map.set(r.url, sig);
+      }
+    }
+
+    return map;
+  }
+
   private async fetchAudit(
     websiteId: string | null,
     domain: string,
     parsed: ParsedQuestion,
     needed: boolean,
+    extraTargetUrls: string[] = [],
   ): Promise<InvestigationAuditFacts> {
     const base: InvestigationAuditFacts = {
       status: { source: 'WEBSITE_AUDIT', state: 'NOT_MEASURED' },
@@ -1813,10 +2135,11 @@ export class DiagnosisService {
         .sort((a, b) => a.path.localeCompare(b.path))
         .slice(0, 500);
 
+      const extraTargetPaths = new Set(extraTargetUrls.map(normalizeUrlPath).filter((p) => p !== '/'));
       const scoredOwn = enrichedPages
-        .map((ep) => ({
-          ep,
-          score: scorePageMatch(
+        .map((ep) => {
+          const epPath = normalizeUrlPath(ep.raw.url);
+          const baseScore = scorePageMatch(
             {
               url: ep.raw.url,
               statusCode: ep.raw.statusCode,
@@ -1826,25 +2149,40 @@ export class DiagnosisService {
               wordCount: ep.mergedWordCount,
             },
             parsed,
-          ),
-        }))
+          );
+          // Boost any own URL explicitly cited by the matched AI answer or selected by GSC
+          const boost = extraTargetPaths.has(epPath) ? 85 : 0;
+          return { ep, score: baseScore + boost };
+        })
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, 8);
 
-      const schemaMap = await this.fetchSchemasForPageIds(
-        scoredOwn.map((x) => x.ep.raw.id).filter(Boolean),
-      );
+      const finishedAt = latestCrawl.finishedAt ? latestCrawl.finishedAt.toISOString() : null;
+      const [schemaMap, htmlSignalsMap] = await Promise.all([
+        this.fetchSchemasForPageIds(scoredOwn.map((x) => x.ep.raw.id).filter(Boolean)),
+        parsed.category === 'audit_issue_lookup'
+          ? Promise.resolve(new Map<string, PageObservedSignals>())
+          : this.fetchPageHtmlSignals(
+              websiteId,
+              finishedAt,
+              scoredOwn.map((x) => ({
+                id: x.ep.raw.id,
+                url: x.ep.raw.url,
+                statusCode: Number(x.ep.raw.statusCode ?? 0),
+              })),
+            ),
+      ]);
       const matchedOwnPages = scoredOwn.map(({ ep }) =>
         toCrawledPageSummary(
           ep.raw,
           schemaMap.get(ep.raw.id) ?? [],
           (issuesByPath.get(normalizeUrlPath(ep.raw.url)) ?? []).slice(0, 8),
           ep.hyd,
+          htmlSignalsMap.get(ep.raw.url) ?? null,
         ),
       );
 
-      const finishedAt = latestCrawl.finishedAt ? latestCrawl.finishedAt.toISOString() : null;
       return {
         status: {
           source: 'WEBSITE_AUDIT',
@@ -2010,10 +2348,22 @@ export class DiagnosisService {
             .filter((x) => x.score > 0)
             .sort((a, b) => b.score - a.score)
             .slice(0, 5);
-          const schemaMap = await this.fetchSchemasForPageIds(
-            scored.map((x) => x.p.id).filter(Boolean),
+          const compDateStr = job.finishedAt ? job.finishedAt.toISOString() : null;
+          const [schemaMap, compHtmlSignals] = await Promise.all([
+            this.fetchSchemasForPageIds(scored.map((x) => x.p.id).filter(Boolean)),
+            this.fetchPageHtmlSignals(
+              wid,
+              compDateStr,
+              scored.slice(0, 3).map((x) => ({
+                id: x.p.id,
+                url: x.p.url,
+                statusCode: Number(x.p.statusCode ?? 200),
+              })),
+            ),
+          ]);
+          const matchedPages = scored.map(({ p }) =>
+            toCrawledPageSummary(p, schemaMap.get(p.id) ?? [], [], undefined, compHtmlSignals.get(p.url) ?? null),
           );
-          const matchedPages = scored.map(({ p }) => toCrawledPageSummary(p, schemaMap.get(p.id) ?? [], []));
 
           const samplePages = (scored.length > 0 ? scored.map((x) => x.p) : readableList)
             .slice(0, 8)
@@ -2084,6 +2434,7 @@ export class DiagnosisService {
   private async fetchAiVisibility(
     projectId: string,
     ownDomain: string,
+    businessName: string | null,
     parsed: ParsedQuestion,
     needed: boolean,
   ): Promise<InvestigationAiVisibilityFacts> {
@@ -2104,11 +2455,14 @@ export class DiagnosisService {
       shortlisted: 0,
       finalChoice: 0,
       visibilityScore: null,
+      citationReadinessNote:
+        'Citation readiness / visibility score is a heuristic score, not an observed AI recommendation.',
       byProvider: [],
       providersNotMeasured: [],
       topCitedDomains: [],
       brandMentionsByEntity: [],
       locationsTested: [],
+      matchedPrompts: [],
       sampleResponses: [],
     };
     if (!needed) return base;
@@ -2130,6 +2484,7 @@ export class DiagnosisService {
             model: true,
             location: true,
             promptText: true,
+            rawResponse: true,
             analysis: { select: { brandMentioned: true, recommended: true, shortlisted: true, finalChoice: true } },
             citations: { select: { domain: true, url: true, brandMentioned: true } },
             mentions: { select: { brandName: true, isCustomer: true, recommended: true } },
@@ -2261,11 +2616,88 @@ export class DiagnosisService {
         .sort((a, b) => b.mentions - a.mentions)
         .slice(0, 15);
 
-      const relevantResponses =
-        parsed.keywords.length > 0
-          ? responses.filter((r) => parsed.keywords.some((kw) => r.promptText.toLowerCase().includes(kw)))
-          : [];
-      const sampleResponses = (relevantResponses.length > 0 ? relevantResponses : responses)
+      // Rank saved prompts by multi-keyword & phrase overlap to retrieve the EXACT captured answer first!
+      const scoredResponses = responses
+        .map((r) => ({
+          r,
+          score: scoreAiPromptMatch(r.promptText, r.provider, r.location ?? null, parsed),
+        }))
+        .filter((x) => x.score >= 22)
+        .sort((a, b) => b.score - a.score);
+
+      const topPromptText = scoredResponses[0]?.r.promptText ?? null;
+      const matchedSet = topPromptText
+        ? [
+            // All provider responses for the #1 matched prompt first, prioritizing cited/mentioned
+            ...responses
+              .filter((r) => r.promptText === topPromptText)
+              .map((r) => ({
+                r,
+                score: scoreAiPromptMatch(r.promptText, r.provider, r.location ?? null, parsed) + 100,
+              })),
+            // Plus up to 2 runner-up responses from other highly relevant prompts
+            ...scoredResponses.filter((x) => x.r.promptText !== topPromptText).slice(0, 2),
+          ]
+        : [];
+
+      const matchedPrompts: MatchedAiPromptResponse[] = matchedSet
+        .map(({ r, score }) => {
+          const { narrativeText } = splitAiNarrativeAndSources((r as any).rawResponse);
+          const ownCitedUrls = [
+            ...new Set(
+              (r.citations ?? [])
+                .filter((c) => (ownNorm && normalizeDomain(c.domain) === ownNorm) || Boolean((c as any).brandMentioned))
+                .map((c) => c.url)
+                .filter(Boolean),
+            ),
+          ];
+          const cited = ownCitedUrls.length > 0;
+          const storedMention = Boolean(r.analysis?.brandMentioned);
+          // True narrative mention: brand is actually named in narrativeText (NOT just in trailing Sources: URLs).
+          // When rawResponse is absent in legacy test mocks, fall back cleanly to storedMention.
+          const mentioned = narrativeText
+            ? isBrandNamedInNarrative(narrativeText, ownDomain, businessName)
+            : storedMention;
+          const recommended = Boolean(r.analysis?.recommended);
+          const competitorsInAnswer = extractCompetitorsFromAiAnswer(
+            narrativeText,
+            r.mentions ?? [],
+            r.citations ?? [],
+            ownDomain,
+          );
+          return {
+            id: r.id,
+            provider: r.provider,
+            model: r.model ?? '',
+            scanDate,
+            prompt: r.promptText,
+            location: r.location ?? null,
+            narrativeText: narrativeText.slice(0, 1800),
+            cited,
+            ownCitedUrls,
+            mentioned,
+            storedAnalysisBrandMentioned: storedMention,
+            recommended,
+            shortlisted: Boolean(r.analysis?.shortlisted),
+            finalChoice: Boolean(r.analysis?.finalChoice),
+            competitorsInAnswer,
+            citedDomains: [...new Set((r.citations ?? []).map((c) => normalizeDomain(c.domain)).filter(Boolean))].slice(0, 8),
+            citedUrls: [...new Set((r.citations ?? []).map((c) => c.url).filter(Boolean))].slice(0, 12),
+            matchScore: score,
+          };
+        })
+        .sort(
+          (a, b) =>
+            Number(b.cited || b.mentioned) - Number(a.cited || a.mentioned) ||
+            b.matchScore - a.matchScore,
+        )
+        .slice(0, 5);
+
+      const sampleSource =
+        matchedPrompts.length > 0
+          ? matchedSet.map((x) => x.r)
+          : responses;
+      const sampleResponses = sampleSource
         .slice(0, 8)
         .map((r) => ({
           id: r.id,
@@ -2296,7 +2728,7 @@ export class DiagnosisService {
               : 'CONNECTED_ZERO_RESULTS',
           dateRange: `Scan ${scanDate.slice(0, 10)}`,
           collectedAt: scanDate,
-          note: 'Dated sample scan — not a measurement of all AI searches.',
+          note: 'Dated sample scan — not a measurement of all AI searches. CITED, MENTIONED, and RECOMMENDED are distinct outcomes.',
         },
         scanId: scan.id,
         scanDate,
@@ -2313,11 +2745,14 @@ export class DiagnosisService {
         shortlisted,
         finalChoice,
         visibilityScore: metricsRow?.visibilityScore ?? null,
+        citationReadinessNote:
+          'Citation readiness / visibility score is a heuristic score, not an observed AI recommendation.',
         byProvider,
         providersNotMeasured,
         topCitedDomains,
         brandMentionsByEntity,
         locationsTested: [...locationsSet],
+        matchedPrompts,
         sampleResponses,
       };
     } catch (err: any) {
@@ -2561,47 +2996,125 @@ export class DiagnosisService {
     }
   }
 
-  private async fetchActionPlan(projectId: string, needed: boolean): Promise<InvestigationActionPlanFacts> {
+  private async fetchActionPlan(
+    projectId: string,
+    parsed: ParsedQuestion,
+    needed: boolean,
+    matchedOwnPaths: string[] = [],
+    matchedPromptCited = false,
+  ): Promise<InvestigationActionPlanFacts> {
     const base: InvestigationActionPlanFacts = {
       status: { source: 'ACTION_PLAN', state: 'NOT_MEASURED' },
       openCount: 0,
+      resolvedCount: 0,
+      stagedCount: 0,
       executedCount: 0,
+      matchedItems: [],
+      rejectedNearbyItems: [],
+      items: [],
       plans: [],
     };
     if (!needed) return base;
 
     try {
-      const rows =
+      // Read BOTH GrowthOpportunity (the actual Action Plan shown on /fix-engine) AND SavedPlan (staged Fix Engine tasks)
+      const [openOpps, resolvedCount, savedRows] = await Promise.all([
+        typeof this.prisma.growthOpportunity?.findMany === 'function'
+          ? this.prisma.growthOpportunity
+              .findMany({
+                where: {
+                  projectId,
+                  lifecycle: { notIn: ['DISMISSED', 'RESOLVED', 'VERIFIED', 'MEASURED'] },
+                },
+                select: {
+                  id: true,
+                  title: true,
+                  summary: true,
+                  recommendedAction: true,
+                  category: true,
+                  source: true,
+                  potential: true,
+                  lifecycle: true,
+                  fixClass: true,
+                  affectedPages: true,
+                },
+                take: 150,
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+        typeof this.prisma.growthOpportunity?.count === 'function'
+          ? this.prisma.growthOpportunity
+              .count({
+                where: {
+                  projectId,
+                  lifecycle: { in: ['RESOLVED', 'VERIFIED', 'MEASURED'] },
+                },
+              })
+              .catch(() => 0)
+          : Promise.resolve(0),
         typeof this.prisma.savedPlan?.findMany === 'function'
-          ? await this.prisma.savedPlan.findMany({
-              where: { projectId },
-              orderBy: { stagedAt: 'desc' },
-              select: {
-                id: true,
-                title: true,
-                category: true,
-                source: true,
-                priority: true,
-                status: true,
-                affectedUrl: true,
-                stagedAt: true,
-                evidence: true,
-              },
-              take: 30,
-            })
-          : [];
+          ? this.prisma.savedPlan
+              .findMany({
+                where: { projectId },
+                orderBy: { stagedAt: 'desc' },
+                select: {
+                  id: true,
+                  title: true,
+                  category: true,
+                  source: true,
+                  priority: true,
+                  status: true,
+                  affectedUrl: true,
+                  stagedAt: true,
+                  evidence: true,
+                },
+                take: 30,
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+      ]);
 
-      const openCount = rows.filter((r: any) => r.status !== 'EXECUTED').length;
-      const executedCount = rows.filter((r: any) => r.status === 'EXECUTED').length;
+      const formattedItems: ActionPlanItemSummary[] = (openOpps ?? []).map((o: any) => ({
+        id: String(o.id),
+        title: String(o.title || ''),
+        summary: o.summary ? String(o.summary).slice(0, 260) : null,
+        recommendedAction: o.recommendedAction ? String(o.recommendedAction).slice(0, 360) : null,
+        category: String(o.category || 'SEO'),
+        source: String(o.source || 'WEBSITE'),
+        priority: String(o.potential || 'MEDIUM'),
+        lifecycle: String(o.lifecycle || 'DETECTED'),
+        fixClass: o.fixClass ? String(o.fixClass) : null,
+        affectedPages: Array.isArray(o.affectedPages) ? o.affectedPages.map(String) : [],
+        deepLink: `/fix-engine?tab=improvement&findingId=${encodeURIComponent(String(o.id))}`,
+        matchScore: 0,
+      }));
+
+      const { matchedItems, rejectedNearbyItems } = rankActionPlanItems(
+        formattedItems,
+        parsed,
+        matchedOwnPaths,
+        matchedPromptCited,
+      );
+
+      const stagedCount = (savedRows ?? []).filter((r: any) => r.status !== 'EXECUTED').length;
+      const executedCount = (savedRows ?? []).filter((r: any) => r.status === 'EXECUTED').length;
+      const openCount = formattedItems.length > 0 ? formattedItems.length : stagedCount;
+      const hasAny = openCount > 0 || executedCount > 0 || Number(resolvedCount) > 0;
+
       return {
         status: {
           source: 'ACTION_PLAN',
-          state: rows.length > 0 ? 'CONNECTED_WITH_DATA' : 'CONNECTED_ZERO_RESULTS',
-          note: 'Proposals only — verify against current source data; do not treat as proof a problem still exists.',
+          state: hasAny ? 'CONNECTED_WITH_DATA' : 'CONNECTED_ZERO_RESULTS',
+          note: `${formattedItems.length} open Action Plan items (${stagedCount} staged tasks); proposals only — verify against current source data and never apply a cross-product item to an unrelated question.`,
         },
         openCount,
+        resolvedCount: Number(resolvedCount ?? 0),
+        stagedCount,
         executedCount,
-        plans: rows.slice(0, 15).map((r: any) => ({
+        matchedItems,
+        rejectedNearbyItems,
+        items: formattedItems.slice(0, 25),
+        plans: (savedRows ?? []).slice(0, 15).map((r: any) => ({
           id: r.id,
           title: r.title,
           category: r.category,
@@ -2683,6 +3196,17 @@ export class DiagnosisService {
       out.businessProfile = bundle.businessProfile;
     }
 
+    const compactActionPlan =
+      bundle.actionPlan.status.state !== 'NOT_MEASURED'
+        ? {
+            openCount: bundle.actionPlan.openCount,
+            stagedCount: bundle.actionPlan.stagedCount ?? 0,
+            hasMatchingItem: (bundle.actionPlan.matchedItems?.length ?? 0) > 0,
+            matchedItems: bundle.actionPlan.matchedItems ?? [],
+            rejectedNearbyItems: bundle.actionPlan.rejectedNearbyItems ?? [],
+          }
+        : undefined;
+
     if (parsed.category === 'conversion' && !parsed.isBroadDiagnosis) {
       out.ga4 = {
         status: bundle.ga4.status,
@@ -2694,6 +3218,7 @@ export class DiagnosisService {
         landingPages: bundle.ga4.landingPages.slice(0, 15),
         channels: bundle.ga4.channels,
       };
+      if (compactActionPlan) out.actionPlan = compactActionPlan;
       return out;
     }
 
@@ -2718,6 +3243,49 @@ export class DiagnosisService {
       if (bundle.audit.status.state !== 'NOT_MEASURED') {
         out.audit = this.buildCompactAuditPayload(bundle.audit, true);
       }
+      if (compactActionPlan) out.actionPlan = compactActionPlan;
+      return out;
+    }
+
+    if (parsed.category === 'ai_visibility' && !parsed.isBroadDiagnosis) {
+      // Closest exact saved AI prompt & captured narrative FIRST, before site-wide totals!
+      out.aiVisibility = {
+        status: bundle.aiVisibility.status,
+        scanDate: bundle.aiVisibility.scanDate,
+        scanStatus: bundle.aiVisibility.scanStatus,
+        citationReadinessNote: bundle.aiVisibility.citationReadinessNote,
+        matchedPrompts: bundle.aiVisibility.matchedPrompts ?? [],
+        siteWideTotals: {
+          measuredResponses: bundle.aiVisibility.measuredResponses,
+          brandMentions: bundle.aiVisibility.brandMentions,
+          domainCitedResponses: bundle.aiVisibility.domainCitedResponses,
+          explicitRecommendations: bundle.aiVisibility.explicitRecommendations,
+          providersNotMeasured: bundle.aiVisibility.providersNotMeasured,
+        },
+      };
+      if (bundle.audit.status.state !== 'NOT_MEASURED') {
+        out.audit = this.buildCompactAuditPayload(bundle.audit, true);
+      }
+      if (bundle.gsc.matchedPages.length > 0 || bundle.gsc.matchedQueries.length > 0) {
+        out.gsc = {
+          dateRange: bundle.gsc.dateRange,
+          matchedPages: bundle.gsc.matchedPages,
+          matchedQueries: bundle.gsc.matchedQueries,
+        };
+      }
+      if (bundle.competitors.competitors.length > 0) {
+        out.competitors = {
+          status: bundle.competitors.status,
+          competitors: bundle.competitors.competitors.map((c) => ({
+            domain: c.domain,
+            label: c.label,
+            partial: c.partial,
+            finishedAt: c.finishedAt,
+            matchedPages: c.matchedPages,
+          })),
+        };
+      }
+      if (compactActionPlan) out.actionPlan = compactActionPlan;
       return out;
     }
 
@@ -2771,8 +3339,8 @@ export class DiagnosisService {
     if (bundle.localSeo.status.state !== 'NOT_MEASURED') {
       out.localSeo = bundle.localSeo;
     }
-    if (bundle.actionPlan.status.state !== 'NOT_MEASURED') {
-      out.actionPlan = bundle.actionPlan;
+    if (compactActionPlan) {
+      out.actionPlan = compactActionPlan;
     }
     return out;
   }
@@ -2833,8 +3401,23 @@ export class DiagnosisService {
 
         lastModel = { provider: completion.provider, name: completion.model };
         const raw = extractAndParseJson<Record<string, any>>(completion.text);
+        const statusStr = String(raw?.status || raw?.directAnswer || '').trim();
+        const whyStr = String(raw?.why || '').trim();
+        const nextActionStr = raw?.nextAction ? String(raw.nextAction).trim() : null;
+        const measureStr = raw?.measure ? String(raw.measure).trim() : null;
+        const uncertaintyStr = raw?.uncertainty ? String(raw.uncertainty).trim() : null;
+        const structured: StructuredDiagnosisAnswer | undefined = statusStr
+          ? {
+              status: statusStr,
+              why: whyStr,
+              nextAction: nextActionStr,
+              measure: measureStr,
+              uncertainty: uncertaintyStr,
+            }
+          : undefined;
         const candidate: ModelDiagnosisPayload = {
-          directAnswer: String(raw?.directAnswer || '').trim(),
+          directAnswer: statusStr,
+          structured,
           measured: Array.isArray(raw?.measured) ? raw.measured.map(String) : [],
           likelyExplanations: Array.isArray(raw?.likelyExplanations) ? raw.likelyExplanations.map(String) : [],
           needsVerification: Array.isArray(raw?.needsVerification) ? raw.needsVerification.map(String) : [],

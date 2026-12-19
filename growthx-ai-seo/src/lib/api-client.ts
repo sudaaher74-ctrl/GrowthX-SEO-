@@ -73,6 +73,55 @@ export interface WorkspaceDiagnosisAction {
   priority: "HIGH" | "MEDIUM" | "LOW";
   effort: "LOW" | "MEDIUM" | "HIGH";
   reportPath?: string;
+  actionPlanId?: string | null;
+  actionPlanDeepLink?: string | null;
+  isExistingPlanItem?: boolean;
+}
+
+export interface WorkspaceDiagnosisMatchedAiResponse {
+  id: string;
+  provider: string;
+  model: string;
+  scanDate: string | null;
+  prompt: string;
+  location: string | null;
+  narrativeText: string;
+  cited: boolean;
+  ownCitedUrls: string[];
+  mentioned: boolean;
+  storedAnalysisBrandMentioned: boolean;
+  recommended: boolean;
+  competitorsInAnswer: string[];
+  citedUrls: string[];
+}
+
+export interface WorkspaceDiagnosisActionPlanItem {
+  id: string;
+  title: string;
+  summary: string | null;
+  recommendedAction: string | null;
+  category: string;
+  source: string;
+  priority: string;
+  lifecycle: string;
+  affectedPages: string[];
+  deepLink: string;
+  conflictReason?: string | null;
+}
+
+export interface WorkspaceDiagnosisPageComparison {
+  side: "own" | "competitor";
+  domain: string;
+  url: string;
+  statusCode: number;
+  wordCount: number;
+  crawlDate: string | null;
+  deliveryWindows: string[];
+  hasConflictingDeliveryTimes: boolean;
+  availabilitySignals: string[];
+  showsOutOfStock: boolean;
+  prices: string[];
+  packagingSignals: string[];
 }
 
 export interface WorkspaceDiagnosisClaimLink {
@@ -98,6 +147,13 @@ export interface WorkspaceDiagnosisResponse {
     numbersOnly: boolean;
   };
   directAnswer: string;
+  structuredAnswer?: {
+    status: string;
+    why: string;
+    nextAction?: string | null;
+    measure?: string | null;
+    uncertainty?: string | null;
+  };
   formattedText: string;
   sourceStatuses: WorkspaceDiagnosisSourceStatus[];
   investigationSteps: string[];
@@ -110,6 +166,10 @@ export interface WorkspaceDiagnosisResponse {
   };
   actions: WorkspaceDiagnosisAction[];
   unknowns: string[];
+  matchedAiResponses?: WorkspaceDiagnosisMatchedAiResponse[];
+  matchedActionPlanItems?: WorkspaceDiagnosisActionPlanItem[];
+  rejectedActionPlanItems?: WorkspaceDiagnosisActionPlanItem[];
+  pageComparisons?: WorkspaceDiagnosisPageComparison[];
   validationIssues?: string[];
   usedDeterministicAnswer?: boolean;
   createdAt: string;
@@ -1711,6 +1771,12 @@ export const api = {
       question: string;
       rangeDays?: 7 | 28 | 90;
       history?: Array<{ role: "user" | "assistant"; text: string }>;
+      context?: {
+        currentRoute?: string;
+        activePageUrl?: string;
+        activeTab?: string;
+        activeEntity?: string;
+      };
     },
   ) =>
     post<WorkspaceDiagnosisResponse>(`/api/projects/${projectId}/diagnosis`, body),

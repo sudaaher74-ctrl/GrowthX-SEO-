@@ -1,11 +1,16 @@
 import {
+  ActionPlanItemSummary,
   AnswerConstraints,
   ClaimEvidenceLink,
   DiagnosisAction,
+  DiagnosisHistoryTurn,
+  DiagnosisPageContext,
   EvidenceRecord,
   InvestigationBundle,
+  PageObservedSignals,
   ParsedQuestion,
   QuestionCategory,
+  StructuredDiagnosisAnswer,
 } from './diagnosis.types';
 
 /** Plain-language severity labels aligned with `growthx-ai-seo/src/lib/plain-language.ts`. */
@@ -225,7 +230,12 @@ export function extractConstraints(question: string): AnswerConstraints {
   };
 }
 
-export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 28): ParsedQuestion {
+export function parseQuestion(
+  question: string,
+  defaultRangeDays: 7 | 28 | 90 = 28,
+  pageContext?: DiagnosisPageContext | null,
+  history?: DiagnosisHistoryTurn[],
+): ParsedQuestion {
   const q = question.toLowerCase();
   const constraints = extractConstraints(question);
 
@@ -255,6 +265,32 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
   if (/(?:^|[\s(`'"])\/(?=[\s,.;:?`'")-]|$)/.test(question) || /\bhomepage\b|\bhome page\b/.test(q)) {
     mentionedPathsSet.add('/');
   }
+
+  // Resolve deictic references ("this page", "my page", "this url", short follow-ups) from dashboard pageContext or recent conversation
+  const usesDeicticRef =
+    /\b(this page|my page|this url|that page|these pages|this screen|this report|here)\b/.test(q) ||
+    question.trim().split(/\s+/).length <= 5;
+  if (mentionedPathsSet.size === 0 && pageContext?.activePageUrl && usesDeicticRef) {
+    mentionedPathsSet.add(normalizeUrlPath(pageContext.activePageUrl));
+  }
+  if (mentionedPathsSet.size === 0 && Array.isArray(history) && history.length > 0 && usesDeicticRef) {
+    const prevText = history
+      .slice(-2)
+      .map((t) => t.text)
+      .join(' ');
+    for (const m of prevText.matchAll(/https?:\/\/[^\s,;`'")]+/gi)) {
+      const cleaned = m[0].replace(/[.?]+$/, '');
+      const path = normalizeUrlPath(cleaned);
+      if (path !== '/') mentionedPathsSet.add(path);
+      if (mentionedPathsSet.size >= 2) break;
+    }
+  }
+
+  let aiEngineMentioned: string | null = null;
+  if (/\bperplexity\b|\bsonar\b/.test(q)) aiEngineMentioned = 'PERPLEXITY';
+  else if (/\bclaude\b|\banthropic\b/.test(q)) aiEngineMentioned = 'ANTHROPIC';
+  else if (/\bgemini\b/.test(q)) aiEngineMentioned = 'GEMINI';
+  else if (/\bchatgpt\b|\bopenai\b|\bgpt\b/.test(q)) aiEngineMentioned = 'OPENAI';
 
   let rangeDays: 7 | 28 | 90 = defaultRangeDays;
   if (/\b(7|seven)\s*(d|day|days)\b|\blast week\b|\bpast week\b/.test(q)) {
@@ -291,7 +327,7 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
     categories.add('search_visibility');
   }
   if (
-    /contact|lead|leads|enquir|conversion|conversions|key event|key events|bounce|form|call|checkout|order|purchase|purchases|no leads|visit.*but|landing page.*(visit|no|zero|without)/.test(
+    /contact|lead|leads|enquir|conversion|conversions|key event|key events|bounce|form|call|checkout|order|purchase|purchases|no leads|no customers|without customers|customer|customers|buyer|buyers|sales|converting|visit.*but|landing page.*(visit|no|zero|without)/.test(
       q,
     )
   ) {
@@ -304,7 +340,11 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
   ) {
     categories.add('competitor');
   }
-  if (/\bai\b|chatgpt|perplexity|gemini|claude|llm|citation|cited|mention/.test(q)) {
+  if (
+    /\bai\b|chatgpt|perplexity|gemini|claude|llm|citation|cited|mention|\bnot\s+recommended\b|\bwhy\s+(?:am\s+i|are\s+we|isn't|is\s+\S+)\s+(?:not\s+)?recommended\b|\brecommend(?:ed|ing)\s+(?:us|me|my|our|another|competitor|instead|for\b)/.test(
+      q,
+    )
+  ) {
     categories.add('ai_visibility');
   }
   if (
@@ -342,6 +382,19 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
     categories.add('business_opportunity');
   }
 
+  // If the question is a vague follow-up on a specific dashboard route, bias cleanly toward that route's module
+  if (categories.size === 0 && pageContext?.currentRoute) {
+    const route = pageContext.currentRoute.toLowerCase();
+    if (route.includes('/ai-visibility')) categories.add('ai_visibility');
+    else if (route.includes('/organic-search')) categories.add('search_visibility');
+    else if (route.includes('/traffic') || route.includes('/google')) categories.add('conversion');
+    else if (route.includes('/competitor')) categories.add('competitor');
+    else if (route.includes('/website')) categories.add('website_audit');
+    else if (route.includes('/fix-engine')) categories.add('action_plan');
+    else if (route.includes('/backlinks')) categories.add('backlinks');
+    else if (route.includes('/local-seo') || route.includes('/google-business-profile')) categories.add('local_seo');
+  }
+
   const explicitBroadPhrase =
     /holding.*back|overall|broad|whole business|across search.*traffic|across all|what should i fix first/.test(q);
   const nonLookupCount = [...categories].filter(
@@ -364,6 +417,8 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
     primary = 'local_seo';
   } else if (categories.has('action_plan')) {
     primary = 'action_plan';
+  } else if (categories.has('ai_visibility') && !categories.has('competitor') && !categories.has('search_visibility')) {
+    primary = 'ai_visibility';
   } else if (categories.has('competitor')) {
     primary = 'competitor';
   } else if (categories.has('conversion') && !categories.has('search_visibility')) {
@@ -390,21 +445,442 @@ export function parseQuestion(question: string, defaultRangeDays: 7 | 28 | 90 = 
     category: primary,
     categories: categories.size > 0 ? [...categories] : ['general'],
     targetDomainMentioned,
-    keywords: [...new Set(keywords)].slice(0, 12),
+    keywords: [...new Set(keywords)].slice(0, 14),
     mentionedPaths: [...mentionedPathsSet],
     rangeDays,
     isBroadDiagnosis,
     constraints,
     rawQuestion: question,
+    aiEngineMentioned,
+    pageContext: pageContext ?? null,
   };
 }
 
 export interface ModelDiagnosisPayload {
   directAnswer: string;
+  structured?: StructuredDiagnosisAnswer;
   measured: string[];
   likelyExplanations: string[];
   needsVerification: string[];
   actions: DiagnosisAction[];
+}
+
+// --- Pure HTML & AI Visibility & Action Plan helpers ---
+
+function decodeBasicHtmlEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#8377;|&#x20b9;/gi, '₹')
+    .replace(/&ndash;|&mdash;/gi, '–')
+    .replace(/&#\d+;/g, ' ');
+}
+
+function normalizeTimeWindowKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/:00\b/g, '')
+    .replace(/\s*(?:to|–|-)\s*/g, '–')
+    .replace(/\bbetween\s+(\d+(?::\d+)?\s*(?:am|pm))\s+and\s+(\d+(?::\d+)?\s*(?:am|pm))/g, '$1–$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractPageObservedSignals(
+  html: string | null | undefined,
+  htmlCrawlDate: string | null,
+): PageObservedSignals | null {
+  if (!html || !html.trim()) return null;
+  const noScripts = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ');
+
+  const ctaSet = new Set<string>();
+  for (const m of noScripts.matchAll(/<(?:button|a)\b[^>]*>([\s\S]{1,80}?)<\/(?:button|a)>/gi)) {
+    const label = decodeBasicHtmlEntities(m[1].replace(/<[^>]+>/g, ' '))
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (
+      label.length >= 3 &&
+      label.length <= 40 &&
+      /\b(subscribe|order|buy|out of stock|sold out|whatsapp|call|shop|start|book|enquir|contact|sample|cart|trial)\b/i.test(
+        label,
+      )
+    ) {
+      ctaSet.add(label);
+    }
+  }
+
+  const plain = decodeBasicHtmlEntities(noScripts.replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain) return null;
+
+  const windowByNorm = new Map<string, string>();
+  const windowRe =
+    /\b(?:before\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|between\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+and\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*(?:to|-|–)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/gi;
+  for (const m of plain.matchAll(windowRe)) {
+    const raw = m[0].replace(/\s+/g, ' ').trim();
+    const norm = normalizeTimeWindowKey(raw);
+    if (!windowByNorm.has(norm)) windowByNorm.set(norm, raw);
+  }
+  const deliveryWindows = [...windowByNorm.values()].slice(0, 6);
+
+  const availSet = new Set<string>();
+  const availRe =
+    /\b(?:today'?s\s+batch\s+(?:is\s+)?sold\s+out|batch\s+(?:is\s+)?sold\s+out|sold\s+out|out\s+of\s+stock|temporarily\s+unavailable|currently\s+unavailable|back\s+in\s+stock|join\s+waitlist)\b/gi;
+  for (const m of plain.matchAll(availRe)) {
+    availSet.add(m[0].replace(/\s+/g, ' ').trim());
+  }
+  const availabilitySignals = [...availSet].slice(0, 6);
+  const showsOutOfStock = availabilitySignals.some((s) =>
+    /out\s+of\s+stock|sold\s+out|temporarily\s+unavailable|currently\s+unavailable/i.test(s),
+  );
+
+  const priceSet = new Set<string>();
+  for (const m of plain.matchAll(/(?:₹|Rs\.?\s*|\$|£|€)\s*\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:per\s+\d*\s*(?:litre|liter|l|ml|kg|g|pack|pouch)|\/\s*(?:litre|l|pack|month))?)?/gi)) {
+    priceSet.add(m[0].replace(/\s+/g, ' ').trim());
+  }
+
+  const pkgSet = new Set<string>();
+  for (const m of plain.matchAll(
+    /\b(returnable\s+glass\s+bottles?|sterilized\s+glass\s+bottles?|glass\s+bottles?|pouch\s+packaging|milk\s+pouch|pouch|tetra\s*pack|500\s*ml|1\s*(?:litre|liter|l)\b|daily\s+subscription|one-time\s+order|trial\s+pack|free\s+daily\s+delivery)\b/gi,
+  )) {
+    pkgSet.add(m[0].replace(/\s+/g, ' ').trim().toLowerCase());
+  }
+
+  return {
+    deliveryWindows,
+    hasConflictingDeliveryTimes: deliveryWindows.length >= 2,
+    availabilitySignals,
+    showsOutOfStock,
+    prices: [...priceSet].slice(0, 6),
+    packagingSignals: [...pkgSet].slice(0, 8),
+    ctaLabels: [...ctaSet].slice(0, 6),
+    areasMentioned: [],
+    textExcerpt: plain.slice(0, 650),
+    htmlCrawlDate,
+  };
+}
+
+export function splitAiNarrativeAndSources(rawResponse: string | null | undefined): {
+  narrativeText: string;
+  sourcesBlock: string;
+} {
+  const raw = String(rawResponse || '').trim();
+  if (!raw) return { narrativeText: '', sourcesBlock: '' };
+  const idx = raw.search(/\n\s*(?:Sources|References)\s*:\s*\n/i);
+  if (idx === -1) return { narrativeText: raw, sourcesBlock: '' };
+  return {
+    narrativeText: raw.slice(0, idx).trim(),
+    sourcesBlock: raw.slice(idx).trim(),
+  };
+}
+
+export function isBrandNamedInNarrative(
+  narrativeText: string,
+  ownDomain: string,
+  businessName?: string | null,
+): boolean {
+  const clean = narrativeText.toLowerCase();
+  if (!clean) return false;
+  const dom = normalizeDomain(ownDomain);
+  const stem = dom.split('.')[0] || '';
+  if (dom.length >= 4 && clean.includes(dom)) return true;
+  if (stem.length >= 4 && clean.includes(stem)) return true;
+  if (businessName && businessName.trim().length >= 3) {
+    const bn = businessName.trim().toLowerCase();
+    const bnCompact = bn.replace(/[^a-z0-9]/g, '');
+    if (clean.includes(bn)) return true;
+    if (bnCompact.length >= 4 && clean.replace(/[^a-z0-9]/g, '').includes(bnCompact)) return true;
+    // Also check spaced CamelCase variants (e.g. MilQuuFresh -> "milquu fresh")
+    const spaced = businessName
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .trim();
+    if (spaced.length >= 4 && clean.includes(spaced)) return true;
+  }
+  return false;
+}
+
+const DIRECTORY_OR_GENERIC_DOMAINS = new Set([
+  'justdial.com',
+  'tradeindia.com',
+  'indiamart.com',
+  'easymysearch.com',
+  'sulekha.com',
+  'yellowpages.in',
+  'wikipedia.org',
+  'youtube.com',
+  'reddit.com',
+  'quora.com',
+  'facebook.com',
+  'instagram.com',
+  'linkedin.com',
+  'x.com',
+  'twitter.com',
+  'google.com',
+  'github.com',
+  'magicpin.in',
+  'zomato.com',
+  'swiggy.com',
+  'amazon.in',
+  'flipkart.com',
+]);
+
+export function extractCompetitorsFromAiAnswer(
+  narrativeText: string,
+  mentions: Array<{ brandName: string; isCustomer?: boolean }>,
+  citations: Array<{ domain?: string | null; url?: string | null }>,
+  ownDomain: string,
+): string[] {
+  const ownNorm = normalizeDomain(ownDomain);
+  const ownStem = ownNorm.split('.')[0] || '';
+  const narrativeLower = narrativeText.toLowerCase();
+  const narrativeCompact = narrativeLower.replace(/[^a-z0-9]/g, '');
+  const result = new Map<string, string>();
+
+  for (const m of mentions ?? []) {
+    if (m.isCustomer) continue;
+    const name = String(m.brandName || '').trim();
+    const key = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (key.length >= 3 && key !== ownStem && !result.has(key)) {
+      result.set(key, name);
+    }
+  }
+
+  // Also check cited supplier domains whose brand name is actually mentioned in narrativeText
+  for (const c of citations ?? []) {
+    const dom = normalizeDomain(c.domain || c.url || '');
+    if (!dom || dom === ownNorm || DIRECTORY_OR_GENERIC_DOMAINS.has(dom)) continue;
+    const stem = dom.split('.')[0] || '';
+    if (stem.length < 4 || stem === ownStem) continue;
+    if (narrativeCompact.includes(stem)) {
+      if (!result.has(stem)) {
+        // Recover readable display casing from narrativeText if present (e.g. "Truly Desi", "Native Milk", "Sai Satvik Dairy")
+        const words: string[] = narrativeText.match(/[A-Z][a-zA-Z0-9']+(?:\s+[A-Z][a-zA-Z0-9']+){0,3}/g) ?? [];
+        const matchedDisplay = words.find((w) => {
+          const compact = w.toLowerCase().replace(/[^a-z0-9]/g, '');
+          return compact.length >= 4 && (stem.includes(compact) || compact.includes(stem));
+        });
+        result.set(stem, matchedDisplay || dom);
+      }
+    }
+  }
+
+  return [...result.values()].slice(0, 8);
+}
+
+export function scoreAiPromptMatch(
+  promptText: string,
+  provider: string,
+  location: string | null,
+  parsed: ParsedQuestion,
+): number {
+  const promptLower = `${promptText} ${location || ''}`.toLowerCase();
+  const qLower = parsed.rawQuestion.toLowerCase();
+  let score = 0;
+
+  // Phrase bonuses for multi-word locations and products (e.g. "new panvel", "buffalo milk", "cow milk", "morning delivery")
+  const phrases: string[] = [];
+  const words = qLower
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1);
+  for (let i = 0; i < words.length - 1; i++) {
+    const bigram = `${words[i]} ${words[i + 1]}`;
+    if (!STOP_WORDS.has(words[i]) || !STOP_WORDS.has(words[i + 1])) {
+      phrases.push(bigram);
+    }
+  }
+  for (const ph of phrases) {
+    if (promptLower.includes(ph)) score += 30;
+  }
+
+  const promptWords = new Set(promptLower.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean));
+  for (const kw of parsed.keywords) {
+    if (promptWords.has(kw)) score += 22;
+    else if (promptLower.includes(kw)) score += 10;
+  }
+
+  if (parsed.aiEngineMentioned && provider.toUpperCase() === parsed.aiEngineMentioned) {
+    score += 20;
+  }
+
+  return score;
+}
+
+const PRODUCT_AXES: Array<{ axis: string; terms: RegExp }> = [
+  { axis: 'buffalo_milk', terms: /\bbuffalo\b/i },
+  { axis: 'cow_milk', terms: /\b(?:cow\s+milk|a2\s+gir|gir\s+cow|cow\s+pouch)\b/i },
+  { axis: 'pouch', terms: /\bpouch(?:es)?\b/i },
+  { axis: 'ghee', terms: /\bghee\b|\bbilona\b/i },
+  { axis: 'paneer', terms: /\bpaneer\b/i },
+  { axis: 'curd_dahi', terms: /\b(?:curd|dahi)\b/i },
+  { axis: 'lassi', terms: /\blassi\b/i },
+];
+
+export function detectActionPlanProductConflict(
+  question: string,
+  itemText: string,
+): string | null {
+  const q = question.toLowerCase();
+  const it = itemText.toLowerCase();
+
+  const qAxes = PRODUCT_AXES.filter((a) => a.terms.test(q)).map((a) => a.axis);
+  if (qAxes.length === 0) return null;
+  const iAxes = PRODUCT_AXES.filter((a) => a.terms.test(it)).map((a) => a.axis);
+  if (iAxes.length === 0) return null;
+
+  // Buffalo milk question vs Cow milk / Pouch-only item
+  if (qAxes.includes('buffalo_milk') && !qAxes.includes('cow_milk') && !qAxes.includes('pouch')) {
+    if ((iAxes.includes('cow_milk') || iAxes.includes('pouch')) && !iAxes.includes('buffalo_milk')) {
+      return 'Targets Cow Milk / Pouch rather than Buffalo Milk';
+    }
+  }
+  // Cow milk / pouch question vs Buffalo-only or Ghee-only item
+  if ((qAxes.includes('cow_milk') || qAxes.includes('pouch')) && !qAxes.includes('buffalo_milk')) {
+    if (iAxes.includes('buffalo_milk') && !iAxes.includes('cow_milk') && !iAxes.includes('pouch')) {
+      return 'Targets Buffalo Milk rather than Cow Milk / Pouch';
+    }
+  }
+  // Single-category dairy product conflict (e.g., ghee vs lassi vs paneer)
+  for (const ax of ['ghee', 'paneer', 'curd_dahi', 'lassi']) {
+    if (qAxes.includes(ax) && !iAxes.includes(ax) && iAxes.length > 0) {
+      return `Targets a different product (${iAxes.join(', ')}) than ${ax}`;
+    }
+    if (!qAxes.includes(ax) && iAxes.includes(ax) && !qAxes.some((qa) => iAxes.includes(qa))) {
+      return `Targets ${ax} rather than the asked product`;
+    }
+  }
+  return null;
+}
+
+export function extractUrlsFromText(text: string): string[] {
+  const urls = new Set<string>();
+  for (const m of text.matchAll(/https?:\/\/[^\s,;)>"']+/gi)) {
+    urls.add(m[0].replace(/[.:!?]+$/, ''));
+  }
+  for (const m of text.matchAll(/(?:^|[\s(`'"])(\/[a-z0-9][a-z0-9/_-]*)/gi)) {
+    urls.add(normalizeUrlPath(m[1]));
+  }
+  return [...urls];
+}
+
+export function rankActionPlanItems(
+  items: ActionPlanItemSummary[],
+  parsed: ParsedQuestion,
+  matchedOwnPaths: string[],
+  matchedPromptCited?: boolean,
+): { matchedItems: ActionPlanItemSummary[]; rejectedNearbyItems: ActionPlanItemSummary[] } {
+  const qLower = parsed.rawQuestion.toLowerCase();
+  const targetPaths = new Set([...parsed.mentionedPaths, ...matchedOwnPaths.map(normalizeUrlPath)].filter((p) => p !== '/'));
+  const matched: ActionPlanItemSummary[] = [];
+  const rejected: ActionPlanItemSummary[] = [];
+
+  for (const item of items) {
+    const combinedText = `${item.title} ${item.summary || ''} ${item.recommendedAction || ''}`;
+    const combinedLower = combinedText.toLowerCase();
+    const itemPaths = new Set([
+      ...item.affectedPages.map(normalizeUrlPath),
+      ...extractUrlsFromText(combinedText).map(normalizeUrlPath),
+    ]);
+
+    let score = 0;
+    let pathHit = false;
+    for (const tp of targetPaths) {
+      if (itemPaths.has(tp)) {
+        score += 40;
+        pathHit = true;
+      }
+    }
+
+    for (const kw of parsed.keywords) {
+      if (kw === 'milk' || kw === 'delivery' || kw === 'fresh') {
+        if (combinedLower.includes(kw)) score += 3;
+      } else if (combinedLower.includes(kw)) {
+        score += 18;
+      }
+    }
+
+    // Intent-aligned boosts
+    if (
+      parsed.category === 'search_visibility' &&
+      /\b(impressions?|clicks?|ctr|snippets?)\b/.test(qLower) &&
+      item.source === 'SEARCH_CONSOLE' &&
+      /\b(ctr|snippets?|impressions?|clicks?|striking)\b/.test(combinedLower)
+    ) {
+      score += 45;
+    }
+    if (
+      parsed.category === 'conversion' &&
+      item.source === 'ANALYTICS' &&
+      /\b(conversion|key event|ga4)\b/.test(combinedLower)
+    ) {
+      score += 55;
+    }
+    if (
+      parsed.category === 'conversion' &&
+      /\b(conversion|sign-?up|bounce)\b/.test(combinedLower) &&
+      item.source !== 'WEBSITE'
+    ) {
+      score += 20;
+    }
+    if (parsed.category === 'competitor' && item.source === 'COMPETITOR') {
+      score += 25;
+    }
+    if (parsed.category === 'local_seo' && item.source === 'LOCAL') {
+      score += 35;
+    }
+    if (parsed.category === 'website_audit' && item.source === 'WEBSITE') {
+      score += 25;
+    }
+
+    // Priority tie-breaker
+    if (score > 0 && item.priority === 'HIGH') score += 5;
+
+    // Conflict check 1: Product conflict (e.g., Cow Milk Pouch item on Buffalo Milk question)
+    const productConflict = detectActionPlanProductConflict(parsed.rawQuestion, combinedText);
+    if (productConflict) {
+      if (pathHit || score >= 18) {
+        rejected.push({ ...item, matchScore: score, conflictReason: productConflict });
+      }
+      continue;
+    }
+
+    // Conflict check 2: Generic "not cited or mentioned in X of 10 responses" item when this specific prompt WAS cited
+    if (
+      parsed.category === 'ai_visibility' &&
+      matchedPromptCited &&
+      /brand not mentioned in \d+ of \d+ sampled responses/i.test(item.title)
+    ) {
+      rejected.push({
+        ...item,
+        matchScore: score,
+        conflictReason: 'Site-wide non-mention summary item; does not address this specific cited prompt',
+      });
+      continue;
+    }
+
+    // Require meaningful relevance (not merely matching "milk" or "delivery")
+    if (score >= 22) {
+      matched.push({ ...item, matchScore: score, conflictReason: null });
+    }
+  }
+
+  matched.sort((a, b) => b.matchScore - a.matchScore);
+  rejected.sort((a, b) => b.matchScore - a.matchScore);
+
+  return {
+    matchedItems: matched.slice(0, 5),
+    rejectedNearbyItems: rejected.slice(0, 3),
+  };
 }
 
 const SOURCE_TEXT_PATTERNS: Record<string, RegExp> = {
@@ -595,7 +1071,13 @@ function collectAllowedNumbers(bundle: InvestigationBundle): Set<string> {
   }
   if (bundle.actionPlan) {
     add(bundle.actionPlan.openCount);
+    add(bundle.actionPlan.resolvedCount);
+    add(bundle.actionPlan.stagedCount);
     add(bundle.actionPlan.executedCount);
+  }
+  for (const mp of bundle.aiVisibility?.matchedPrompts ?? []) {
+    add(mp.ownCitedUrls.length);
+    add(mp.citedUrls.length);
   }
   for (const ev of bundle.evidence ?? []) {
     if (typeof ev.metric_value === 'number') add(ev.metric_value);
@@ -603,8 +1085,8 @@ function collectAllowedNumbers(bundle: InvestigationBundle): Set<string> {
   return nums;
 }
 
-/** Checks whether the full crawled inventory (2xx or 304) already contains a page matching a token like "app" or "cow". */
-function findLiveInventoryPage(
+/** Checks whether the full crawled inventory (2xx or 304) already contains a page matching a token or phrase like "app", "nerul", or "new panvel". */
+export function findLiveInventoryPage(
   bundle: InvestigationBundle,
   token: string,
 ): { url: string; path: string; statusCode: number; title: string | null } | null {
@@ -617,7 +1099,16 @@ function findLiveInventoryPage(
     ...inv.map((p) => ({ url: p.url, path: p.path, statusCode: p.statusCode, title: p.title })),
   ].filter((p) => (p.statusCode >= 200 && p.statusCode < 300) || p.statusCode === 304);
 
-  // Prefer exact path segment match (e.g. /app for "app") before substring match
+  const slugKw = kw.replace(/\s+/g, '-');
+  // 1. Multi-word slug match (e.g. "new panvel" -> /milk-delivery-new-panvel)
+  if (slugKw.includes('-')) {
+    const slugHit = candidates.find(
+      (p) => p.path.toLowerCase().includes(slugKw) || (p.title || '').toLowerCase().includes(kw),
+    );
+    if (slugHit) return slugHit;
+  }
+
+  // 2. Prefer exact path segment match (e.g. /app for "app", /farm-fresh-milk-nerul for "nerul")
   const exactSeg = candidates.find((p) =>
     p.path
       .toLowerCase()
@@ -638,15 +1129,25 @@ export function validateAnswerAgainstBundle(
   parsed: ParsedQuestion,
 ): string[] {
   const issues: string[] = [];
+  const structuredParts = payload.structured
+    ? [
+        payload.structured.status,
+        payload.structured.why,
+        payload.structured.nextAction || '',
+        payload.structured.measure || '',
+        payload.structured.uncertainty || '',
+      ]
+    : [];
   const rawCombined = [
     payload.directAnswer,
+    ...structuredParts,
     ...(payload.measured ?? []),
     ...(payload.likelyExplanations ?? []),
     ...(payload.needsVerification ?? []),
     ...(payload.actions ?? []).map((a) => `${a.title} ${a.target} ${a.reason} ${a.metricToMonitor}`),
   ].join('\n');
   const fullText = rawCombined.toLowerCase();
-  const directLower = (payload.directAnswer || '').toLowerCase();
+  const directLower = (payload.structured?.status || payload.directAnswer || '').toLowerCase();
 
   // 0. Internal configuration names / API keys / raw Prisma model names must never leak
   const leakMatch = rawCombined.match(INTERNAL_LEAK_RE);
@@ -656,7 +1157,7 @@ export function validateAnswerAgainstBundle(
 
   // 0b. Enforce user-requested answer shape constraints & conciseness
   const c = parsed.constraints;
-  if (c.noRecommendations && (payload.actions ?? []).length > 0) {
+  if (c.noRecommendations && ((payload.actions ?? []).length > 0 || Boolean(payload.structured?.nextAction))) {
     issues.push('User asked for no recommendations, but the draft included recommended actions.');
   }
   if (
@@ -674,16 +1175,86 @@ export function validateAnswerAgainstBundle(
   if (countSentences(payload.directAnswer || '') > 3) {
     issues.push('Direct answer must be at most 2 sentences.');
   }
-  const mainBodyWordCount = countWords(
-    [
-      payload.directAnswer,
-      ...(payload.measured ?? []).slice(0, 3),
-      ...(payload.actions ?? []).slice(0, 2).map((a) => `${a.title} ${a.reason}`),
-      payload.needsVerification?.[0] ?? '',
-    ].join(' '),
-  );
-  if (mainBodyWordCount > 240) {
-    issues.push(`Main answer is too long (${mainBodyWordCount} words); keep it concise (target 100–150 words).`);
+  const mainBodyText = payload.structured
+    ? [
+        payload.structured.status,
+        payload.structured.why,
+        c.noRecommendations || c.numbersOnly ? '' : payload.structured.nextAction || '',
+        c.noRecommendations || c.numbersOnly ? '' : payload.structured.measure || '',
+        payload.structured.uncertainty || '',
+      ].join(' ')
+    : [
+        payload.directAnswer,
+        ...(payload.measured ?? []).slice(0, 3),
+        ...(payload.actions ?? []).slice(0, 2).map((a) => `${a.title} ${a.reason}`),
+        payload.needsVerification?.[0] ?? '',
+      ].join(' ');
+  const mainBodyWordCount = countWords(mainBodyText);
+  const maxMainWords = payload.structured ? 195 : 240;
+  if (mainBodyWordCount > maxMainWords) {
+    issues.push(`Main answer is too long (${mainBodyWordCount} words); keep it concise (target 80–140 words).`);
+  }
+
+  // 0c. Never promise rankings, traffic, impressions, citations, or AI recommendations
+  if (
+    /\b(will\s+(guarantee|boost|increase|lift|improve|get\s+you|make\s+ai\s+recommend)|guarantees?\s+(rankings?|impressions?|traffic|clicks|citations?|recommendations?))\b/.test(
+      fullText,
+    )
+  ) {
+    issues.push('Never promise rankings, impressions, traffic, citations, or AI recommendations; describe expected checks or hypotheses.');
+  }
+
+  // 0d. Exact AI prompt outcome fidelity (CITED vs MENTIONED vs RECOMMENDED) & unsupported AI cause guard
+  const topMatchedAi = bundle.aiVisibility?.matchedPrompts?.[0];
+  if (parsed.category === 'ai_visibility' && topMatchedAi) {
+    if (topMatchedAi.cited && !topMatchedAi.recommended) {
+      if (/\b(not\s+cited|zero\s+citations|was\s+not\s+cited|isn't\s+cited|0\s+citations)\b/.test(directLower)) {
+        issues.push(
+          `Saved ${topMatchedAi.provider} answer DID cite ${topMatchedAi.ownCitedUrls[0] || bundle.domain}; do not say it was not cited.`,
+        );
+      }
+      if (!/\bcit(ed|es|ation)\b/.test(fullText)) {
+        issues.push(
+          `Saved ${topMatchedAi.provider} answer cited ${topMatchedAi.ownCitedUrls[0] || bundle.domain}; explicitly distinguish CITED vs MENTIONED vs RECOMMENDED.`,
+        );
+      }
+    }
+    if (topMatchedAi.cited && topMatchedAi.mentioned && !topMatchedAi.recommended) {
+      if (/\b(not\s+mentioned|not\s+named|omitted\s+your\s+brand)\b/.test(directLower)) {
+        issues.push(
+          `Saved ${topMatchedAi.provider} answer named ${bundle.domain} in the narrative text; distinguish cited and mentioned vs not recommended.`,
+        );
+      }
+    }
+    if (!topMatchedAi.recommended && /\b(you\s+are\s+recommended|is\s+explicitly\s+recommended|perplexity\s+recommended\s+you)\b/.test(directLower)) {
+      issues.push('Saved AI response did NOT explicitly recommend the business; never substitute CITED or MENTIONED for RECOMMENDED.');
+    }
+    if (/citation\s+readiness[^.\n]{0,40}\b(proves?|means?|shows?\s+you\s+are\s+recommended)\b/.test(fullText)) {
+      issues.push('"Citation readiness" is a heuristic score, not an observed recommendation.');
+    }
+    // Reject claiming unsupported causes of AI answers as fact
+    if (
+      /\b(because\s+of\s+(training\s+data|missing\s+schema|lack\s+of\s+schema|low\s+word\s+count|content\s+volume|no\s+google\s+business\s+profile|missing\s+gbp|low\s+authority)|caused\s+by\s+(training\s+data|schema|gbp|word\s+count|authority))\b/.test(
+        fullText,
+      )
+    ) {
+      issues.push(
+        'Do not claim training data, schema, GBP, content volume, or authority caused the AI answer without supporting evidence.',
+      );
+    }
+  }
+
+  // 0e. Reject cross-product Action Plan leakage in Next action / actions (e.g., recommending Cow Milk Pouch for a Buffalo Milk question)
+  const actionTexts = [
+    payload.structured?.nextAction || '',
+    ...(payload.actions ?? []).map((a) => `${a.title} ${a.target} ${a.reason}`),
+  ].filter(Boolean);
+  for (const actText of actionTexts) {
+    const conflict = detectActionPlanProductConflict(parsed.rawQuestion, actText);
+    if (conflict) {
+      issues.push(`Recommended action conflicts with the user's product question (${conflict}).`);
+      break;
+    }
   }
 
   // 1. Competitor ranking claims without a dated SERP observation
@@ -962,7 +1533,7 @@ export function validateAnswerAgainstBundle(
     }
   }
 
-  // 14. On pure conversion/landing-page questions, ensure we didn't drop into an audit-only answer
+  // 14. On pure conversion/landing-page questions, ensure we didn't drop into an audit-only or AI/Maps answer
   if (parsed.category === 'conversion' && bundle.ga4.landingPages.length > 0) {
     const hasAnyLandingPage = bundle.ga4.landingPages
       .slice(0, 5)
@@ -972,16 +1543,23 @@ export function validateAnswerAgainstBundle(
     }
     if (
       bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN' &&
-      !/(configur|unconfigur|cannot\s+(distinguish|verify|establish|confirm|tell)|does\s+not\s+(prove|establish|confirm)|whether|unverified)/.test(
+      !/(configur|unconfigur|cannot\s+(distinguish|verify|establish|confirm|tell|prove)|does\s+not\s+(prove|establish|confirm)|whether|unverified|not\s+prove\s+zero\s+customers)/.test(
         fullText,
       )
     ) {
       issues.push(
-        'Conversion answer must explain that 0 displayed key events does not establish whether conversion events are configured or zero events occurred.',
+        'Conversion answer must explain that 0 displayed key events does not establish whether conversion events are configured or zero customers converted.',
       );
     }
-    if (/(multiple\s+title\s+tag|multiple\s+meta\s+description|duplicate\s+meta\s+tag|schema\s+fragmentation)/.test(fullText)) {
-      issues.push('Conversion answer switched into unrelated technical SEO audit issues.');
+    if (/(multiple\s+title\s+tag|multiple\s+meta\s+description|duplicate\s+meta\s+tag|schema\s+fragmentation|ai\s+citation|google\s+maps)/.test(fullText)) {
+      issues.push('Conversion answer switched into unrelated technical SEO, AI, or Maps issues.');
+    }
+  }
+
+  // 14b. On pure search visibility (impressions/clicks) questions, never drift into AI citations or Google Maps
+  if (parsed.category === 'search_visibility' && !parsed.isBroadDiagnosis && !parsed.categories.includes('ai_visibility') && !parsed.categories.includes('local_seo')) {
+    if (/\b(ai\s+citation|perplexity|chatgpt|claude|google\s+maps|google\s+business\s+profile|\bgbp\b)\b/.test(fullText)) {
+      issues.push('Search visibility impressions/clicks diagnosis drifted into unrelated AI Visibility or Maps topics.');
     }
   }
 
@@ -1239,7 +1817,234 @@ export function buildDeterministicDiagnosis(
     };
   }
 
-  // 4. Competitor visibility diagnosis (concise, calibrated, never claims unverified SERP ranking!)
+  // 4. Exact AI Visibility prompt diagnosis (Case A, Case B, and any saved prompt question)
+  if (parsed.category === 'ai_visibility') {
+    const ai = bundle.aiVisibility;
+    if (ai.status.state === 'ERROR') {
+      return {
+        directAnswer: `AI Visibility retrieval failed (${ai.status.note || 'read error'}), so I cannot inspect saved AI answers right now.`,
+        measured: [],
+        likelyExplanations: [],
+        needsVerification: [],
+        actions: [],
+      };
+    }
+
+    const matchedPrompts = ai.matchedPrompts ?? [];
+    // Prefer the highest-scoring response that actually has a citation/mention (e.g. Perplexity), else top matched prompt
+    const primaryPrompt =
+      matchedPrompts.find((p) => p.cited || p.mentioned) ?? matchedPrompts[0] ?? null;
+
+    if (!primaryPrompt) {
+      const scanDate = ai.scanDate ? ai.scanDate.slice(0, 10) : 'latest';
+      return {
+        directAnswer: `No saved AI Visibility prompt matches this exact question in the ${scanDate} scan (${ai.measuredResponses} responses, /ai-visibility).`,
+        structured: {
+          status: `No saved AI Visibility prompt matches this exact topic in the ${scanDate} scan (${ai.measuredResponses} measured responses).`,
+          why: `Site-wide scan totals show ${ai.brandMentions}/${ai.measuredResponses} brand mentions, ${ai.domainCitedResponses}/${ai.measuredResponses} domain-cited responses, and ${ai.explicitRecommendations}/${ai.measuredResponses} recommendations (/ai-visibility).`,
+          nextAction: c.noRecommendations
+            ? null
+            : 'Add this exact buyer question to AI Visibility prompts and run a scan before changing pages.',
+          measure: c.noRecommendations
+            ? null
+            : 'Check CITED, MENTIONED, and RECOMMENDED counts for the new prompt in /ai-visibility.',
+          uncertainty: 'Without a saved prompt for this query, site totals cannot explain why AI recommends other brands here.',
+        },
+        measured: [
+          `AI Visibility (${scanDate}): ${ai.brandMentions}/${ai.measuredResponses} mentions, ${ai.domainCitedResponses}/${ai.measuredResponses} domain-cited, ${ai.explicitRecommendations}/${ai.measuredResponses} recommended.`,
+        ],
+        likelyExplanations: [],
+        needsVerification: ['No saved AI response matches this exact query yet.'],
+        actions: c.noRecommendations
+          ? []
+          : [
+              {
+                title: 'Add this buyer prompt to AI Visibility and run a scan',
+                target: '/ai-visibility',
+                reason: 'Observe exact citations, mentions, and recommendations for this query before changing site copy.',
+                metricToMonitor: 'Per-prompt CITED, MENTIONED, and RECOMMENDED status in /ai-visibility',
+                priority: 'HIGH',
+                effort: 'LOW',
+                reportPath: '/ai-visibility',
+              },
+            ],
+      };
+    }
+
+    const scanDate = (primaryPrompt.scanDate || ai.scanDate || '').slice(0, 10) || 'latest';
+    const samePromptOthers = matchedPrompts.filter(
+      (p) => p.prompt === primaryPrompt.prompt && p.provider !== primaryPrompt.provider,
+    );
+    const otherZeroProviders = samePromptOthers
+      .filter((p) => !p.cited && !p.mentioned && !p.recommended)
+      .map((p) => p.provider);
+
+    // Distinct CITED vs MENTIONED vs RECOMMENDED status label
+    const statusLabel = primaryPrompt.recommended
+      ? 'Cited, mentioned, and recommended'
+      : primaryPrompt.cited && primaryPrompt.mentioned
+        ? 'Cited and mentioned, but not recommended'
+        : primaryPrompt.cited
+          ? 'Cited as a source, not mentioned in the narrative, and not recommended'
+          : primaryPrompt.mentioned
+            ? 'Mentioned in the narrative, not cited as a source, and not recommended'
+            : 'Not cited, not mentioned, and not recommended';
+
+    const otherNote =
+      otherZeroProviders.length > 0 ? ` (${otherZeroProviders.join(' and ')} did not cite or mention you).` : '.';
+    const statusLine = `${statusLabel} in ${primaryPrompt.provider}'s ${scanDate} answer for "${primaryPrompt.prompt}"${otherNote}`;
+
+    // Gather concrete observed evidence: rival names in answer + own matched pages + observed HTML signals
+    const ownCitedUrl = primaryPrompt.ownCitedUrls[0] || null;
+    const matchedPages = bundle.audit.matchedOwnPages ?? [];
+    const locationPage = matchedPages.find((p) => p.pageType !== 'PRODUCT' && p.path !== '/' && p.url !== ownCitedUrl)
+      ?? matchedPages.find((p) => p.pageType !== 'PRODUCT' && p.path !== '/');
+    const productPage = matchedPages.find((p) => p.pageType === 'PRODUCT');
+    const citedPageObj = ownCitedUrl ? matchedPages.find((p) => p.url === ownCitedUrl) : null;
+
+    // Collect conflicting delivery windows and out-of-stock signals across matched pages
+    const allDeliveryWindows = new Map<string, string>();
+    let oosPage: { url: string; crawlDate: string | null; signal: string } | null = null;
+    for (const p of matchedPages) {
+      const sig = p.observedSignals;
+      if (!sig) continue;
+      for (const w of sig.deliveryWindows) {
+        const key = normalizeTimeWindowKey(w);
+        if (!allDeliveryWindows.has(key)) allDeliveryWindows.set(key, w);
+      }
+      if (!oosPage && sig.showsOutOfStock) {
+        oosPage = {
+          url: p.url,
+          crawlDate: sig.htmlCrawlDate || p.contentCarriedFromDate?.slice(0, 10) || null,
+          signal: sig.availabilitySignals[0] || 'OUT OF STOCK',
+        };
+      }
+    }
+    const distinctWindows = [...allDeliveryWindows.values()];
+    const hasTimingConflict = distinctWindows.length >= 2;
+
+    const rivals = primaryPrompt.competitorsInAnswer.slice(0, 2);
+    const whyParts: string[] = [];
+    if (ownCitedUrl) {
+      const rivalPart =
+        rivals.length > 0
+          ? `, while the narrative highlights ${rivals.join(' and ')}`
+          : '';
+      whyParts.push(`${primaryPrompt.provider} cited ${ownCitedUrl}${rivalPart}.`);
+    } else if (rivals.length > 0) {
+      whyParts.push(`${primaryPrompt.provider} named ${rivals.join(' and ')} instead of ${bundle.domain}.`);
+    }
+
+    const pageFactParts: string[] = [];
+    if (locationPage) {
+      pageFactParts.push(`${locationPage.url} already exists`);
+    }
+    if (productPage && productPage.url !== ownCitedUrl && productPage.url !== locationPage?.url) {
+      pageFactParts.push(`${productPage.url} already exists`);
+    }
+    if (hasTimingConflict) {
+      pageFactParts.push(`delivery-time claims conflict across crawled copy (${distinctWindows.slice(0, 3).join(' vs ')})`);
+    }
+    if (oosPage) {
+      pageFactParts.push(
+        `${oosPage.url} displayed "${oosPage.signal}" in the ${oosPage.crawlDate || 'latest'} crawl`,
+      );
+    }
+    if (
+      citedPageObj?.observedSignals?.packagingSignals.some((s) => s.includes('glass')) &&
+      /\bpouch\b/i.test(parsed.rawQuestion) &&
+      productPage
+    ) {
+      pageFactParts.push(`${ownCitedUrl} emphasizes glass bottles rather than linking ${productPage.url}`);
+    }
+    if (pageFactParts.length > 0) {
+      whyParts.push(`Crawled pages show ${pageFactParts.join('; ')}.`);
+    }
+    const whyLine = whyParts.join(' ');
+
+    // Prefer an existing matching Action Plan item (never a conflicting cross-product one!)
+    const bestPlan = bundle.actionPlan?.matchedItems?.[0] ?? null;
+    const rejectedPlan = bundle.actionPlan?.rejectedNearbyItems?.[0] ?? null;
+
+    let nextActionLine: string | null = null;
+    let measureLine: string | null = null;
+
+    if (!c.noRecommendations) {
+      if (bestPlan) {
+        const targetUrl = locationPage?.url || productPage?.url || ownCitedUrl || bundle.domain;
+        nextActionLine = `Follow existing Action Plan item "${bestPlan.title}" (${bestPlan.deepLink}) on ${targetUrl}.`;
+        measureLine = `Re-crawl ${targetUrl} and re-run "${primaryPrompt.prompt}" in /ai-visibility to track CITED vs MENTIONED vs RECOMMENDED.`;
+        actions.push({
+          title: bestPlan.title,
+          target: targetUrl,
+          reason: bestPlan.summary || `Existing matching Action Plan item (${bestPlan.source}).`,
+          metricToMonitor: `AI Visibility prompt status and page crawl checks for ${targetUrl}`,
+          priority: (['HIGH', 'MEDIUM', 'LOW'].includes(bestPlan.priority) ? bestPlan.priority : 'HIGH') as 'HIGH' | 'MEDIUM' | 'LOW',
+          effort: 'LOW',
+          reportPath: bestPlan.deepLink,
+          actionPlanId: bestPlan.id,
+          actionPlanDeepLink: bestPlan.deepLink,
+          isExistingPlanItem: true,
+        });
+      } else {
+        const noMatchPrefix = rejectedPlan
+          ? `No existing Action Plan item matches this exact product/query (the nearby item targets a different product). `
+          : 'No existing Action Plan item matches this exact gap. ';
+        const fixTarget = oosPage?.url || locationPage?.url || productPage?.url || ownCitedUrl || bundle.domain;
+        const fixSteps: string[] = [];
+        if (oosPage) {
+          fixSteps.push(`verify live stock and remove/clarify "${oosPage.signal}" on ${oosPage.url}`);
+        }
+        if (hasTimingConflict) {
+          fixSteps.push(`unify one accurate morning delivery window on ${locationPage?.url || fixTarget}`);
+        }
+        if (
+          /\bpouch\b/i.test(parsed.rawQuestion) &&
+          locationPage &&
+          productPage
+        ) {
+          fixSteps.push(`feature ${productPage.url} (pack sizes, price, live stock) on existing ${locationPage.url} instead of creating a new page`);
+        }
+        if (fixSteps.length === 0) {
+          fixSteps.push(`clarify product availability, delivery slot, and area coverage on existing ${fixTarget}`);
+        }
+        const actionSummary = fixSteps.join(' and ');
+        nextActionLine = `${noMatchPrefix}${actionSummary.charAt(0).toUpperCase()}${actionSummary.slice(1)}.`;
+        measureLine = `Re-crawl ${fixTarget} to verify consistent availability/timing, then re-test "${primaryPrompt.prompt}" in /ai-visibility.`;
+        actions.push({
+          title: `${actionSummary.charAt(0).toUpperCase()}${actionSummary.slice(1)}`,
+          target: fixTarget,
+          reason: `Hypothesis: clearer live availability and consistent delivery timing on existing pages may help AI engines name and recommend ${bundle.domain}.`,
+          metricToMonitor: `Crawled page consistency + ${primaryPrompt.provider} CITED/MENTIONED/RECOMMENDED status on re-scan`,
+          priority: 'HIGH',
+          effort: 'LOW',
+          reportPath: '/ai-visibility',
+          isExistingPlanItem: false,
+        });
+      }
+    }
+
+    const uncertaintyLine = `Dated ${scanDate} AI sample (not all live AI searches); whether page updates change AI recommendation is an unverified hypothesis.`;
+    measured.push(whyLine);
+    needsVerification.push(uncertaintyLine);
+
+    return {
+      directAnswer: statusLine,
+      structured: {
+        status: statusLine,
+        why: whyLine,
+        nextAction: nextActionLine,
+        measure: measureLine,
+        uncertainty: uncertaintyLine,
+      },
+      measured: measured.slice(0, 3),
+      likelyExplanations: [],
+      needsVerification,
+      actions: c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 1),
+    };
+  }
+
+  // 5. Competitor visibility diagnosis (concise, calibrated, never claims unverified SERP ranking!)
   if (parsed.category === 'competitor' && (bundle.gsc?.serpSnapshots?.length ?? 0) === 0) {
     const rival = bundle.competitors.competitors[0];
     const rivalLabel = rival?.label || rival?.domain || 'the competitor';
@@ -1247,11 +2052,6 @@ export function buildDeterministicDiagnosis(
     const ownCowOrTop = bundle.audit.matchedOwnPages.find((p) => p.pageType === 'PRODUCT') ?? bundle.audit.matchedOwnPages[0];
     const ownApp = findLiveInventoryPage(bundle, 'app');
 
-    if (rivalPage) {
-      measured.push(
-        `Competitor crawl (${rival?.finishedAt?.slice(0, 10) || 'latest'}): ${rivalPage.url} (${rivalPage.wordCount} words, HTTP ${rivalPage.statusCode}).`,
-      );
-    }
     const existingOwnBits: string[] = [];
     if (ownCowOrTop) {
       existingOwnBits.push(`${ownCowOrTop.url} (HTTP ${ownCowOrTop.statusCode}${ownCowOrTop.wordCount ? `, ${ownCowOrTop.wordCount} words` : ''})`);
@@ -1259,19 +2059,27 @@ export function buildDeterministicDiagnosis(
     if (ownApp && ownApp.url !== ownCowOrTop?.url) {
       existingOwnBits.push(`${ownApp.url} (HTTP ${ownApp.statusCode})`);
     }
+    const whyParts: string[] = [];
+    if (rivalPage) {
+      const txt = `Competitor crawl (${rival?.finishedAt?.slice(0, 10) || 'latest'}) shows ${rivalPage.url} (${rivalPage.wordCount} words).`;
+      measured.push(txt);
+      whyParts.push(txt);
+    }
     if (existingOwnBits.length > 0) {
-      measured.push(`Existing ${bundle.domain} pages: ${existingOwnBits.join(' and ')}.`);
+      const txt = `${bundle.domain} already has ${existingOwnBits.join(' and ')}.`;
+      measured.push(txt);
+      whyParts.push(txt);
     }
     if (bundle.gsc.matchedQueries.length > 0) {
       const mq = bundle.gsc.matchedQueries[0];
-      measured.push(
-        `GSC query (${gscRange}): "${mq.query}" recorded ${mq.clicks} clicks, ${mq.impressions} impressions, avg pos ${mq.position} (zero clicks does not mean not ranking).`,
-      );
+      const txt = `GSC query (${gscRange}) "${mq.query}": ${mq.clicks} clicks, ${mq.impressions} impressions, avg pos ${mq.position}.`;
+      measured.push(txt);
+      whyParts.push(txt);
     } else if (bundle.gsc.matchedPages.length > 0) {
       const mp = bundle.gsc.matchedPages[0];
-      measured.push(
-        `GSC page-level (${gscRange}): ${mp.url} recorded ${mp.clicks} clicks, ${mp.impressions} impressions, avg pos ${mp.position} (aggregate across queries, not one exact query).`,
-      );
+      const txt = `GSC page-level (${gscRange}) ${mp.url}: ${mp.clicks} clicks, ${mp.impressions} impressions, avg pos ${mp.position}.`;
+      measured.push(txt);
+      whyParts.push(txt);
     }
 
     const partialNote = rival?.partial
@@ -1279,8 +2087,15 @@ export function buildDeterministicDiagnosis(
       : `Crawled page content alone does not prove Google ranking.`;
     needsVerification.push(partialNote);
 
+    const statusLine = `Reigel has not verified the exact Google search result you saw, so I cannot confirm why Google chose ${rivalLabel}.`;
+    const whyLine = whyParts.join(' ') || `No dated Google SERP snapshot is stored for ${rivalLabel}.`;
+    let nextActionLine: string | null = null;
+    let measureLine: string | null = null;
+
     if (!c.noRecommendations && existingOwnBits.length > 0) {
       const targetUrl = ownApp?.url || ownCowOrTop?.url || bundle.domain;
+      nextActionLine = `Compare existing ${targetUrl} against search intent and check exact GSC query + page data (/organic-search) before creating a new page.`;
+      measureLine = `Track GSC query + page impressions, clicks, and position for ${targetUrl} over the next ${rangeLabel}.`;
       actions.push({
         title: `Compare existing ${ownApp ? '/app' : ownCowOrTop?.path || 'pages'} against the search intent before creating a new page`,
         target: targetUrl,
@@ -1293,7 +2108,14 @@ export function buildDeterministicDiagnosis(
     }
 
     return {
-      directAnswer: `Reigel has not verified the exact Google search result you saw, so I cannot confirm why Google chose ${rivalLabel}. The crawl shows ${rivalPage ? `${rivalPage.url}` : `${rivalLabel} is tracked`}, and ${bundle.domain} already has ${existingOwnBits.length > 0 ? existingOwnBits.map((s) => s.split(' ')[0]).join(' and ') : 'existing pages'} to evaluate before creating a new page.`,
+      directAnswer: statusLine,
+      structured: {
+        status: statusLine,
+        why: whyLine,
+        nextAction: nextActionLine,
+        measure: measureLine,
+        uncertainty: partialNote,
+      },
       measured: measured.slice(0, 3),
       likelyExplanations: [],
       needsVerification,
@@ -1301,7 +2123,7 @@ export function buildDeterministicDiagnosis(
     };
   }
 
-  // 5. Conversion / landing-page question
+  // 6. Conversion / landing-page question (Case D: "Which pages get visits but no customers?")
   if (parsed.category === 'conversion') {
     if (bundle.ga4.status.state === 'ERROR') {
       return {
@@ -1327,33 +2149,71 @@ export function buildDeterministicDiagnosis(
     );
     const topPages = zeroKeyPages.slice(0, c.maxUrls ?? 3);
     const totalSessions = bundle.ga4.totals?.sessions ?? 0;
+    const bestPlan = bundle.actionPlan?.matchedItems?.[0] ?? null;
 
     for (const lp of topPages) {
       measured.push(
         `${lp.page}: ${lp.sessions} sessions, ${lp.keyEvents === null ? 'key events not measured' : `${lp.keyEvents} displayed key events`} (${ga4Range}).`,
       );
     }
-    if (bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN') {
-      needsVerification.push(
-        '0 displayed key events does not establish whether conversion events are unconfigured or zero conversions occurred.',
-      );
-    }
+
+    const topSummary = topPages.map((lp) => `${lp.page} (${lp.sessions} sessions)`).join(', ');
+    const statusLine = bundle.ga4.hasData
+      ? `GA4 (${bundle.ga4.propertyName || bundle.ga4.propertyId}, ${ga4Range}) recorded ${totalSessions} sessions across ${zeroKeyPages.length} landing pages with 0 displayed key events — this does not prove zero customers yet.`
+      : `GA4 is connected (${bundle.ga4.status.state}), with no landing-page rows in the stored ${rangeLabel} snapshot.`;
+
+    const whyLine = topPages.length > 0
+      ? `Top landing pages showing 0 displayed key events in /traffic (${ga4Range}): ${topSummary}. Reigel cannot confirm from the GA4 snapshot whether purchase/lead key events are configured.`
+      : `No landing-page rows with sessions are present in the ${ga4Range} GA4 snapshot (/traffic).`;
+
+    const uncertaintyLine =
+      bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN'
+        ? '0 displayed GA4 key events cannot distinguish unconfigured conversion tracking from zero actual customer conversions.'
+        : null;
+    if (uncertaintyLine) needsVerification.push(uncertaintyLine);
+
+    let nextActionLine: string | null = null;
+    let measureLine: string | null = null;
     if (!c.noRecommendations) {
-      actions.push({
-        title: 'Verify GA4 key-event tracking in Admin and DebugView',
-        target: `${bundle.domain} GA4 (${bundle.ga4.propertyName || 'connected'})`,
-        reason: 'Confirm whether 0 displayed key events is a tracking gap or zero completions.',
-        metricToMonitor: 'GA4 keyEvents count by landing page',
-        priority: 'HIGH',
-        effort: 'LOW',
-        reportPath: '/traffic',
-      });
+      if (bestPlan) {
+        nextActionLine = `Complete existing Action Plan item "${bestPlan.title}" (${bestPlan.deepLink}) to mark subscription/purchase events as GA4 key events and verify them in DebugView.`;
+        measureLine = 'Confirm non-zero test conversions in GA4 DebugView, then compare key events per landing page in /traffic over 14–28 days.';
+        actions.push({
+          title: bestPlan.title,
+          target: `${bundle.domain} GA4 (${bundle.ga4.propertyName || 'connected'})`,
+          reason: bestPlan.summary || 'Verify whether 0 displayed key events is a tracking gap or zero completions.',
+          metricToMonitor: 'GA4 keyEvents count by landing page in /traffic',
+          priority: 'HIGH',
+          effort: 'LOW',
+          reportPath: bestPlan.deepLink,
+          actionPlanId: bestPlan.id,
+          actionPlanDeepLink: bestPlan.deepLink,
+          isExistingPlanItem: true,
+        });
+      } else {
+        nextActionLine = `Check GA4 Admin > Key events and test a signup/order in DebugView (/traffic) before treating 0 key events as zero customers.`;
+        measureLine = 'Verify key events fire per landing page in GA4 DebugView and /traffic.';
+        actions.push({
+          title: 'Verify GA4 key-event tracking in Admin and DebugView',
+          target: `${bundle.domain} GA4 (${bundle.ga4.propertyName || 'connected'})`,
+          reason: 'Confirm whether 0 displayed key events is a tracking gap or zero completions.',
+          metricToMonitor: 'GA4 keyEvents count by landing page',
+          priority: 'HIGH',
+          effort: 'LOW',
+          reportPath: '/traffic',
+        });
+      }
     }
 
     return {
-      directAnswer: bundle.ga4.hasData
-        ? `GA4 (${bundle.ga4.propertyName || bundle.ga4.propertyId}, ${ga4Range}) recorded ${totalSessions} total sessions across ${zeroKeyPages.length} landing pages with 0 displayed key events. Conversion rate cannot be calculated until key-event configuration is verified.`
-        : `GA4 is connected (${bundle.ga4.status.state}), with no landing-page rows in the stored ${rangeLabel} snapshot.`,
+      directAnswer: statusLine,
+      structured: {
+        status: statusLine,
+        why: whyLine,
+        nextAction: nextActionLine,
+        measure: measureLine,
+        uncertainty: uncertaintyLine,
+      },
       measured: measured.slice(0, 3),
       likelyExplanations: [],
       needsVerification,
@@ -1361,10 +2221,19 @@ export function buildDeterministicDiagnosis(
     };
   }
 
-  // 6. Search visibility question
+  // 7. Search visibility question (Case C: "Why does my page get impressions but few clicks?", Panvel visibility, etc.)
   if (parsed.category === 'search_visibility' && bundle.gsc.matchedPages.length > 0) {
-    const p = bundle.gsc.matchedPages[0];
+    const bestPlan = bundle.actionPlan?.matchedItems?.[0] ?? null;
+    // If an existing Action Plan item matches a specific GSC matched page, highlight that page cleanly
+    const planUrls = bestPlan
+      ? [...bestPlan.affectedPages, ...extractUrlsFromText(`${bestPlan.title} ${bestPlan.recommendedAction || ''}`)].map(normalizeUrlPath)
+      : [];
+    const p =
+      (planUrls.length > 0
+        ? bundle.gsc.matchedPages.find((mp) => planUrls.includes(mp.path))
+        : null) ?? bundle.gsc.matchedPages[0];
     const hasVisibility = p.clicks > 0 || p.impressions > 0;
+
     measured.push(
       `GSC page-level (${gscRange}): ${p.url} — ${p.clicks} clicks, ${p.impressions} impressions, ${p.ctrPct}% CTR, avg pos ${p.position}.`,
     );
@@ -1373,25 +2242,70 @@ export function buildDeterministicDiagnosis(
       measured.push(`Top recorded query + page: "${topQ.query}" (${topQ.clicks} clicks, ${topQ.impressions} impr, pos ${topQ.position}).`);
     }
     const querySumClicks = p.queries.reduce((s, q) => s + q.clicks, 0);
+    const uncertaintyParts: string[] = [];
     if (p.clicks > querySumClicks) {
-      needsVerification.push(`GSC anonymized ${p.clicks - querySumClicks} of ${p.clicks} clicks in the page-level query breakdown.`);
+      uncertaintyParts.push(`GSC anonymized ${p.clicks - querySumClicks} of ${p.clicks} clicks in the page-level query breakdown.`);
     }
+    uncertaintyParts.push('Page-level GSC impressions aggregate all queries, not one exact search term.');
+    const uncertaintyLine = uncertaintyParts[0];
+    needsVerification.push(uncertaintyLine);
+
+    const statusLine = hasVisibility
+      ? `${p.url} is appearing in Google Search (${gscRange}, /organic-search): ${p.impressions} impressions, ${p.clicks} clicks (${p.ctrPct}% CTR), average position ${p.position}.`
+      : `${p.url} matched in GSC (${gscRange}) with 0 clicks and 0 impressions.`;
+
+    const topQPart =
+      p.queries.length > 0
+        ? ` Top query + page row: "${p.queries[0].query}" (${p.queries[0].impressions} impressions, ${p.queries[0].clicks} clicks, pos ${p.queries[0].position}).`
+        : '';
+    const auditPage = bundle.audit.matchedOwnPages.find((op) => op.path === p.path);
+    const auditPart = auditPage?.openIssueTypes.includes('MULTIPLE_TITLE_TAGS')
+      ? ` Website Audit also flagged conflicting title tags on ${p.path}.`
+      : '';
+    const whyLine = `Position ${p.position} puts the snippet near the bottom of page 1 or page 2, where fewer searchers click, and snippet copy may not match buyer intent.${topQPart}${auditPart}`;
+
+    let nextActionLine: string | null = null;
+    let measureLine: string | null = null;
     if (!c.noRecommendations) {
-      actions.push({
-        title: `Refine title, meta description, and local proof on ${p.path}`,
-        target: p.url,
-        reason: `May lift CTR from existing ${p.impressions} page-level impressions (avg pos ${p.position}).`,
-        metricToMonitor: `GSC clicks and CTR for ${p.path} (28d)`,
-        priority: 'HIGH',
-        effort: 'LOW',
-        reportPath: '/organic-search',
-      });
+      if (bestPlan) {
+        nextActionLine = `Follow existing Action Plan item "${bestPlan.title}" (${bestPlan.deepLink}) to sharpen the <title> and meta description on ${p.url}.`;
+        measureLine = `Check GSC CTR, clicks, and average position for ${p.url} in /organic-search 14–28 days after updating.`;
+        actions.push({
+          title: bestPlan.title,
+          target: p.url,
+          reason: bestPlan.summary || `Existing matching CTR plan item for ${p.url} (${p.impressions} impr, ${p.ctrPct}% CTR).`,
+          metricToMonitor: `GSC clicks, CTR, and position for ${p.path} (14–28d)`,
+          priority: 'HIGH',
+          effort: 'LOW',
+          reportPath: bestPlan.deepLink,
+          actionPlanId: bestPlan.id,
+          actionPlanDeepLink: bestPlan.deepLink,
+          isExistingPlanItem: true,
+        });
+      } else {
+        nextActionLine = `Rewrite the <title> and meta description on ${p.url} around the buyer benefit and delivery coverage shown in top GSC queries (/organic-search).`;
+        measureLine = `Monitor GSC clicks, CTR, and average position for ${p.url} over the next 14–28 days.`;
+        actions.push({
+          title: `Refine title, meta description, and local proof on ${p.path}`,
+          target: p.url,
+          reason: `May improve CTR from existing ${p.impressions} page-level impressions (avg pos ${p.position}).`,
+          metricToMonitor: `GSC clicks and CTR for ${p.path} (28d)`,
+          priority: 'HIGH',
+          effort: 'LOW',
+          reportPath: '/organic-search',
+        });
+      }
     }
 
     return {
-      directAnswer: hasVisibility
-        ? `${p.url} is appearing in Google Search — GSC (${gscRange}) recorded ${p.clicks} clicks and ${p.impressions} page-level impressions (avg pos ${p.position}).`
-        : `${p.url} matched in GSC (${gscRange}) with 0 clicks and 0 impressions.`,
+      directAnswer: statusLine,
+      structured: {
+        status: statusLine,
+        why: whyLine,
+        nextAction: nextActionLine,
+        measure: measureLine,
+        uncertainty: uncertaintyLine,
+      },
       measured: measured.slice(0, 3),
       likelyExplanations: [],
       needsVerification,
@@ -1399,7 +2313,7 @@ export function buildDeterministicDiagnosis(
     };
   }
 
-  // 7. General / broad / single-priority fallback
+  // 8. General / broad / single-priority fallback
   const summaryBits: string[] = [];
   if (bundle.gsc.connected && bundle.gsc.summary) {
     summaryBits.push(`GSC recorded ${bundle.gsc.summary.clicks} clicks and ${bundle.gsc.summary.impressions.toLocaleString('en-US')} impressions (${gscRange})`);
@@ -1427,6 +2341,7 @@ export function buildDeterministicDiagnosis(
     needsVerification.push(bundle.unknowns[0]);
   }
 
+  const bestPlan = bundle.actionPlan?.matchedItems?.[0] ?? null;
   if (!c.noRecommendations) {
     const primaryOwn = bundle.audit.matchedOwnPages[0];
     if (primaryOwn) {
@@ -1438,6 +2353,19 @@ export function buildDeterministicDiagnosis(
         priority: 'HIGH',
         effort: 'MEDIUM',
         reportPath: '/website',
+      });
+    } else if (bestPlan) {
+      actions.push({
+        title: bestPlan.title,
+        target: bestPlan.affectedPages[0] || bundle.domain,
+        reason: bestPlan.summary || `Existing Action Plan item (${bestPlan.source}).`,
+        metricToMonitor: 'Track relevant GSC/GA4 metric over next 28 days',
+        priority: 'HIGH',
+        effort: 'LOW',
+        reportPath: bestPlan.deepLink,
+        actionPlanId: bestPlan.id,
+        actionPlanDeepLink: bestPlan.deepLink,
+        isExistingPlanItem: true,
       });
     } else if (bundle.ga4.keyEventsConfigState === 'ZERO_OR_UNCONFIGURED_UNKNOWN') {
       actions.push({
@@ -1452,12 +2380,24 @@ export function buildDeterministicDiagnosis(
     }
   }
 
-  const finalActions = c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 2);
+  const finalActions = c.maxActions !== null ? actions.slice(0, c.maxActions) : actions.slice(0, 1);
+  const directAnswer =
+    summaryBits.length > 0
+      ? `For ${bundle.domain} (${rangeLabel}): ${summaryBits.join('; ')}.`
+      : `Limited live metrics are stored for ${bundle.domain}; inspect connector statuses in View diagnosis.`;
+
   return {
-    directAnswer:
-      summaryBits.length > 0
-        ? `For ${bundle.domain} (${rangeLabel}): ${summaryBits.join('; ')}.`
-        : `Limited live metrics are stored for ${bundle.domain}; inspect connector statuses in View diagnosis.`,
+    directAnswer,
+    structured: {
+      status: directAnswer,
+      why: measured.slice(0, 2).join(' ') || `Inspect View diagnosis for workspace records across ${bundle.domain}.`,
+      nextAction:
+        !c.noRecommendations && finalActions[0]
+          ? `${finalActions[0].title} (${finalActions[0].actionPlanDeepLink || finalActions[0].target}).`
+          : null,
+      measure: !c.noRecommendations && finalActions[0] ? finalActions[0].metricToMonitor : null,
+      uncertainty: needsVerification[0] ?? null,
+    },
     measured: measured.slice(0, 3),
     likelyExplanations: [],
     needsVerification: needsVerification.slice(0, 1),

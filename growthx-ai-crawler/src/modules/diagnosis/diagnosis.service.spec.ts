@@ -1,6 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 import { DiagnosisService, formatDiagnosisAsText } from './diagnosis.service';
-import { parseQuestion, validateAnswerAgainstBundle } from './diagnosis.logic';
+import {
+  detectActionPlanProductConflict,
+  extractCompetitorsFromAiAnswer,
+  extractPageObservedSignals,
+  isBrandNamedInNarrative,
+  parseQuestion,
+  splitAiNarrativeAndSources,
+  validateAnswerAgainstBundle,
+} from './diagnosis.logic';
 import { InvestigationBundle } from './diagnosis.types';
 
 function makeSnapshot(overrides?: {
@@ -247,6 +255,10 @@ describe('DiagnosisService', () => {
       gbpLocationProfile: { findMany: jest.fn().mockResolvedValue([]) },
       localLocation: { findMany: jest.fn().mockResolvedValue([]) },
       placesListingSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      growthOpportunity: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
       savedPlan: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -579,7 +591,7 @@ describe('DiagnosisService', () => {
     expect(aiRouter.generate).toHaveBeenCalledTimes(2);
     expect(res.usedDeterministicAnswer).toBe(true);
     expect(res.validationIssues?.length).toBeGreaterThan(0);
-    expect(res.directAnswer).toMatch(/GA4.*recorded 250 total sessions/i);
+    expect(res.directAnswer).toMatch(/GA4.*recorded 250 (total )?sessions/i);
     expect(formatDiagnosisAsText(res)).toContain('67 sessions');
   });
 
@@ -649,7 +661,7 @@ describe('DiagnosisService', () => {
     await service.investigate('proj-1', 'Compare our buffalo milk page vs Country Delight');
     const call = aiRouter.generate.mock.calls[0][0];
     expect(call.systemInstruction).toContain('WHAT EACH SOURCE PROVES');
-    expect(call.systemInstruction).toContain('RESPONSE STYLE & LENGTH');
+    expect(call.systemInstruction).toContain('RESPONSE FORMAT & LENGTH');
     expect(call.systemInstruction).toContain('NEVER');
     expect(call.prompt).toContain('/product/pure-buffalo-milk');
     expect(call.prompt).toContain('https://countrydelight.in/buffalo-milk');
@@ -947,7 +959,7 @@ describe('DiagnosisService', () => {
       expect(prompt).toContain('https://countrydelight.in/products/milk-coconut-water/cow-milk');
 
       const text = formatDiagnosisAsText(res);
-      expect(text).toContain('Priority:');
+      expect(text).toContain('**Next action:**');
       expect(text).not.toContain('Recommended actions:');
     });
 
@@ -1267,7 +1279,7 @@ describe('DiagnosisService', () => {
       expect(res.constraints.maxActions).toBe(1);
       expect(res.actions).toHaveLength(1);
       const text = formatDiagnosisAsText(res);
-      expect(text).toContain('Priority:');
+      expect(text).toContain('**Next action:**');
       expect(text).not.toMatch(/Measured facts:|Supported hypotheses:|Recommended actions:/);
       expect(text.split(/\s+/).length).toBeLessThan(170);
     });
@@ -1303,6 +1315,534 @@ describe('DiagnosisService', () => {
       expect(s4Text).toContain('GEMINI');
       expect(s4Text).not.toMatch(/Recommended actions:|Priority:|Measured facts:/);
       expect(s4Text.split(/\s+/).length).toBeLessThan(120);
+    });
+  });
+
+  describe('Evidence-based diagnosis tests A–D, Action Plan parity, and HTML/AI signal extraction', () => {
+    const NERUL_HTML = `<html><body><h1>Premium Fresh Milk Delivery in Nerul</h1>
+      <div>Free Daily Delivery Before 8:00 AM</div>
+      <p>Set up fresh milk delivery in Nerul — A2 Cow Milk or Buffalo Milk.</p>
+      <p>Q. What time is milk delivered? We deliver fresh milk every morning between 6:00 AM and 9:00 AM.</p>
+      <footer>MilQuuFresh delivers across Navi Mumbai every morning before 7:00 AM.</footer></body></html>`;
+    const BUFFALO_HTML = `<html><body><div>OUT OF STOCK</div><h1>Buffalo Milk</h1>
+      <p>Thick, full-cream buffalo milk in returnable glass bottles. ₹75 per 1 Litre, 500 ml ₹38.</p>
+      <button>Out of Stock</button>
+      <footer>Delivered every morning before 7:00 AM.</footer></body></html>`;
+    const NEW_PANVEL_HTML = `<html><body><h1>Premium Fresh Milk Delivery in New Panvel</h1>
+      <div>Free Daily Delivery Before 8:00 AM</div>
+      <p>Popular Dairy Deliveries in New Panvel: A2 Gir Cow Milk, Buffalo Milk, Bilona A2 Cow Ghee.</p>
+      <p>We deliver every morning between 6:00 AM and 9:00 AM.</p>
+      <footer>Every morning before 7:00 AM.</footer></body></html>`;
+    const POUCH_HTML = `<html><body><div>OUT OF STOCK</div><h1>Fresh Cow Milk (Pouch)</h1>
+      <p>Everyday fresh cow milk in a convenient pouch. 500 ml ₹32, 1 Litre ₹64. Delivers in New Panvel.</p>
+      <button>Out of Stock</button></body></html>`;
+    const NAVI_MUMBAI_HTML = `<html><body><h1>Milk Delivery in Navi Mumbai</h1>
+      <p>Pure Gir cow milk and buffalo milk delivered in returnable glass bottles before 7:00 AM across Navi Mumbai including New Panvel and Nerul.</p></body></html>`;
+
+    const PERPLEXITY_NERUL_RAW = `Yes—buffalo milk is available in Nerul, and several listings indicate morning delivery options. Truly Desi offers a buffalo milk trial pack in Nerul with delivery before 7 am daily, and Native Milk delivers buffalo milk every morning between 6 am and 8:30 am.[2][6]
+
+Sources:
+- https://www.trulydesi.in/pages/milk-delivery-in-nerul
+- https://milquufresh.in/product/pure-buffalo-milk
+- https://nativemilk.co.in/products/buffalo-milk`;
+
+    const PERPLEXITY_NEW_PANVEL_RAW = `Yes — home delivery appears available in New Panvel for fresh cow milk pouches. Sai Satvik Dairy lists New Panvel within the areas it is serving, and MilQuuFresh also says it delivers in New Panvel.[1][3]
+If you specifically want a pouch product, Zepto shows multiple fresh cow milk pouch options such as Amul Cow Fresh Milk | Pouch and Mother Dairy Cow Fresh Milk (Pouch).[2][10]
+
+Sources:
+- https://www.saisatvikdairy.com/
+- https://www.zepto.com/pn/amul-cow-milk-pouch/pvid/8de1592a
+- https://milquufresh.in/milk-delivery-navi-mumbai`;
+
+    it('Case A: Nerul morning buffalo milk distinguishes CITED vs MENTIONED vs RECOMMENDED, flags timing/OOS, and rejects cow-milk-pouch Action Plan item', async () => {
+      prisma.aiVisibilityResponse.findMany.mockResolvedValueOnce([
+        {
+          id: 'resp-perp-q3',
+          provider: 'PERPLEXITY',
+          model: 'perplexity/sonar',
+          location: null,
+          promptText: 'Is Buffalo Milk available for morning delivery in Nerul?',
+          rawResponse: PERPLEXITY_NERUL_RAW,
+          // Live DB bug reproduced: analysis.brandMentioned was true solely because Sources URL matched!
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [
+            { domain: 'trulydesi.in', url: 'https://www.trulydesi.in/pages/milk-delivery-in-nerul', brandMentioned: false },
+            { domain: 'milquufresh.in', url: 'https://milquufresh.in/product/pure-buffalo-milk', brandMentioned: true },
+            { domain: 'nativemilk.co.in', url: 'https://nativemilk.co.in/products/buffalo-milk', brandMentioned: false },
+          ],
+          mentions: [{ brandName: 'milquufresh.in', isCustomer: true, recommended: false }],
+        },
+        {
+          id: 'resp-claude-q3',
+          provider: 'ANTHROPIC',
+          model: 'anthropic/claude-haiku-4.5',
+          location: null,
+          promptText: 'Is Buffalo Milk available for morning delivery in Nerul?',
+          rawResponse: 'Try BigBasket, Blinkit, or Milkbasket for morning milk delivery in Nerul.',
+          analysis: { brandMentioned: false, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [],
+          mentions: [{ brandName: 'BigBasket', isCustomer: false, recommended: false }],
+        },
+      ]);
+
+      prisma.page.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.id?.in) {
+          return [{ id: 'p-nerul', url: 'https://milquufresh.in/farm-fresh-milk-nerul', rawHtml: NERUL_HTML, renderedHtml: NERUL_HTML }];
+        }
+        if (where?.OR) {
+          return [
+            {
+              url: 'https://milquufresh.in/product/pure-buffalo-milk',
+              rawHtml: BUFFALO_HTML,
+              renderedHtml: BUFFALO_HTML,
+              crawlJob: { finishedAt: new Date('2026-12-08T09:30:00.000Z') },
+            },
+          ];
+        }
+        if (where?.crawlJobId?.not) {
+          return [
+            {
+              url: 'https://milquufresh.in/product/pure-buffalo-milk',
+              crawlJobId: 'crawl-prev',
+              title: 'Fresh Buffalo Milk Delivery | MilQuuFresh',
+              metaDescription: null,
+              h1: ['Buffalo Milk'],
+              h2: [],
+              wordCount: 210,
+              crawlJob: { finishedAt: new Date('2026-12-08T09:30:00.000Z') },
+            },
+          ];
+        }
+        return [
+          {
+            id: 'p-nerul',
+            url: 'https://milquufresh.in/farm-fresh-milk-nerul',
+            statusCode: 200,
+            pageType: 'OTHER',
+            title: 'Fresh Milk Delivery in Nerul | MilQuuFresh',
+            h1: ['Premium Fresh Milk Delivery in Nerul'],
+            h2: [],
+            wordCount: 396,
+            indexability: 'INDEXABLE',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+          {
+            id: 'p-buffalo',
+            url: 'https://milquufresh.in/product/pure-buffalo-milk',
+            statusCode: 304,
+            pageType: 'PRODUCT',
+            title: 'Fresh Buffalo Milk Delivery | MilQuuFresh',
+            h1: ['Buffalo Milk'],
+            h2: [],
+            wordCount: 0,
+            indexability: 'INDEXABLE',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+        ];
+      });
+
+      // Live Action Plan item for Nerul that actually targets Fresh Cow Milk (Pouch) — MUST be rejected for buffalo milk!
+      prisma.growthOpportunity.findMany.mockResolvedValueOnce([
+        {
+          id: 'ac1d2df7-5a60-4e2b-bdf0-89462bd6cbde',
+          title: 'Capture missing traffic in Nerul for milquufresh.in (0 clicks recorded)',
+          summary: 'Website Audit shows milquufresh.in serves Nerul (Fresh Cow Milk (Pouch) & Bilona A2 Cow Ghee).',
+          recommendedAction: '1. Optimize /farm-fresh-milk-nerul with "Fresh Cow Milk (Pouch) in Nerul" in the title and H1.',
+          category: 'SEO',
+          source: 'SEARCH_CONSOLE',
+          potential: 'HIGH',
+          lifecycle: 'QUEUED',
+          fixClass: 'APPROVAL',
+          affectedPages: ['/farm-fresh-milk-nerul'],
+        },
+        {
+          id: '91619522-f2d7-49d1-af6c-97044b5f8fb3',
+          title: 'Brand not mentioned in 6 of 10 sampled responses from Perplexity (sonar)',
+          summary: 'Site-wide non-mention count.',
+          recommendedAction: 'Create content targeting prompts.',
+          category: 'CONTENT',
+          source: 'MARKET',
+          potential: 'HIGH',
+          lifecycle: 'QUEUED',
+          fixClass: 'MANUAL',
+          affectedPages: [],
+        },
+      ]);
+
+      // Simulate an LLM draft that wrongly recycles the Cow Milk Pouch Nerul Action Plan item — validator MUST reject it!
+      aiRouter.generate.mockResolvedValue({
+        provider: 'GEMINI',
+        model: 'gemini-3.1-flash-lite',
+        text: JSON.stringify({
+          status: 'Not cited or recommended because of training data.',
+          why: 'Perplexity missed your site.',
+          nextAction: 'Optimize /farm-fresh-milk-nerul for Fresh Cow Milk (Pouch) in Nerul.',
+          measure: 'Will boost rankings and make AI recommend you.',
+          uncertainty: '',
+          directAnswer: 'Not cited or recommended because of training data.',
+          measured: [],
+          likelyExplanations: [],
+          needsVerification: [],
+          actions: [
+            {
+              title: 'Optimize /farm-fresh-milk-nerul with Fresh Cow Milk (Pouch) in Nerul',
+              target: 'https://milquufresh.in/farm-fresh-milk-nerul',
+              reason: 'From Action Plan',
+              metricToMonitor: 'Rankings',
+              priority: 'HIGH',
+              effort: 'LOW',
+            },
+          ],
+        }),
+      });
+
+      const res = await service.investigate(
+        'proj-1',
+        'Why am I not recommended for morning buffalo milk delivery in Nerul?',
+      );
+      expect(res.category).toBe('ai_visibility');
+      expect(res.usedDeterministicAnswer).toBe(true);
+      expect(res.matchedAiResponses?.[0]).toMatchObject({
+        provider: 'PERPLEXITY',
+        cited: true,
+        mentioned: false,
+        recommended: false,
+      });
+      expect(res.matchedAiResponses?.[0].competitorsInAnswer).toEqual(
+        expect.arrayContaining(['Truly Desi', 'Native Milk']),
+      );
+      // Cow milk pouch Action Plan item MUST be rejected, NOT matched!
+      expect(res.matchedActionPlanItems ?? []).toHaveLength(0);
+      expect(res.rejectedActionPlanItems?.some((i) => i.id === 'ac1d2df7-5a60-4e2b-bdf0-89462bd6cbde')).toBe(true);
+
+      const text = formatDiagnosisAsText(res);
+      expect(text).toContain('**Status:**');
+      expect(text).toContain('**Why:**');
+      expect(text).toContain('**Next action:**');
+      expect(text).toContain('**Measure:**');
+      expect(text).toContain('**Uncertainty:**');
+      expect(text).toMatch(/cited as a source.*not mentioned.*not recommended/i);
+      expect(text).toContain('https://milquufresh.in/product/pure-buffalo-milk');
+      expect(text).toContain('https://milquufresh.in/farm-fresh-milk-nerul');
+      expect(text).toMatch(/OUT OF STOCK/i);
+      expect(text).toMatch(/Before 8:00 AM.*6:00 AM|before 7:00 AM/i);
+      expect(text).not.toMatch(/Fresh Cow Milk \(Pouch\)/i);
+      expect(text.split(/\s+/).length).toBeLessThan(185);
+    });
+
+    it('Case B: New Panvel cow milk pouch distinguishes CITED + MENTIONED vs NOT RECOMMENDED and does not suggest creating an existing page', async () => {
+      prisma.aiVisibilityResponse.findMany.mockResolvedValueOnce([
+        {
+          id: 'resp-perp-q4',
+          provider: 'PERPLEXITY',
+          model: 'perplexity/sonar',
+          location: null,
+          promptText: 'Can I get Fresh Cow Milk (Pouch) delivered to my home in New Panvel?',
+          rawResponse: PERPLEXITY_NEW_PANVEL_RAW,
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [
+            { domain: 'saisatvikdairy.com', url: 'https://www.saisatvikdairy.com/', brandMentioned: false },
+            { domain: 'zepto.com', url: 'https://www.zepto.com/pn/amul-cow-milk-pouch/pvid/8de1592a', brandMentioned: false },
+            { domain: 'milquufresh.in', url: 'https://milquufresh.in/milk-delivery-navi-mumbai', brandMentioned: true },
+          ],
+          mentions: [
+            { brandName: 'milquufresh.in', isCustomer: true, recommended: false },
+            { brandName: 'Zepto', isCustomer: false, recommended: false },
+          ],
+        },
+      ]);
+
+      prisma.page.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.OR) {
+          return [
+            {
+              url: 'https://milquufresh.in/milk-delivery-new-panvel',
+              rawHtml: NEW_PANVEL_HTML,
+              renderedHtml: NEW_PANVEL_HTML,
+              crawlJob: { finishedAt: new Date('2026-12-08T09:30:00.000Z') },
+            },
+            {
+              url: 'https://milquufresh.in/product/cow-milk-pouch',
+              rawHtml: POUCH_HTML,
+              renderedHtml: POUCH_HTML,
+              crawlJob: { finishedAt: new Date('2026-12-08T09:30:00.000Z') },
+            },
+            {
+              url: 'https://milquufresh.in/milk-delivery-navi-mumbai',
+              rawHtml: NAVI_MUMBAI_HTML,
+              renderedHtml: NAVI_MUMBAI_HTML,
+              crawlJob: { finishedAt: new Date('2026-12-08T09:30:00.000Z') },
+            },
+          ];
+        }
+        if (where?.id?.in) return [];
+        if (where?.crawlJobId?.not) return [];
+        return [
+          {
+            id: 'p-np',
+            url: 'https://milquufresh.in/milk-delivery-new-panvel',
+            statusCode: 304,
+            pageType: 'OTHER',
+            title: 'Fresh Milk Delivery in New Panvel | MilQuuFresh',
+            h1: ['Fresh Milk Delivery in New Panvel'],
+            h2: [],
+            wordCount: 353,
+            indexability: 'INDEXABLE',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+          {
+            id: 'p-pouch',
+            url: 'https://milquufresh.in/product/cow-milk-pouch',
+            statusCode: 304,
+            pageType: 'PRODUCT',
+            title: 'Fresh Cow Milk Delivery | MilQuuFresh',
+            h1: ['Fresh Cow Milk (Pouch)'],
+            h2: [],
+            wordCount: 173,
+            indexability: 'INDEXABLE',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+          {
+            id: 'p-nm',
+            url: 'https://milquufresh.in/milk-delivery-navi-mumbai',
+            statusCode: 304,
+            pageType: 'OTHER',
+            title: 'Fresh Cow Milk & A2 Ghee Delivery in Navi Mumbai | MilQuuFresh',
+            h1: ['Milk Delivery in Navi Mumbai'],
+            h2: [],
+            wordCount: 212,
+            indexability: 'INDEXABLE',
+            jsRequired: false,
+            blockedSuspected: false,
+          },
+        ];
+      });
+
+      // LLM tries to recommend creating a new New Panvel page — validator MUST reject it!
+      aiRouter.generate.mockResolvedValue({
+        provider: 'GEMINI',
+        model: 'gemini-3.1-flash-lite',
+        text: JSON.stringify({
+          status: 'You are not mentioned in New Panvel.',
+          why: 'You lack a New Panvel page.',
+          nextAction: 'Create a new New Panvel page.',
+          measure: 'Check AI visibility.',
+          directAnswer: 'You are not mentioned in New Panvel.',
+          measured: [],
+          likelyExplanations: [],
+          needsVerification: [],
+          actions: [
+            {
+              title: 'Create a new New Panvel page',
+              target: '/milk-delivery-new-panvel',
+              reason: 'Missing New Panvel landing page',
+              metricToMonitor: 'AI mentions',
+              priority: 'HIGH',
+              effort: 'MEDIUM',
+            },
+          ],
+        }),
+      });
+
+      const res = await service.investigate(
+        'proj-1',
+        'Why am I not recommended for fresh cow milk pouch delivery in New Panvel?',
+      );
+      expect(res.category).toBe('ai_visibility');
+      expect(res.usedDeterministicAnswer).toBe(true);
+      expect(res.matchedAiResponses?.[0]).toMatchObject({
+        provider: 'PERPLEXITY',
+        cited: true,
+        mentioned: true,
+        recommended: false,
+      });
+      const text = formatDiagnosisAsText(res);
+      expect(text).toMatch(/cited and mentioned, but not recommended/i);
+      expect(text).toContain('https://milquufresh.in/milk-delivery-navi-mumbai');
+      expect(text).toContain('https://milquufresh.in/milk-delivery-new-panvel');
+      expect(text).toContain('Zepto');
+      expect(text).not.toMatch(/create a new .*new panvel page/i);
+    });
+
+    it('Case C: Impressions with few clicks uses GSC page/query + existing CTR Action Plan item and never switches to AI/Maps', async () => {
+      gscInsights.top
+        .mockResolvedValueOnce([
+          { key: 'https://milquufresh.in/milk-delivery-navi-mumbai', clicks: 7, impressions: 456, ctr: 0.015, position: 8.4 },
+          { key: 'https://milquufresh.in/subscribe', clicks: 12, impressions: 795, ctr: 0.015, position: 10.4 },
+        ])
+        .mockResolvedValueOnce([
+          { key: 'milk subscription', clicks: 5, impressions: 200, ctr: 0.025, position: 11.2 },
+        ]);
+      gscInsights.queriesForPage.mockResolvedValue([
+        { query: 'milk delivery navi mumbai', clicks: 2, impressions: 110, ctr: 0.018, position: 8.1 },
+      ]);
+      prisma.growthOpportunity.findMany.mockResolvedValueOnce([
+        {
+          id: '115bd105-0098-4851-86d4-de2916abe67c',
+          title: 'Upgrade search snippet CTR on https://milquufresh.in/milk-delivery-navi-mumbai (417 impressions at 1.4% CTR)',
+          summary: 'Improving the title hook and meta description can lift clicks from existing impressions.',
+          recommendedAction: 'Rewrite <title> and meta description on https://milquufresh.in/milk-delivery-navi-mumbai.',
+          category: 'SEO',
+          source: 'SEARCH_CONSOLE',
+          potential: 'HIGH',
+          lifecycle: 'QUEUED',
+          fixClass: 'APPROVAL',
+          affectedPages: [],
+        },
+      ]);
+
+      // Even if LLM drifts into AI/Maps, validator rejects and deterministic uses GSC + existing Action Plan item!
+      aiRouter.generate.mockResolvedValue({
+        provider: 'GEMINI',
+        model: 'gemini-3.1-flash-lite',
+        text: JSON.stringify({
+          status: 'Your Perplexity AI citation and Google Business Profile are missing.',
+          why: 'Google Maps is disconnected.',
+          nextAction: 'Connect GBP.',
+          measure: 'Check Maps.',
+          directAnswer: 'Your Perplexity AI citation and Google Business Profile are missing.',
+          measured: [],
+          likelyExplanations: [],
+          needsVerification: [],
+          actions: [],
+        }),
+      });
+
+      const res = await service.investigate('proj-1', 'Why does my page get impressions but few clicks?');
+      expect(res.category).toBe('search_visibility');
+      expect(res.sourceStatuses.find((s) => s.source === 'AI_VISIBILITY')?.state).toBe('NOT_MEASURED');
+      expect(res.sourceStatuses.find((s) => s.source === 'LOCAL_SEO')?.state).toBe('NOT_MEASURED');
+      expect(res.matchedActionPlanItems?.[0]?.id).toBe('115bd105-0098-4851-86d4-de2916abe67c');
+      expect(res.actions[0]?.actionPlanDeepLink).toBe(
+        '/fix-engine?tab=improvement&findingId=115bd105-0098-4851-86d4-de2916abe67c',
+      );
+      const text = formatDiagnosisAsText(res);
+      expect(text).toContain('https://milquufresh.in/milk-delivery-navi-mumbai');
+      expect(text).toContain('/fix-engine?tab=improvement&findingId=115bd105-0098-4851-86d4-de2916abe67c');
+      expect(text).not.toMatch(/Perplexity|Google Maps|GBP/i);
+    });
+
+    it('Case D: Visits with no customers uses GA4 landing pages, checks conversion tracking config, and deep-links existing Action Plan item', async () => {
+      prisma.growthOpportunity.findMany.mockResolvedValueOnce([
+        {
+          id: '7ed93051-dc0d-4c73-914f-56de36451092',
+          title: 'Implement GA4 Conversion Tracking',
+          summary: 'Unlocks visibility into which channels and pages actually drive subscriptions.',
+          recommendedAction: "1. Define 'Subscription Start' as a key event\n2. Test in DebugView",
+          category: 'SEO',
+          source: 'ANALYTICS',
+          potential: 'HIGH',
+          lifecycle: 'QUEUED',
+          fixClass: 'MANUAL',
+          affectedPages: [],
+        },
+      ]);
+
+      aiRouter.generate.mockResolvedValueOnce({
+        provider: 'GEMINI',
+        model: 'gemini-3.1-flash-lite',
+        text: JSON.stringify({
+          status: 'GA4 recorded 250 sessions across 5 landing pages with 0 displayed key events (2026-11-20 to 2026-12-17) — this does not prove zero customers yet.',
+          why: 'Top pages showing 0 displayed key events in /traffic are / (67 sessions), /refund-policy (33 sessions), and /product/pure-buffalo-milk (10 sessions), while key-event configuration is unverified.',
+          nextAction: 'Complete existing Action Plan item "Implement GA4 Conversion Tracking" (/fix-engine?tab=improvement&findingId=7ed93051-dc0d-4c73-914f-56de36451092).',
+          measure: 'Confirm test events fire in GA4 DebugView and appear by landing page in /traffic.',
+          uncertainty: '0 displayed key events cannot distinguish unconfigured tracking from zero actual customer conversions.',
+          directAnswer: 'GA4 recorded 250 sessions across 5 landing pages with 0 displayed key events — this does not prove zero customers yet.',
+          measured: ['/ (67 sessions, 0 displayed key events)', '/refund-policy (33 sessions, 0 displayed key events)'],
+          likelyExplanations: [],
+          needsVerification: ['0 displayed key events cannot distinguish unconfigured tracking from zero actual customer conversions.'],
+          actions: [
+            {
+              title: 'Implement GA4 Conversion Tracking',
+              target: 'milquufresh GA4',
+              reason: 'Verify conversion events before concluding zero customers.',
+              metricToMonitor: 'GA4 keyEvents by landing page',
+              priority: 'HIGH',
+              effort: 'LOW',
+              actionPlanId: '7ed93051-dc0d-4c73-914f-56de36451092',
+              actionPlanDeepLink: '/fix-engine?tab=improvement&findingId=7ed93051-dc0d-4c73-914f-56de36451092',
+              isExistingPlanItem: true,
+            },
+          ],
+        }),
+      });
+
+      const res = await service.investigate('proj-1', 'Which pages get visits but no customers?');
+      expect(res.category).toBe('conversion');
+      expect(res.sourceStatuses.find((s) => s.source === 'WEBSITE_AUDIT')?.state).toBe('NOT_MEASURED');
+      expect(res.sourceStatuses.find((s) => s.source === 'AI_VISIBILITY')?.state).toBe('NOT_MEASURED');
+      expect(res.matchedActionPlanItems?.[0]?.id).toBe('7ed93051-dc0d-4c73-914f-56de36451092');
+      const text = formatDiagnosisAsText(res);
+      expect(text).toContain('**Status:**');
+      expect(text).toContain('67 sessions');
+      expect(text).toMatch(/does not prove zero customers|unconfigured/i);
+      expect(text).toContain('/fix-engine?tab=improvement&findingId=7ed93051-dc0d-4c73-914f-56de36451092');
+    });
+
+    it('T5: resolves dashboard pageContext URL on deictic questions and reports GrowthOpportunity Action Plan count parity', async () => {
+      const parsed = parseQuestion('Why does this page get impressions but few clicks?', 28, {
+        currentRoute: '/organic-search',
+        activePageUrl: 'https://milquufresh.in/milk-delivery-navi-mumbai',
+      });
+      expect(parsed.category).toBe('search_visibility');
+      expect(parsed.mentionedPaths).toContain('/milk-delivery-navi-mumbai');
+
+      prisma.growthOpportunity.findMany.mockResolvedValueOnce(
+        Array.from({ length: 33 }, (_, i) => ({
+          id: `opp-${i + 1}`,
+          title: `Opportunity ${i + 1}`,
+          summary: 'Summary',
+          recommendedAction: 'Action',
+          category: 'SEO',
+          source: 'WEBSITE',
+          potential: 'MEDIUM',
+          lifecycle: 'QUEUED',
+          fixClass: 'MANUAL',
+          affectedPages: [],
+        })),
+      );
+      prisma.savedPlan.findMany.mockResolvedValueOnce([]);
+
+      const res = await service.investigate('proj-1', 'Which pages get visits but no customers?');
+      const apStep = res.investigationSteps.find((s) => s.includes('Action Plan'));
+      expect(apStep).toContain('33 open GrowthOpportunity item(s)');
+      expect(res.sourceStatuses.find((s) => s.source === 'ACTION_PLAN')?.state).toBe('CONNECTED_WITH_DATA');
+    });
+
+    it('T6: pure extractors detect conflicting delivery windows, OUT OF STOCK, narrative-only brand mentions, rivals, and product conflicts', () => {
+      const nerulSig = extractPageObservedSignals(NERUL_HTML, '2026-12-15');
+      expect(nerulSig?.hasConflictingDeliveryTimes).toBe(true);
+      expect(nerulSig?.deliveryWindows.length).toBeGreaterThanOrEqual(2);
+
+      const buffaloSig = extractPageObservedSignals(BUFFALO_HTML, '2026-12-08');
+      expect(buffaloSig?.showsOutOfStock).toBe(true);
+      expect(buffaloSig?.prices.some((p) => p.includes('75'))).toBe(true);
+
+      const { narrativeText } = splitAiNarrativeAndSources(PERPLEXITY_NERUL_RAW);
+      expect(narrativeText).not.toContain('milquufresh.in/product/pure-buffalo-milk');
+      expect(isBrandNamedInNarrative(narrativeText, 'milquufresh.in', 'MilQuuFresh')).toBe(false);
+
+      const rivals = extractCompetitorsFromAiAnswer(
+        narrativeText,
+        [{ brandName: 'milquufresh.in', isCustomer: true }],
+        [
+          { domain: 'trulydesi.in', url: 'https://www.trulydesi.in/pages/milk-delivery-in-nerul' },
+          { domain: 'nativemilk.co.in', url: 'https://nativemilk.co.in/products/buffalo-milk' },
+        ],
+        'milquufresh.in',
+      );
+      expect(rivals).toEqual(expect.arrayContaining(['Truly Desi', 'Native Milk']));
+
+      expect(
+        detectActionPlanProductConflict(
+          'Why am I not recommended for morning buffalo milk delivery in Nerul?',
+          'Optimize /farm-fresh-milk-nerul with Fresh Cow Milk (Pouch) in Nerul',
+        ),
+      ).toMatch(/Cow Milk \/ Pouch/);
     });
   });
 });

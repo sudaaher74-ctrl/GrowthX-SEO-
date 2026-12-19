@@ -61,6 +61,13 @@ export interface AnswerConstraints {
   asksForDefinitions: boolean;
 }
 
+export interface DiagnosisPageContext {
+  currentRoute?: string | null;
+  activePageUrl?: string | null;
+  activeTab?: string | null;
+  activeEntity?: string | null;
+}
+
 export interface ParsedQuestion {
   category: QuestionCategory;
   categories: QuestionCategory[];
@@ -71,6 +78,10 @@ export interface ParsedQuestion {
   isBroadDiagnosis: boolean;
   constraints: AnswerConstraints;
   rawQuestion: string;
+  aiEngineMentioned?: string | null;
+  productTerms?: string[];
+  locationTerms?: string[];
+  pageContext?: DiagnosisPageContext | null;
 }
 
 export type SourceConnectionState =
@@ -143,6 +154,72 @@ export interface DiagnosisAction {
   priority: 'HIGH' | 'MEDIUM' | 'LOW';
   effort: 'LOW' | 'MEDIUM' | 'HIGH';
   reportPath?: string;
+  actionPlanId?: string | null;
+  actionPlanDeepLink?: string | null;
+  isExistingPlanItem?: boolean;
+}
+
+export interface StructuredDiagnosisAnswer {
+  status: string;
+  why: string;
+  nextAction?: string | null;
+  measure?: string | null;
+  uncertainty?: string | null;
+}
+
+export interface PageObservedSignals {
+  deliveryWindows: string[];
+  hasConflictingDeliveryTimes: boolean;
+  availabilitySignals: string[];
+  showsOutOfStock: boolean;
+  prices: string[];
+  packagingSignals: string[];
+  ctaLabels: string[];
+  areasMentioned: string[];
+  textExcerpt: string | null;
+  htmlCrawlDate: string | null;
+}
+
+export interface MatchedAiPromptResponse {
+  id: string;
+  provider: string;
+  model: string;
+  scanDate: string | null;
+  prompt: string;
+  location: string | null;
+  /** Narrative text before any appended "Sources:" URL block. */
+  narrativeText: string;
+  /** True only if an AiVisibilityCitation links to the workspace's own domain. */
+  cited: boolean;
+  ownCitedUrls: string[];
+  /** True only if the business brand is actually named in narrativeText (never triggered solely by a Sources URL). */
+  mentioned: boolean;
+  /** Raw stored flag from AiVisibilityResponseAnalysis for conflict disclosure if it differs from narrative check. */
+  storedAnalysisBrandMentioned: boolean;
+  /** True only if AiVisibilityResponseAnalysis.recommended === true. */
+  recommended: boolean;
+  shortlisted: boolean;
+  finalChoice: boolean;
+  competitorsInAnswer: string[];
+  citedDomains: string[];
+  citedUrls: string[];
+  matchScore: number;
+}
+
+export interface ActionPlanItemSummary {
+  id: string;
+  title: string;
+  summary: string | null;
+  recommendedAction: string | null;
+  category: string;
+  source: string;
+  priority: string;
+  lifecycle: string;
+  fixClass: string | null;
+  affectedPages: string[];
+  deepLink: string;
+  matchScore: number;
+  conflictReason?: string | null;
 }
 
 export interface DiagnosisHistoryTurn {
@@ -159,6 +236,7 @@ export interface DiagnosisResult {
   rangeDays: 7 | 28 | 90;
   constraints: AnswerConstraints;
   directAnswer: string;
+  structuredAnswer?: StructuredDiagnosisAnswer;
   sourceStatuses: SourceStatus[];
   investigationSteps: string[];
   evidence: EvidenceRecord[];
@@ -170,6 +248,23 @@ export interface DiagnosisResult {
   };
   actions: DiagnosisAction[];
   unknowns: string[];
+  matchedAiResponses?: MatchedAiPromptResponse[];
+  matchedActionPlanItems?: ActionPlanItemSummary[];
+  rejectedActionPlanItems?: ActionPlanItemSummary[];
+  pageComparisons?: Array<{
+    side: 'own' | 'competitor';
+    domain: string;
+    url: string;
+    statusCode: number;
+    wordCount: number;
+    crawlDate: string | null;
+    deliveryWindows: string[];
+    hasConflictingDeliveryTimes: boolean;
+    availabilitySignals: string[];
+    showsOutOfStock: boolean;
+    prices: string[];
+    packagingSignals: string[];
+  }>;
   validationIssues?: string[];
   usedDeterministicAnswer?: boolean;
   createdAt: string;
@@ -198,6 +293,8 @@ export interface CrawledPageSummary {
   isNotModified304?: boolean;
   contentCarriedFromCrawlId?: string | null;
   contentCarriedFromDate?: string | null;
+  /** Concrete page signals extracted from stored HTML (delivery times, stock badges, prices, packaging, CTAs). */
+  observedSignals?: PageObservedSignals | null;
 }
 
 export interface AuditIssueGroup {
@@ -382,11 +479,14 @@ export interface InvestigationAiVisibilityFacts {
   shortlisted: number;
   finalChoice: number;
   visibilityScore: number | null;
+  citationReadinessNote?: string;
   byProvider: AiProviderBreakdown[];
   providersNotMeasured: string[];
   topCitedDomains: Array<{ domain: string; totalLinks: number; citedResponses: number; sampleUrls: string[] }>;
   brandMentionsByEntity: Array<{ brandName: string; isCustomer: boolean; mentions: number; recommended: number }>;
   locationsTested: string[];
+  /** Closest saved prompts & captured answers ranked by question overlap (with full narrative & CITED/MENTIONED/RECOMMENDED split). */
+  matchedPrompts?: MatchedAiPromptResponse[];
   sampleResponses: Array<{
     id?: string;
     provider: string;
@@ -463,8 +563,18 @@ export interface InvestigationLocalSeoFacts {
 
 export interface InvestigationActionPlanFacts {
   status: SourceStatus;
+  /** Active open items from GrowthOpportunity (the exact Action Plan list shown on /fix-engine). */
   openCount: number;
+  resolvedCount?: number;
+  /** Staged/executed tasks from SavedPlan (GitHub Fix Engine queue). */
+  stagedCount?: number;
   executedCount: number;
+  /** Open Action Plan items ranked by relevance to this question (excluding cross-product conflicts). */
+  matchedItems?: ActionPlanItemSummary[];
+  /** Nearby items (same page/location) intentionally excluded due to product/intent mismatch. */
+  rejectedNearbyItems?: ActionPlanItemSummary[];
+  /** Compact catalog of open GrowthOpportunity items (up to 40). */
+  items?: ActionPlanItemSummary[];
   plans: Array<{
     id?: string;
     title: string;

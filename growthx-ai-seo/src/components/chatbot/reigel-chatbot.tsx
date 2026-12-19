@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowRight, ArrowUp, Check, ExternalLink, Loader2, MessageSquare, Sparkles, X } from "lucide-react";
 import {
   api,
@@ -48,36 +49,75 @@ const STATE_LABELS: Record<string, string> = {
 
 function formatChatText(raw: string): string {
   return raw
-    .replace(/\*\*/g, "")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/^\s*[-*]\s+/gm, "• ")
     .replace(/`([^`]+)`/g, "$1")
     .trim();
 }
 
-const URL_SPLIT_RE = /(https?:\/\/[^\s)>,;]+)/g;
+const LINK_OR_ROUTE_SPLIT_RE =
+  /(https?:\/\/[^\s)>,;]+|\/(?:fix-engine|ai-visibility|organic-search|traffic|website|competitor-intelligence|backlinks|local-seo)(?:\?[a-zA-Z0-9_=&%.-]+)?)/g;
 
-function renderTextWithLinks(text: string) {
-  const parts = text.split(URL_SPLIT_RE);
+function renderInlineLinks(text: string, onNavigate: () => void) {
+  const parts = text.split(LINK_OR_ROUTE_SPLIT_RE);
   return parts.map((part, i) => {
-    if (i % 2 === 1 && /^https?:\/\//i.test(part)) {
+    if (i % 2 === 1) {
       const cleaned = part.replace(/[.:!?]+$/, "");
       const trailing = part.slice(cleaned.length);
-      return (
-        <span key={i}>
-          <a
-            href={cleaned}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline decoration-brand-400 underline-offset-2 hover:text-brand-950 break-all"
-          >
-            {cleaned}
-          </a>
-          {trailing}
-        </span>
-      );
+      if (/^https?:\/\//i.test(cleaned)) {
+        return (
+          <span key={i}>
+            <a
+              href={cleaned}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-brand-400 underline-offset-2 hover:text-brand-950 break-all"
+            >
+              {cleaned}
+            </a>
+            {trailing}
+          </span>
+        );
+      }
+      if (cleaned.startsWith("/")) {
+        const label = cleaned.startsWith("/fix-engine?tab=improvement&findingId=")
+          ? "Open Action Plan item"
+          : cleaned;
+        return (
+          <span key={i}>
+            <Link
+              href={cleaned}
+              onClick={onNavigate}
+              className="inline-flex items-center gap-0.5 underline decoration-brand-400 underline-offset-2 font-medium text-brand-900 hover:text-brand-950"
+            >
+              {label}
+            </Link>
+            {trailing}
+          </span>
+        );
+      }
     }
-    return part;
+    return part.replace(/\*\*/g, "");
+  });
+}
+
+function renderTextWithLinks(text: string, onNavigate: () => void) {
+  const lines = text.split("\n");
+  return lines.map((line, idx) => {
+    const labelMatch = line.match(/^\*\*(Status|Why|Next action|Measure|Uncertainty):\*\*\s*(.*)$/i);
+    return (
+      <span key={idx}>
+        {labelMatch ? (
+          <>
+            <strong className="font-semibold text-brand-950">{labelMatch[1]}:</strong>{" "}
+            {renderInlineLinks(labelMatch[2], onNavigate)}
+          </>
+        ) : (
+          renderInlineLinks(line, onNavigate)
+        )}
+        {idx < lines.length - 1 ? "\n" : ""}
+      </span>
+    );
   });
 }
 
@@ -88,6 +128,17 @@ function effortToHours(effort: WorkspaceDiagnosisAction["effort"]): number {
 }
 
 function fallbackFormatDiagnosis(diag: WorkspaceDiagnosisResponse): string {
+  const sa = diag.structuredAnswer;
+  if (sa?.status && !diag.constraints?.numbersOnly) {
+    const lines: string[] = [`**Status:** ${sa.status}`];
+    if (sa.why) lines.push(`**Why:** ${sa.why}`);
+    if (!diag.constraints?.noRecommendations) {
+      if (sa.nextAction) lines.push(`**Next action:** ${sa.nextAction}`);
+      if (sa.measure) lines.push(`**Measure:** ${sa.measure}`);
+    }
+    if (sa.uncertainty) lines.push(`**Uncertainty:** ${sa.uncertainty}`);
+    return lines.join("\n");
+  }
   const direct = diag.directAnswer.trim();
   const directLower = direct.toLowerCase();
   const sections: string[] = [direct];
@@ -98,26 +149,18 @@ function fallbackFormatDiagnosis(diag: WorkspaceDiagnosisResponse): string {
     sections.push(bullets.map((m) => `• ${m}`).join("\n"));
   }
   if (!diag.constraints?.noRecommendations && !diag.constraints?.numbersOnly && diag.actions.length > 0) {
-    const shown = diag.actions.slice(0, diag.constraints?.maxActions ?? 2);
-    if (shown.length === 1) {
-      const a = shown[0];
-      const prefix = diag.constraints?.maxActions === 1 ? "Priority:" : "Next step:";
-      sections.push(`${prefix} ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`);
-    } else {
-      sections.push(
-        shown
-          .map((a, i) => `${i + 1}. ${a.title} (${a.target}) — ${a.reason} Monitor: ${a.metricToMonitor}`)
-          .join("\n"),
-      );
-    }
+    const shown = diag.actions.slice(0, diag.constraints?.maxActions ?? 1);
+    const a = shown[0];
+    sections.push(`**Next action:** ${a.title} (${a.actionPlanDeepLink || a.target})`);
+    sections.push(`**Measure:** ${a.metricToMonitor}`);
   }
   if (!diag.constraints?.numbersOnly) {
     const caveat = [...(diag.diagnosis.needsVerification ?? []), ...(diag.unknowns ?? [])].find(
       (u) => u.trim().length > 0 && !directLower.includes(u.trim().toLowerCase()),
     );
-    if (caveat) sections.push(caveat);
+    if (caveat) sections.push(`**Uncertainty:** ${caveat}`);
   }
-  return sections.join("\n\n");
+  return sections.join("\n");
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -153,6 +196,7 @@ export function ReigelChatbot() {
 
   const { projectId, projects } = useWorkspace();
   const periodDays = usePeriodDays();
+  const pathname = usePathname();
   const activeRange: 7 | 28 | 90 = periodDays === 7 || periodDays === 90 ? periodDays : 28;
 
   const project = useMemo(
@@ -223,12 +267,20 @@ export function ReigelChatbot() {
 
     setLoading(true);
     try {
+      const sp = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+      const pageContext = {
+        currentRoute: pathname || undefined,
+        activePageUrl: sp?.get("url") || sp?.get("page") || undefined,
+        activeTab: sp?.get("tab") || undefined,
+        activeEntity: sp?.get("query") || sp?.get("findingId") || undefined,
+      };
       // Server reads authoritative workspace-scoped connection states and reports directly.
       // Never fall back silently to legacy audit-only chat or client-side approximations.
       const diag = await api.runDiagnosis(projectId, {
         question: query,
         rangeDays: activeRange,
         history: recentHistory.length > 0 ? recentHistory : undefined,
+        context: pageContext,
       });
 
       const bodyText = diag.formattedText?.trim() || fallbackFormatDiagnosis(diag);
@@ -340,7 +392,7 @@ export function ReigelChatbot() {
                           : "mr-auto max-w-[92%] border border-brand-200 bg-surface-2/70 text-brand-900",
                       )}
                     >
-                      {m.role === "assistant" ? renderTextWithLinks(m.text) : m.text}
+                      {m.role === "assistant" ? renderTextWithLinks(m.text, () => setOpen(false)) : m.text}
                     </div>
 
                     {m.role === "assistant" && m.diagnosis && (
@@ -349,6 +401,139 @@ export function ReigelChatbot() {
                           View diagnosis ({m.diagnosis.evidence.length} evidence records · {m.diagnosis.rangeDays}d)
                         </summary>
                         <div className="mt-3 space-y-3 border-t border-brand-200/60 pt-3 text-[11.5px] text-brand-700">
+                          {m.diagnosis.matchedAiResponses && m.diagnosis.matchedAiResponses.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Saved AI prompt &amp; captured answer
+                              </div>
+                              <div className="space-y-2">
+                                {m.diagnosis.matchedAiResponses.map((aiResp) => (
+                                  <div
+                                    key={aiResp.id}
+                                    className="rounded-lg border border-brand-200/70 bg-surface-2/50 p-2.5 space-y-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-semibold text-brand-950">
+                                        {aiResp.provider} ({aiResp.scanDate?.slice(0, 10) || "latest"}) — &ldquo;{aiResp.prompt}&rdquo;
+                                      </span>
+                                      <div className="flex flex-wrap gap-1">
+                                        <span className="rounded-full border border-brand-200 bg-surface-1 px-2 py-0.5 text-[10px] font-semibold text-brand-800">
+                                          {aiResp.cited ? "CITED" : "NOT CITED"}
+                                        </span>
+                                        <span className="rounded-full border border-brand-200 bg-surface-1 px-2 py-0.5 text-[10px] font-semibold text-brand-800">
+                                          {aiResp.mentioned ? "MENTIONED" : "NOT MENTIONED"}
+                                        </span>
+                                        <span className="rounded-full border border-brand-200 bg-surface-1 px-2 py-0.5 text-[10px] font-semibold text-brand-800">
+                                          {aiResp.recommended ? "RECOMMENDED" : "NOT RECOMMENDED"}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    {aiResp.ownCitedUrls.length > 0 && (
+                                      <div className="text-[11px] text-brand-700 break-all">
+                                        Own cited URL: {aiResp.ownCitedUrls.join(", ")}
+                                      </div>
+                                    )}
+                                    {aiResp.competitorsInAnswer.length > 0 && (
+                                      <div className="text-[11px] text-brand-600">
+                                        Competitors in answer: {aiResp.competitorsInAnswer.join(", ")}
+                                      </div>
+                                    )}
+                                    {aiResp.narrativeText && (
+                                      <p className="text-[11px] text-brand-600 leading-relaxed whitespace-pre-line border-t border-brand-200/50 pt-1.5">
+                                        {aiResp.narrativeText.slice(0, 600)}
+                                        {aiResp.narrativeText.length > 600 ? "…" : ""}
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {m.diagnosis.pageComparisons && m.diagnosis.pageComparisons.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Observed page signals
+                              </div>
+                              <div className="space-y-1">
+                                {m.diagnosis.pageComparisons.map((pc) => (
+                                  <div
+                                    key={`${pc.side}-${pc.url}`}
+                                    className="rounded-lg border border-brand-200/60 bg-surface-2/40 px-2.5 py-1.5 space-y-0.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <a
+                                        href={pc.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-semibold text-brand-900 underline decoration-brand-300 underline-offset-2 break-all"
+                                      >
+                                        [{pc.side === "own" ? "Own" : "Rival"}] {pc.url}
+                                      </a>
+                                      <span className="font-mono text-[10.5px] text-brand-500">
+                                        HTTP {pc.statusCode} · {pc.wordCount}w{pc.crawlDate ? ` · ${pc.crawlDate}` : ""}
+                                      </span>
+                                    </div>
+                                    {(pc.deliveryWindows.length > 0 || pc.availabilitySignals.length > 0 || pc.prices.length > 0) && (
+                                      <div className="text-[10.5px] text-brand-600">
+                                        {pc.deliveryWindows.length > 0
+                                          ? `Delivery timing${pc.hasConflictingDeliveryTimes ? " (conflict)" : ""}: ${pc.deliveryWindows.join(" vs ")}`
+                                          : ""}
+                                        {pc.availabilitySignals.length > 0
+                                          ? `${pc.deliveryWindows.length > 0 ? " · " : ""}Availability: ${pc.availabilitySignals.join(", ")}`
+                                          : ""}
+                                        {pc.prices.length > 0
+                                          ? `${pc.deliveryWindows.length > 0 || pc.availabilitySignals.length > 0 ? " · " : ""}Prices: ${pc.prices.slice(0, 3).join(", ")}`
+                                          : ""}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {((m.diagnosis.matchedActionPlanItems && m.diagnosis.matchedActionPlanItems.length > 0) ||
+                            (m.diagnosis.rejectedActionPlanItems && m.diagnosis.rejectedActionPlanItems.length > 0)) && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
+                                Action Plan match check
+                              </div>
+                              <div className="space-y-1">
+                                {(m.diagnosis.matchedActionPlanItems ?? []).map((item) => (
+                                  <div
+                                    key={item.id}
+                                    className="flex items-center justify-between gap-2 rounded-lg border border-brand-200/70 bg-surface-2/40 px-2.5 py-1.5"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-brand-900 truncate">
+                                        [{item.priority}] {item.title}
+                                      </div>
+                                      <div className="text-[10.5px] text-brand-500">
+                                        {item.source} · {item.lifecycle}
+                                      </div>
+                                    </div>
+                                    <Link
+                                      href={item.deepLink}
+                                      onClick={() => setOpen(false)}
+                                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-200 bg-surface-1 px-2.5 py-1 text-[10.5px] font-semibold text-brand-800 hover:bg-brand-100"
+                                    >
+                                      <span>Open</span>
+                                      <ExternalLink size={10} />
+                                    </Link>
+                                  </div>
+                                ))}
+                                {(m.diagnosis.rejectedActionPlanItems ?? []).map((item) => (
+                                  <div
+                                    key={item.id}
+                                    className="rounded-lg border border-brand-200/50 bg-surface-1 px-2.5 py-1.5 text-[10.5px] text-brand-500"
+                                  >
+                                    Skipped unrelated Action Plan item: &ldquo;{item.title}&rdquo; ({item.conflictReason})
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                           {m.diagnosis.sourceStatuses && m.diagnosis.sourceStatuses.length > 0 && (
                             <div className="space-y-1.5">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-brand-500">
@@ -492,11 +677,17 @@ export function ReigelChatbot() {
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         {m.diagnosis && m.diagnosis.actions.length > 0 && (
                           <Link
-                            href="/fix-engine"
+                            href={
+                              m.diagnosis.actions[0]?.actionPlanDeepLink ||
+                              m.diagnosis.matchedActionPlanItems?.[0]?.deepLink ||
+                              "/fix-engine"
+                            }
                             onClick={() => setOpen(false)}
                             className="inline-flex items-center gap-1 rounded-full bg-brand-950 px-3 py-1 text-[11px] font-bold text-white hover:bg-brand-800 transition"
                           >
-                            <span>Open Action Plan</span>
+                            <span>
+                              {m.diagnosis.actions[0]?.isExistingPlanItem ? "Open matching Action Plan item" : "Open Action Plan"}
+                            </span>
                             <ArrowRight size={11} />
                           </Link>
                         )}

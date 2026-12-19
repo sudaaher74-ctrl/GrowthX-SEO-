@@ -16,6 +16,28 @@ export class DiagnosisHistoryTurnDto {
   text: string;
 }
 
+export class DiagnosisPageContextDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  currentRoute?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  activePageUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  activeTab?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  activeEntity?: string;
+}
+
 export class RunDiagnosisDto {
   @IsString()
   @IsNotEmpty()
@@ -31,6 +53,11 @@ export class RunDiagnosisDto {
   @ValidateNested({ each: true })
   @Type(() => DiagnosisHistoryTurnDto)
   history?: DiagnosisHistoryTurnDto[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DiagnosisPageContextDto)
+  context?: DiagnosisPageContextDto;
 }
 
 @Controller(['api/projects/:projectId/diagnosis', 'projects/:projectId/diagnosis'])
@@ -54,6 +81,7 @@ export class DiagnosisController {
     const result = await this.diagnosisService.investigate(projectId, dto.question, {
       rangeDays: dto.rangeDays,
       history: dto.history?.slice(-6),
+      pageContext: dto.context ?? null,
     });
     return {
       ...result,
