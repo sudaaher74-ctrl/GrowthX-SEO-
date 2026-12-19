@@ -402,9 +402,9 @@ export function GapsTab({
           {/* ── COMPACT CLICKABLE KPI STRIP (Acts as Quick Filter) ── */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <GapMetricCard
-              label="Missing Topics"
+              label="Missing pages"
               value={String(topicsCount)}
-              sub="competitor pages you don't have"
+              sub="pages they have that you don't"
               tag="High Impact"
               icon={FileText}
               variant="error"
@@ -412,7 +412,7 @@ export function GapsTab({
               onClick={() => setKindFilter(kindFilter === "topic" ? "all" : "topic")}
             />
             <GapMetricCard
-              label="Page Architecture"
+              label="Site structure"
               value={String(pageTypeCount)}
               sub="product, blog & location counts"
               tag="Structure"
@@ -432,10 +432,10 @@ export function GapsTab({
               onClick={() => setKindFilter(kindFilter === "question" ? "all" : "question")}
             />
             <GapMetricCard
-              label="Structured Schema"
+              label="Google rich results"
               value={String(count("schema"))}
-              sub="ratings, prices & FAQ markup"
-              tag="Schema"
+              sub="ratings, prices & FAQ details"
+              tag="Rich results"
               icon={Code2}
               variant="success"
               active={kindFilter === "schema"}

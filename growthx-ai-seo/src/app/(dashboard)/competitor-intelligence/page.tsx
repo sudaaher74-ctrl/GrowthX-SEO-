@@ -33,10 +33,10 @@ import { RivalRadarTab } from "@/components/competitor/rival-radar-tab";
 import { CompetitorSuggestions } from "@/components/competitor/competitor-suggestions";
 
 const TABS = [
-  { id: "battleground", label: "Battleground", icon: Swords },
-  { id: "gaps", label: "Gaps", icon: Layers },
-  { id: "radar", label: "Rival Radar", icon: Radar },
-  { id: "report", label: "Full Report", icon: FileText },
+  { id: "battleground", label: "Overview", icon: Swords },
+  { id: "gaps", label: "What they have", icon: Layers },
+  { id: "radar", label: "Recent changes", icon: Radar },
+  { id: "report", label: "Report", icon: FileText },
 ];
 
 // Old links (and the previous tab names) still land somewhere sensible.
@@ -528,9 +528,9 @@ function CompetitorIntelligenceClient() {
                 onClick={handleRecheckVsCachedRivals}
                 disabled={recheckingCached}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-2 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
-                title="Re-compare your latest site audit against cached competitor data without re-crawling rivals"
+                title="Refresh comparisons using your latest site audit"
               >
-                <span>{recheckingCached ? "Refreshing..." : "Re-check vs Cached Rivals"}</span>
+                <span>{recheckingCached ? "Refreshing..." : "Refresh comparisons"}</span>
               </button>
             )}
             {isAtCompetitorsLimit ? (
@@ -653,7 +653,7 @@ function CompetitorIntelligenceClient() {
           onAddCompetitor={openAddModal}
           onRemoveCompetitor={askToRemove}
           onRecrawlCompetitor={handleRecrawlCompetitor}
-          onOpenCounterMoves={() => {}}
+          onOpenCounterMoves={() => setActiveTab("radar")}
         />
       )}
 
@@ -666,7 +666,7 @@ function CompetitorIntelligenceClient() {
                 projectId={projectId || ""}
                 domain={customerDomain}
                 competitors={competitorsList}
-                onOpenCounterMoves={() => {}}
+                onOpenCounterMoves={() => setActiveTab("radar")}
               />
       )}
 
@@ -680,7 +680,7 @@ function CompetitorIntelligenceClient() {
                 domain={customerDomain}
                 competitors={competitorsList}
                 onRecrawlCompetitor={handleRecrawlCompetitor}
-                onOpenCounterMoves={() => {}}
+                onOpenCounterMoves={() => setActiveTab("radar")}
               />
       )}
 
@@ -720,17 +720,6 @@ function CompetitorIntelligenceClient() {
               </button>
             </div>
 
-            {competitorsList.length > 0 && (
-              <button
-                type="button"
-                onClick={handleRecheckVsCachedRivals}
-                disabled={recheckingCached}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-surface-1 px-3 py-2 text-xs font-semibold text-brand-800 hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
-                title="Re-compare your latest site audit against cached competitor data without re-crawling rivals"
-              >
-                <span>{recheckingCached ? "Refreshing..." : "Re-check vs Cached Rivals"}</span>
-              </button>
-            )}
             {isAtCompetitorsLimit ? (
               <div className="space-y-4 py-2">
                 <div className="rounded-xl border border-brand-200/80 bg-surface-2 p-4 text-center space-y-2">

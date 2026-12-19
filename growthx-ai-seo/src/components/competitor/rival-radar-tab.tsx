@@ -126,12 +126,8 @@ export function RivalRadarTab({
         subtitle="We check your competitors' websites every day. When one of them makes a move, like a new page, a bigger page or a new headline, it shows up here with a simple plan to respond."
         padded
       >
-        <p className="text-[11.5px] text-brand-500">
-          Real data only: everything here comes from reading your competitors&apos; websites and asking AI assistants the
-          questions your customers ask. Nothing is sample or made-up data, and each change says where and when it was seen.
-        </p>
         {watching.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-2 flex flex-wrap gap-2">
             {[{ domain: "all", name: "All competitors" }, ...watching].map((w) => {
               const on = rival === w.domain;
               const n = w.domain === "all" ? allItems.length : changesFor(w.domain);

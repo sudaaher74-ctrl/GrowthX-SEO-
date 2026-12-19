@@ -306,7 +306,7 @@ export function BattlegroundTab({
         {/* 1. Your Standing */}
         <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone={yourHealth == null ? "default" : yourHealth >= 70 ? "good" : yourHealth >= 40 ? "warn" : "danger"}>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Your Standing</p>
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Your site score</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-signal-400 text-signal-ink">
               <ShieldCheck size={15} />
             </div>
@@ -334,7 +334,7 @@ export function BattlegroundTab({
         {/* 2. Actionable Gaps (Real Count) */}
         <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone="info">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Content & SEO Gaps</p>
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Gaps found</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2 border border-brand-200 text-brand-700">
               <Layers size={15} />
             </div>
@@ -361,7 +361,7 @@ export function BattlegroundTab({
         {/* 3. Strongest Rival (1-Click Inspect) */}
         <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone="info">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Top Rival to Watch</p>
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Top competitor</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2 border border-brand-200 text-brand-700">
               <Crown size={15} />
             </div>
@@ -378,7 +378,7 @@ export function BattlegroundTab({
                 className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-signal-400 px-2 py-1 text-[10.5px] font-bold text-signal-ink hover:bg-signal-500 transition-colors cursor-pointer"
               >
                 <Eye size={11} />
-                <span>Inspect</span>
+                <span>See details</span>
               </button>
             )}
           </div>
@@ -394,7 +394,7 @@ export function BattlegroundTab({
         {/* 4. Recent Rival Moves */}
         <div className="platform-data-card flex flex-col justify-between rounded-2xl border p-4 shadow-2xs" data-tone="default">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Recent Rival Moves</p>
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-brand-400">Recent updates</p>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2 border border-brand-200 text-brand-700">
               <Radar size={15} />
             </div>
@@ -407,7 +407,7 @@ export function BattlegroundTab({
               href="/competitor-intelligence?tab=radar"
               className="ml-auto inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-700 hover:text-brand-950 hover:underline"
             >
-              <span>Rival Radar</span>
+              <span>See changes</span>
               <ArrowUpRight size={11} />
             </Link>
           </div>
@@ -543,13 +543,13 @@ export function BattlegroundTab({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-[14px] font-bold text-brand-950">Complete Competitor Matrix</h2>
+                    <h2 className="text-[14px] font-bold text-brand-950">Competitor comparison</h2>
                     <span className="rounded-full bg-brand-100 border border-brand-200/60 px-2 py-0.5 text-[10.5px] font-mono font-medium text-brand-600">
                       {rivals.length} active
                     </span>
                   </div>
                   <p className="text-[11.5px] text-brand-400">
-                    Click <strong className="text-brand-700">Inspect</strong> on any rival to browse all their crawled pages, content strategy, gaps, and recent changes.
+                    Click <strong className="text-brand-700">See details</strong> on any competitor to browse their pages, topics, and recent updates.
                   </p>
                 </div>
               </div>
