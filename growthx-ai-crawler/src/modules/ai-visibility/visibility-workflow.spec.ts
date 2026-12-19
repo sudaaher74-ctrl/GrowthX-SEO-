@@ -472,6 +472,29 @@ describe("durable visibility workflow", () => {
     expect(h.router.generate).not.toHaveBeenCalled();
     expect(h.responses.size).toBe(20);
   });
+  it("reports and measures ChatGPT through OpenRouter when no direct OpenAI key is configured", async () => {
+    const h = harness();
+    h.router.configuredProviders = () => [AiProvider.GEMINI, AiProvider.SARVAM, AiProvider.OPENROUTER];
+    h.router.configuredModels = () => ({ GEMINI: "gemini-test", SARVAM: "sarvam-test", OPENROUTER: "openai/gpt-4o-mini" });
+    const routes = (h.service as any).answerRoutes();
+    expect(routes.get(AiProvider.OPENAI)).toEqual({ provider: AiProvider.OPENROUTER, model: "openai/gpt-4o-mini" });
+    await h.service.process({ id: "journey", phase: "CHECK" });
+    const answers = [...h.responses.values()].filter((a) => a.provider === AiProvider.OPENAI);
+    expect(answers).toHaveLength(10);
+    expect(answers.every((a) => a.model === "openai/gpt-4o-mini" && a.analysis)).toBe(true);
+    expect(h.router.generate).toHaveBeenCalledWith(expect.objectContaining({
+      provider: AiProvider.OPENROUTER, model: "openai/gpt-4o-mini", allowFallback: false,
+    }));
+  });
+  it("prefers direct OpenAI when configured and leaves ChatGPT unavailable without either route", () => {
+    const h = harness();
+    expect((h.service as any).answerRoutes().has(AiProvider.OPENAI)).toBe(false);
+    h.router.configuredProviders = () => [AiProvider.OPENAI, AiProvider.OPENROUTER];
+    h.router.configuredModels = () => ({ OPENAI: "gpt-4o", OPENROUTER: "openai/gpt-4o-mini" });
+    expect((h.service as any).answerRoutes().get(AiProvider.OPENAI)).toEqual({
+      provider: AiProvider.OPENAI, model: "gpt-4o",
+    });
+  });
   it("captures Claude and Perplexity via the configured gateway and classifies them under their own brands", async () => {
     const h = harness();
     h.router.configuredProviders = () => [AiProvider.GEMINI, AiProvider.SARVAM, AiProvider.OPENROUTER];

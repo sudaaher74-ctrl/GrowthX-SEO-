@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DomainLogo } from "@/components/ui/domain-logo";
-import { useWorkspace } from "@/hooks/use-growthx";
+import { usePeriodDays, useWorkspace } from "@/hooks/use-growthx";
 import { useSubscription, DEFAULT_SUBSCRIPTION_LIMITS } from "@/lib/subscription-engine";
 import { stagingEngine } from "@/lib/staging-engine";
 import { api, visibilityJourneyApi } from "@/lib/api-client";
@@ -78,6 +78,13 @@ function Journey({ projectId }: { projectId: string }) {
     }
   };
 
+  const periodDays = usePeriodDays();
+  const range = `${periodDays}d` as const;
+  const referrals = useQuery({
+    queryKey: ["ai-referrals", projectId, range],
+    queryFn: () => api.aiReferrals(projectId, range),
+    retry: false,
+  });
   const key = ["visibility-journey", projectId];
   const query = useQuery({ queryKey: key, queryFn: () => visibilityJourneyApi.read(projectId), retry: false,
     refetchInterval: (q) => journeyRunning(q.state.data?.journey?.status) ? 4000 : false });
@@ -108,6 +115,7 @@ function Journey({ projectId }: { projectId: string }) {
   const configured = data?.providers.filter((p) => p.configured && !p.unavailableReason) ?? [];
   const assistantNames = new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(configured.map((p) => providerName(p.provider, p.model)));
   const connectedBrands = new Set(configured.map((p) => providerName(p.provider, p.model)));
+  const chatGptRoute = configured.find((p) => providerName(p.provider, p.model) === "ChatGPT");
   const error = prepare.error || check.error;
 
   const measured = data?.answers?.filter((a) => !a.errorMessage && a.analysis) ?? [];
@@ -189,6 +197,28 @@ function Journey({ projectId }: { projectId: string }) {
       </>
     } />
 
+    <Panel title="AI referral traffic" subtitle={`GA4 sessions from AI assistants · Last ${periodDays} days`} padded>
+      {referrals.isPending ? (
+        <p className="text-xs text-brand-500">Loading referral traffic…</p>
+      ) : referrals.isError || !referrals.data?.connected ? (
+        <p className="text-xs text-brand-500">{referrals.data?.message || "Referral traffic is unavailable. Check the GA4 connection in Traffic."}</p>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm font-semibold text-brand-950">{referrals.data.totalAiSessions.toLocaleString()} AI visits</p>
+          {referrals.data.byEngine.length ? (
+            <ul className="space-y-1 text-xs text-brand-600">
+              {referrals.data.byEngine.map((engine) => (
+                <li key={engine.key} className="flex justify-between gap-3">
+                  <span>{engine.name}</span><span>{engine.sessions.toLocaleString()} sessions</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-xs text-brand-500">No AI referral sessions recorded for this period.</p>}
+          <p className="text-xs text-brand-500">Referral visits are measured in GA4. Recommendation scores below come from separate AI checks.</p>
+        </div>
+      )}
+    </Panel>
+
     {/* AI Visibility Summary Ribbon */}
     <div className="rounded-2xl border border-brand-200/80 bg-surface-1 p-4 shadow-2xs">
       <div className="flex flex-col gap-3.5">
@@ -239,8 +269,9 @@ function Journey({ projectId }: { projectId: string }) {
                 {chatGptPct != null ? `${chatGptPct}%` : "—"}
               </span>
               <span className="text-[10px] text-brand-500 block truncate font-mono">
-                {chatGptAnswers.length ? `${chatGptRec}/${chatGptAnswers.length} recommended` : connectedBrands.has("ChatGPT") ? "No results yet" : "Not configured"}
+                {chatGptAnswers.length ? `${chatGptRec}/${chatGptAnswers.length} recommended` : chatGptRoute ? "Configured · No results yet" : "Not configured"}
               </span>
+              {chatGptRoute?.model && <span className="text-[10px] text-brand-500 block truncate">{chatGptRoute.model.includes("/") ? "Via OpenRouter" : "OpenAI API"}</span>}
             </div>
             <div className="h-6 w-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0">
               <ChatGptIcon className="h-3.5 w-3.5 text-brand-800" />

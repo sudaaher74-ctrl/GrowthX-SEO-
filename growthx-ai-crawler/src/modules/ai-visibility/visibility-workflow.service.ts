@@ -55,7 +55,7 @@ const GATEWAY_MODELS: Partial<Record<AiProvider, string>> = {
   [AiProvider.ANTHROPIC]: "anthropic/claude-haiku-4.5",
   [AiProvider.PERPLEXITY]: "perplexity/sonar",
 };
-const PROVIDERS = [...ANALYSTS, AiProvider.ANTHROPIC, AiProvider.PERPLEXITY];
+const PROVIDERS = [...ANALYSTS, AiProvider.OPENAI, AiProvider.ANTHROPIC, AiProvider.PERPLEXITY];
 
 const PROVIDER_NAMES: Partial<Record<AiProvider, string>> = {
   [AiProvider.GEMINI]: "Gemini",
@@ -81,7 +81,7 @@ export class VisibilityWorkflowService
 {
   private readonly logger = new Logger(VisibilityWorkflowService.name);
   private jobs?: Queue<JobData>;
-  private worker?: Worker<JobData>;
+  private workers: Worker<JobData>[] = [];
   private startup?: Promise<void>;
   constructor(
     private readonly prisma: PrismaService,
@@ -98,37 +98,36 @@ export class VisibilityWorkflowService
     this.startup = this.queue.ready.then(() => {
       const connection = this.queue.getRedisClient();
       if (!connection) return;
-      this.jobs = new Queue<JobData>("ai-visibility-journeys", { connection });
+      this.jobs = new Queue<JobData>("ai-visibility-journeys-v2", { connection });
       if (
         process.env.WORKER_MODE === "false" ||
         process.env.DISABLE_WORKERS === "true"
       )
         return;
-      this.worker = new Worker<JobData>(
-        "ai-visibility-journeys",
-        (job) => this.process(job.data),
-        {
-          connection,
-          concurrency: 1,
-          lockDuration: 120_000,
-          maxStalledCount: 2,
-        },
-      );
-      this.worker.on("error", (err) =>
-        this.logger.error(redactSecretsForAi(err.message)),
-      );
-      this.worker.on("failed", (job) => {
-        if (job)
-          void this.fail(
-            job.data.id,
-            "The background job stopped. Retry to resume saved work.",
-          ).catch((err) => this.logger.error(err));
-      });
+      // Keep draining earlier jobs while new checks use workers with ChatGPT support.
+      for (const queueName of ["ai-visibility-journeys-v2", "ai-visibility-journeys"]) {
+        const worker = new Worker<JobData>(
+          queueName,
+          (job) => this.process(job.data),
+          { connection, concurrency: 1, lockDuration: 120_000, maxStalledCount: 2 },
+        );
+        worker.on("error", (err) =>
+          this.logger.error(redactSecretsForAi(err.message)),
+        );
+        worker.on("failed", (job) => {
+          if (job)
+            void this.fail(
+              job.data.id,
+              "The background job stopped. Retry to resume saved work.",
+            ).catch((err) => this.logger.error(err));
+        });
+        this.workers.push(worker);
+      }
     });
   }
   async onModuleDestroy() {
     await this.startup;
-    await this.worker?.close();
+    await Promise.all(this.workers.map((worker) => worker.close()));
     await this.jobs?.close();
   }
 
@@ -138,7 +137,9 @@ export class VisibilityWorkflowService
     const routes = new Map<AiProvider, { provider: AiProvider; model: string }>();
     for (const provider of PROVIDERS) {
       const directModel = models[provider];
-      const gatewayModel = GATEWAY_MODELS[provider];
+      const gatewayModel = provider === AiProvider.OPENAI
+        ? (models[AiProvider.OPENROUTER]?.startsWith("openai/") ? models[AiProvider.OPENROUTER] : "openai/gpt-4o-mini")
+        : GATEWAY_MODELS[provider];
       if (configured.includes(provider) && directModel) {
         routes.set(provider, { provider, model: directModel });
       } else if (gatewayModel && configured.includes(AiProvider.OPENROUTER)) {
