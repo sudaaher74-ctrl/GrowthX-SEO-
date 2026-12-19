@@ -254,7 +254,8 @@ export function detectChallengeOrAccessBlock(input: {
     /challenges\.cloudflare\.com\/cdn-cgi\/challenge-platform/i.test(bodyHead) ||
     /challenges\.cloudflare\.com\/cdn-cgi\/challenge-platform/i.test(failedUrls) ||
     /\b_cf_chl_opt\b|\bcf-challenge\b|cdn-cgi\/challenge-platform/i.test(bodyHead) ||
-    (/^just a moment\.{0,3}$/i.test(titleMatch) && (server.includes('cloudflare') || /cloudflare|cf-ray|turnstile/i.test(bodyHead + failedUrls))) ||
+    (/^just a moment\.{0,3}$/i.test(titleMatch) &&
+      (status === 403 || server.includes('cloudflare') || /cloudflare|cf-ray|turnstile/i.test(bodyHead + failedUrls))) ||
     /attention required!\s*\|\s*cloudflare/i.test(titleMatch);
 
   const hasGenericBotChallenge =
