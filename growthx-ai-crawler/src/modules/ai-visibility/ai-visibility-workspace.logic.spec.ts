@@ -270,7 +270,7 @@ describe('ai-visibility-workspace.logic', () => {
 
     // 2. Measured engines includes Claude even if settings.enabledModels only had GEMINI, OPENAI, PERPLEXITY
     expect(ws.results.measuredEngines).toContain('Claude');
-    expect(ws.results.scanStatusExplanation).toMatch(/Partial scan/i);
+    expect(ws.results.scanStatus).toBe('COMPLETE');
 
     // 3. Belapur buffalo opportunity shows citedUrl even when ownPages is empty, AND picks Truly Desi cited URL (not Country Delight!)
     const belapurOpp = ws.opportunities.find((o) => o.id === 'r-belapur');
@@ -278,5 +278,97 @@ describe('ai-visibility-workspace.logic', () => {
     expect(belapurOpp?.relevantOwnPage?.crawlStatus).toBe('NOT_CRAWLED');
     expect(belapurOpp?.relevantCompetitorPage?.competitorDomain).toBe('trulydesi.in');
     expect(belapurOpp?.relevantCompetitorPage?.coverageState).toBe('CITED_NOT_CRAWLED');
+  });
+
+  it('reclassifies source-URL-only answers as CITED_ONLY, rejects cow-milk page for buffalo-milk gap, and reports COMPLETE when all runs finished', () => {
+    const ws = buildNormalizedAiVisibilityWorkspace({
+      projectId: 'proj-mq2',
+      domain: 'milquufresh.in',
+      businessName: 'MilQuuFresh',
+      offerings: ['Buffalo Milk', 'A2 Gir Cow Milk'],
+      serviceAreas: ['CBD Belapur', 'Panvel'],
+      settings: {
+        targetCountry: 'IN',
+        targetCity: null,
+        targetLanguages: ['en'],
+        enabledModels: ['GEMINI', 'OPENAI', 'PERPLEXITY'],
+      },
+      scan: {
+        id: 'scan-2',
+        status: 'PARTIAL',
+        scanDate: '2026-12-19',
+        runs: [
+          { provider: 'GEMINI', status: 'COMPLETED' },
+          { provider: 'OPENAI', status: 'COMPLETED' },
+          { provider: 'ANTHROPIC', status: 'COMPLETED' },
+          { provider: 'PERPLEXITY', status: 'COMPLETED' },
+        ],
+      },
+      prompts: [],
+      responses: [
+        {
+          id: 'r-q8',
+          promptId: 'p-q8',
+          promptText: 'Are there subscription discounts for Buffalo Milk in CBD Belapur?',
+          provider: 'PERPLEXITY',
+          model: 'sonar',
+          status: 'COMPLETED',
+          language: 'en',
+          location: 'CBD Belapur',
+          locationSupported: true,
+          rawResponse:
+            'Truly Desi offers a Buffalo Milk Trial Pack in Belapur, and Country Delight offers VIP membership.\n\nSources:\n- https://milquufresh.in/',
+          createdAt: '2026-12-19T07:05:11Z',
+          // Even if stored analysis mistakenly set brandMentioned: true from the Sources URL, narrative check must set mentioned: false
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [
+            { url: 'https://milquufresh.in/', domain: 'milquufresh.in', title: 'MilQuuFresh', brandMentioned: true },
+          ],
+          mentions: [{ brandName: 'Truly Desi', isCustomer: false, recommended: false, shortlisted: false, finalChoice: false }],
+        },
+        {
+          id: 'r-q8-gem',
+          promptId: 'p-q8',
+          promptText: 'Are there subscription discounts for Buffalo Milk in CBD Belapur?',
+          provider: 'GEMINI',
+          model: 'gemini-2.5-flash-lite',
+          status: 'COMPLETED',
+          language: 'en',
+          location: 'CBD Belapur',
+          locationSupported: true,
+          rawResponse: 'No brand named.',
+          createdAt: '2026-12-19T07:05:12Z',
+          analysis: { brandMentioned: false, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [],
+          mentions: [],
+        },
+      ],
+      knownCompetitors: [],
+      ownPages: [
+        { url: 'https://milquufresh.in/fresh-cow-milk-belapur', title: 'Fresh Cow Milk Delivery in CBD Belapur', statusCode: 200, crawlDate: '2026-12-15' },
+      ],
+      gscQueries: [],
+      ga4: { state: 'MEASURED', aiSessions: 20, dateRange: '2026-11-21 to 2026-12-19', byEngine: [{ engine: 'ChatGPT', sessions: 20 }], landingPages: [] },
+      actionPlanItems: [],
+    });
+
+    // Scan status is COMPLETE when all runs completed & 0 failed
+    expect(ws.results.scanStatus).toBe('COMPLETE');
+    expect(ws.results.scanStatusExplanation).toBeNull();
+
+    // Mention vs citation: Perplexity-q8 has cited=true, mentioned=false -> CITED_ONLY
+    expect(ws.results.cited).toEqual({ count: 1, denominator: 2, ratePct: 50 });
+    expect(ws.results.mentioned).toEqual({ count: 0, denominator: 2, ratePct: 0 });
+    const q8Ev = ws.evidence.find((e) => e.responseId === 'r-q8');
+    expect(q8Ev?.observedOutcome).toBe('CITED_ONLY');
+    expect(q8Ev?.ownOutcome.cited).toBe(true);
+    expect(q8Ev?.ownOutcome.mentioned).toBe(false);
+
+    // Page validation: /fresh-cow-milk-belapur MUST NOT be selected for Buffalo Milk!
+    const q8Opp = ws.opportunities.find((o) => o.id === 'r-q8');
+    expect(q8Opp?.relevantOwnPage?.url).not.toContain('fresh-cow-milk-belapur');
+    expect(q8Opp?.recommendedAction.summary).not.toContain('Fresh Cow Milk');
+    expect(q8Opp?.otherEngineCount).toBe(1);
+    expect(q8Opp?.distinctPromptCount).toBe(1);
   });
 });

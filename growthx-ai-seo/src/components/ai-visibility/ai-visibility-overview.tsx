@@ -37,7 +37,7 @@ function outcomeBadge(outcome: string) {
     case "CITED_AND_MENTIONED":
       return { label: "Cited & Mentioned (Not Recommended)", cls: "bg-warning-50 text-warning-800 border-warning-200" };
     case "CITED_ONLY":
-      return { label: "Cited Only (Not Recommended)", cls: "bg-accent-50 text-accent-800 border-accent-200" };
+      return { label: "Cited, not mentioned or recommended", cls: "bg-accent-50 text-accent-800 border-accent-200" };
     case "MENTIONED_ONLY":
       return { label: "Mentioned Only (Not Cited)", cls: "bg-accent-50 text-accent-800 border-accent-200" };
     case "FAILED":
@@ -201,14 +201,18 @@ export function AiVisibilityOverview({
             <span>·</span>
             <span
               className={
-                results.scanStatus === "COMPLETED"
-                  ? "font-medium text-success-800"
+                results.scanStatus === "COMPLETE" || results.scanStatus === "COMPLETED"
+                  ? "font-semibold text-success-800"
                   : results.scanStatus === "PARTIAL"
-                    ? "font-medium text-warning-800"
-                    : "font-medium text-brand-700"
+                    ? "font-semibold text-warning-800"
+                    : "font-semibold text-brand-700"
               }
             >
-              {results.scanStatus}
+              {results.scanStatus === "COMPLETE" || results.scanStatus === "COMPLETED"
+                ? "Complete"
+                : results.scanStatus === "PARTIAL"
+                  ? "Partial"
+                  : results.scanStatus}
             </span>
             {results.scanStatusExplanation && (
               <span className="text-brand-500">— {results.scanStatusExplanation}</span>
@@ -334,27 +338,25 @@ export function AiVisibilityOverview({
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
             {topThreeOpps.map((opp) => {
               const badge = outcomeBadge(opp.observedOutcome);
-              const rivalText = opp.namedCompetitors[0]
-                ? `Competitor observed: ${opp.namedCompetitors[0]}`
-                : "No direct competitor named";
+              const metaLine = [opp.productOrService, opp.location].filter(Boolean).join(" · ");
+              const countNotes: string[] = [];
+              if ((opp.otherEngineCount ?? 0) > 0) {
+                countNotes.push(`${opp.otherEngineCount} other engine answer${opp.otherEngineCount === 1 ? "" : "s"}`);
+              }
+              if ((opp.distinctPromptCount ?? 1) > 1) {
+                countNotes.push(`${opp.distinctPromptCount} questions grouped`);
+              }
               return (
                 <article
                   key={opp.id}
                   className="flex flex-col justify-between rounded-xl border border-line bg-surface-1 p-4 space-y-3"
                 >
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {opp.productOrService && (
-                        <span className="rounded border border-line bg-surface-2 px-2 py-0.5 font-medium text-brand-800">
-                          {opp.productOrService}
-                        </span>
-                      )}
-                      {opp.location && (
-                        <span className="rounded border border-line bg-surface-2 px-2 py-0.5 font-medium text-brand-800">
-                          {opp.location}
-                        </span>
-                      )}
-                      <span className="rounded bg-brand-950 px-2 py-0.5 font-medium text-white">
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-brand-700">
+                        {metaLine || "General"}
+                      </span>
+                      <span className="rounded bg-brand-950 px-2 py-0.5 text-[11px] font-semibold text-white">
                         {opp.engine}
                       </span>
                     </div>
@@ -365,15 +367,21 @@ export function AiVisibilityOverview({
                       <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>
                         {badge.label}
                       </span>
-                      {(opp.relatedPromptCount ?? 1) > 1 && (
+                      {countNotes.length > 0 && (
                         <span className="text-[11px] text-brand-500">
-                          +{(opp.relatedPromptCount ?? 1) - 1} related prompt{(opp.relatedPromptCount ?? 1) > 2 ? "s" : ""}
+                          {countNotes.join(" · ")}
                         </span>
                       )}
                     </div>
 
-                    <p className="text-xs text-brand-600">{rivalText}</p>
-                    <p className="text-xs font-medium text-brand-900">{opp.recommendedAction.summary}</p>
+                    <p className="text-xs text-brand-700">
+                      <strong className="text-brand-950">Why it matters: </strong>
+                      {opp.whyPrioritized}
+                    </p>
+                    <p className="text-xs text-brand-700">
+                      <strong className="text-brand-950">Next step: </strong>
+                      {opp.recommendedAction.summary}
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between border-t border-line pt-2.5">

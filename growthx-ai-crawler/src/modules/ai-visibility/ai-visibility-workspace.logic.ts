@@ -89,6 +89,7 @@ export interface NormalizedOpportunityItem {
   citedSources: Array<{ domain: string; url: string; sourceType: CitedSourceType }>;
   relevantOwnPage: {
     url: string;
+    displayTitle: string;
     citedUrl: string | null;
     crawlStatus: 'CRAWLED' | 'CRAWLED_NON_2XX' | 'NOT_CRAWLED';
     title: string | null;
@@ -102,7 +103,8 @@ export interface NormalizedOpportunityItem {
     crawlDate: string | null;
     coverageState: string | null;
   } | null;
-  relatedPromptCount?: number;
+  otherEngineCount?: number;
+  distinctPromptCount?: number;
   whyPrioritized: string;
   priorityScore: number;
   evidenceStrength: 'HIGH' | 'MEDIUM' | 'LOW';
@@ -383,6 +385,89 @@ export function inferBuyerIntent(text: string): BuyerIntent {
   return 'DISCOVERY';
 }
 
+export function isNarrativeBrandMention(
+  rawResponse: string | null | undefined,
+  businessName: string | null | undefined,
+  ownDomain: string,
+  fallbackBrandMentioned: boolean,
+): boolean {
+  if (!rawResponse || !rawResponse.trim()) return fallbackBrandMentioned;
+  const narrative = rawResponse
+    .split(/\n+\s*(?:sources?|citations?|references?)\s*:/i)[0]
+    ?.replace(/https?:\/\/\S+/gi, ' ')
+    .trim();
+  if (!narrative) return false;
+  const hay = narrative.toLowerCase();
+  const stem = normalizeDomainHost(ownDomain).split('.')[0] ?? '';
+  const bizClean = (businessName || '')
+    .toLowerCase()
+    .replace(/\.(in|com|co\.in|org|net|io|ai|app)$/g, '')
+    .trim();
+  const candidates = [bizClean, stem].filter((c) => c.length >= 3);
+  for (const cand of candidates) {
+    const esc = cand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${esc}\\b`, 'i').test(hay)) return true;
+  }
+  return false;
+}
+
+export function isPageRelevantToProduct(
+  pageUrl: string,
+  pageTitle: string | null | undefined,
+  productOrService: string | null,
+  allOfferings: string[],
+): boolean {
+  if (!productOrService) return true;
+  const hay = `${pageUrl} ${pageTitle ?? ''}`.toLowerCase().replace(/[-_/()]+/g, ' ');
+  const prodNorm = productOrService.toLowerCase().replace(/[()]/g, ' ').trim();
+  const prodTokens = prodNorm
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !['fresh', 'milk', 'pure', 'a2', 'pouch'].includes(t));
+
+  // If page explicitly mentions any product token (e.g. "buffalo", "ghee", "paneer", "dahi", "lassi"), it's relevant
+  const hasOwnProdToken = prodTokens.length > 0 && prodTokens.some((t) => new RegExp(`\\b${t}\\b`, 'i').test(hay));
+  if (hasOwnProdToken) return true;
+
+  // Reject if page explicitly belongs to a DIFFERENT offering (e.g. "cow milk" when asking about "Buffalo Milk")
+  const conflictTokens = new Set<string>();
+  for (const off of allOfferings) {
+    if (off.toLowerCase() === productOrService.toLowerCase()) continue;
+    for (const t of off.toLowerCase().replace(/[()]/g, ' ').split(/\s+/)) {
+      if (t.length >= 3 && !['fresh', 'milk', 'pure', 'a2', 'pouch'].includes(t) && !prodTokens.includes(t)) {
+        conflictTokens.add(t);
+      }
+    }
+  }
+  // Common dairy/product mutual exclusions for general safety
+  if (prodTokens.includes('buffalo')) conflictTokens.add('cow');
+  if (prodTokens.includes('cow')) conflictTokens.add('buffalo');
+  for (const ct of conflictTokens) {
+    if (new RegExp(`\\b${ct}\\b`, 'i').test(hay)) return false;
+  }
+  return true;
+}
+
+export function readablePageTitle(
+  url: string,
+  title: string | null | undefined,
+  productOrService: string | null,
+  location: string | null,
+): string {
+  if (title && title.trim().length > 0) {
+    return title.split('|')[0].split('—')[0].trim();
+  }
+  try {
+    const pathname = new URL(url).pathname.replace(/^\/|\/$/g, '');
+    if (!pathname) return `${productOrService || 'Homepage'}${location ? ` (${location})` : ''}`;
+    const last = pathname.split('/').pop() || pathname;
+    return last
+      .replace(/[-_]+/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  } catch {
+    return url;
+  }
+}
+
 export function matchConfiguredTerm(text: string, candidates: string[]): string | null {
   const hay = text.toLowerCase().replace(/[-_/]+/g, ' ').replace(/[()]/g, ' ');
   const sorted = [...candidates].filter((c) => c.trim().length >= 2).sort((a, b) => b.length - a.length);
@@ -537,6 +622,7 @@ export interface WorkspaceBuilderInput {
     id: string;
     status: string;
     scanDate: string | null;
+    runs?: Array<{ provider: string; status: string }>;
   } | null;
   prompts: Array<{
     id: string;
@@ -666,7 +752,14 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
       ),
     );
     const cited = !isFailed && ownCitedUrls.length > 0;
-    const mentioned = !isFailed && Boolean(r.analysis?.brandMentioned);
+    const mentioned =
+      !isFailed &&
+      isNarrativeBrandMention(
+        r.rawResponse,
+        input.businessName,
+        ownHost,
+        Boolean(r.analysis?.brandMentioned),
+      );
     const recommended = !isFailed && Boolean(r.analysis?.recommended || r.analysis?.finalChoice);
 
     if (!isFailed) {
@@ -783,6 +876,7 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
 
     const promptTokens = tokenizeRelevant(`${r.promptText} ${productOrService ?? ''} ${location ?? ''}`);
     const matchedOwnPages = input.ownPages
+      .filter((p) => isPageRelevantToProduct(p.url, p.title, productOrService, input.offerings))
       .map((p) => {
         const hay = `${p.url} ${p.title ?? ''}`.toLowerCase();
         const hits = promptTokens.filter((t) => hay.includes(t)).length;
@@ -902,13 +996,19 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
   for (const ev of evidence) {
     if (ev.state === 'FAILED' || ev.observedOutcome === 'RECOMMENDED') continue;
     const ownCitedUrl = ev.ownOutcome.ownCitedUrls[0] ?? null;
-    const matchedCitedCrawl = ownCitedUrl
-      ? input.ownPages.find((p) => p.url.replace(/\/$/, '').toLowerCase() === ownCitedUrl.replace(/\/$/, '').toLowerCase()) ?? null
+    const validCitedUrl =
+      ownCitedUrl && isPageRelevantToProduct(ownCitedUrl, null, ev.productOrService, input.offerings)
+        ? ownCitedUrl
+        : null;
+    const matchedCitedCrawl = validCitedUrl
+      ? input.ownPages.find((p) => p.url.replace(/\/$/, '').toLowerCase() === validCitedUrl.replace(/\/$/, '').toLowerCase()) ?? null
       : null;
     const ownPage = matchedCitedCrawl ?? ev.matchedOwnPages[0] ?? null;
-    const relevantOwnPageObj = ownPage || ownCitedUrl
+    const ownDisplayUrl = ownPage?.url || validCitedUrl;
+    const relevantOwnPageObj = ownDisplayUrl
       ? {
-          url: ownPage?.url || ownCitedUrl!,
+          url: ownDisplayUrl,
+          displayTitle: readablePageTitle(ownDisplayUrl, ownPage?.title, ev.productOrService, ev.location),
           citedUrl: ownCitedUrl,
           crawlStatus: (ownPage
             ? ownPage.statusCode && ownPage.statusCode < 400
@@ -953,7 +1053,8 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
     if (ev.location) score += 10;
     if (gscImpressions > 0) score += Math.min(15, Math.round(gscImpressions / 30));
 
-    const targetUrl = ownCitedUrl || ownPage?.url || `https://${ownHost}/`;
+    const targetUrl = ownDisplayUrl || `https://${ownHost}/`;
+    const targetTitle = relevantOwnPageObj?.displayTitle || `${ev.productOrService || 'Dedicated'} page`;
 
     // Strict Action Plan matching: match by URL path or exact product + location terms (never attach unrelated metadata/blog fix!)
     const prodLow = ev.productOrService?.toLowerCase() ?? null;
@@ -976,6 +1077,21 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
       .filter((c) => c.cited && c.domain)
       .map((c) => ({ domain: c.domain!, url: c.citedUrls[0] || `https://${c.domain}`, sourceType: c.sourceType }));
 
+    const outcomePhrase =
+      ev.observedOutcome === 'CITED_AND_MENTIONED'
+        ? `${ev.engine} cited and mentioned you, but did not recommend you`
+        : ev.observedOutcome === 'CITED_ONLY'
+          ? `${ev.engine} cited your source URL, without naming you in the answer`
+          : ev.observedOutcome === 'MENTIONED_ONLY'
+            ? `${ev.engine} named you, without citing a URL or recommending you`
+            : `${ev.engine} did not cite or mention you`;
+    const demandPhrase = gscImpressions > 0 ? ` and ${gscImpressions} related Google search impressions` : '';
+    const whySentence = `${outcomePhrase}${ev.location ? ` for ${ev.location}` : ''}${demandPhrase}.`;
+
+    const nextStepSentence = ownDisplayUrl
+      ? `Verify and update ${ev.productOrService || 'product'} availability and delivery timing on "${targetTitle}".`
+      : `Create or update a dedicated ${ev.productOrService || 'product'} page${ev.location ? ` for ${ev.location}` : ''} with clear availability and delivery details.`;
+
     opportunities.push({
       id: ev.responseId,
       prompt: ev.prompt,
@@ -989,17 +1105,13 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
       citedSources,
       relevantOwnPage: relevantOwnPageObj,
       relevantCompetitorPage: compPage,
-      whyPrioritized: `${ev.observedOutcome.replace(/_/g, ' ').toLowerCase()} in ${ev.engine}${ev.location ? ` for ${ev.location}` : ''}${gscImpressions > 0 ? ` (${gscImpressions} related GSC impressions)` : ''}.`,
+      whyPrioritized: whySentence,
       priorityScore: score,
       evidenceStrength: ev.ownOutcome.cited || compPage ? 'HIGH' : ownPage ? 'MEDIUM' : 'LOW',
       freshnessDate: ev.scanDate,
       recommendedAction: {
         targetUrl,
-        summary: ownPage
-          ? `Verify and clarify ${ev.productOrService || 'offering'} availability, delivery timing, and proof on ${ownPage.url}.`
-          : ownCitedUrl
-            ? `Verify and clarify ${ev.productOrService || 'offering'} availability, delivery timing, and proof on ${ownCitedUrl}.`
-            : `Create or update a dedicated page at ${targetUrl} covering ${ev.productOrService || 'this offering'}${ev.location ? ` in ${ev.location}` : ''}.`,
+        summary: nextStepSentence,
         recheckPrompt: ev.prompt,
         metricToCheck: `${ev.engine} CITED / MENTIONED / RECOMMENDED status on re-scan`,
       },
@@ -1016,19 +1128,29 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
     });
   }
   opportunities.sort((a, b) => b.priorityScore - a.priorityScore);
-  // Deduplicate top opportunities by distinct (productOrService, location, intent) so cards combine related prompts
+  // Deduplicate top opportunities by distinct (productOrService, location, intent) while tracking exact prompt vs engine counts
   const dedupedOpps: NormalizedOpportunityItem[] = [];
   const oppBucketMap = new Map<string, NormalizedOpportunityItem>();
+  const oppPromptSets = new Map<string, Set<string>>();
   for (const opp of opportunities) {
     const bucketKey =
       opp.productOrService || opp.location
         ? `${opp.productOrService ?? ''}::${opp.location ?? ''}::${opp.intent}`
         : opp.id;
+    const pKey = opp.prompt.toLowerCase().trim();
     const existing = oppBucketMap.get(bucketKey);
     if (existing) {
-      existing.relatedPromptCount = (existing.relatedPromptCount ?? 1) + 1;
+      const pSet = oppPromptSets.get(bucketKey)!;
+      if (pSet.has(pKey)) {
+        existing.otherEngineCount = (existing.otherEngineCount ?? 0) + 1;
+      } else {
+        pSet.add(pKey);
+        existing.distinctPromptCount = pSet.size;
+      }
     } else {
-      opp.relatedPromptCount = 1;
+      opp.otherEngineCount = 0;
+      opp.distinctPromptCount = 1;
+      oppPromptSets.set(bucketKey, new Set([pKey]));
       oppBucketMap.set(bucketKey, opp);
       dedupedOpps.push(opp);
     }
@@ -1083,13 +1205,25 @@ export function buildNormalizedAiVisibilityWorkspace(input: WorkspaceBuilderInpu
   const hasProvider = (p: string) => nonErrorResponses.some((r) => r.provider.toUpperCase() === p);
 
   const measuredEngines = Array.from(new Set(nonErrorResponses.map((r) => engineDisplayLabel(r.provider))));
-  const scanStatusStr = input.scan?.status ?? 'NOT_MEASURED';
-  const scanStatusExplanation =
-    scanStatusStr === 'PARTIAL'
-      ? `Partial scan: ${denom} answers completed and ${failedResponses.length} failed or skipped checks are excluded from rates.`
-      : scanStatusStr === 'NOT_MEASURED'
-        ? 'No completed AI Visibility scan recorded yet.'
-        : null;
+  const scanRuns = input.scan?.runs ?? [];
+  const failedRuns = scanRuns.filter((sr) => sr.status === 'FAILED' || sr.status === 'ERROR').length;
+  const expectedEngines = Math.max(scanRuns.length, input.settings.enabledModels.length);
+  let scanStatusStr = input.scan?.status ?? 'NOT_MEASURED';
+  let scanStatusExplanation: string | null = null;
+
+  if (!input.scan || (denom === 0 && failedResponses.length === 0)) {
+    scanStatusStr = 'NOT_MEASURED';
+    scanStatusExplanation = 'No completed AI Visibility scan recorded yet.';
+  } else if (failedResponses.length > 0 || failedRuns > 0) {
+    scanStatusStr = 'PARTIAL';
+    scanStatusExplanation = `${denom} of ${denom + failedResponses.length} checks completed (${failedResponses.length} failed).`;
+  } else if (scanRuns.length > 0 && scanRuns.length < expectedEngines) {
+    scanStatusStr = 'PARTIAL';
+    scanStatusExplanation = `${scanRuns.length} of ${expectedEngines} configured engines completed.`;
+  } else {
+    scanStatusStr = 'COMPLETE';
+    scanStatusExplanation = null;
+  }
 
   return {
     projectId: input.projectId,

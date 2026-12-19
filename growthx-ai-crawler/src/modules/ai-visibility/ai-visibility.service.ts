@@ -987,6 +987,7 @@ export class AiVisibilityService {
             id: latestScan.id,
             status: latestScan.status,
             scanDate: (latestScan.completedAt ?? latestScan.createdAt).toISOString().slice(0, 10),
+            runs: latestScan.runs.map((sr) => ({ provider: sr.provider, status: sr.status })),
           }
         : null,
       prompts,

@@ -881,6 +881,7 @@ export interface AiVisibilityWorkspaceResponse {
     citedSources: Array<{ domain: string; url: string; sourceType: string }>;
     relevantOwnPage: {
       url: string;
+      displayTitle: string;
       citedUrl: string | null;
       crawlStatus: "CRAWLED" | "CRAWLED_NON_2XX" | "NOT_CRAWLED";
       title: string | null;
@@ -894,7 +895,8 @@ export interface AiVisibilityWorkspaceResponse {
       crawlDate: string | null;
       coverageState: string | null;
     } | null;
-    relatedPromptCount?: number;
+    otherEngineCount?: number;
+    distinctPromptCount?: number;
     whyPrioritized: string;
     priorityScore: number;
     evidenceStrength: 'HIGH' | 'MEDIUM' | 'LOW';
