@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -12,8 +12,11 @@ import {
   Filter,
   Info,
   Sparkles,
+  X,
 } from "lucide-react";
 import type { AiVisibilityWorkspaceResponse } from "@/lib/api-client";
+
+type WorkspaceTab = "opportunities" | "answers" | "coverage" | "setup";
 
 interface AiVisibilityOverviewProps {
   workspace: AiVisibilityWorkspaceResponse;
@@ -21,7 +24,10 @@ interface AiVisibilityOverviewProps {
   creditsLimit?: number | null;
   aiCyclesUsed?: number;
   aiCyclesLimit?: number;
-  onJumpToPrompts?: () => void;
+  scanBusy?: boolean;
+  canRunScan?: boolean;
+  onRunScan?: () => void;
+  setupContent?: ReactNode;
 }
 
 function outcomeBadge(outcome: string) {
@@ -35,11 +41,11 @@ function outcomeBadge(outcome: string) {
     case "MENTIONED_ONLY":
       return { label: "Mentioned Only (Not Cited)", cls: "bg-accent-50 text-accent-800 border-accent-200" };
     case "FAILED":
-      return { label: "Check Failed", cls: "bg-error-50 text-error-800 border-error-200" };
+      return { label: "Failed", cls: "bg-error-50 text-error-800 border-error-200" };
     case "NOT_MEASURED":
       return { label: "Not measured", cls: "bg-surface-2 text-brand-700 border-line" };
     default:
-      return { label: "Not Cited or Mentioned", cls: "bg-surface-2 text-brand-700 border-line" };
+      return { label: "Measured zero", cls: "bg-surface-2 text-brand-700 border-line" };
   }
 }
 
@@ -56,7 +62,7 @@ function sourceTypeLabel(sourceType: string) {
     case "PUBLISHER":
       return "Publisher";
     default:
-      return "Cited Source";
+      return "Other";
   }
 }
 
@@ -66,19 +72,59 @@ export function AiVisibilityOverview({
   creditsLimit,
   aiCyclesUsed,
   aiCyclesLimit,
-  onJumpToPrompts,
+  scanBusy,
+  canRunScan,
+  onRunScan,
+  setupContent,
 }: AiVisibilityOverviewProps) {
-  const [productFilter, setProductFilter] = useState("ALL");
-  const [locationFilter, setLocationFilter] = useState("ALL");
-  const [engineFilter, setEngineFilter] = useState("ALL");
-  const [competitorFilter, setCompetitorFilter] = useState("ALL");
-  const [outcomeFilter, setOutcomeFilter] = useState("ALL");
-  const [promptSearch, setPromptSearch] = useState("");
-  const [expandedEvidenceId, setExpandedEvidenceId] = useState<string | null>(
-    workspace.evidence[0]?.responseId ?? null,
-  );
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("opportunities");
+  const [selectedOppId, setSelectedOppId] = useState<string | null>(null);
+  const [evidenceDrawerOpen, setEvidenceDrawerOpen] = useState(false);
+
+  // Coverage filters
+  const [covProduct, setCovProduct] = useState("ALL");
+  const [covLocation, setCovLocation] = useState("ALL");
+  const [covState, setCovState] = useState<"ALL" | "MEASURED" | "NOT_MEASURED">("ALL");
+  const [showAllMatrix, setShowAllMatrix] = useState(false);
+  const [draftedPromptNotice, setDraftedPromptNotice] = useState<string | null>(null);
+
+  // Saved answers filters
+  const [ansSearch, setAnsSearch] = useState("");
+  const [ansProduct, setAnsProduct] = useState("ALL");
+  const [ansLocation, setAnsLocation] = useState("ALL");
+  const [ansEngine, setAnsEngine] = useState("ALL");
+  const [ansCompetitor, setAnsCompetitor] = useState("ALL");
+  const [ansOutcome, setAnsOutcome] = useState("ALL");
+  const [expandedAnswerId, setExpandedAnswerId] = useState<string | null>(null);
 
   const { results, scanSetup, coverage, opportunities, evidence, gapTasks } = workspace;
+
+  const uniquePromptsTested = useMemo(
+    () => new Set(coverage.rows.map((r) => r.buyerQuestion.toLowerCase().trim())).size,
+    [coverage.rows],
+  );
+
+  const topThreeOpps = useMemo(() => opportunities.slice(0, 3), [opportunities]);
+  const selectedOpp = useMemo(
+    () => opportunities.find((o) => o.id === selectedOppId) ?? null,
+    [opportunities, selectedOppId],
+  );
+  const selectedOppEvidence = useMemo(
+    () => (selectedOpp ? evidence.find((e) => e.responseId === selectedOpp.id) ?? null : null),
+    [evidence, selectedOpp],
+  );
+
+  useEffect(() => {
+    if (!selectedOppId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedOppId(null);
+        setEvidenceDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedOppId]);
 
   const filterOptions = useMemo(() => {
     const products = new Set<string>();
@@ -101,684 +147,798 @@ export function AiVisibilityOverview({
     };
   }, [evidence]);
 
-  const filteredEvidence = useMemo(() => {
-    const q = promptSearch.trim().toLowerCase();
+  const filteredAnswers = useMemo(() => {
+    const q = ansSearch.trim().toLowerCase();
     return evidence.filter((ev) => {
-      if (productFilter !== "ALL" && ev.productOrService !== productFilter) return false;
-      if (locationFilter !== "ALL" && ev.location !== locationFilter) return false;
-      if (engineFilter !== "ALL" && ev.engine !== engineFilter) return false;
-      if (outcomeFilter !== "ALL" && ev.observedOutcome !== outcomeFilter) return false;
-      if (
-        competitorFilter !== "ALL" &&
-        !ev.competitors.some((c) => c.name === competitorFilter)
-      ) {
-        return false;
-      }
+      if (ansProduct !== "ALL" && ev.productOrService !== ansProduct) return false;
+      if (ansLocation !== "ALL" && ev.location !== ansLocation) return false;
+      if (ansEngine !== "ALL" && ev.engine !== ansEngine) return false;
+      if (ansOutcome !== "ALL" && ev.observedOutcome !== ansOutcome) return false;
+      if (ansCompetitor !== "ALL" && !ev.competitors.some((c) => c.name === ansCompetitor)) return false;
       if (q && !ev.prompt.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [evidence, productFilter, locationFilter, engineFilter, competitorFilter, outcomeFilter, promptSearch]);
+  }, [evidence, ansProduct, ansLocation, ansEngine, ansCompetitor, ansOutcome, ansSearch]);
+
+  const testedComboCount = useMemo(
+    () => coverage.productLocationMatrix.filter((c) => c.state === "MEASURED").length,
+    [coverage.productLocationMatrix],
+  );
+
+  const visibleMatrixCells = useMemo(() => {
+    const base = coverage.productLocationMatrix.filter((c) => {
+      if (covProduct !== "ALL" && c.product !== covProduct) return false;
+      if (covLocation !== "ALL" && c.location !== covLocation) return false;
+      if (covState !== "ALL" && c.state !== covState) return false;
+      return true;
+    });
+    if (showAllMatrix || covProduct !== "ALL" || covLocation !== "ALL" || covState !== "ALL") {
+      return base;
+    }
+    // Default view: measured cells (gaps first) + up to 6 high-value untested combinations
+    const measured = base.filter((c) => c.state === "MEASURED");
+    const untested = base.filter((c) => c.state === "NOT_MEASURED").slice(0, 6);
+    return [...measured, ...untested];
+  }, [coverage.productLocationMatrix, covProduct, covLocation, covState, showAllMatrix]);
 
   const creditsExhausted = creditsRemaining !== null && creditsRemaining !== undefined && creditsRemaining <= 0;
 
   return (
-    <div className="space-y-8">
-      {/* 1. RESULTS */}
-      <section aria-labelledby="ai-vis-results-heading" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-              1 · Results
-            </p>
-            <h2 id="ai-vis-results-heading" className="text-lg font-semibold text-brand-900">
-              Measured AI Visibility Outcomes
-            </h2>
+    <div className="space-y-6 pb-12">
+      {/* HEADER */}
+      <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-line bg-surface-1 p-5">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold tracking-tight text-brand-950">AI Visibility</h1>
+            <span className="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-brand-800">
+              {workspace.businessName}
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-brand-600">
-            <span className="rounded-full border border-line bg-surface-1 px-2.5 py-1">
-              Scan date: <strong className="text-brand-900">{results.scanDate || "Not yet scanned"}</strong>
+            <span>
+              Last scan: <strong className="text-brand-900">{results.scanDate || "Not yet scanned"}</strong>
             </span>
-            <span className="rounded-full border border-line bg-surface-1 px-2.5 py-1">
-              Status: <strong className="text-brand-900">{results.scanStatus}</strong>
+            <span>·</span>
+            <span
+              className={
+                results.scanStatus === "COMPLETED"
+                  ? "font-medium text-success-800"
+                  : results.scanStatus === "PARTIAL"
+                    ? "font-medium text-warning-800"
+                    : "font-medium text-brand-700"
+              }
+            >
+              {results.scanStatus}
             </span>
-            {results.failedAnswers > 0 && (
-              <span className="rounded-full border border-error-200 bg-error-50 px-2.5 py-1 text-error-800">
-                {results.failedAnswers} failed check{results.failedAnswers === 1 ? "" : "s"} excluded from denominator
-              </span>
+            {results.scanStatusExplanation && (
+              <span className="text-brand-500">— {results.scanStatusExplanation}</span>
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-xl border border-line bg-surface-1 p-4">
-            <div className="text-xs font-medium text-brand-500">Recommended</div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-brand-900">
-                {results.recommended.count} / {results.recommended.denominator}
-              </span>
-              <span className="text-xs text-brand-500">({results.recommended.ratePct}%)</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("setup")}
+            className="rounded-lg border border-line bg-surface-1 px-3 py-2 text-xs font-semibold text-brand-800 hover:bg-surface-2"
+          >
+            Scan setup
+          </button>
+          {onRunScan && (
+            <button
+              type="button"
+              disabled={scanBusy || !canRunScan || creditsExhausted}
+              onClick={onRunScan}
+              className="rounded-lg bg-brand-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {scanBusy ? "Running scan…" : "Run scan"}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* ONE COMPACT RESULTS CARD */}
+      <section aria-labelledby="results-card-heading" className="rounded-2xl border border-line bg-surface-1 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="results-card-heading" className="text-sm font-semibold text-brand-950">
+            Measured Visibility Summary
+          </h2>
+          <span className="text-xs text-brand-500">
+            Engines measured: {results.measuredEngines.length > 0 ? results.measuredEngines.join(", ") : "None yet"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="rounded-xl border border-line bg-surface-2/60 p-3.5">
+            <div className="text-xs text-brand-600">Recommended</div>
+            <div className="mt-1 text-xl font-bold text-brand-950">
+              {results.recommended.count} / {results.recommended.denominator}
             </div>
-            <p className="mt-1 text-[11px] text-brand-500">Explicitly recommended in saved answers</p>
+            <div className="text-[11px] text-brand-500">{results.recommended.ratePct}% of answers</div>
           </div>
 
-          <div className="rounded-xl border border-line bg-surface-1 p-4">
-            <div className="text-xs font-medium text-brand-500">Mentioned</div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-brand-900">
-                {results.mentioned.count} / {results.mentioned.denominator}
-              </span>
-              <span className="text-xs text-brand-500">({results.mentioned.ratePct}%)</span>
+          <div className="rounded-xl border border-line bg-surface-2/60 p-3.5">
+            <div className="text-xs text-brand-600">Mentioned</div>
+            <div className="mt-1 text-xl font-bold text-brand-950">
+              {results.mentioned.count} / {results.mentioned.denominator}
             </div>
-            <p className="mt-1 text-[11px] text-brand-500">Brand named in answer narrative</p>
+            <div className="text-[11px] text-brand-500">{results.mentioned.ratePct}% named in text</div>
           </div>
 
-          <div className="rounded-xl border border-line bg-surface-1 p-4">
-            <div className="text-xs font-medium text-brand-500">Cited</div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-brand-900">
-                {results.cited.count} / {results.cited.denominator}
-              </span>
-              <span className="text-xs text-brand-500">({results.cited.ratePct}%)</span>
+          <div className="rounded-xl border border-line bg-surface-2/60 p-3.5">
+            <div className="text-xs text-brand-600">Cited</div>
+            <div className="mt-1 text-xl font-bold text-brand-950">
+              {results.cited.count} / {results.cited.denominator}
             </div>
-            <p className="mt-1 text-[11px] text-brand-500">{workspace.domain} URL cited as source</p>
+            <div className="text-[11px] text-brand-500">{results.cited.ratePct}% linked {workspace.domain}</div>
           </div>
 
-          <div className="rounded-xl border border-line bg-surface-1 p-4">
-            <div className="text-xs font-medium text-brand-500">Competitors Recommended</div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-brand-900">
-                {results.competitorsRecommended.count} / {results.competitorsRecommended.denominator}
-              </span>
-              <span className="text-xs text-brand-500">({results.competitorsRecommended.ratePct}%)</span>
-            </div>
-            <p className="mt-1 text-[11px] text-brand-500">Observed in saved answers only (not crawls)</p>
+          <div className="rounded-xl border border-line bg-surface-2/60 p-3.5">
+            <div className="text-xs text-brand-600">Questions tested</div>
+            <div className="mt-1 text-xl font-bold text-brand-950">{uniquePromptsTested}</div>
+            <div className="text-[11px] text-brand-500">{results.measuredAnswers} engine answers</div>
           </div>
 
-          <div className="rounded-xl border border-accent-200 bg-accent-50/40 p-4">
-            <div className="flex items-center justify-between text-xs font-medium text-accent-900">
-              <span>GA4 AI Referral Sessions</span>
-              <span className="rounded bg-surface-1 px-1.5 py-0.5 text-[10px] font-semibold text-accent-700 border border-accent-200">
-                Separate Metric
+          <div className="col-span-2 lg:col-span-1 rounded-xl border border-accent-200 bg-accent-50/40 p-3.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-medium text-accent-900">GA4 AI referral visits</span>
+              <span className="rounded border border-accent-200 bg-surface-1 px-1.5 py-0.5 text-[10px] font-semibold text-accent-800">
+                Separate
               </span>
             </div>
-            <div className="mt-1 text-2xl font-bold text-brand-900">
+            <div className="mt-1 text-xl font-bold text-brand-950">
               {results.ga4AiReferrals.state === "DISCONNECTED"
                 ? "Disconnected"
                 : results.ga4AiReferrals.state === "DATA_UNAVAILABLE"
-                  ? "Unavailable"
+                  ? "Data unavailable"
                   : results.ga4AiReferrals.sessions}
             </div>
-            <p className="mt-1 text-[11px] text-brand-600">
-              {results.ga4AiReferrals.dateRange || "Last 28 days"} · Clicks from AI tools (not sales/leads)
-            </p>
+            <div className="text-[11px] text-brand-600">
+              {results.ga4AiReferrals.byEngine.length > 0
+                ? results.ga4AiReferrals.byEngine.map((e) => `${e.engine}: ${e.sessions}`).join(", ")
+                : results.ga4AiReferrals.dateRange || "Last 28 days"}
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs text-brand-700">
-          <div className="flex items-start gap-2">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" />
-            <div>
-              <span className="font-semibold text-brand-900">GA4 traffic vs. saved AI answers: </span>
-              {results.ga4AiReferrals.note}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="rounded border border-line bg-surface-1 px-2 py-0.5">
-              Google AI Overviews: <strong>Not measured</strong>
-            </span>
-            <span className="rounded border border-line bg-surface-1 px-2 py-0.5">
-              Gemini: <strong>{results.surfaces.gemini.state === "API_SYNTHESIS_ONLY" ? "API synthesis (not Google AIO)" : "Not measured"}</strong>
-            </span>
-          </div>
-        </div>
+        <p className="flex items-center gap-2 text-xs text-brand-600">
+          <Info className="h-3.5 w-3.5 shrink-0 text-brand-500" />
+          <span>
+            GA4 visits count real clicks from AI tools to your site; AI Visibility rates count saved answers to sampled test prompts.
+          </span>
+        </p>
       </section>
 
-      {/* 2. COVERAGE & SCAN SETUP */}
-      <section aria-labelledby="ai-vis-coverage-heading" className="space-y-4">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-            2 · Coverage &amp; Scan Setup
-          </p>
-          <h2 id="ai-vis-coverage-heading" className="text-lg font-semibold text-brand-900">
-            What Was Tested vs. Not Measured
+      {/* TOP 3 OPPORTUNITIES */}
+      <section aria-labelledby="top-opps-heading" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="top-opps-heading" className="text-base font-semibold text-brand-950">
+            Top 3 Opportunities
           </h2>
+          {opportunities.length > 3 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("opportunities")}
+              className="text-xs font-semibold text-accent-700 hover:underline"
+            >
+              See all opportunities ({opportunities.length})
+            </button>
+          )}
         </div>
 
-        {/* Visible Scan Setup Summary */}
-        <div className="rounded-xl border border-line bg-surface-1 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-            <div>
-              <h3 className="text-sm font-semibold text-brand-900">Scan Setup Summary</h3>
-              <p className="text-xs text-brand-500">
-                Active targeting and engines used for AI Visibility checks.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {onJumpToPrompts && (
-                <button
-                  type="button"
-                  onClick={onJumpToPrompts}
-                  className="rounded-lg border border-line bg-surface-1 px-3 py-1.5 text-xs font-medium text-brand-700 hover:bg-surface-2"
-                >
-                  Review Prompts
-                </button>
-              )}
-              <Link
-                href={scanSetup.editRoute}
-                className="inline-flex items-center gap-1 rounded-lg border border-line bg-brand-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-800"
-              >
-                Manage Settings <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          </div>
-
-          <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <div className="text-brand-500">Engine City Targeting</div>
-              <div className="mt-0.5 font-medium text-brand-900">
-                {scanSetup.cityTargetingMissing ? (
-                  <span className="inline-flex items-center gap-1 text-warning-700">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Blank (uses country: {scanSetup.targetCountry})
-                  </span>
-                ) : (
-                  `${scanSetup.targetCity} (${scanSetup.targetCountry})`
-                )}
-              </div>
-            </div>
-            <div>
-              <div className="text-brand-500">Offerings ({scanSetup.offerings.length})</div>
-              <div className="mt-0.5 font-medium text-brand-900">
-                {scanSetup.offerings.length > 0 ? scanSetup.offerings.join(", ") : "None configured"}
-              </div>
-            </div>
-            <div>
-              <div className="text-brand-500">Service Areas ({scanSetup.serviceAreas.length})</div>
-              <div className="mt-0.5 font-medium text-brand-900">
-                {scanSetup.serviceAreas.length > 0 ? scanSetup.serviceAreas.join(", ") : "None configured"}
-              </div>
-            </div>
-            <div>
-              <div className="text-brand-500">Engines &amp; Languages</div>
-              <div className="mt-0.5 font-medium text-brand-900">
-                {scanSetup.enabledModels.join(", ")} · {scanSetup.targetLanguages.join(", ")}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Product x Location Matrix */}
-        {coverage.productLocationMatrix.length > 0 && (
-          <div className="rounded-xl border border-line bg-surface-1 p-4">
-            <h3 className="text-sm font-semibold text-brand-900">Product × Service Area Coverage</h3>
-            <p className="mb-3 text-xs text-brand-500">
-              Untested combinations show <strong className="text-brand-700">Not measured</strong> — results from another city (e.g. CBD Belapur) are never transferred.
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-line text-brand-500">
-                    <th className="py-2 pr-3 font-medium">Product / Service</th>
-                    <th className="py-2 px-3 font-medium">Service Area</th>
-                    <th className="py-2 px-3 font-medium">Status</th>
-                    <th className="py-2 px-3 font-medium">Measured Answers</th>
-                    <th className="py-2 px-3 font-medium">Rec / Ment / Cited</th>
-                    <th className="py-2 pl-3 font-medium">Last Measured</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-brand-100">
-                  {coverage.productLocationMatrix.map((cell) => (
-                    <tr key={`${cell.product}-${cell.location}`}>
-                      <td className="py-2.5 pr-3 font-medium text-brand-900">{cell.product}</td>
-                      <td className="py-2.5 px-3 text-brand-700">{cell.location}</td>
-                      <td className="py-2.5 px-3">
-                        {cell.state === "MEASURED" ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-success-200 bg-success-50 px-2 py-0.5 text-[11px] font-medium text-success-800">
-                            <CheckCircle2 className="h-3 w-3" /> Measured ({cell.testedPromptCount} prompt{cell.testedPromptCount === 1 ? "" : "s"})
-                          </span>
-                        ) : (
-                          <span className="inline-flex rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-brand-700">
-                            Not measured
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-brand-700">{cell.measuredAnswers}</td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-brand-700">
-                        {cell.state === "MEASURED"
-                          ? `${cell.recommendedCount} / ${cell.mentionedCount} / ${cell.citedCount}`
-                          : "—"}
-                      </td>
-                      <td className="py-2.5 pl-3 text-brand-500">{cell.lastMeasuredDate || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 3. OPPORTUNITIES */}
-      <section aria-labelledby="ai-vis-opps-heading" className="space-y-4">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-            3 · Opportunities
-          </p>
-          <h2 id="ai-vis-opps-heading" className="text-lg font-semibold text-brand-900">
-            Ranked Product, Location &amp; Question Gaps
-          </h2>
-        </div>
-
-        {opportunities.length === 0 ? (
-          <div className="rounded-xl border border-line bg-surface-1 p-6 text-sm text-brand-600">
-            No unrecommended measured gaps found in the latest scan.
+        {topThreeOpps.length === 0 ? (
+          <div className="rounded-xl border border-line bg-surface-1 p-5 text-sm text-brand-600">
+            No unrecommended measured opportunities found in the latest scan.
           </div>
         ) : (
-          <div className="space-y-3">
-            {opportunities.slice(0, 8).map((opp, idx) => {
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            {topThreeOpps.map((opp) => {
               const badge = outcomeBadge(opp.observedOutcome);
+              const rivalText = opp.namedCompetitors[0]
+                ? `Competitor observed: ${opp.namedCompetitors[0]}`
+                : "No direct competitor named";
               return (
-                <div key={opp.id} className="rounded-xl border border-line bg-surface-1 p-4 space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-mono font-semibold text-brand-500">#{idx + 1}</span>
-                        <span className="rounded bg-surface-2 px-2 py-0.5 font-medium text-brand-800">
-                          {opp.engine}
+                <article
+                  key={opp.id}
+                  className="flex flex-col justify-between rounded-xl border border-line bg-surface-1 p-4 space-y-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {opp.productOrService && (
+                        <span className="rounded border border-line bg-surface-2 px-2 py-0.5 font-medium text-brand-800">
+                          {opp.productOrService}
                         </span>
-                        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>
-                          {badge.label}
+                      )}
+                      {opp.location && (
+                        <span className="rounded border border-line bg-surface-2 px-2 py-0.5 font-medium text-brand-800">
+                          {opp.location}
                         </span>
-                        {opp.productOrService && (
-                          <span className="rounded border border-line px-2 py-0.5 text-[11px] text-brand-700">
-                            {opp.productOrService}
-                          </span>
-                        )}
-                        {opp.location && (
-                          <span className="rounded border border-line px-2 py-0.5 text-[11px] text-brand-700">
-                            {opp.location}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-semibold text-brand-900">{opp.prompt}</h3>
-                    </div>
-                    <div className="text-right text-[11px] text-brand-500">
-                      <div>Evidence: <strong className="text-brand-800">{opp.evidenceStrength}</strong></div>
-                      <div>Measured: {opp.freshnessDate || "—"}</div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 text-xs md:grid-cols-3">
-                    <div>
-                      <div className="text-brand-500">Named Competitors / Sources</div>
-                      <div className="mt-0.5 text-brand-800">
-                        {opp.namedCompetitors.length > 0
-                          ? opp.namedCompetitors.join(", ")
-                          : opp.citedSources.length > 0
-                            ? opp.citedSources.map((s) => `${s.domain} (${sourceTypeLabel(s.sourceType)})`).join(", ")
-                            : "None named"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-brand-500">Relevant {workspace.domain} Page</div>
-                      <div className="mt-0.5 truncate text-brand-800">
-                        {opp.relevantOwnPage ? (
-                          <a
-                            href={opp.relevantOwnPage.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-accent-700 hover:underline"
-                          >
-                            {opp.relevantOwnPage.url} <ExternalLink className="h-3 w-3" />
-                          </a>
-                        ) : (
-                          "No matching crawled page"
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-brand-500">Relevant Competitor Page</div>
-                      <div className="mt-0.5 truncate text-brand-800">
-                        {opp.relevantCompetitorPage ? (
-                          <a
-                            href={opp.relevantCompetitorPage.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-brand-700 hover:underline"
-                          >
-                            {opp.relevantCompetitorPage.url} ({opp.relevantCompetitorPage.crawlDate || "crawled"})
-                          </a>
-                        ) : (
-                          "Not crawled"
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2 text-xs">
-                    <div className="text-brand-700">
-                      <strong className="text-brand-900">Action: </strong>
-                      {opp.recommendedAction.summary}{" "}
-                      <span className="text-brand-500">
-                        (Recheck: {opp.recommendedAction.metricToCheck})
+                      )}
+                      <span className="rounded bg-brand-950 px-2 py-0.5 font-medium text-white">
+                        {opp.engine}
                       </span>
                     </div>
-                    {opp.matchingActionPlanItem ? (
-                      <Link
-                        href={opp.matchingActionPlanItem.deepLink}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-accent-200 bg-surface-1 px-2.5 py-1 font-medium text-accent-700 hover:bg-accent-50"
-                      >
-                        Action Plan: {opp.matchingActionPlanItem.title} <ArrowUpRight className="h-3 w-3" />
-                      </Link>
-                    ) : (
-                      <span className="shrink-0 rounded-md border border-line bg-surface-1 px-2.5 py-1 text-[11px] text-brand-500">
-                        No matching plan yet
+
+                    <h3 className="text-sm font-semibold text-brand-950 line-clamp-2">{opp.prompt}</h3>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>
+                        {badge.label}
                       </span>
-                    )}
+                      {(opp.relatedPromptCount ?? 1) > 1 && (
+                        <span className="text-[11px] text-brand-500">
+                          +{(opp.relatedPromptCount ?? 1) - 1} related prompt{(opp.relatedPromptCount ?? 1) > 2 ? "s" : ""}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-brand-600">{rivalText}</p>
+                    <p className="text-xs font-medium text-brand-900">{opp.recommendedAction.summary}</p>
                   </div>
-                </div>
+
+                  <div className="flex items-center justify-between border-t border-line pt-2.5">
+                    <span className="text-[11px] text-brand-500">{opp.freshnessDate || "Latest"}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedOppId(opp.id);
+                        setEvidenceDrawerOpen(false);
+                      }}
+                      className="rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold text-brand-900 hover:bg-brand-100"
+                    >
+                      View evidence
+                    </button>
+                  </div>
+                </article>
               );
             })}
           </div>
         )}
       </section>
 
-      {/* 4. EVIDENCE */}
-      <section aria-labelledby="ai-vis-evidence-heading" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-              4 · Evidence
-            </p>
-            <h2 id="ai-vis-evidence-heading" className="text-lg font-semibold text-brand-900">
-              Saved Answers, Citations &amp; Supporting Records
-            </h2>
-          </div>
-          <div className="text-xs text-brand-500">
-            Showing {filteredEvidence.length} of {evidence.length} saved checks
-          </div>
-        </div>
+      {/* DEDICATED TABS */}
+      <nav aria-label="AI Visibility sections" className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-surface-2 p-1.5">
+        {(
+          [
+            { id: "opportunities", label: `Opportunities (${opportunities.length})` },
+            { id: "answers", label: `Saved answers (${evidence.length})` },
+            { id: "coverage", label: `Coverage (${testedComboCount}/${coverage.productLocationMatrix.length})` },
+            { id: "setup", label: "Scan setup" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              activeTab === tab.id
+                ? "bg-surface-1 text-brand-950 shadow-2xs border border-line"
+                : "text-brand-600 hover:text-brand-950"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
 
-        {/* Filters */}
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface-1 p-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="flex items-center gap-1.5 col-span-2 sm:col-span-1">
-            <Filter className="h-3.5 w-3.5 text-brand-400" />
-            <input
-              type="text"
-              value={promptSearch}
-              onChange={(e) => setPromptSearch(e.target.value)}
-              placeholder="Filter prompt..."
-              className="w-full rounded border border-line px-2 py-1 text-xs"
-            />
-          </div>
-          <select
-            value={productFilter}
-            onChange={(e) => setProductFilter(e.target.value)}
-            className="rounded border border-line px-2 py-1 text-xs"
-            aria-label="Filter by product"
-          >
-            <option value="ALL">All products</option>
-            {filterOptions.products.map((p) => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
-          <select
-            value={locationFilter}
-            onChange={(e) => setLocationFilter(e.target.value)}
-            className="rounded border border-line px-2 py-1 text-xs"
-            aria-label="Filter by location"
-          >
-            <option value="ALL">All locations</option>
-            {filterOptions.locations.map((l) => (
-              <option key={l} value={l}>{l}</option>
-            ))}
-          </select>
-          <select
-            value={engineFilter}
-            onChange={(e) => setEngineFilter(e.target.value)}
-            className="rounded border border-line px-2 py-1 text-xs"
-            aria-label="Filter by engine"
-          >
-            <option value="ALL">All engines</option>
-            {filterOptions.engines.map((eng) => (
-              <option key={eng} value={eng}>{eng}</option>
-            ))}
-          </select>
-          <select
-            value={competitorFilter}
-            onChange={(e) => setCompetitorFilter(e.target.value)}
-            className="rounded border border-line px-2 py-1 text-xs"
-            aria-label="Filter by competitor"
-          >
-            <option value="ALL">All competitors</option>
-            {filterOptions.competitors.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-          <select
-            value={outcomeFilter}
-            onChange={(e) => setOutcomeFilter(e.target.value)}
-            className="rounded border border-line px-2 py-1 text-xs"
-            aria-label="Filter by outcome"
-          >
-            <option value="ALL">All outcomes</option>
-            <option value="RECOMMENDED">Recommended</option>
-            <option value="CITED_AND_MENTIONED">Cited &amp; Mentioned</option>
-            <option value="CITED_ONLY">Cited Only</option>
-            <option value="MENTIONED_ONLY">Mentioned Only</option>
-            <option value="NOT_CITED_OR_MENTIONED">Not Cited or Mentioned</option>
-            <option value="FAILED">Failed</option>
-          </select>
-        </div>
-
-        <div className="space-y-2">
-          {filteredEvidence.slice(0, 20).map((ev) => {
-            const isOpen = expandedEvidenceId === ev.responseId;
-            const badge = outcomeBadge(ev.observedOutcome);
-            return (
-              <div key={ev.responseId} className="rounded-xl border border-line bg-surface-1">
-                <button
-                  type="button"
-                  onClick={() => setExpandedEvidenceId(isOpen ? null : ev.responseId)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+      {/* TAB 1: OPPORTUNITIES + DEDUPLICATED ACTION QUEUE */}
+      {activeTab === "opportunities" && (
+        <div className="space-y-6">
+          <div className="space-y-3">
+            {opportunities.map((opp, idx) => {
+              const badge = outcomeBadge(opp.observedOutcome);
+              return (
+                <div
+                  key={opp.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-surface-1 p-4 sm:flex-row sm:items-center"
                 >
-                  <div className="min-w-0 space-y-1">
+                  <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-semibold text-brand-900">{ev.engine}</span>
-                      <span className="text-brand-400">·</span>
-                      <span className="text-brand-500">{ev.surfaceLabel}</span>
+                      <span className="font-mono font-semibold text-brand-500">#{idx + 1}</span>
+                      <span className="font-semibold text-brand-900">{opp.engine}</span>
                       <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>
                         {badge.label}
                       </span>
-                      {ev.scanDate && <span className="text-brand-400">{ev.scanDate}</span>}
+                      {opp.productOrService && <span className="text-brand-600">{opp.productOrService}</span>}
+                      {opp.location && <span className="text-brand-600">· {opp.location}</span>}
                     </div>
-                    <div className="truncate text-sm font-medium text-brand-900">{ev.prompt}</div>
+                    <div className="text-sm font-semibold text-brand-950">{opp.prompt}</div>
+                    <p className="text-xs text-brand-600">{opp.recommendedAction.summary}</p>
                   </div>
-                  {isOpen ? (
-                    <ChevronUp className="h-4 w-4 shrink-0 text-brand-400" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-brand-400" />
-                  )}
-                </button>
 
-                {isOpen && (
-                  <div className="space-y-3 border-t border-line px-4 py-3 text-xs">
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div className="rounded-lg border border-line bg-surface-2 p-3">
-                        <div className="font-semibold text-brand-900">Observed Difference (Measured)</div>
-                        <p className="mt-1 text-brand-700">{ev.observedDifference}</p>
-                      </div>
-                      <div className="rounded-lg border border-warning-200 bg-warning-50/50 p-3">
-                        <div className="font-semibold text-warning-900">Possible Explanation (Hypothesis)</div>
-                        <p className="mt-1 text-warning-900/90">{ev.possibleExplanation}</p>
-                      </div>
-                    </div>
-
-                    {ev.rawResponse && (
-                      <div className="rounded-lg border border-line bg-surface-1 p-3">
-                        <div className="mb-1 font-semibold text-brand-900">Saved Answer Excerpt</div>
-                        <p className="whitespace-pre-wrap text-brand-700 max-h-48 overflow-y-auto">
-                          {ev.rawResponse}
-                        </p>
-                      </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {opp.matchingActionPlanItem ? (
+                      <Link
+                        href={opp.matchingActionPlanItem.deepLink}
+                        className="inline-flex items-center gap-1 rounded-lg border border-accent-200 bg-accent-50 px-2.5 py-1.5 text-xs font-medium text-accent-800 hover:bg-accent-100"
+                      >
+                        Plan <ArrowUpRight className="h-3 w-3" />
+                      </Link>
+                    ) : (
+                      <span className="text-[11px] text-brand-500">No matching plan yet</span>
                     )}
-
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                      <div>
-                        <div className="font-semibold text-brand-800">Competitors &amp; Cited Sources</div>
-                        <ul className="mt-1 space-y-1 text-brand-600">
-                          {ev.competitors.length === 0 ? (
-                            <li>None observed in this answer</li>
-                          ) : (
-                            ev.competitors.map((c) => (
-                              <li key={`${c.name}-${c.domain}`}>
-                                <strong className="text-brand-800">{c.name}</strong> ({sourceTypeLabel(c.sourceType)}) —{" "}
-                                {[
-                                  c.recommended ? "Recommended" : null,
-                                  c.cited ? "Cited" : null,
-                                  c.mentioned ? "Mentioned" : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(", ")}
-                              </li>
-                            ))
-                          )}
-                        </ul>
-                      </div>
-                      <div>
-                        <div className="font-semibold text-brand-800">Matched Website &amp; GSC</div>
-                        <ul className="mt-1 space-y-1 text-brand-600">
-                          {ev.matchedOwnPages.map((p) => (
-                            <li key={p.url} className="truncate">
-                              Page: {p.url} ({p.crawlDate || "crawled"})
-                            </li>
-                          ))}
-                          {ev.matchedGscQueries.map((g) => (
-                            <li key={g.query}>
-                              GSC &ldquo;{g.query}&rdquo;: {g.clicks} clicks / {g.impressions} impr
-                            </li>
-                          ))}
-                          {ev.matchedOwnPages.length === 0 && ev.matchedGscQueries.length === 0 && (
-                            <li>No matching own page or GSC query recorded</li>
-                          )}
-                        </ul>
-                      </div>
-                      <div>
-                        <div className="font-semibold text-brand-800">GA4 &amp; Competitor Crawls</div>
-                        <ul className="mt-1 space-y-1 text-brand-600">
-                          {ev.matchedGa4Pages.map((lp) => (
-                            <li key={lp.pagePath}>
-                              GA4 {lp.pagePath}: {lp.sessions} sessions ({lp.keyEvents ?? 0} key events)
-                            </li>
-                          ))}
-                          {ev.competitorCrawlPages.map((cp) => (
-                            <li key={cp.url} className="truncate">
-                              Rival: {cp.url} ({cp.crawlDate || "crawled"} · {cp.coverageState})
-                            </li>
-                          ))}
-                          {ev.matchedGa4Pages.length === 0 && ev.competitorCrawlPages.length === 0 && (
-                            <li>No matching GA4 landing page or rival crawl</li>
-                          )}
-                        </ul>
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedOppId(opp.id);
+                        setEvidenceDrawerOpen(false);
+                      }}
+                      className="rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold text-brand-900 hover:bg-brand-100"
+                    >
+                      View evidence
+                    </button>
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                </div>
+              );
+            })}
+          </div>
 
-      {/* 5. ACTION & VERIFICATION (DEDUPLICATED GAP TASKS + CREDITS) */}
-      <section aria-labelledby="ai-vis-action-heading" className="space-y-4">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-            5 · Action &amp; Verification
-          </p>
-          <h2 id="ai-vis-action-heading" className="text-lg font-semibold text-brand-900">
-            Deduplicated Source Tasks &amp; Scan Controls
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2 rounded-xl border border-line bg-surface-1 p-4">
-            <h3 className="text-sm font-semibold text-brand-900">
-              Source-Classified Gap Tasks ({gapTasks.length})
-            </h3>
-            <p className="mb-3 text-xs text-brand-500">
-              Own domain ({workspace.domain}) is excluded, duplicates are merged, and app stores/directories receive listing checks rather than comparison-page tasks.
-            </p>
+          {/* Short Prioritized Action Queue (deduplicated, own domain excluded) */}
+          <div className="rounded-xl border border-line bg-surface-1 p-4 space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-brand-950">
+                Prioritized Action Queue ({gapTasks.length})
+              </h3>
+              <p className="text-xs text-brand-500">
+                Deduplicated by product, location, and source type; {workspace.domain} is excluded.
+              </p>
+            </div>
             {gapTasks.length === 0 ? (
-              <p className="text-xs text-brand-600">No external competitor or source gaps recorded yet.</p>
+              <p className="text-xs text-brand-600">No deduplicated source tasks queued.</p>
             ) : (
               <div className="space-y-2">
-                {gapTasks.slice(0, 8).map((task) => (
-                  <div key={task.id} className="rounded-lg border border-line bg-surface-2 p-3 text-xs">
+                {gapTasks.map((task) => (
+                  <div key={task.id} className="rounded-lg border border-line bg-surface-2/60 p-3 text-xs space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-semibold text-brand-900">
+                      <div className="font-semibold text-brand-950">
                         {task.competitorName}{" "}
-                        <span className="ml-1 rounded border border-line bg-surface-1 px-1.5 py-0.5 text-[10px] font-medium text-brand-600">
+                        <span className="ml-1 rounded border border-line bg-surface-1 px-1.5 py-0.5 text-[10px] text-brand-600">
                           {sourceTypeLabel(task.sourceType)}
                         </span>
+                        {task.productOrService && <span className="ml-2 text-brand-600">· {task.productOrService}</span>}
+                        {task.location && <span className="ml-1 text-brand-600">({task.location})</span>}
                       </div>
                       <span className="text-brand-500">Seen {task.appearanceCount}×</span>
                     </div>
-                    <p className="mt-1 text-brand-700">{task.recommendedTask}</p>
-                    <p className="mt-1 text-[11px] text-brand-500">Recheck prompt: {task.recheckPrompt}</p>
+                    <p className="text-brand-700">{task.recommendedTask}</p>
+                    <p className="text-[11px] text-brand-500">Recheck: {task.recheckPrompt}</p>
                   </div>
                 ))}
               </div>
             )}
           </div>
+        </div>
+      )}
 
-          <div className="rounded-xl border border-line bg-surface-1 p-4 space-y-3 text-xs">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-brand-700" />
-              <h3 className="text-sm font-semibold text-brand-900">Controls &amp; Credits</h3>
+      {/* TAB 2: SAVED ANSWERS */}
+      {activeTab === "answers" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface-1 p-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="flex items-center gap-1.5 col-span-2 sm:col-span-1">
+              <Filter className="h-3.5 w-3.5 text-brand-400" />
+              <input
+                type="text"
+                value={ansSearch}
+                onChange={(e) => setAnsSearch(e.target.value)}
+                placeholder="Search prompt..."
+                className="w-full rounded border border-line bg-surface-1 px-2 py-1 text-xs"
+              />
             </div>
-            <div className="space-y-1.5 text-brand-600">
-              {aiCyclesLimit !== undefined && (
-                <div>
-                  Monthly scan cycles: <strong className="text-brand-900">{aiCyclesUsed ?? 0} / {aiCyclesLimit}</strong>
+            <select value={ansProduct} onChange={(e) => setAnsProduct(e.target.value)} aria-label="Filter product" className="rounded border border-line bg-surface-1 px-2 py-1 text-xs">
+              <option value="ALL">All products</option>
+              {filterOptions.products.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+            <select value={ansLocation} onChange={(e) => setAnsLocation(e.target.value)} aria-label="Filter location" className="rounded border border-line bg-surface-1 px-2 py-1 text-xs">
+              <option value="ALL">All locations</option>
+              {filterOptions.locations.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+            <select value={ansEngine} onChange={(e) => setAnsEngine(e.target.value)} aria-label="Filter engine" className="rounded border border-line bg-surface-1 px-2 py-1 text-xs">
+              <option value="ALL">All engines</option>
+              {filterOptions.engines.map((eng) => <option key={eng} value={eng}>{eng}</option>)}
+            </select>
+            <select value={ansCompetitor} onChange={(e) => setAnsCompetitor(e.target.value)} aria-label="Filter source" className="rounded border border-line bg-surface-1 px-2 py-1 text-xs">
+              <option value="ALL">All sources</option>
+              {filterOptions.competitors.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select value={ansOutcome} onChange={(e) => setAnsOutcome(e.target.value)} aria-label="Filter outcome" className="rounded border border-line bg-surface-1 px-2 py-1 text-xs">
+              <option value="ALL">All outcomes</option>
+              <option value="RECOMMENDED">Recommended</option>
+              <option value="CITED_AND_MENTIONED">Cited &amp; Mentioned</option>
+              <option value="CITED_ONLY">Cited Only</option>
+              <option value="MENTIONED_ONLY">Mentioned Only</option>
+              <option value="NOT_CITED_OR_MENTIONED">Measured zero</option>
+              <option value="FAILED">Failed</option>
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            {filteredAnswers.map((ev) => {
+              const isOpen = expandedAnswerId === ev.responseId;
+              const badge = outcomeBadge(ev.observedOutcome);
+              return (
+                <div key={ev.responseId} className="rounded-xl border border-line bg-surface-1">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedAnswerId(isOpen ? null : ev.responseId)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-brand-950">{ev.engine}</span>
+                        <span className="text-brand-500">{ev.surfaceLabel}</span>
+                        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                        {ev.scanDate && <span className="text-brand-400">{ev.scanDate}</span>}
+                      </div>
+                      <div className="truncate text-sm font-medium text-brand-950">{ev.prompt}</div>
+                    </div>
+                    {isOpen ? <ChevronUp className="h-4 w-4 text-brand-400" /> : <ChevronDown className="h-4 w-4 text-brand-400" />}
+                  </button>
+
+                  {isOpen && (
+                    <div className="space-y-3 border-t border-line px-4 py-3 text-xs">
+                      <div className="rounded-lg border border-line bg-surface-2 p-3">
+                        <div className="font-semibold text-brand-950">Saved Answer</div>
+                        <p className="mt-1 whitespace-pre-wrap text-brand-700 max-h-60 overflow-y-auto">
+                          {ev.rawResponse || "No answer text recorded."}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <div>
+                          <div className="font-semibold text-brand-900">Your Cited URLs</div>
+                          {ev.ownOutcome.ownCitedUrls.length === 0 ? (
+                            <p className="mt-1 text-brand-500">None cited in this answer.</p>
+                          ) : (
+                            <ul className="mt-1 space-y-1">
+                              {ev.ownOutcome.ownCitedUrls.map((u) => (
+                                <li key={u} className="truncate">
+                                  <a href={u} target="_blank" rel="noreferrer" className="text-accent-700 hover:underline">
+                                    {u}
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                        <div>
+                          <div className="font-semibold text-brand-900">External Sources (by type)</div>
+                          {ev.competitors.length === 0 ? (
+                            <p className="mt-1 text-brand-500">None named or cited.</p>
+                          ) : (
+                            <ul className="mt-1 space-y-1 text-brand-700">
+                              {ev.competitors.map((c) => (
+                                <li key={`${c.name}-${c.domain}`}>
+                                  <strong>{c.name}</strong> ({sourceTypeLabel(c.sourceType)})
+                                  {c.citedUrls[0] && (
+                                    <>
+                                      {" — "}
+                                      <a href={c.citedUrls[0]} target="_blank" rel="noreferrer" className="text-accent-700 hover:underline">
+                                        {c.citedUrls[0]}
+                                      </a>
+                                    </>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-              {creditsRemaining !== null && creditsRemaining !== undefined && (
-                <div>
-                  Workspace credits: <strong className={creditsExhausted ? "text-error-700" : "text-brand-900"}>
-                    {creditsRemaining}{creditsLimit ? ` / ${creditsLimit}` : ""} remaining
-                  </strong>
-                </div>
-              )}
-            </div>
-            <div className="rounded-lg border border-line bg-surface-2 p-2.5 space-y-1">
-              <div className="font-semibold text-brand-800">Available now (0 credits)</div>
-              <ul className="list-disc pl-4 text-brand-600 space-y-0.5">
-                <li>Inspect all saved AI answers, citations &amp; coverage</li>
-                <li>Edit tracked prompts &amp; targeting for the next scan</li>
-                <li>Review Action Plan matches &amp; export reports</li>
-              </ul>
-            </div>
-            <div className="rounded-lg border border-line bg-surface-2 p-2.5 space-y-1">
-              <div className="font-semibold text-brand-800">Requires credits</div>
-              <ul className="list-disc pl-4 text-brand-600 space-y-0.5">
-                <li>Run live AI visibility scan across active engines (1 cycle)</li>
-                <li>Generate AI prompt suggestions from GSC</li>
-              </ul>
-              {creditsExhausted && (
-                <p className="pt-1 font-medium text-error-700">
-                  Credits exhausted — saved analysis remains accessible until your monthly refill or plan upgrade.
-                </p>
-              )}
-            </div>
-            <Link
-              href="/settings?tab=subscription"
-              className="inline-flex w-full items-center justify-center rounded-lg border border-line bg-brand-950 px-3 py-2 font-medium text-white hover:bg-brand-800"
-            >
-              Manage Plan &amp; Credits
-            </Link>
+              );
+            })}
           </div>
         </div>
-      </section>
+      )}
+
+      {/* TAB 3: COVERAGE */}
+      {activeTab === "coverage" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-1 p-4">
+            <div>
+              <h3 className="text-sm font-semibold text-brand-950">
+                {testedComboCount} of {coverage.productLocationMatrix.length} product/location combinations tested
+              </h3>
+              <p className="text-xs text-brand-500">
+                Click a measured cell to inspect its saved answers, or click an unmeasured cell to draft a prompt for the next scan.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAllMatrix((v) => !v)}
+              className="rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold text-brand-900 hover:bg-brand-100"
+            >
+              {showAllMatrix ? "Show priority view" : `View all combinations (${coverage.productLocationMatrix.length})`}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 rounded-xl border border-line bg-surface-1 p-3">
+            <select value={covProduct} onChange={(e) => setCovProduct(e.target.value)} aria-label="Filter coverage product" className="rounded border border-line bg-surface-1 px-2 py-1.5 text-xs">
+              <option value="ALL">All products ({scanSetup.offerings.length})</option>
+              {scanSetup.offerings.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+            <select value={covLocation} onChange={(e) => setCovLocation(e.target.value)} aria-label="Filter coverage location" className="rounded border border-line bg-surface-1 px-2 py-1.5 text-xs">
+              <option value="ALL">All service areas ({scanSetup.serviceAreas.length})</option>
+              {scanSetup.serviceAreas.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+            <select value={covState} onChange={(e) => setCovState(e.target.value as "ALL" | "MEASURED" | "NOT_MEASURED")} aria-label="Filter coverage status" className="rounded border border-line bg-surface-1 px-2 py-1.5 text-xs">
+              <option value="ALL">All states</option>
+              <option value="MEASURED">Measured only</option>
+              <option value="NOT_MEASURED">Not measured only</option>
+            </select>
+          </div>
+
+          {draftedPromptNotice && (
+            <div className="flex items-center justify-between rounded-xl border border-accent-200 bg-accent-50 px-4 py-3 text-xs text-accent-900">
+              <span>
+                Suggested prompt for next scan: <strong>&ldquo;{draftedPromptNotice}&rdquo;</strong> — add it in Scan setup.
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab("setup")}
+                className="rounded bg-brand-950 px-2.5 py-1 font-semibold text-white"
+              >
+                Open Scan setup
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleMatrixCells.map((cell) => (
+              <button
+                key={`${cell.product}-${cell.location}`}
+                type="button"
+                onClick={() => {
+                  if (cell.state === "MEASURED") {
+                    setAnsProduct(cell.product);
+                    setAnsLocation(cell.location);
+                    setActiveTab("answers");
+                  } else {
+                    setDraftedPromptNotice(`Is ${cell.product} available for daily morning delivery in ${cell.location}?`);
+                  }
+                }}
+                className="flex flex-col justify-between rounded-xl border border-line bg-surface-1 p-4 text-left hover:border-brand-400 transition"
+              >
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-brand-950">{cell.product}</div>
+                  <div className="text-xs text-brand-600">{cell.location}</div>
+                </div>
+                <div className="mt-3 flex items-center justify-between text-xs">
+                  {cell.state === "MEASURED" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-success-200 bg-success-50 px-2 py-0.5 text-[11px] font-medium text-success-800">
+                      <CheckCircle2 className="h-3 w-3" /> {cell.measuredAnswers} answers · {cell.recommendedCount} rec
+                    </span>
+                  ) : (
+                    <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-brand-700">
+                      Not measured
+                    </span>
+                  )}
+                  <span className="text-[11px] font-medium text-accent-700">
+                    {cell.state === "MEASURED" ? "Open answers →" : "Draft prompt →"}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: SCAN SETUP */}
+      {activeTab === "setup" && (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-line bg-surface-1 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-brand-950">Scan Configuration &amp; Surface Truth</h3>
+                <p className="text-xs text-brand-500">
+                  Shows what applied to the last scan ({results.scanDate || "none"}) vs. settings queued for the next scan.
+                </p>
+              </div>
+              <Link
+                href={scanSetup.editRoute}
+                className="inline-flex items-center gap-1 rounded-lg bg-brand-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-800"
+              >
+                Workspace settings <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <div className="text-brand-500">Measured in last scan ({results.scanDate || "—"})</div>
+                <div className="mt-0.5 font-semibold text-brand-950">
+                  {results.measuredEngines.length > 0 ? results.measuredEngines.join(", ") : "None"}
+                </div>
+              </div>
+              <div>
+                <div className="text-brand-500">Configured for next scan</div>
+                <div className="mt-0.5 font-semibold text-brand-950">{scanSetup.enabledModels.join(", ")}</div>
+              </div>
+              <div>
+                <div className="text-brand-500">City targeting (next scan)</div>
+                <div className="mt-0.5 font-semibold text-brand-950">
+                  {scanSetup.cityTargetingMissing ? (
+                    <span className="inline-flex items-center gap-1 text-warning-800">
+                      <AlertTriangle className="h-3.5 w-3.5" /> Blank (country-level: {scanSetup.targetCountry})
+                    </span>
+                  ) : (
+                    `${scanSetup.targetCity} (${scanSetup.targetCountry})`
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-brand-500">Offerings ({scanSetup.offerings.length})</div>
+                <div className="mt-0.5 text-brand-900">{scanSetup.offerings.join(", ") || "None"}</div>
+              </div>
+              <div>
+                <div className="text-brand-500">Service areas ({scanSetup.serviceAreas.length})</div>
+                <div className="mt-0.5 text-brand-900">{scanSetup.serviceAreas.join(", ") || "None"}</div>
+              </div>
+              <div>
+                <div className="text-brand-500">Credits &amp; Monthly Cycles</div>
+                <div className="mt-0.5 text-brand-900">
+                  Cycles: {aiCyclesUsed ?? 0} / {aiCyclesLimit ?? 1}
+                  {creditsRemaining !== null && creditsRemaining !== undefined
+                    ? ` · Credits: ${creditsRemaining}${creditsLimit ? ` / ${creditsLimit}` : ""}`
+                    : ""}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {setupContent}
+        </div>
+      )}
+
+      {/* OPPORTUNITY DETAIL PANEL (Desktop side drawer / Mobile full-screen sheet) */}
+      {selectedOpp && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="opp-detail-title"
+        >
+          <div className="flex h-full w-full max-w-xl flex-col bg-surface-1 shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-line p-4">
+              <div>
+                <div className="text-xs font-medium text-brand-500">
+                  {selectedOpp.engine} · {selectedOpp.productOrService || "General"}
+                  {selectedOpp.location ? ` · ${selectedOpp.location}` : ""}
+                </div>
+                <h2 id="opp-detail-title" className="mt-0.5 text-base font-bold text-brand-950">
+                  {selectedOpp.prompt}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOppId(null);
+                  setEvidenceDrawerOpen(false);
+                }}
+                aria-label="Close opportunity detail"
+                className="rounded-lg border border-line p-1.5 text-brand-600 hover:bg-surface-2"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              <div>
+                <div className="font-semibold uppercase tracking-wider text-[11px] text-brand-500">1 · Status</div>
+                <p className="mt-1 text-sm text-brand-950">
+                  {outcomeBadge(selectedOpp.observedOutcome).label} in {selectedOpp.engine} ({selectedOpp.scanDate || "latest scan"}).
+                </p>
+              </div>
+
+              <div>
+                <div className="font-semibold uppercase tracking-wider text-[11px] text-brand-500">2 · Why (Observed Facts)</div>
+                <ul className="mt-1 list-disc pl-4 space-y-1 text-brand-800">
+                  <li>
+                    {selectedOpp.relevantOwnPage?.citedUrl
+                      ? `Your URL ${selectedOpp.relevantOwnPage.citedUrl} was cited (${selectedOpp.relevantOwnPage.crawlStatus === "CRAWLED" ? `crawled ${selectedOpp.relevantOwnPage.crawlDate || "recently"}` : "not yet crawled"}).`
+                      : selectedOpp.relevantOwnPage
+                        ? `Relevant page ${selectedOpp.relevantOwnPage.url} (${selectedOpp.relevantOwnPage.crawlStatus === "CRAWLED" ? `crawled ${selectedOpp.relevantOwnPage.crawlDate || "recently"}` : "not crawled"}).`
+                        : "No own URL was cited or matched in crawl."}
+                  </li>
+                  <li>
+                    {selectedOpp.relevantCompetitorPage
+                      ? `Competitor ${selectedOpp.relevantCompetitorPage.competitorDomain}: ${selectedOpp.relevantCompetitorPage.url} (${selectedOpp.relevantCompetitorPage.coverageState === "CITED_NOT_CRAWLED" ? "Cited in answer, not crawled" : `crawled ${selectedOpp.relevantCompetitorPage.crawlDate || "recently"}`}).`
+                      : selectedOpp.namedCompetitors.length > 0
+                        ? `Competitors named in answer: ${selectedOpp.namedCompetitors.join(", ")}.`
+                        : "No competitor page comparison available."}
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-line bg-surface-2 p-3.5 space-y-2">
+                <div className="font-semibold uppercase tracking-wider text-[11px] text-brand-500">3 · Next Action</div>
+                <p className="text-brand-900 font-medium">{selectedOpp.recommendedAction.summary}</p>
+                {selectedOpp.matchingActionPlanItem ? (
+                  <Link
+                    href={selectedOpp.matchingActionPlanItem.deepLink}
+                    className="inline-flex items-center gap-1 rounded-md border border-accent-200 bg-surface-1 px-2.5 py-1 font-semibold text-accent-800 hover:bg-accent-50"
+                  >
+                    Action Plan: {selectedOpp.matchingActionPlanItem.title} <ArrowUpRight className="h-3 w-3" />
+                  </Link>
+                ) : (
+                  <span className="inline-block text-brand-500">No matching plan yet</span>
+                )}
+              </div>
+
+              <div>
+                <div className="font-semibold uppercase tracking-wider text-[11px] text-brand-500">4 · Measure on Next Scan</div>
+                <p className="mt-1 text-brand-800">
+                  Recheck prompt: <strong>&ldquo;{selectedOpp.recommendedAction.recheckPrompt}&rdquo;</strong> — {selectedOpp.recommendedAction.metricToCheck}.
+                </p>
+              </div>
+
+              {/* 5. EVIDENCE DRAWER */}
+              <div className="border-t border-line pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEvidenceDrawerOpen((v) => !v)}
+                  className="flex w-full items-center justify-between text-left font-semibold text-brand-950"
+                >
+                  <span>5 · Evidence &amp; Saved Answer Records</span>
+                  {evidenceDrawerOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+
+                {evidenceDrawerOpen && selectedOppEvidence && (
+                  <div className="mt-3 space-y-3">
+                    <div className="rounded-lg border border-warning-200 bg-warning-50/50 p-3">
+                      <div className="font-semibold text-warning-900">Hypothesis (Not a proven cause)</div>
+                      <p className="mt-1 text-warning-900">{selectedOppEvidence.possibleExplanation}</p>
+                    </div>
+                    {selectedOppEvidence.rawResponse && (
+                      <div className="rounded-lg border border-line bg-surface-2 p-3">
+                        <div className="font-semibold text-brand-900">Saved {selectedOppEvidence.engine} Answer ({selectedOppEvidence.scanDate})</div>
+                        <p className="mt-1 whitespace-pre-wrap text-brand-700 max-h-48 overflow-y-auto">
+                          {selectedOppEvidence.rawResponse}
+                        </p>
+                      </div>
+                    )}
+                    {selectedOppEvidence.matchedGscQueries.length > 0 && (
+                      <div>
+                        <div className="font-semibold text-brand-900">Related GSC Queries</div>
+                        <ul className="mt-1 space-y-0.5 text-brand-700">
+                          {selectedOppEvidence.matchedGscQueries.map((g) => (
+                            <li key={g.query}>
+                              &ldquo;{g.query}&rdquo; — {g.clicks} clicks / {g.impressions} impressions ({g.dateRange})
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {selectedOppEvidence.matchedGa4Pages.length > 0 && (
+                      <div>
+                        <div className="font-semibold text-brand-900">Related GA4 Landing Pages</div>
+                        <ul className="mt-1 space-y-0.5 text-brand-700">
+                          {selectedOppEvidence.matchedGa4Pages.map((lp) => (
+                            <li key={lp.pagePath}>
+                              {lp.pagePath} — {lp.sessions} sessions ({lp.keyEvents ?? 0} key events, {lp.dateRange})
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {selectedOpp.relevantOwnPage?.citedUrl && (
+                      <a
+                        href={selectedOpp.relevantOwnPage.citedUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-accent-700 hover:underline"
+                      >
+                        Open cited page <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

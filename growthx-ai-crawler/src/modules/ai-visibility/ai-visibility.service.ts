@@ -16,6 +16,7 @@ import { MetricsEngineService } from './metrics-engine.service';
 import { questionAnalysis, questionSuggestions } from './question-analysis';
 import { PromptEngineService } from './prompt-engine.service';
 import { FindingSyncService } from '../opportunities/finding-sync.service';
+import { AnalyticsReportService } from '../integrations/google/analytics-report.service';
 import {
   buildNormalizedAiVisibilityWorkspace,
   NormalizedAiVisibilityWorkspace,
@@ -41,6 +42,9 @@ export class AiVisibilityService {
     @Optional()
     @Inject(forwardRef(() => FindingSyncService))
     private readonly findingSync?: FindingSyncService,
+    @Optional()
+    @Inject(forwardRef(() => AnalyticsReportService))
+    private readonly analyticsReport?: AnalyticsReportService,
   ) {}
 
   getQuestionAnalysis(projectId: string) {
@@ -804,7 +808,7 @@ export class AiVisibilityService {
         ? journeyCtx.locations
         : [];
 
-    const [latestScan, prompts, ownCrawlJob, gscRows, ga4Conn, ga4ChannelRows, ga4LandingRows, actionPlanItems] =
+    const [latestScan, prompts, ownCrawlJob, gscRows, ga4ReferralsLive, ga4LandingRows, actionPlanItems] =
       await Promise.all([
         this.prisma.aiVisibilityScan.findFirst({
           where: { projectId, status: { in: ['COMPLETED', 'PARTIAL', 'RUNNING'] } },
@@ -834,7 +838,7 @@ export class AiVisibilityService {
               orderBy: { createdAt: 'desc' },
               include: {
                 pages: {
-                  take: 150,
+                  take: 300,
                   select: { url: true, title: true, statusCode: true },
                 },
               },
@@ -853,20 +857,9 @@ export class AiVisibilityService {
           orderBy: { _sum: { impressions: 'desc' } },
           take: 40,
         }),
-        this.prisma.ga4DailyMetric.findFirst({
-          where: { projectId },
-          select: { propertyId: true },
-        }),
-        this.prisma.ga4DailyMetric.groupBy({
-          by: ['channel'],
-          where: {
-            projectId,
-            grain: 'CHANNEL',
-            date: { gte: new Date(Date.now() - 28 * 86_400_000) },
-            channel: { not: null },
-          },
-          _sum: { sessions: true },
-        }),
+        this.analyticsReport
+          ? this.analyticsReport.getAiReferrals(projectId, '28d').catch(() => null)
+          : Promise.resolve(null),
         this.prisma.ga4DailyMetric.groupBy({
           by: ['landingPage'],
           where: {
@@ -959,23 +952,21 @@ export class AiVisibilityService {
       }),
     );
 
-    const aiByEngineMap = new Map<string, number>();
-    let totalAiSessions = 0;
-    for (const row of ga4ChannelRows) {
-      const sm = (row.channel || '').toLowerCase();
-      const s = row._sum.sessions ?? 0;
-      if (s <= 0) continue;
-      let eng: string | null = null;
-      if (/chatgpt|openai/.test(sm)) eng = 'ChatGPT';
-      else if (/perplexity/.test(sm)) eng = 'Perplexity';
-      else if (/gemini|bard/.test(sm)) eng = 'Gemini';
-      else if (/claude|anthropic/.test(sm)) eng = 'Claude';
-      else if (/copilot/.test(sm)) eng = 'Copilot';
-      if (eng) {
-        totalAiSessions += s;
-        aiByEngineMap.set(eng, (aiByEngineMap.get(eng) ?? 0) + s);
-      }
-    }
+    const totalAiSessions = ga4ReferralsLive?.connected ? ga4ReferralsLive.totalAiSessions : 0;
+    const ga4ByEngine = ga4ReferralsLive?.connected
+      ? ga4ReferralsLive.byEngine
+          .filter((e) => e.sessions > 0)
+          .map((e) => ({ engine: e.name, sessions: e.sessions }))
+      : [];
+    const ga4State: 'MEASURED' | 'MEASURED_ZERO' | 'DATA_UNAVAILABLE' | 'DISCONNECTED' = !ga4ReferralsLive
+      ? 'DATA_UNAVAILABLE'
+      : ga4ReferralsLive.state === 'NOT_CONNECTED' || ga4ReferralsLive.state === 'NEEDS_SELECTION'
+        ? 'DISCONNECTED'
+        : ga4ReferralsLive.state !== 'READY'
+          ? 'DATA_UNAVAILABLE'
+          : totalAiSessions > 0
+            ? 'MEASURED'
+            : 'MEASURED_ZERO';
 
     const ga4DateRange = `${new Date(Date.now() - 28 * 86_400_000).toISOString().slice(0, 10)} to ${new Date().toISOString().slice(0, 10)}`;
 
@@ -1017,16 +1008,10 @@ export class AiVisibilityService {
           dateRange: ga4DateRange,
         })),
       ga4: {
-        state: !ga4Conn?.propertyId
-          ? 'DISCONNECTED'
-          : totalAiSessions > 0
-            ? 'MEASURED'
-            : ga4LandingRows.length > 0
-              ? 'MEASURED_ZERO'
-              : 'DATA_UNAVAILABLE',
+        state: ga4State,
         aiSessions: totalAiSessions,
         dateRange: ga4DateRange,
-        byEngine: Array.from(aiByEngineMap.entries()).map(([engine, sessions]) => ({ engine, sessions })),
+        byEngine: ga4ByEngine,
         landingPages: ga4LandingRows
           .filter((lp) => lp.landingPage)
           .map((lp) => ({

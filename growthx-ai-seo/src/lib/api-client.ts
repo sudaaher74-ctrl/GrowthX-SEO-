@@ -788,8 +788,10 @@ export interface AiVisibilityWorkspaceResponse {
     scanId: string | null;
     scanDate: string | null;
     scanStatus: string;
+    scanStatusExplanation: string | null;
     measuredAnswers: number;
     failedAnswers: number;
+    measuredEngines: string[];
     recommended: { count: number; denominator: number; ratePct: number };
     mentioned: { count: number; denominator: number; ratePct: number };
     cited: { count: number; denominator: number; ratePct: number };
@@ -877,7 +879,14 @@ export interface AiVisibilityWorkspaceResponse {
     observedOutcome: string;
     namedCompetitors: string[];
     citedSources: Array<{ domain: string; url: string; sourceType: string }>;
-    relevantOwnPage: { url: string; title: string | null; statusCode: number | null; crawlDate: string | null } | null;
+    relevantOwnPage: {
+      url: string;
+      citedUrl: string | null;
+      crawlStatus: "CRAWLED" | "CRAWLED_NON_2XX" | "NOT_CRAWLED";
+      title: string | null;
+      statusCode: number | null;
+      crawlDate: string | null;
+    } | null;
     relevantCompetitorPage: {
       competitorDomain: string;
       url: string;
@@ -885,6 +894,7 @@ export interface AiVisibilityWorkspaceResponse {
       crawlDate: string | null;
       coverageState: string | null;
     } | null;
+    relatedPromptCount?: number;
     whyPrioritized: string;
     priorityScore: number;
     evidenceStrength: 'HIGH' | 'MEDIUM' | 'LOW';

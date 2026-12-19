@@ -15,6 +15,7 @@ import { VisibilityContextService } from './visibility-context.service';
 import { VisibilityWorkflowService } from './visibility-workflow.service';
 import { AiVisibilityInsightsService } from './ai-visibility-insights.service';
 import { OrganizationsModule } from '../organizations/organizations.module';
+import { IntegrationsModule } from '../integrations/integrations.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { OrganizationsModule } from '../organizations/organizations.module';
     SearchIntelligenceModule,
     CompetitorActionEngineModule,
     OrganizationsModule,
+    forwardRef(() => IntegrationsModule),
     forwardRef(() => OpportunitiesModule),
   ],
   controllers: [AiVisibilityController],

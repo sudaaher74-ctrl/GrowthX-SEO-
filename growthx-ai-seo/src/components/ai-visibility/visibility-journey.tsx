@@ -199,6 +199,54 @@ function Journey({ projectId }: { projectId: string }) {
     setStagedDefense((prev) => new Set(prev).add(title));
   };
 
+  if (workspaceQuery.data) {
+    const setupContent = (
+      <div className="space-y-4">
+        <IndiaLocalizationDock projectId={projectId} />
+        {run?.brief ? (
+          <PromptsSection
+            projectId={projectId}
+            key={`${run.id}-${run.updatedAt}`}
+            brief={run.brief}
+            locked={busy || !!run.scanId}
+            checks={configured.length * run.brief.questions.length}
+            pending={check.isPending}
+            onRun={(brief) => check.mutate({ id: run.id, brief })}
+            answers={data?.answers ?? []}
+            providers={data?.providers ?? []}
+            hasScan={!!run.scanId}
+            onViewResults={() => {}}
+            onOpenSimulator={() => {}}
+          />
+        ) : null}
+      </div>
+    );
+
+    return (
+      <div className="space-y-4">
+        {busy && run && (
+          <StatusNote tone="info">
+            AI Visibility scan in progress ({run.phase} · {Math.round(run.progress ?? 0)}%). Progress is saved automatically.
+          </StatusNote>
+        )}
+        {error && (
+          <StatusNote tone="bad">{(error as Error).message}</StatusNote>
+        )}
+        <AiVisibilityOverview
+          workspace={workspaceQuery.data}
+          creditsRemaining={tokensQuery.data?.enabled ? tokensQuery.data.allowance.remaining : null}
+          creditsLimit={tokensQuery.data?.enabled ? tokensQuery.data.allowance.granted : null}
+          aiCyclesUsed={run ? 1 : 0}
+          aiCyclesLimit={aiCyclesGranted}
+          scanBusy={busy}
+          canRunScan={configured.length > 0 && !query.isLoading}
+          onRunScan={() => prepare.mutate()}
+          setupContent={setupContent}
+        />
+      </div>
+    );
+  }
+
   return <div className="space-y-5 pb-12">
     <PageHeader title="AI Visibility" subtitle="Monitor AI recommendations, citations, coverage, and evidence across LLMs." actions={
       <>
@@ -208,17 +256,6 @@ function Journey({ projectId }: { projectId: string }) {
         {run ? <ActionButton disabled={busy || !configured.length || query.isLoading} onClick={() => prepare.mutate()}>Run new analysis</ActionButton> : null}
       </>
     } />
-
-    {workspaceQuery.data && (
-      <AiVisibilityOverview
-        workspace={workspaceQuery.data}
-        creditsRemaining={tokensQuery.data?.enabled ? tokensQuery.data.allowance.remaining : null}
-        creditsLimit={tokensQuery.data?.enabled ? tokensQuery.data.allowance.granted : null}
-        aiCyclesUsed={run ? 1 : 0}
-        aiCyclesLimit={aiCyclesGranted}
-        onJumpToPrompts={() => handleSelectTab("prompts")}
-      />
-    )}
 
     <Panel title="AI referral traffic" subtitle={`GA4 sessions from AI assistants · Last ${periodDays} days`} padded>
       {referrals.isPending ? (

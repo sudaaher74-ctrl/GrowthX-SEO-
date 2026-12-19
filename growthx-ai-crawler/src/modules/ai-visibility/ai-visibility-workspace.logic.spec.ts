@@ -190,4 +190,93 @@ describe('ai-visibility-workspace.logic', () => {
     expect(q2.intent).toBe('SUBSCRIPTION');
     expect(q3.intent).toBe('DELIVERY_TIME');
   });
+
+  it('matches parenthetical offerings (Fresh Cow Milk (Pouch) x Navi Mumbai) and prioritizes cited competitor URL over less relevant crawled page', () => {
+    const ws = buildNormalizedAiVisibilityWorkspace({
+      projectId: 'proj-mq',
+      domain: 'milquufresh.in',
+      businessName: 'MilQuuFresh',
+      offerings: ['Fresh Cow Milk (Pouch)', 'Buffalo Milk'],
+      serviceAreas: ['Navi Mumbai', 'CBD Belapur'],
+      settings: {
+        targetCountry: 'IN',
+        targetCity: null,
+        targetLanguages: ['en'],
+        enabledModels: ['GEMINI', 'OPENAI', 'PERPLEXITY'],
+      },
+      scan: { id: 'scan-mq', status: 'PARTIAL', scanDate: '2026-12-19' },
+      prompts: [],
+      responses: [
+        {
+          id: 'r-pouch',
+          promptId: 'p-pouch',
+          promptText: 'Is fresh cow milk pouch delivery available in Navi Mumbai?',
+          provider: 'ANTHROPIC',
+          model: 'claude-3-5-sonnet',
+          status: 'COMPLETED',
+          language: 'en',
+          location: null,
+          locationSupported: null,
+          rawResponse: 'Available in Navi Mumbai.',
+          createdAt: '2026-12-19T07:02:22Z',
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [],
+          mentions: [],
+        },
+        {
+          id: 'r-belapur',
+          promptId: 'p-belapur',
+          promptText: 'Is Buffalo Milk available for daily delivery in CBD Belapur?',
+          provider: 'PERPLEXITY',
+          model: 'sonar',
+          status: 'COMPLETED',
+          language: 'en',
+          location: 'CBD Belapur',
+          locationSupported: true,
+          rawResponse: 'Truly Desi delivers buffalo milk in CBD Belapur.',
+          createdAt: '2026-12-19T07:02:22Z',
+          analysis: { brandMentioned: true, recommended: false, shortlisted: false, finalChoice: false },
+          citations: [
+            { url: 'https://milquufresh.in/product/pure-buffalo-milk', domain: 'milquufresh.in', title: 'Buffalo Milk', brandMentioned: true },
+            { url: 'https://www.trulydesi.in/pages/milk-delivery-in-belapur', domain: 'trulydesi.in', title: 'Truly Desi Belapur', brandMentioned: false },
+          ],
+          mentions: [
+            { brandName: 'Truly Desi', isCustomer: false, recommended: false, shortlisted: false, finalChoice: false },
+            { brandName: 'Country Delight', isCustomer: false, recommended: false, shortlisted: false, finalChoice: false },
+          ],
+        },
+      ],
+      knownCompetitors: [
+        { domain: 'trulydesi.in', label: 'Truly Desi', crawlDate: null, coverageState: 'NOT_CRAWLED', pages: [] },
+        {
+          domain: 'countrydelight.in',
+          label: 'Country Delight',
+          crawlDate: '2026-12-19',
+          coverageState: 'READABLE',
+          pages: [{ url: 'https://countrydelight.in/products/low-malai-buffalo-milk', title: 'Low Cream Buffalo Milk' }],
+        },
+      ],
+      ownPages: [],
+      gscQueries: [],
+      ga4: { state: 'DATA_UNAVAILABLE', aiSessions: 0, dateRange: null, byEngine: [], landingPages: [] },
+      actionPlanItems: [],
+    });
+
+    // 1. Fresh Cow Milk (Pouch) x Navi Mumbai MUST be MEASURED
+    const pouchNavi = ws.coverage.productLocationMatrix.find(
+      (c) => c.product === 'Fresh Cow Milk (Pouch)' && c.location === 'Navi Mumbai',
+    );
+    expect(pouchNavi?.state).toBe('MEASURED');
+
+    // 2. Measured engines includes Claude even if settings.enabledModels only had GEMINI, OPENAI, PERPLEXITY
+    expect(ws.results.measuredEngines).toContain('Claude');
+    expect(ws.results.scanStatusExplanation).toMatch(/Partial scan/i);
+
+    // 3. Belapur buffalo opportunity shows citedUrl even when ownPages is empty, AND picks Truly Desi cited URL (not Country Delight!)
+    const belapurOpp = ws.opportunities.find((o) => o.id === 'r-belapur');
+    expect(belapurOpp?.relevantOwnPage?.citedUrl).toBe('https://milquufresh.in/product/pure-buffalo-milk');
+    expect(belapurOpp?.relevantOwnPage?.crawlStatus).toBe('NOT_CRAWLED');
+    expect(belapurOpp?.relevantCompetitorPage?.competitorDomain).toBe('trulydesi.in');
+    expect(belapurOpp?.relevantCompetitorPage?.coverageState).toBe('CITED_NOT_CRAWLED');
+  });
 });
